@@ -1,11 +1,24 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Building2, ExternalLink, FolderKey, Shield, Users } from 'lucide-react'
+import {
+  AlertCircle,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FolderKey,
+  RefreshCw,
+  Shield,
+  Users,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
 import { capabilityLabel, effectLabel } from '@/lib/acl-i18n'
+import { parseAdminError } from '@/lib/api-client'
 import { formatTimestamp } from '@/lib/format-date'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Sheet,
   SheetContent,
@@ -21,12 +34,22 @@ interface RoleAssignmentsSheetProps {
   onOpenChange: (open: boolean) => void
 }
 
+const ASSIGNMENTS_PAGE_SIZE = 25
+
 export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmentsSheetProps) {
   const { t, i18n } = useTranslation()
+  const [page, setPage] = useState(1)
+  const scopeKey = `${role?.roleId ?? ''}:${open ? '1' : '0'}`
+  const [prevScopeKey, setPrevScopeKey] = useState(scopeKey)
+  if (prevScopeKey !== scopeKey) {
+    setPrevScopeKey(scopeKey)
+    setPage(1)
+  }
 
   const assignmentsQ = useQuery({
-    queryKey: ['rbac-role-assignments', role?.roleId],
-    queryFn: () => adminAPI.listRbacRoleAssignments(role!.roleId, { page: 1, pageSize: 100 }),
+    queryKey: ['rbac-role-assignments', role?.roleId, page, ASSIGNMENTS_PAGE_SIZE],
+    queryFn: () =>
+      adminAPI.listRbacRoleAssignments(role!.roleId, { page, pageSize: ASSIGNMENTS_PAGE_SIZE }),
     enabled: open && Boolean(role),
   })
 
@@ -39,6 +62,10 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
 
   const data = assignmentsQ.data
   const aclRules = aclSummaryQ.data?.rules ?? []
+  const usersTotal = data?.usersTotal ?? 0
+  const teamsTotal = data?.teamsTotal ?? 0
+  const maxTotal = Math.max(usersTotal, teamsTotal)
+  const hasMorePages = page * ASSIGNMENTS_PAGE_SIZE < maxTotal
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -53,16 +80,27 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
 
         {assignmentsQ.isLoading ? (
           <p className='py-8 text-center text-xs text-muted-foreground'>{t('common.loading')}</p>
+        ) : assignmentsQ.isError ? (
+          <div className='mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+            <div className='flex items-center gap-2'>
+              <AlertCircle className='size-4 shrink-0' />
+              <span>{parseAdminError(assignmentsQ.error).message}</span>
+            </div>
+            <Button type='button' size='sm' variant='outline' onClick={() => void assignmentsQ.refetch()}>
+              <RefreshCw className='mr-1.5 size-3.5' />
+              {t('common.retry')}
+            </Button>
+          </div>
         ) : (
           <Tabs defaultValue='users' className='mt-4 space-y-3'>
             <TabsList className='grid w-full grid-cols-3'>
               <TabsTrigger value='users'>
                 <Users className='mr-1.5 size-3.5' />
-                {t('rbac.assignmentsUsersTab', { count: data?.usersTotal ?? 0 })}
+                {t('rbac.assignmentsUsersTab', { count: usersTotal })}
               </TabsTrigger>
               <TabsTrigger value='teams'>
                 <Building2 className='mr-1.5 size-3.5' />
-                {t('rbac.assignmentsTeamsTab', { count: data?.teamsTotal ?? 0 })}
+                {t('rbac.assignmentsTeamsTab', { count: teamsTotal })}
               </TabsTrigger>
               <TabsTrigger value='acl'>
                 <FolderKey className='mr-1.5 size-3.5' />
@@ -70,7 +108,7 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value='users' className='max-h-[70vh] space-y-2 overflow-y-auto pr-1'>
+            <TabsContent value='users' className='max-h-[65vh] space-y-2 overflow-y-auto pr-1'>
               {(data?.users ?? []).length === 0 ? (
                 <p className='py-8 text-center text-xs text-muted-foreground'>
                   {t('rbac.noAssignedUsers')}
@@ -103,9 +141,38 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
                   </div>
                 ))
               )}
+              {usersTotal > ASSIGNMENTS_PAGE_SIZE && (
+                <div className='flex items-center justify-between border-t pt-2 text-xs text-muted-foreground'>
+                  <span>
+                    {t('common.paginationSummary', { page, total: usersTotal })}
+                  </span>
+                  <div className='flex items-center gap-1.5'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className='mr-1 size-3.5' />
+                      {t('common.prevPage')}
+                    </Button>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={page * ASSIGNMENTS_PAGE_SIZE >= usersTotal}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      {t('common.nextPage')}
+                      <ChevronRight className='ml-1 size-3.5' />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </TabsContent>
 
-            <TabsContent value='teams' className='max-h-[70vh] space-y-2 overflow-y-auto pr-1'>
+            <TabsContent value='teams' className='max-h-[65vh] space-y-2 overflow-y-auto pr-1'>
               {(data?.teamBindings ?? []).length === 0 ? (
                 <p className='py-8 text-center text-xs text-muted-foreground'>
                   {t('rbac.noAssignedTeams')}
@@ -137,12 +204,57 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
                   </div>
                 ))
               )}
+              {teamsTotal > ASSIGNMENTS_PAGE_SIZE && (
+                <div className='flex items-center justify-between border-t pt-2 text-xs text-muted-foreground'>
+                  <span>
+                    {t('common.paginationSummary', { page, total: teamsTotal })}
+                  </span>
+                  <div className='flex items-center gap-1.5'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className='mr-1 size-3.5' />
+                      {t('common.prevPage')}
+                    </Button>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      disabled={!hasMorePages || page * ASSIGNMENTS_PAGE_SIZE >= teamsTotal}
+                      onClick={() => setPage((p) => p + 1)}
+                    >
+                      {t('common.nextPage')}
+                      <ChevronRight className='ml-1 size-3.5' />
+                    </Button>
+                  </div>
+                </div>
+              )}
             </TabsContent>
-            <TabsContent value='acl' className='max-h-[70vh] space-y-2 overflow-y-auto pr-1'>
+            <TabsContent value='acl' className='max-h-[65vh] space-y-2 overflow-y-auto pr-1'>
               {aclSummaryQ.isLoading ? (
                 <p className='py-8 text-center text-xs text-muted-foreground'>
                   {t('common.loading')}
                 </p>
+              ) : aclSummaryQ.isError ? (
+                <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+                  <div className='flex items-center gap-2'>
+                    <AlertCircle className='size-4 shrink-0' />
+                    <span>{parseAdminError(aclSummaryQ.error).message}</span>
+                  </div>
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='outline'
+                    onClick={() => void aclSummaryQ.refetch()}
+                  >
+                    <RefreshCw className='mr-1.5 size-3.5' />
+                    {t('common.retry')}
+                  </Button>
+                </div>
               ) : aclRules.length === 0 ? (
                 <p className='py-8 text-center text-xs text-muted-foreground'>
                   {t('rbac.noAssignedAclRules')}

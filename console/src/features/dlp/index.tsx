@@ -138,6 +138,7 @@ function CidrChipEditor({
           disabled={disabled}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter') {
               e.preventDefault()
               handleAdd()
@@ -249,11 +250,16 @@ export function DlpCenterPage() {
     setPolicyDraft({ ...effectivePolicy, [key]: val })
   }
 
+  const dlpConfigReady = Boolean(dlpConfigQ.data) && !dlpConfigQ.isError
+
   const savePolicyMut = useMutation({
     mutationFn: () => {
-      const schema = dlpConfigQ.data?.schema
+      if (!dlpConfigQ.data) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      const schema = dlpConfigQ.data.schema
       const values: Record<string, unknown> = {
-        ...(dlpConfigQ.data?.values ?? {}),
+        ...(dlpConfigQ.data.values ?? {}),
         downloadAllowedCidrs: serializeCidrField(
           'downloadAllowedCidrs',
           effectivePolicy.downloadAllowedCidrs,
@@ -296,6 +302,7 @@ export function DlpCenterPage() {
       setChangeNote('')
       toast.success(t('dlp.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', 'security.dlp'] })
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -376,6 +383,17 @@ export function DlpCenterPage() {
             {dlpConfigQ.isLoading ? (
               <div className='flex justify-center py-12'>
                 <Loader2 className='size-6 animate-spin text-muted-foreground' />
+              </div>
+            ) : dlpConfigQ.isError ? (
+              <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+                <div className='flex items-center gap-2'>
+                  <AlertCircle className='size-4 shrink-0' />
+                  <span>{parseAdminError(dlpConfigQ.error).message}</span>
+                </div>
+                <Button type='button' size='sm' variant='outline' onClick={() => void dlpConfigQ.refetch()}>
+                  <RefreshCw className='mr-1.5 size-3.5' />
+                  {t('common.retry')}
+                </Button>
               </div>
             ) : (
               <>
@@ -539,7 +557,7 @@ export function DlpCenterPage() {
                         )}
                         <Button
                           type='button'
-                          disabled={savePolicyMut.isPending}
+                          disabled={savePolicyMut.isPending || !dlpConfigReady}
                           onClick={() => savePolicyMut.mutate()}
                           data-testid='dlp-save-policy-btn'
                         >
@@ -889,12 +907,20 @@ export function DlpCenterPage() {
 
           {/* Tab 4: Content DLP Scanner & Audit */}
           <TabsContent value='content-scan'>
-            <ContentDlpTab canWrite={canWrite} dlpConfig={dlpConfigQ.data} />
+            <ContentDlpTab
+              canWrite={canWrite}
+              dlpConfig={dlpConfigQ.data}
+              dlpReady={dlpConfigReady}
+            />
           </TabsContent>
 
           {/* Tab 5: Upload Antivirus Gate & Quarantine */}
           <TabsContent value='antivirus'>
-            <AntivirusTab canWrite={canWrite} dlpConfig={dlpConfigQ.data} />
+            <AntivirusTab
+              canWrite={canWrite}
+              dlpConfig={dlpConfigQ.data}
+              dlpReady={dlpConfigReady}
+            />
           </TabsContent>
         </Tabs>
       </Main>

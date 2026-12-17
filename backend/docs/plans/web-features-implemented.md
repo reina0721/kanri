@@ -16,7 +16,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 隐式穿越目录（`traverseOnly: true`）平滑引导进入子目录，仅显示当前员工有权访问的下级节点；空间/目录/文件工具栏严格依据 `effectiveCapabilities` 显隐下载、编辑、上传、删除、分享与权限入口。
 - [x] **在线预览器、阅读器进阶、打印导出与防下载保护层**
   - 对接 `POST .../preview-session`、`GET /api/v1/storage/preview/{token}` 与服务端文档转换接口（`/preview/status`、`/preview/pages/{page}`），支持：
-    - Markdown 排版渲染（目录大纲、GFM 表格、数学公式、代码高亮、Mermaid 图表、GitHub 五类 Callout 提示块与 `kanri-node://` 稳定内嵌附件）。
+    - Markdown 排版渲染（目录大纲、GFM 表格、数学公式、代码高亮、Mermaid 图表、GitHub 五类 Callout 提示块与 `kanri-node://` 稳定内嵌附件）：`MarkdownPreview` 模块级稳定元素渲染器与独立 TOC 滚动高亮组件隔离重渲染，内嵌附件接入 TanStack Query 按动态 `streamGrantTtlSeconds` 缓存并发出 `purpose=embed`（不刷新、不刷高浏览计数、出错自动单次续票），`isKanriApiUrl` 仅对同源/后端流附加 `crossOrigin="use-credentials"` 保障外部图床正常展示，脚注锚点归一化且保存后经本地版本跟踪消除双拉闪屏。
     - 大体积源代码/日志/JSON/YAML/CSV 接入 `@tanstack/react-virtual` 虚拟滚动防卡顿；超动态阈值（默认 500 行）CSV 显示明确截断提示并提供列搜索与点击排序。
     - 基于 `pdfjs-dist` 的 PDF 与转换后 Office 文档阅读器：支持文本层选择复制（防下载模式自动禁用）、页内全文搜索与跳转、目录大纲书签侧栏、单页/连续滚动切换、`/preview/pages/{page}` 懒加载 LRU 缓存与下一页预取；Office 转换轮询接入 `AbortSignal` 与动态超时上限及重试入口。
     - 基于 `react-zoom-pan-pinch` 的图片灯箱支持同目录/同文档画廊左右切换、键盘方向键导航、原图分辨率/体积元信息及 HTTP/权限/字体失败原因诊断与下载兜底；音视频播放器支持令牌过期前自动续期、出错保进度续期及编码/网络失败诊断卡片；基于 `fflate` 在工作区、分享落地页与历史版本弹窗统一提供受体积上限保护的 ZIP 压缩包目录树在线浏览与内部轻量文件预览；对 `.heic`/`.psd`/`.raw` 等非浏览器原生图像与超 4 MiB 纯文本提供清晰引导与下载入口。
@@ -57,7 +57,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 ## 搜索定位、个人设置与实时更新
 
 - [x] **全局搜索与命令面板（`Ctrl+K`）**
-  - 顶部快捷入口与 `Ctrl+K` 唤起基于 `cmdk` 的全局命令面板（`CommandPalette`），接入 TanStack Query 请求去重与取消、正文命中高亮片段（纯 React 安全渲染 `SearchSnippet`）、相对路径展示、文件类型（Markdown/PDF/图片）与时间范围多维筛选。
+  - 顶部快捷入口与 `Ctrl+K` 唤起基于 `cmdk` 的全局命令面板（`CommandPalette`），接入 TanStack Query 请求去重与取消、正文命中高亮片段（纯 React 安全渲染 `SearchSnippet`，自动解码 HTML 实体并净化原始 `kanri-node://` URI）、相对路径展示、文件类型（Markdown/PDF/图片）与时间范围多维筛选；工作区顶栏路由监听自动将 `/s/:spaceId/*` 同步至侧栏空间切换器。
   - 侧边栏搜索面板（`SearchPanel`）同步提供实时防抖搜索、类型与时间多维筛选、高亮片段展示及翻页浏览。
 - [x] **前端工程底座、编辑可靠性与窄屏/打印体验升级**
   - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。

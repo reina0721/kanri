@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -37,6 +38,17 @@ func loadSpaceQuotaPolicy(ctx context.Context, cfg runtimecfg.Reader) spaceQuota
 		globalWarning:     warning,
 		defaultSpaceLimit: max(settings.DefaultSpaceQuotaBytes, 0),
 	}
+}
+
+func loadStreamGrantTTL(ctx context.Context, cfg runtimecfg.Reader) time.Duration {
+	var settings struct {
+		StreamGrantTTLSeconds int `json:"streamGrantTtlSeconds"`
+	}
+	settings, _, _ = runtimecfg.Load(ctx, cfg, storageQuotasNamespace, settings)
+	if settings.StreamGrantTTLSeconds >= 60 && settings.StreamGrantTTLSeconds <= 1800 {
+		return time.Duration(settings.StreamGrantTTLSeconds) * time.Second
+	}
+	return defaultStreamGrantTTL
 }
 
 func effectiveSpaceQuota(sp spaceDoc, cfg spaceQuotaPolicy) (quotaBytes int64, warningPct int) {

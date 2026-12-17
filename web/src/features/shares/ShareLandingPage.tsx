@@ -599,6 +599,7 @@ function ShareReader({ token }: { token: string }) {
 
   const [openedAttachment, setOpenedAttachment] = useState<ShareAccessPayload | null>(null)
   const attachments = useMemo(() => ({
+    cacheKey: `${token}:${data?.viewToken ?? ''}`,
     open: setOpenedAttachment,
     load: async (ref: NodeReference) => {
       if (!data || ref.spaceId !== data.spaceId) throw new Error(t('share.attachmentUnavailable'))

@@ -356,7 +356,7 @@ func (s *Store) IssueRelayUploadGrant(ctx context.Context, accountID, uploadID s
 			PartNumber:       partNumber,
 			ContentType:      doc.MIMEType,
 			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
-		}, defaultPartURLTTL, nowTime)
+		}, s.effectivePartURLTTL(ctx), nowTime)
 	}
 	if doc.Mode != api.UploadModeSingle {
 		return api.PresignedGrant{}, api.ErrInvalidInput
@@ -372,7 +372,23 @@ func (s *Store) IssueRelayUploadGrant(ctx context.Context, accountID, uploadID s
 		Key:         doc.StagingKey,
 		ContentType: doc.MIMEType,
 		MaxBytes:    maxBytes,
-	}, defaultUploadTTL, nowTime)
+	}, s.effectiveUploadTTL(ctx), nowTime)
+}
+
+func (s *Store) effectiveUploadTTL(ctx context.Context) time.Duration {
+	q := blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes)
+	if q.UploadSessionTTLSeconds > 0 {
+		return time.Duration(q.UploadSessionTTLSeconds) * time.Second
+	}
+	return defaultUploadTTL
+}
+
+func (s *Store) effectivePartURLTTL(ctx context.Context) time.Duration {
+	q := blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes)
+	if q.PartURLTTLSeconds > 0 {
+		return time.Duration(q.PartURLTTLSeconds) * time.Second
+	}
+	return defaultPartURLTTL
 }
 
 func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.BlobInfo, error) {
@@ -442,10 +458,15 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for i, d := range candidates {
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return nil, ctx.Err()
+		}
 		wg.Add(1)
 		go func(idx int, doc blobDoc) {
 			defer wg.Done()
-			sem <- struct{}{}
 			defer func() { <-sem }()
 			if _, hErr := objStore.HeadObject(ctx, doc.ObjectKey); hErr == nil {
 				present[idx] = true
@@ -755,7 +776,8 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	expiresAt := in.Now + defaultUploadTTL.Milliseconds()
+	uploadTTL := s.effectiveUploadTTL(ctx)
+	expiresAt := in.Now + uploadTTL.Milliseconds()
 	mode := api.UploadModeSingle
 	if in.Multipart {
 		mode = api.UploadModeMultipart
@@ -780,7 +802,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 				Key:         stagingKey,
 				ContentType: mimeType,
 				MaxBytes:    in.SizeBytes,
-			}, defaultUploadTTL, time.UnixMilli(in.Now).UTC())
+			}, uploadTTL, time.UnixMilli(in.Now).UTC())
 			if err != nil {
 				return api.UploadSessionOut{}, err
 			}
@@ -788,7 +810,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		} else {
 			grant, err := objects.PresignPut(ctx, objectstore.PresignInput{
 				Key:         stagingKey,
-				Expires:     defaultUploadTTL,
+				Expires:     uploadTTL,
 				ContentType: mimeType,
 				MaxBytes:    in.SizeBytes,
 			})
@@ -803,7 +825,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 					Key:         stagingKey,
 					ContentType: mimeType,
 					MaxBytes:    in.SizeBytes,
-				}, defaultUploadTTL, time.UnixMilli(in.Now).UTC())
+				}, uploadTTL, time.UnixMilli(in.Now).UTC())
 				if signErr != nil {
 					return api.UploadSessionOut{}, signErr
 				}
@@ -874,6 +896,7 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 	if err != nil {
 		return api.PresignedGrant{}, err
 	}
+	partTTL := s.effectivePartURLTTL(ctx)
 	uploadMode := s.effectiveUploadMode(ctx, objects)
 	if uploadMode == blobs.UploadTransportProxy && strings.EqualFold(objects.DriverName(), "s3") && s.signer != nil {
 		return s.signer.SignRelayUpload(api.RelayUploadClaims{
@@ -885,9 +908,9 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 			PartNumber:       partNumber,
 			ContentType:      doc.MIMEType,
 			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
-		}, defaultPartURLTTL, time.UnixMilli(now).UTC())
+		}, partTTL, time.UnixMilli(now).UTC())
 	}
-	grant, err := objects.PresignUploadPart(ctx, doc.StagingKey, doc.ProviderUploadID, partNumber, defaultPartURLTTL)
+	grant, err := objects.PresignUploadPart(ctx, doc.StagingKey, doc.ProviderUploadID, partNumber, partTTL)
 	if err != nil {
 		return api.PresignedGrant{}, err
 	}
@@ -901,7 +924,7 @@ func (s *Store) PresignUploadPart(ctx context.Context, accountID, uploadID strin
 			PartNumber:       partNumber,
 			ContentType:      doc.MIMEType,
 			MaxBytes:         computeRelayPartMaxBytes(doc.ExpectedSizeBytes, s.effectiveMaxFileBytes(ctx)),
-		}, defaultPartURLTTL, time.UnixMilli(now).UTC())
+		}, partTTL, time.UnixMilli(now).UTC())
 	}
 	return api.PresignedGrant{
 		URL:       grant.URL,
@@ -966,36 +989,41 @@ func (s *Store) AckUploadPart(ctx context.Context, accountID, uploadID string, p
 	if err != nil {
 		return err
 	}
-	col := st.Collection(UploadSessionsCollection)
-	var doc uploadSessionDoc
-	found, err := col.FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
-	if err != nil {
-		return err
-	}
-	if !found {
-		return api.ErrNotFound
-	}
-	if doc.AccountID != accountID {
-		return api.ErrOwnershipMismatch
-	}
-	if doc.Status != "open" || doc.ExpiresAt <= now || doc.Mode != api.UploadModeMultipart {
-		return api.ErrSessionClosed
-	}
-	parts := make([]completedPartDoc, 0, len(doc.UploadedParts)+1)
-	replaced := false
-	for _, p := range doc.UploadedParts {
-		if p.PartNumber == partNumber {
-			parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
-			replaced = true
-		} else {
-			parts = append(parts, p)
+	return st.WithinTx(ctx, func(txCtx context.Context) error {
+		col := st.Collection(UploadSessionsCollection)
+		if err := col.LockForUpdate(txCtx, datastore.Eq("uploadId", uploadID)); err != nil {
+			return err
 		}
-	}
-	if !replaced {
-		parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
-	}
-	_, err = col.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("uploadedParts", parts))
-	return err
+		var doc uploadSessionDoc
+		found, err := col.FindOne(txCtx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrNotFound
+		}
+		if doc.AccountID != accountID {
+			return api.ErrOwnershipMismatch
+		}
+		if doc.Status != "open" || doc.ExpiresAt <= now || doc.Mode != api.UploadModeMultipart {
+			return api.ErrSessionClosed
+		}
+		parts := make([]completedPartDoc, 0, len(doc.UploadedParts)+1)
+		replaced := false
+		for _, p := range doc.UploadedParts {
+			if p.PartNumber == partNumber {
+				parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
+				replaced = true
+			} else {
+				parts = append(parts, p)
+			}
+		}
+		if !replaced {
+			parts = append(parts, completedPartDoc{PartNumber: partNumber, ETag: etag})
+		}
+		_, err = col.UpdateOne(txCtx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("uploadedParts", parts))
+		return err
+	})
 }
 
 func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID string, parts []api.CompletedPart, now int64) (api.BlobInfo, error) {
@@ -1018,6 +1046,35 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	if doc.Status != "open" || doc.ExpiresAt <= now {
 		return api.BlobInfo{}, api.ErrSessionClosed
 	}
+	// Atomically claim the session ("open" -> "completing") so concurrent retries cannot race
+	// on CompleteMultipart, MoveObject, or staging cleanup.
+	claimed, claimErr := sessionsCol.FindOneAndUpdate(
+		ctx,
+		datastore.And(
+			datastore.Eq("uploadId", uploadID),
+			datastore.Eq("accountId", accountID),
+			datastore.Eq("status", "open"),
+		),
+		datastore.NewUpdate().Set("status", "completing"),
+		&doc,
+		datastore.WithReturnAfter(true),
+	)
+	if claimErr != nil {
+		return api.BlobInfo{}, claimErr
+	}
+	if !claimed {
+		return api.BlobInfo{}, api.ErrSessionClosed
+	}
+	reopenOnFailure := true
+	defer func() {
+		if reopenOnFailure {
+			_, _ = sessionsCol.UpdateOne(
+				context.WithoutCancel(ctx),
+				datastore.And(datastore.Eq("uploadId", uploadID), datastore.Eq("status", "completing")),
+				datastore.NewUpdate().Set("status", "open"),
+			)
+		}
+	}()
 	objects, err := s.objectStoreForSession(doc.StoreID)
 	if err != nil {
 		return api.BlobInfo{}, err
@@ -1172,7 +1229,10 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		if qErr := s.upsertQuarantinedBlob(ctx, actualHash, finalKey, n, doc.MIMEType, doc.AccountID, quarantineReason, now); qErr != nil {
 			return api.BlobInfo{}, qErr
 		}
-		_, _ = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed"))
+		reopenOnFailure = false
+		if _, uErr := sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed")); uErr != nil {
+			s.logWarn(ctx, "failed to mark quarantined upload session completed", "uploadId", uploadID, "err", uErr)
+		}
 		return api.BlobInfo{}, api.ErrQuarantined
 	}
 
@@ -1180,7 +1240,10 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	if err != nil {
 		return api.BlobInfo{}, err
 	}
-	_, _ = sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed"))
+	reopenOnFailure = false
+	if _, uErr := sessionsCol.UpdateOne(ctx, datastore.Eq("uploadId", uploadID), datastore.NewUpdate().Set("status", "completed")); uErr != nil {
+		s.logWarn(ctx, "failed to mark upload session completed", "uploadId", uploadID, "err", uErr)
+	}
 	return info, nil
 }
 

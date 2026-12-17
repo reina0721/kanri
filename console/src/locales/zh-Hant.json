@@ -58,7 +58,11 @@
     "webhooks": "事件 Webhook",
     "identity": "企業身分與 SSO",
     "ai": "AI 知識引擎",
-    "feedback": "使用者意見回饋"
+    "feedback": "使用者意見回饋",
+    "groupDirectory": "概覽與組織目錄",
+    "groupContent": "內容與協作",
+    "groupSecurity": "安全與合規",
+    "groupPlatform": "平台與基礎設施"
   },
   "common": {
     "create": "建立",
@@ -88,7 +92,10 @@
     "copy": "複製",
     "error": "載入失敗",
     "retry": "重試",
-    "all": "全部"
+    "all": "全部",
+    "loadError": "資料載入失敗",
+    "unknown": "未知",
+    "unreachable": "無法連線"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -1092,7 +1099,8 @@
     "policyAutoDisabled": "已禁止自動同步",
     "policyBandwidth": "全域限速上限",
     "policyUnlimited": "不限速",
-    "policyWipeAndUpdate": "遠端清除與更新通道"
+    "policyWipeAndUpdate": "遠端清除與更新通道",
+    "policyOnDemand": "按需拉取"
   },
   "rbac": {
     "title": "控制台角色與 RBAC 權限",
@@ -1287,7 +1295,15 @@
     "assignmentsAclTab": "文件空間 ACL ({{count}})",
     "noAssignedAclRules": "尚無空間或目錄的精細權限規則引用此角色。",
     "openInAcl": "前往 ACL",
-    "deleteRoleImpactSummary": "刪除影響：將同步清理 {{users}} 筆直授使用者、{{teams}} 筆部門綁定以及 {{aclRules}} 筆空間/目錄 ACL 規則。"
+    "deleteRoleImpactSummary": "刪除影響：將同步清理 {{users}} 筆直授使用者、{{teams}} 筆部門綁定以及 {{aclRules}} 筆空間/目錄 ACL 規則。",
+    "builtinRoles": {
+      "super_admin": "超級管理員",
+      "admin": "管理員",
+      "security_admin": "安全管理員",
+      "auditor": "稽核員",
+      "space_admin": "空間管理員",
+      "user": "一般成員"
+    }
   },
   "auditLogs": {
     "title": "合規稽核日誌",
@@ -1441,7 +1457,11 @@
         "preview": "文件預覽與 OCR",
         "notifications": "訊息通知",
         "push": "Web Push 與行動推播",
-        "collab": "協作、評論與意見回饋"
+        "collab": "協作、評論與意見回饋",
+        "ai": "AI 知識引擎",
+        "realtime": "即時閘道",
+        "audit": "稽核與 SIEM",
+        "integrations": "整合與 Webhook"
       },
       "addListItemPlaceholder": "輸入項目後按 Enter 新增...",
       "mailTestTitle": "郵件發送通道測試",
@@ -1485,7 +1505,23 @@
           "allowTeamOwnersCreateSpaces": "允許部門擁有者工作區建庫",
           "allowCrossDepartmentSpaces": "允許建立跨部門聯合共治空間",
           "onOwnerTeamDeleted": "刪除歸屬部門時的空間處置策略",
-          "defaultPublicAccessPreset": "新建空間預設全員存取檔位"
+          "defaultPublicAccessPreset": "新建空間預設全員存取檔位",
+          "batchMaxItems": "單次批次操作最大項目數",
+          "zipMaxFiles": "單次 ZIP 打包最大檔案數",
+          "zipMaxBytes": "單次 ZIP 打包最大位元組數",
+          "linksEnabled": "啟用雙向連結與知識圖譜",
+          "linksAutoRewriteOnRename": "重新命名文件時自動重寫反向連結",
+          "linksMaxSuggest": "連結自動補全最大候選數",
+          "reviewReminderLeadDays": "文件到期覆核提前提醒天數",
+          "reviewReminderIntervalHours": "覆核提醒掃描間隔（小時）",
+          "capacitySnapshotRetentionDays": "容量趨勢快照保留天數",
+          "analyticsRetentionDays": "空間統計資料保留天數",
+          "importEnabled": "啟用壓縮檔批次匯入",
+          "importMaxArchiveMb": "匯入壓縮檔大小上限（MB）",
+          "importMaxFiles": "單次匯入最大檔案數",
+          "importMaxDepth": "匯入目錄最大嵌套深度",
+          "recentMaxPerUser": "單一使用者最近存取記錄上限",
+          "maxInlineTextBytes": "線上閱讀、編輯與版本比對允許載入的單檔最大文字位元組數。"
         },
         "org_teams": {
           "maxHierarchyDepth": "組織樹最大巢狀層級",
@@ -1534,6 +1570,468 @@
           "allowMultiAccount": "允許多帳號並發設定檔",
           "allowWindowsHelloUnlock": "允許 Windows Hello 生物辨識解鎖",
           "windowsHelloCacheMinutes": "Windows Hello 解鎖快取時長（分鐘）"
+        },
+        "ai_assistant": {
+          "enabled": "啟用 AI 知識助手",
+          "chatProvider": "對話模型提供者",
+          "chatBaseUrl": "對話介面基礎位址",
+          "chatApiKey": "對話介面 API 金鑰",
+          "chatModel": "對話模型名稱",
+          "embeddingProvider": "向量模型提供者",
+          "embeddingBaseUrl": "向量介面基礎位址",
+          "embeddingApiKey": "向量介面 API 金鑰",
+          "embeddingModel": "向量模型名稱",
+          "vectorBackend": "向量儲存後端",
+          "qdrantUrl": "Qdrant 服務位址",
+          "qdrantApiKey": "Qdrant API 金鑰",
+          "qdrantCollection": "Qdrant 集合名稱",
+          "allowedCidrs": "允許存取的內網 CIDR",
+          "allowHttpForAllowedCidrs": "允許對放行 CIDR 使用明文 HTTP",
+          "allowedSpaceIds": "允許索引的空間 ID 清單",
+          "redactPiiBeforeLlm": "傳送給模型前自動去識別化 PII",
+          "dailyTokenQuotaPerUser": "單一使用者每日 Token 配額",
+          "maxContextChunks": "單次問答最大召回切片數",
+          "chunkSizeChars": "文件切片長度（字元）",
+          "semanticSearchEnabled": "啟用語意檢索",
+          "ragEnabled": "啟用知識庫問答（RAG）",
+          "editorAssistEnabled": "啟用編輯器寫作輔助"
+        },
+        "audit_siem": {
+          "enabled": "啟用 SIEM 日誌轉發",
+          "pollIntervalSeconds": "輪詢間隔（秒）",
+          "batchSize": "單批轉發筆數",
+          "maxRetries": "最大重試次數",
+          "s3FlushIntervalSeconds": "S3 歸檔重新整理間隔（秒）",
+          "chainCheckpointInterval": "雜湊鏈檢查點間隔筆數"
+        },
+        "auditquery": {
+          "maxPageSize": "稽核查詢單頁最大筆數",
+          "maxExportRecords": "單次匯出最大稽核筆數",
+          "defaultWindowDays": "預設查詢時間視窗（天）",
+          "maxWindowDays": "最大查詢時間視窗（天）"
+        },
+        "collab_comments": {
+          "enabled": "啟用文件評論",
+          "maxBodyLength": "評論最大字元數",
+          "maxMentionsPerComment": "單則評論最多 @提及人數",
+          "allowVersionAnchors": "允許綁定文件歷史版本錨點",
+          "notifyOnReply": "評論回覆時傳送通知",
+          "allowAttachments": "允許評論上傳附件",
+          "maxAttachmentsPerComment": "單則評論最大附件數",
+          "maxAttachmentSizeMb": "評論單一附件大小上限（MB）",
+          "allowedAttachmentMimeTypes": "評論附件允許的 MIME 類型"
+        },
+        "collab_feedback": {
+          "enabled": "啟用使用者意見回饋",
+          "allowAttachments": "允許意見回饋上傳附件",
+          "maxAttachmentsPerSubmission": "單次回饋最大附件數",
+          "maxAttachmentsPerReply": "單則回覆最大附件數",
+          "maxAttachmentSizeMb": "回饋附件大小上限（MB）",
+          "allowedAttachmentMimeTypes": "回饋附件允許的 MIME 類型",
+          "maxTitleLength": "回饋標題最大長度",
+          "maxDescriptionLength": "回饋詳情最大長度",
+          "allowUserReplies": "允許提交者繼續回覆",
+          "allowContextCapture": "允許附帶頁面與用戶端上下文",
+          "maxSubmissionsPerHour": "單一使用者每小時最大提交次數",
+          "categories": "回饋分類清單",
+          "notifyAdminsOnSubmit": "新回饋提交時通知管理員",
+          "notifyUserOnReply": "管理員回覆時通知提交者",
+          "notifyUserOnStatusChange": "狀態變更時通知提交者",
+          "notifyAccountIds": "額外接收通知的帳號 ID",
+          "retentionDays": "回饋保留天數"
+        },
+        "identity_federation": {
+          "ssoEnabled": "啟用企業單一登入（SSO）",
+          "forceSsoLogin": "強制僅允許 SSO 登入",
+          "forceSsoAllowAdminFallback": "強制 SSO 時允許管理員密碼備援",
+          "autoProvisionJit": "首次 SSO 登入自動開通帳號（JIT）",
+          "defaultSsoRole": "SSO 新使用者預設角色",
+          "scimEnabled": "啟用 SCIM 2.0 目錄同步",
+          "scimOffboardRemoteWipe": "SCIM 離職停用時自動遠端清除終端",
+          "ldapSyncIntervalMinutes": "LDAP 定時同步間隔（分鐘）",
+          "guestsEnabled": "啟用外部訪客帳號",
+          "guestAllowedDomains": "允許邀請的外部訪客信箱網域",
+          "guestMaxExpiryDays": "外部訪客最長有效天數",
+          "guestRequireMfa": "強制外部訪客啟用 MFA",
+          "serviceAccountsEnabled": "啟用 OAuth 2.0 服務帳號",
+          "oauthTokenTtlSeconds": "服務帳號存取權杖有效期（秒）"
+        },
+        "identity_invitations": {
+          "userCooldownHours": "單一使用者邀請冷卻時間（小時）",
+          "adminBatchMaxCount": "管理員單次批次邀請上限"
+        },
+        "identity_passkeys": {
+          "enabled": "啟用 WebAuthn 通行密鑰（Passkeys）",
+          "rpDisplayName": "信賴方顯示名稱（RP Display Name）",
+          "rpId": "信賴方網域（RP ID）",
+          "rpOrigins": "允許的 WebAuthn 來源清單",
+          "userVerification": "生物/PIN 使用者驗證策略",
+          "allowStepUp": "允許使用通行密鑰完成二次提權驗證",
+          "maxCredentialsPerUser": "單一使用者最多綁定通行密鑰數"
+        },
+        "integrations_webhooks": {
+          "enabled": "啟用出站 Webhook",
+          "maxSubscriptionsPerSpace": "單一空間最多 Webhook 訂閱數",
+          "maxGlobalSubscriptions": "全域最多 Webhook 訂閱數",
+          "deliveryTimeoutSeconds": "Webhook 推送逾時（秒）",
+          "maxRetries": "推送失敗最大重試次數",
+          "autoDisableAfterFailures": "連續失敗自動停用閾值",
+          "allowedInternalCidrs": "允許回呼的內網 CIDR",
+          "allowHttpForAllowedCidrs": "允許對放行 CIDR 使用明文 HTTP"
+        },
+        "library_approvals": {
+          "enabled": "啟用文件審批流程",
+          "allowSelfApproval": "允許申請人審批自己的提交",
+          "autoExpireDays": "待審批請求自動過期天數",
+          "maxPendingPerSpace": "單一空間最多待審批數量",
+          "enforceDesignatedReviewers": "強制僅允許指定審批人處理",
+          "defaultRequiredApprovals": "預設所需審批通過人數",
+          "allowStageDelegation": "允許審批節點轉交他人",
+          "maxStages": "單條審批流最大階段數",
+          "defaultStageSlaHours": "預設單階段處理時限（小時）",
+          "escalationCheckIntervalMinutes": "逾時升級掃描間隔（分鐘）",
+          "escalationTargetMode": "逾時升級提醒對象策略",
+          "remindCooldownMinutes": "同一審核單連續發送催辦提醒的最短冷卻間隔（分鐘）。"
+        },
+        "library_collab": {
+          "locksEnabled": "啟用文件簽出鎖",
+          "defaultLockTtlMinutes": "預設簽出鎖時長（分鐘）",
+          "maxLockTtlMinutes": "簽出鎖最大時長（分鐘）",
+          "collabEnabled": "啟用多人即時協同編輯",
+          "archiveIntervalSeconds": "協同編輯快照歸檔間隔（秒）",
+          "maxRoomParticipants": "單一文件最多同時協同編輯人數",
+          "maxUpdateHistoryEntries": "協同增量日誌最大保留筆數",
+          "allowedOrigins": "允許連線的協同 WebSocket 來源"
+        },
+        "mail_delivery": {
+          "enabled": "啟用郵件傳送（SMTP）",
+          "host": "SMTP 伺服器位址",
+          "port": "SMTP 伺服器連接埠",
+          "tlsMode": "SMTP TLS 加密模式",
+          "username": "SMTP 認證使用者名稱",
+          "password": "SMTP 認證密碼",
+          "fromAddress": "預設寄件者信箱位址",
+          "fromName": "預設寄件者顯示名稱",
+          "timeoutSeconds": "SMTP 連線逾時（秒）"
+        },
+        "notifications": {
+          "inAppEnabled": "啟用站內訊息通知",
+          "emailEnabled": "啟用郵件通知",
+          "pushEnabled": "啟用瀏覽器與行動端推播",
+          "retentionDays": "通知記錄保留天數",
+          "maxPerUser": "單一使用者最多保留通知筆數",
+          "digestIntervalMinutes": "彙總郵件傳送間隔（分鐘）",
+          "defaultQuietHoursTimezone": "預設勿擾時段時區",
+          "imEnabled": "啟用 IM 機器人通知",
+          "maxImChannels": "最多 IM 通知管道數"
+        },
+        "pats": {
+          "enabled": "啟用個人存取權杖（PAT）簽發與驗證功能。",
+          "maxTokensPerUser": "單一帳號允許同時持有的最大有效個人存取權杖數量。",
+          "maxExpiryDays": "新建個人存取權杖允許的最大有效天數。",
+          "lastUsedFlushSeconds": "單一權杖最近使用時間的最小持久化寫入間隔（秒）。",
+          "allowedScopes": "允許簽發的個人存取權杖作用域白名單（逗號分隔）。"
+        },
+        "preview_ocr": {
+          "enabled": "啟用圖片與掃描版 PDF 的光學字元辨識（OCR）。",
+          "driver": "OCR 執行驅動程式（disabled、http 或 tesseract_cli）。",
+          "endpoint": "外部 HTTP OCR 辨識服務的端點網址。",
+          "apiToken": "呼叫 HTTP OCR 端點時用於驗證的 Bearer API 權杖。",
+          "httpFormat": "HTTP OCR 請求主體編碼格式（multipart 或 json_base64）。",
+          "acceptsPdf": "允許直接向 HTTP OCR 端點傳送 PDF 檔案，而無須先擷取逐頁圖片。",
+          "tesseractBin": "本機 Tesseract OCR 命令列可執行檔名稱或完整路徑。",
+          "languages": "傳遞給 OCR 引擎的辨識語言代碼（例如 chi_sim+eng）。",
+          "timeoutSeconds": "單次 OCR 辨識請求的逾時時間（秒）。",
+          "maxFileSizeMb": "允許執行 OCR 辨識的來源檔案最大容量（MB）。",
+          "maxPages": "掃描版 PDF 觸發 OCR 備援時單一文件最多處理的頁數。",
+          "minTextCharsForFallback": "PDF 原生擷取字元數低於此門檻時觸發 OCR 辨識備援。",
+          "allowedInternalCidrs": "允許 HTTP OCR 用戶端存取的內網 CIDR 網段白名單。",
+          "autoIndexImages": "對支援的點陣圖片自動執行 OCR 文字辨識。",
+          "autoFallbackScannedPdf": "對內嵌文字稀少的掃描版 PDF 自動啟用 OCR 辨識備援。"
+        },
+        "preview_renderer": {
+          "enabled": "啟用伺服端文件預覽算繪",
+          "watermarkEnabled": "啟用 PDF 與文件浮水印",
+          "watermarkDeliveryMode": "浮水印下發策略（tiered：一般授權預覽走零算力快取 PDF/原圖 Range 直出與防竄改前端浮水印層，僅預覽/高敏/下載維持伺服器端燒錄；server_always：全部浮水印預覽由伺服器端燒錄）。",
+          "imageWatermarkEnabled": "啟用伺服端圖片燒錄浮水印",
+          "watermarkTiled": "整頁平鋪浮水印",
+          "watermarkOnDownloadDefault": "預設於下載時附加浮水印",
+          "watermarkOpacity": "浮水印透明度（0.05–0.8）",
+          "watermarkRotation": "浮水印旋轉角度（度）",
+          "watermarkFontSize": "浮水印字級（pt）",
+          "maxPages": "單一文件最大算繪頁數",
+          "thumbnailMaxSize": "縮圖最大邊長（像素）",
+          "externalServiceUrl": "外部轉換服務位址（Gotenberg）",
+          "externalServiceToken": "外部轉換服務認證權杖",
+          "externalTimeoutSeconds": "外部轉換服務逾時（秒）",
+          "allowedInternalCidrs": "允許存取的內網轉換服務 CIDR",
+          "enableExternalFallback": "外部轉換失敗時回退內建算繪",
+          "prewarmOnUpload": "檔案上傳後自動預熱預覽快取",
+          "cjkFontPath": "自訂中文字型檔案路徑",
+          "failClosedOnWatermarkError": "浮水印燒錄失敗時拒絕輸出（安全優先）",
+          "artifactRetentionDays": "預覽快取產物保留天數",
+          "artifactMaxBytes": "預覽快取總容量上限（位元組）",
+          "artifactEvictIntervalHours": "預覽快取清理間隔（小時）",
+          "pollTimeoutSeconds": "用戶端輪詢非同步預覽渲染狀態的最長等待秒數。",
+          "zipPreviewMaxMb": "允許線上預覽目錄結構的 ZIP 壓縮檔最大容量（MB）。",
+          "csvPreviewMaxRows": "線上 CSV 表格預覽最多渲染的列數。",
+          "conversionStrategy": "Office 轉 PDF 轉換路由策略（external_preferred、external_required、libreoffice_cli 或 builtin_only）。",
+          "failoverToBuiltin": "外部或本機 CLI 轉換器失敗時自動回退至內建純 Go 排版引擎。",
+          "maxSourceSizeMb": "伺服器端文件轉換允許的最大來源檔案大小（MB）。",
+          "maxConcurrentConversions": "單一服務程序允許同時執行的 Office 轉換作業上限。",
+          "libreofficeBinPath": "本機無頭 LibreOffice（soffice）可執行檔名稱或完整路徑。",
+          "gotenbergApiVersion": "Gotenberg LibreOffice 表單參數相容版本（auto、v8 或 v9）。",
+          "gotenbergLandscapeSpreadsheets": "透過 Gotenberg 轉換試算表時預設使用橫向頁面。",
+          "gotenbergSinglePageSheets": "透過 Gotenberg 轉換試算表時將每張工作表縮放至單頁。",
+          "gotenbergNativeBookmarks": "透過 Gotenberg 轉換文件時匯出原生 PDF 書籤大綱。",
+          "gotenbergPdfa": "Gotenberg 選用輸出的 PDF/A 封存標準（留空、PDF/A-1b、PDF/A-2b 或 PDF/A-3b）。",
+          "gotenbergImageMaxDpi": "透過 Gotenberg 轉換 Office 文件時內嵌圖片的最大解析度（DPI，0 表示不降取樣）。",
+          "gotenbergImageQuality": "透過 Gotenberg 轉換 Office 文件時內嵌圖片的 JPEG 品質（1-100，0 表示預設值）。",
+          "rasterizerDriver": "選用的 PDF 頁面光柵化驅動（disabled、pdftoppm_cli、mutool_cli 或 http）。",
+          "rasterizerBinPath": "本機 CLI 光柵化工具（pdftoppm 或 mutool）的可執行檔名稱或路徑。",
+          "rasterizerEndpoint": "外部 HTTP PDF 頁面光柵化服務端點網址。",
+          "rasterizerToken": "呼叫外部 HTTP PDF 光柵化服務時使用的 Bearer 驗證權杖。",
+          "rasterizerDpi": "將 PDF 頁面轉為防洩密圖片頁或首頁縮圖時使用的解析度（DPI）。",
+          "secureRasterMode": "高密防洩密柵格圖片預覽策略（off、sensitivity_driven、preview_only 或 always）。",
+          "secureRasterFallbackPolicy": "命中高密柵格預覽但未設定光柵化器時的備援行為（fallback_watermarked_pdf 或 fail_closed）。",
+          "officeClientViewerMode": "瀏覽器原生唯讀渲染安全策略（disabled、download_allowed_only 或 always_with_overlay）。",
+          "officeClientMaxFileMb": "允許瀏覽器原生唯讀渲染的 Office 文件最大容量（MB）。",
+          "defaultSpreadsheetView": "試算表檔案的預設唯讀閱讀檢視（grid 或 pdf）。",
+          "defaultPresentationView": "簡報檔案的預設唯讀閱讀檢視（slides 或 pdf）。",
+          "spreadsheetMaxFileMb": "允許執行伺服器端結構化試算表預覽的活頁簿最大容量（MB）。",
+          "spreadsheetMaxRowsPerSheet": "伺服器端結構化試算表預覽單張工作表最多讀取的列數。",
+          "spreadsheetMaxCols": "伺服器端結構化試算表預覽單張工作表最多回傳的欄數。",
+          "spreadsheetPageSize": "分頁試算表預覽每次預設回傳的列數。",
+          "hideHiddenSheetsOnPreviewOnly": "僅預覽模式下隱藏試算表內的隱藏工作表。",
+          "hideFormulasOnPreviewOnly": "僅預覽模式下隱藏試算表原始公式，僅呈現格式化結果。",
+          "enabledFormats": "選用的線上預覽副檔名白名單（以逗號分隔，留空代表允許所有支援格式）。",
+          "disabledFormats": "明確停用線上預覽的副檔名黑名單（以逗號分隔）。",
+          "emailBlockRemoteImages": "檢視 EML/MSG 郵件封存時預設阻擋遠端追蹤圖片。",
+          "cacheMaxAgeSeconds": "預覽串流與縮圖的瀏覽器私有快取時長（Cache-Control max-age，單位秒；設為 0 則停用快取）。"
+        },
+        "push_delivery": {
+          "vapidPublicKey": "Web Push VAPID 公鑰",
+          "vapidPrivateKey": "Web Push VAPID 私鑰",
+          "vapidSubject": "Web Push VAPID 聯絡主體",
+          "mobileGatewayUrl": "行動端推播閘道位址",
+          "mobileGatewayToken": "行動端推播閘道權杖",
+          "fcmProjectId": "Firebase（FCM）專案 ID",
+          "fcmServiceAccountJson": "Firebase（FCM）服務帳號 JSON",
+          "apnsKeyId": "Apple APNs 金鑰 ID",
+          "apnsTeamId": "Apple APNs 團隊 ID",
+          "apnsBundleId": "Apple APNs 應用 Bundle ID",
+          "apnsAuthKeyP8": "Apple APNs 認證私鑰（.p8）",
+          "apnsProduction": "使用 Apple APNs 正式環境",
+          "allowedInternalCidrs": "允許存取的內網推播閘道 CIDR"
+        },
+        "realtime_gateway": {
+          "allowedOrigins": "允許連線的 WebSocket 來源",
+          "maxConnsPerAccount": "單一帳號最大並發即時連線數",
+          "ticketTtlSeconds": "WebSocket 握手票據有效期（秒）",
+          "heartbeatSeconds": "心跳保活間隔（秒）"
+        },
+        "search_engine": {
+          "enabled": "啟用全文檢索",
+          "driver": "搜尋引擎驅動",
+          "endpoint": "搜尋引擎服務位址",
+          "apiKey": "搜尋引擎 API 金鑰",
+          "username": "搜尋引擎認證使用者名稱",
+          "password": "搜尋引擎認證密碼",
+          "indexName": "索引名稱",
+          "dataDir": "內建索引資料目錄",
+          "allowedInternalCidrs": "允許存取的內網搜尋服務 CIDR",
+          "analyzer": "分詞分析器",
+          "aclFilterMaxRounds": "ACL 權限過濾最大補頁輪次",
+          "indexFolders": "將資料夾納入全文搜尋索引",
+          "maxExtractBytes": "索引內容擷取最大位元組數",
+          "snippetLength": "搜尋摘要醒目提示片段長度（字元）",
+          "autoIndexOnChange": "文件變更時自動即時更新索引"
+        },
+        "security_dlp": {
+          "downloadAllowedCidrs": "全域下載允許 CIDR 白名單",
+          "downloadDeniedCidrs": "全域下載禁止 CIDR 黑名單",
+          "syncAllowedCidrs": "全域桌面同步允許 CIDR 白名單",
+          "syncDeniedCidrs": "全域桌面同步禁止 CIDR 黑名單",
+          "trustedInternalCidrs": "受信任內網 CIDR 清單",
+          "stepUpTtlMinutes": "敏感操作二次驗證有效期（分鐘）",
+          "requireStepUpOnAclChange": "變更 ACL 權限時要求二次驗證",
+          "requireStepUpOnSensitiveDownload": "下載敏感文件時要求二次驗證",
+          "sensitivityLabelsEnabled": "啟用文件密級/敏感度標籤",
+          "contentScanEnabled": "啟用上傳檔案內容 DLP 掃描",
+          "contentScanMode": "內容 DLP 命中處置動作",
+          "contentScanMaxBytes": "內容掃描最大檔案位元組數",
+          "contentScanBuiltinPii": "啟用內建個人隱私（PII）規則",
+          "contentScanBuiltinSecrets": "啟用內建金鑰與憑證洩漏規則",
+          "contentScanCustomRules": "自訂正規表達式 DLP 規則（JSON）",
+          "contentScanKeywords": "敏感關鍵字清單",
+          "avScanEnabled": "啟用檔案上傳防毒掃描",
+          "avProvider": "防毒引擎類型",
+          "avEndpoint": "防毒引擎服務位址",
+          "avTimeoutSeconds": "防毒掃描逾時時間（秒）",
+          "avFailurePolicy": "防毒引擎不可用時的降級策略",
+          "avInfectedAction": "偵測到惡意檔案後的處置方式",
+          "avMaxBytes": "防毒掃描最大檔案位元組數"
+        },
+        "security_headers": {
+          "enabled": "啟用 HTTP 安全回應標頭",
+          "hsts": "HSTS 強制 HTTPS 策略標頭",
+          "frameOptions": "X-Frame-Options 防點擊劫持策略",
+          "referrerPolicy": "Referrer-Policy 來源資訊策略",
+          "permissionsPolicy": "Permissions-Policy 瀏覽器權限策略"
+        },
+        "security_login": {
+          "passwordMinLength": "密碼最小長度",
+          "passwordRequireUppercase": "密碼必須包含大寫字母",
+          "passwordRequireLowercase": "密碼必須包含小寫字母",
+          "passwordRequireDigit": "密碼必須包含數字",
+          "passwordRequireSymbol": "密碼必須包含特殊符號",
+          "maxFailedLoginAttempts": "帳號鎖定前最大密碼錯誤次數",
+          "lockoutDurationMinutes": "登入失敗鎖定時長（分鐘）",
+          "sessionTtlHours": "登入工作階段有效期（小時）",
+          "elevatedBearerTtlMinutes": "高風險操作提權權杖有效期（分鐘）",
+          "requireMfaForAdmins": "強制管理員帳號開啟 MFA",
+          "requireMfaForAllUsers": "強制全體成員開啟 MFA",
+          "allowMagicLinkLogin": "允許信箱免密魔法連結登入",
+          "allowSelfPasswordReset": "允許使用者透過自助電子郵件驗證重設忘記的密碼。",
+          "require2faOnElevatedBearer": "高風險提權解鎖時強制校驗二次驗證",
+          "adminBatchImportMaxRows": "管理員單次批次匯入使用者最大行數",
+          "adminBatchOpMaxUsers": "單次管理端批次使用者操作允許的最大帳號數（1–500）。",
+          "adminBatchPurgeMaxUsers": "單次管理端批次永久硬刪除或清空到期回收站允許的最大帳號數（1–200）。",
+          "adminPasswordResetRevokeSessions": "管理員重設密碼後強制登出所有工作階段",
+          "requirePasswordChangeOnAdminCreate": "後台新建員工帳號時預設要求首次登入強制修改密碼。",
+          "requirePasswordChangeOnAdminReset": "管理員重設員工密碼時預設要求下次登入強制修改密碼。",
+          "passwordMaxAgeDays": "密碼最長有效天數，逾期將於下次登入強制改密（0 表示永不過期）。",
+          "defaultUserRoles": "新建帳號未指定角色時預設授予的 RBAC 角色清單。",
+          "defaultTeamIds": "新建帳號未指定組織或部門時預設加入的團隊 ID 清單。",
+          "requireTeamOnAdminCreate": "後台新增使用者時是否強制要求選擇至少一個組織或部門。",
+          "allowAdminHardDelete": "允許具備徹底清除權限的管理員永久物理刪除帳號。",
+          "requireSoftDeleteBeforeHardDelete": "執行永久硬刪除前是否要求帳號先進入軟刪除狀態。",
+          "softDeleteRetentionDays": "軟刪除帳號在回收站中的保留天數（0 表示不設定自動清理日期）。",
+          "softDeleteAutoPurgeEnabled": "軟刪除保留期到期後是否自動執行後台物理硬刪除。",
+          "softDeleteRevokeSyncClients": "帳號軟刪除時是否立即撤銷已綁定的桌面同步用戶端。",
+          "softDeleteRemoteWipeSyncClients": "帳號軟刪除時是否要求桌面同步端遠端抹除本機快取資料。",
+          "softDeleteRevokeUserShares": "帳號軟刪除時是否立即撤銷該使用者建立的外部文件分享連結。",
+          "deactivationCoolingOffDefaultDays": "使用者自助註銷帳號的預設冷靜期天數。",
+          "deactivationCoolingOffMinDays": "使用者自助註銷帳號允許的最短冷靜期天數。",
+          "deactivationCoolingOffMaxDays": "使用者自助註銷帳號允許的最大冷靜期天數。"
+        },
+        "security_rbac": {
+          "cacheTtlSeconds": "L1 RBAC 權限決策快取有效時間（秒，範圍 5-600）。",
+          "maxBulkRoleUsers": "單次批次角色變更允許的最大使用者數（範圍 10-500）。",
+          "maxRoleInheritanceDepth": "角色繼承有向無環圖（DAG）最大深度（範圍 1-10）。",
+          "maxTeamBindingsPerTeam": "單一部門/團隊允許綁定的最大 RBAC 角色數（範圍 1-100）。",
+          "allowSuperAdminTeamBinding": "是否允許將內建 super_admin 角色直接綁定至部門或團隊（不建議開啟）。",
+          "blockTeamManagerOnRoleBoundTeams": "禁止非後台管理員的團隊負責人/管理員直接增刪已綁定 RBAC 角色的團隊成員。",
+          "enforceDelegationSuperset": "強制執行授權超集約束：管理員僅能授予自身已擁有的權限子集。",
+          "requireElevatedBearerForRbacMutations": "要求所有 RBAC 角色、權限與團隊綁定變更操作必須攜帶提權 Bearer 權杖。",
+          "revokeSessionsOnRoleDemotion": "員工或管理員被降權時自動撤銷其既有工作階段。",
+          "expiredGrantCleanupIntervalHours": "背景清理過期臨時角色授權與團隊綁定的工作間隔（小時，範圍 1-168）。",
+          "sodEnforcementMode": "職責分離（SoD）互斥角色衝突處理模式：off（關閉）、warn（警告）、block（攔截）。",
+          "mutuallyExclusiveRolePairs": "互斥角色對清單，每項格式為 roleA:roleB。"
+        },
+        "security_retention": {
+          "enabled": "啟用合規保留與不可竄改策略（WORM）",
+          "defaultWormMaxDays": "預設最長 WORM 鎖定天數",
+          "allowAdminOverrideHold": "允許超級管理員強制解除合規保留"
+        },
+        "site_branding": {
+          "siteName": "站點名稱",
+          "siteTagline": "站點副標題",
+          "logoUrl": "站點 Logo 圖片位址",
+          "faviconUrl": "瀏覽器分頁圖示（Favicon）位址",
+          "publicBaseUrl": "對外公開存取基礎位址",
+          "defaultLocale": "預設介面語言",
+          "customFooterText": "頁尾自訂版權/備案文案",
+          "announcementEnabled": "啟用全站頂部公告橫幅",
+          "announcementText": "全站公告內容",
+          "supportEmail": "技術支援聯絡信箱"
+        },
+        "site_portal": {
+          "consoleUrl": "管理控制台存取位址",
+          "uploadMultipartThresholdMb": "分片上傳觸發閾值（MB）",
+          "uploadChunkSizeMb": "分片上傳單片大小（MB）",
+          "uploadConcurrency": "分片上傳最大並發數",
+          "avatarMaxSizeMb": "使用者頭像檔案大小上限（MB）",
+          "avatarAllowedMimeTypes": "使用者頭像允許的 MIME 類型",
+          "directorySearchEnabled": "啟用成員通訊錄搜尋",
+          "directoryShowEmail": "在成員目錄中顯示信箱",
+          "allowPublicShares": "允許建立公開外鏈分享",
+          "allowShareAttachments": "允許外鏈分享解析文件內嵌附件",
+          "shareViewTtlMinutes": "外鏈存取工作階段有效期（分鐘）",
+          "shareDefaultExpiryDays": "外鏈預設有效天數",
+          "realtimeEnabled": "啟用前端即時事件推送",
+          "realtimeAutoRefresh": "收到即時事件時自動重新整理清單",
+          "realtimeBaseUrl": "自訂即時 WebSocket 位址",
+          "defaultPageSize": "清單預設每頁筆數",
+          "searchDebounceMs": "搜尋輸入防抖延遲（毫秒）",
+          "editorPasteUploadEnabled": "允許編輯器貼上圖片/檔案自動上傳",
+          "editorDropUploadEnabled": "允許編輯器拖曳上傳附件",
+          "editorMaxConcurrentUploads": "編輯器最大並發上傳數",
+          "editorMaxFilesPerBatch": "編輯器單次拖曳/貼上最多檔案數",
+          "editorAttachmentSubfolder": "編輯器預設附件存放子目錄名"
+        },
+        "storage_mobility": {
+          "defaultMaxMBps": "資料遷移預設限速（MB/s）",
+          "defaultMaxIOPS": "資料遷移預設 IOPS 上限",
+          "defaultConcurrency": "資料遷移預設並發協程數",
+          "sourceDbRttBackoffMs": "來源資料庫延遲退避閾值（毫秒）",
+          "cacheDrainGraceSeconds": "切流前快取排空寬限期（秒）",
+          "pubsubBridgeSeconds": "訊息匯流排雙寫橋接視窗（秒）",
+          "bitrotScrubIntervalDays": "物件靜默損壞定期校驗間隔（天）",
+          "maxConcurrentJobs": "最多同時執行的儲存遷移任務數"
+        },
+        "storage_quotas": {
+          "globalQuotaBytes": "全站儲存總配額（位元組，0 為不限）",
+          "globalWarningPercent": "全站容量警示百分比閾值（%）",
+          "defaultSpaceQuotaBytes": "新建空間預設容量配額（位元組）",
+          "globalMaxFileBytes": "全站單檔案上傳大小上限（位元組）",
+          "gcGraceHours": "孤兒物件垃圾回收寬限期（小時）",
+          "gcSweepIntervalHours": "物件垃圾回收掃描間隔（小時）",
+          "trashPurgeIntervalHours": "資源回收筒過期清理間隔（小時）",
+          "usageReconcileIntervalHours": "空間用量對帳校準間隔（小時）",
+          "uploadTransportMode": "檔案上傳傳輸模式",
+          "uploadTimeoutSeconds": "檔案上傳逾時時間（秒）",
+          "streamGrantTtlSeconds": "串流預覽/下載簽名票據有效期（秒）",
+          "uploadSessionTtlSeconds": "分片上傳工作階段有效期（秒）",
+          "partUrlTtlSeconds": "直傳分片預簽名 URL 有效期（秒）"
+        },
+        "storage_telemetry": {
+          "defaultSoftBudgetBytes": "單一儲存節點預設軟預算（位元組）",
+          "warnThresholdPct": "儲存水位警示閾值（%）",
+          "critThresholdPct": "儲存水位嚴重警示閾值（%）",
+          "inventoryScanIntervalHours": "儲存清點巡檢間隔（小時）",
+          "orphanGraceHours": "孤兒物件判定寬限期（小時）",
+          "liveWindowSeconds": "即時吞吐指標統計視窗（秒）"
+        },
+        "system_backup": {
+          "backupIntervalHours": "自動備份週期（小時）",
+          "retentionCount": "保留歷史備份份數",
+          "targetBlobStoreId": "備份目標物件儲存 ID",
+          "includeBlobs": "備份中包含檔案二進位物件",
+          "encryptionKeyRef": "備份加密金鑰參照"
+        },
+        "system_cluster": {
+          "heartbeatIntervalSeconds": "叢集節點心跳回報間隔（秒）",
+          "staleThresholdSeconds": "節點失聯判定閾值（秒）",
+          "offlineRetentionHours": "離線節點記錄保留時長（小時）"
+        },
+        "system_maintenance": {
+          "repairBatchLimit": "單次修復任務最大處理筆數",
+          "reportRetentionDays": "巡檢與修復報告保留天數",
+          "maxStoredReports": "最多保留維護報告份數"
+        },
+        "system_observability": {
+          "enabled": "啟用 OpenTelemetry 鏈路追蹤",
+          "sampleRatio": "鏈路採樣率（0–1）",
+          "enabledSpanGroups": "啟用的追蹤 Span 分組"
+        },
+        "system_outbox": {
+          "enabled": "啟用交易寄件匣中繼器",
+          "pollIntervalMs": "寄件匣輪詢間隔（毫秒）",
+          "batchSize": "單批投遞事件筆數",
+          "maxAttempts": "進入死信佇列前最大重試次數",
+          "retentionDays": "已投遞事件保留天數",
+          "deadLetterMaxKeep": "死信佇列最大保留筆數"
         }
       },
       "fieldDescs": {
@@ -1617,6 +2115,139 @@
         "defaultHydrationMode": {
           "full": "完整本機保留 (full)",
           "on_demand": "Windows 隨選下載預留位置 (on_demand)"
+        },
+        "contentScanMode": {
+          "alert": "僅警示",
+          "block": "封鎖上傳",
+          "quarantine": "隔離檔案"
+        },
+        "avProvider": {
+          "clamav": "ClamAV（INSTREAM 協定）",
+          "icap": "ICAP（RFC 3507 RESPMOD）"
+        },
+        "avFailurePolicy": {
+          "fail_closed": "故障封鎖（安全優先）",
+          "fail_open": "故障放行（可用優先）"
+        },
+        "avInfectedAction": {
+          "block": "直接拒絕",
+          "quarantine": "移入隔離區"
+        },
+        "chatProvider": {
+          "openai_compatible": "OpenAI 相容介面",
+          "ollama": "Ollama（本機 / 內網）",
+          "vllm": "vLLM（私有部署）"
+        },
+        "embeddingProvider": {
+          "local_hash": "本機三元組雜湊（零依賴）",
+          "openai_compatible": "OpenAI 相容介面",
+          "ollama": "Ollama 向量模型"
+        },
+        "vectorBackend": {
+          "embedded_hnsw": "內建 HNSW（純 Go）",
+          "qdrant": "Qdrant 向量資料庫"
+        },
+        "userVerification": {
+          "preferred": "優先驗證",
+          "required": "強制驗證",
+          "discouraged": "不要求"
+        },
+        "sodEnforcementMode": {
+          "off": "關閉",
+          "warn": "僅警示",
+          "block": "封鎖衝突"
+        },
+        "escalationTargetMode": {
+          "space_admins": "空間管理員",
+          "team_manager": "所屬團隊主管"
+        },
+        "watermarkDeliveryMode": {
+          "tiered": "分級交付（前端覆蓋 / 伺服端 PDF）",
+          "server_always": "始終伺服端燒錄"
+        },
+        "officeConversionStrategy": {
+          "external_preferred": "優先外部轉換（失敗回退內建）",
+          "external_required": "強制使用外部轉換",
+          "libreoffice_cli": "本機 LibreOffice CLI",
+          "builtin_only": "僅使用內建算繪"
+        },
+        "externalGotenbergApiVersion": {
+          "auto": "自動偵測",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "officePdfAProfile": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "rasterDriver": {
+          "disabled": "停用",
+          "pdftoppm_cli": "pdftoppm 命令列",
+          "mutool_cli": "MuTool 命令列",
+          "http": "外部 HTTP 柵格化服務"
+        },
+        "secureRasterPolicy": {
+          "off": "關閉",
+          "sensitivity_driven": "依敏感度標籤自動觸發",
+          "preview_only": "僅對禁止下載文件啟用",
+          "always": "始終柵格化"
+        },
+        "secureRasterFallback": {
+          "fallback_watermarked_pdf": "降級為浮水印 PDF",
+          "fail_closed": "故障封鎖（拒絕預覽）"
+        },
+        "clientViewerMode": {
+          "disabled": "停用（僅伺服端預覽）",
+          "download_allowed_only": "僅允許下載的文件啟用",
+          "always_with_overlay": "始終啟用（疊加前端浮水印）"
+        },
+        "spreadsheetDefaultView": {
+          "grid": "互動式表格",
+          "pdf": "PDF 分頁檢視"
+        },
+        "presentationDefaultView": {
+          "slides": "投影片檢視",
+          "pdf": "PDF 分頁檢視"
+        },
+        "driver": {
+          "disabled": "停用",
+          "http": "外部 HTTP 介面",
+          "tesseract_cli": "Tesseract 命令列",
+          "embedded": "內建引擎（Bleve）",
+          "meilisearch": "Meilisearch",
+          "opensearch": "OpenSearch"
+        },
+        "httpFormat": {
+          "multipart": "Multipart 表單上傳",
+          "json_base64": "JSON（Base64 編碼）"
+        },
+        "analyzer": {
+          "gse": "GSE（中文智慧分詞）",
+          "cjk": "CJK 雙字分詞",
+          "standard": "標準分詞（Unicode）"
+        },
+        "defaultLocale": {
+          "en": "English（英語）",
+          "zh-Hans": "簡體中文",
+          "zh-Hant": "繁體中文",
+          "ja": "日語",
+          "ko": "韓語"
+        },
+        "tlsMode": {
+          "mandatory": "強制 STARTTLS",
+          "opportunistic": "優先 STARTTLS（可回退）",
+          "implicit": "隱式 TLS（SMTPS）",
+          "none": "不加密（明文）"
+        },
+        "frameOptions": {
+          "DENY": "DENY（禁止所有嵌套）",
+          "SAMEORIGIN": "SAMEORIGIN（僅允許同源嵌套）"
+        },
+        "uploadTransportMode": {
+          "proxy": "伺服端中轉",
+          "auto": "自動選擇（支援時直傳）",
+          "direct": "物件儲存直傳"
         }
       }
     },
@@ -3231,7 +3862,14 @@
     "colRequests": "請求數",
     "colPromptTokens": "輸入 Tokens",
     "colCompletionTokens": "輸出 Tokens",
-    "colTotalTokens": "總 Tokens"
+    "colTotalTokens": "總 Tokens",
+    "apiKey": "API 金鑰",
+    "qdrantUrl": "Qdrant 服務位址",
+    "qdrantCollection": "Qdrant 集合名稱",
+    "qdrantApiKey": "Qdrant API 金鑰",
+    "maxContextChunks": "最大上下文切片數",
+    "chunkSizeChars": "切片長度（字元）",
+    "colAccountId": "帳號 ID"
   },
   "feedback": {
     "title": "使用者意見回饋工單",
@@ -3319,5 +3957,19 @@
     "rbacDesc": "控制系統功能與後台 API 權限，支援部門→角色自動綁定、委派管理範圍、角色繼承與職責分離（SoD）。",
     "aclTitle": "空間與文件精細權限 (ACL)",
     "aclDesc": "針對具體空間、目錄、單一檔案分配 12 項原子操作能力，支援依員工、部門（可限管理層/直屬成員）、RBAC 角色與全員授權，受組織天花板硬約束。"
+  },
+  "commandMenu": {
+    "placeholder": "輸入命令或搜尋...",
+    "noResults": "找不到相符結果。",
+    "theme": "外觀主題",
+    "light": "淺色",
+    "dark": "深色",
+    "system": "跟隨系統"
+  },
+  "errors": {
+    "forbiddenTitle": "無權存取",
+    "forbiddenDesc": "您目前的帳號缺少存取此頁面所需的管理權限。",
+    "goBack": "返回上一頁",
+    "backHome": "返回控制台首頁"
   }
 }

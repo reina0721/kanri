@@ -413,6 +413,14 @@ func isOCRImage(mimeType, filename string) bool {
 	return false
 }
 
+// CacheMaxAgeSeconds returns the configured browser private cache TTL (seconds) for previews/thumbnails.
+func (s *Service) CacheMaxAgeSeconds(ctx context.Context) int {
+	if s == nil {
+		return cfgpkg.Defaults().CacheMaxAgeSeconds
+	}
+	return cfgpkg.Load(ctx, s.runtimeCfg).CacheMaxAgeSeconds
+}
+
 // Render implements docpreview.Converter for inline preview and controlled download watermarking
 // in domains/storage/blobs.
 func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpreview.RenderOutput, error) {
@@ -435,10 +443,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		needsImageWatermark := needsWatermark && cfg.ImageWatermarkEnabled
 		needsImageTranscode := isTranscodeRequiredImage(in.MIMEType, in.Filename)
 		if !needsImageWatermark && !needsImageTranscode {
-			if in.EnforceWatermarkPolicy || tieredClientOverlay {
-				return docpreview.RenderOutput{UseOriginalPDF: true}, nil
-			}
-			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
+			return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 		}
 		if !cfg.Enabled || s.engine == nil || s.blobs == nil {
 			return docpreview.RenderOutput{}, docpreview.ErrUnavailable
@@ -492,7 +497,7 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 		}, nil
 	}
 
-	if (in.EnforceWatermarkPolicy || tieredClientOverlay) && nativePDF && !needsWatermark {
+	if nativePDF && !needsWatermark {
 		return docpreview.RenderOutput{UseOriginalPDF: true}, nil
 	}
 	if in.ForDownload && !nativePDF && !in.ExportPDF {

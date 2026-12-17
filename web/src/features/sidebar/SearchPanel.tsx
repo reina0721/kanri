@@ -484,6 +484,7 @@ export function SearchPanel() {
                   value={propVal}
                   onChange={(e) => setPropVal(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
                       addPropertyFilter()

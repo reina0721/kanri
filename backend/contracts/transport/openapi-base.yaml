@@ -59,7 +59,7 @@ components:
           $ref: '#/components/schemas/ErrorBody'
     PageMeta:
       type: object
-      required: [page, pageSize, total, totalPages, hasNext]
+      required: [hasMore]
       properties:
         page:
           type: integer
@@ -67,10 +67,11 @@ components:
           type: integer
         total:
           type: integer
-        totalPages:
-          type: integer
-        hasNext:
+          format: int64
+        hasMore:
           type: boolean
+        nextCursor:
+          type: string
     UploadGrant:
       type: object
       required: [uploadUrl, expiresAt]

@@ -37,6 +37,16 @@ import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
+function formatPlatformBadge(platform: string, osVersion?: string, arch?: string): string {
+  const cleanPlatform = platform.trim()
+  const cleanOs = (osVersion || '').trim()
+  const label =
+    cleanOs && cleanOs.toLowerCase().startsWith(cleanPlatform.toLowerCase())
+      ? cleanOs
+      : [cleanPlatform, cleanOs].filter(Boolean).join(' ')
+  return arch ? `${label} (${arch})` : label
+}
+
 export function SyncClientsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -182,8 +192,17 @@ export function SyncClientsPage() {
               <div className='rounded-md border p-2.5'>
                 <div className='text-muted-foreground'>{t('syncClients.policyWipeAndUpdate')}</div>
                 <div className='mt-1 flex flex-wrap items-center gap-1.5 font-medium'>
-                  <Badge variant='outline'>{syncPolicy.remoteWipePolicy}</Badge>
-                  <Badge variant='secondary'>{syncPolicy.desktopUpdateChannel}</Badge>
+                  <Badge variant='outline'>
+                    {t(`system.runtime.enumOptions.remoteWipePolicy.${syncPolicy.remoteWipePolicy}`, {
+                      defaultValue: syncPolicy.remoteWipePolicy,
+                    })}
+                  </Badge>
+                  <Badge variant='secondary'>
+                    {t(
+                      `system.runtime.enumOptions.desktopUpdateChannel.${syncPolicy.desktopUpdateChannel}`,
+                      { defaultValue: syncPolicy.desktopUpdateChannel },
+                    )}
+                  </Badge>
                   {syncPolicy.desktopMinAppVersion && (
                     <Badge variant='outline' className='font-mono text-[10px]'>
                       ≥ v{syncPolicy.desktopMinAppVersion}
@@ -191,7 +210,7 @@ export function SyncClientsPage() {
                   )}
                   {syncPolicy.allowOnDemandHydration && (
                     <Badge variant='outline' className='text-[10px]'>
-                      On-Demand
+                      {t('syncClients.policyOnDemand')}
                     </Badge>
                   )}
                 </div>
@@ -264,7 +283,7 @@ export function SyncClientsPage() {
           </div>
         </div>
 
-        <div className='rounded-lg border bg-card'>
+        <div className='overflow-x-auto rounded-lg border bg-card'>
           <Table>
             <TableHeader>
               <TableRow>
@@ -329,7 +348,7 @@ export function SyncClientsPage() {
                       </TableCell>
                       <TableCell className='space-y-1 text-xs'>
                         <Badge variant='outline'>
-                          {c.platform} {c.osVersion || ''} {c.arch ? `(${c.arch})` : ''}
+                          {formatPlatformBadge(c.platform, c.osVersion, c.arch)}
                         </Badge>
                         <div className='font-mono text-[11px] text-muted-foreground'>
                           v{c.appVersion || '—'}

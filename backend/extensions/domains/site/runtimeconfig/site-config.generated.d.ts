@@ -126,6 +126,9 @@ export interface components {
                 enabledFormats?: string[];
                 disabledFormats?: string[];
                 emailBlockRemoteImages?: boolean;
+                streamGrantTtlSeconds?: number;
+                /** Format: int64 */
+                maxInlineTextBytes?: number;
             };
             realtime: {
                 heartbeatSeconds: number;

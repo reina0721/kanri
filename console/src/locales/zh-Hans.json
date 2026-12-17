@@ -58,7 +58,11 @@
     "webhooks": "事件 Webhook",
     "identity": "企业身份与 SSO",
     "ai": "AI 知识引擎",
-    "feedback": "用户意见反馈"
+    "feedback": "用户意见反馈",
+    "groupDirectory": "概览与组织目录",
+    "groupContent": "内容与协作",
+    "groupSecurity": "安全与合规",
+    "groupPlatform": "平台与基础设施"
   },
   "common": {
     "create": "新建",
@@ -88,7 +92,10 @@
     "copy": "复制",
     "error": "加载失败",
     "retry": "重试",
-    "all": "全部"
+    "all": "全部",
+    "loadError": "数据加载失败",
+    "unknown": "未知",
+    "unreachable": "不可达"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -1092,7 +1099,8 @@
     "policyAutoDisabled": "已禁止自动同步",
     "policyBandwidth": "全局限速上限",
     "policyUnlimited": "不限速",
-    "policyWipeAndUpdate": "远程擦除与更新通道"
+    "policyWipeAndUpdate": "远程擦除与更新通道",
+    "policyOnDemand": "按需拉取"
   },
   "rbac": {
     "title": "控制台角色与 RBAC 权限",
@@ -1287,7 +1295,15 @@
     "assignmentsAclTab": "文档空间 ACL ({{count}})",
     "noAssignedAclRules": "暂无空间或目录的精细权限规则引用此角色。",
     "openInAcl": "前往 ACL",
-    "deleteRoleImpactSummary": "删除影响：将同步清理 {{users}} 条直授用户、{{teams}} 条部门绑定以及 {{aclRules}} 条空间/目录 ACL 规则。"
+    "deleteRoleImpactSummary": "删除影响：将同步清理 {{users}} 条直授用户、{{teams}} 条部门绑定以及 {{aclRules}} 条空间/目录 ACL 规则。",
+    "builtinRoles": {
+      "super_admin": "超级管理员",
+      "admin": "管理员",
+      "security_admin": "安全管理员",
+      "auditor": "审计员",
+      "space_admin": "空间管理员",
+      "user": "普通成员"
+    }
   },
   "auditLogs": {
     "title": "合规审计日志",
@@ -1441,7 +1457,11 @@
         "preview": "文档预览与 OCR",
         "notifications": "消息通知",
         "push": "Web Push 与移动推送",
-        "collab": "协作、评论与意见反馈"
+        "collab": "协作、评论与意见反馈",
+        "ai": "AI 知识引擎",
+        "realtime": "实时网关",
+        "audit": "审计与 SIEM",
+        "integrations": "集成与 Webhook"
       },
       "addListItemPlaceholder": "输入条目后按回车添加...",
       "mailTestTitle": "邮件发送通道测试",
@@ -1485,7 +1505,23 @@
           "allowTeamOwnersCreateSpaces": "允许部门所有者工作区建库",
           "allowCrossDepartmentSpaces": "允许创建跨部门联合共治空间",
           "onOwnerTeamDeleted": "删除归属部门时的空间处置策略",
-          "defaultPublicAccessPreset": "新建空间默认全员访问档位"
+          "defaultPublicAccessPreset": "新建空间默认全员访问档位",
+          "batchMaxItems": "单次批量操作最大条目数",
+          "zipMaxFiles": "单次 ZIP 打包最大文件数",
+          "zipMaxBytes": "单次 ZIP 打包最大字节数",
+          "linksEnabled": "启用双向链接与知识图谱",
+          "linksAutoRewriteOnRename": "重命名文档时自动重写反向链接",
+          "linksMaxSuggest": "链接自动补全最大候选数",
+          "reviewReminderLeadDays": "文档到期复核提前提醒天数",
+          "reviewReminderIntervalHours": "复核提醒扫描间隔（小时）",
+          "capacitySnapshotRetentionDays": "容量趋势快照保留天数",
+          "analyticsRetentionDays": "空间统计数据保留天数",
+          "importEnabled": "启用压缩包批量导入",
+          "importMaxArchiveMb": "导入压缩包大小上限（MB）",
+          "importMaxFiles": "单次导入最大文件数",
+          "importMaxDepth": "导入目录最大嵌套深度",
+          "recentMaxPerUser": "单用户最近访问记录上限",
+          "maxInlineTextBytes": "在线阅读、编辑与版本对比允许加载的单文件最大文本字节数。"
         },
         "org_teams": {
           "maxHierarchyDepth": "组织树最大嵌套层级",
@@ -1534,6 +1570,468 @@
           "allowMultiAccount": "允许多账号并发配置",
           "allowWindowsHelloUnlock": "允许 Windows Hello 生物识别解锁",
           "windowsHelloCacheMinutes": "Windows Hello 解锁缓存时长（分钟）"
+        },
+        "ai_assistant": {
+          "enabled": "启用 AI 知识助手",
+          "chatProvider": "对话模型提供商",
+          "chatBaseUrl": "对话接口基础地址",
+          "chatApiKey": "对话接口 API 密钥",
+          "chatModel": "对话模型名称",
+          "embeddingProvider": "向量模型提供商",
+          "embeddingBaseUrl": "向量接口基础地址",
+          "embeddingApiKey": "向量接口 API 密钥",
+          "embeddingModel": "向量模型名称",
+          "vectorBackend": "向量存储后端",
+          "qdrantUrl": "Qdrant 服务地址",
+          "qdrantApiKey": "Qdrant API 密钥",
+          "qdrantCollection": "Qdrant 集合名称",
+          "allowedCidrs": "允许访问的内网 CIDR",
+          "allowHttpForAllowedCidrs": "允许对放行 CIDR 使用明文 HTTP",
+          "allowedSpaceIds": "允许索引的空间 ID 列表",
+          "redactPiiBeforeLlm": "发送给模型前自动脱敏 PII",
+          "dailyTokenQuotaPerUser": "单用户每日 Token 配额",
+          "maxContextChunks": "单次问答最大召回切片数",
+          "chunkSizeChars": "文档切片长度（字符）",
+          "semanticSearchEnabled": "启用语义检索",
+          "ragEnabled": "启用知识库问答（RAG）",
+          "editorAssistEnabled": "启用编辑器写作辅助"
+        },
+        "audit_siem": {
+          "enabled": "启用 SIEM 日志转发",
+          "pollIntervalSeconds": "轮询间隔（秒）",
+          "batchSize": "单批转发条数",
+          "maxRetries": "最大重试次数",
+          "s3FlushIntervalSeconds": "S3 归档刷新间隔（秒）",
+          "chainCheckpointInterval": "哈希链检查点间隔条数"
+        },
+        "auditquery": {
+          "maxPageSize": "审计查询单页最大条数",
+          "maxExportRecords": "单次导出最大审计条数",
+          "defaultWindowDays": "默认查询时间窗口（天）",
+          "maxWindowDays": "最大查询时间窗口（天）"
+        },
+        "collab_comments": {
+          "enabled": "启用文档评论",
+          "maxBodyLength": "评论最大字符数",
+          "maxMentionsPerComment": "单条评论最多 @提及人数",
+          "allowVersionAnchors": "允许绑定文档历史版本锚点",
+          "notifyOnReply": "评论回复时发送通知",
+          "allowAttachments": "允许评论上传附件",
+          "maxAttachmentsPerComment": "单条评论最大附件数",
+          "maxAttachmentSizeMb": "评论单个附件大小上限（MB）",
+          "allowedAttachmentMimeTypes": "评论附件允许的 MIME 类型"
+        },
+        "collab_feedback": {
+          "enabled": "启用用户反馈",
+          "allowAttachments": "允许反馈上传附件",
+          "maxAttachmentsPerSubmission": "单次反馈最大附件数",
+          "maxAttachmentsPerReply": "单条回复最大附件数",
+          "maxAttachmentSizeMb": "反馈附件大小上限（MB）",
+          "allowedAttachmentMimeTypes": "反馈附件允许的 MIME 类型",
+          "maxTitleLength": "反馈标题最大长度",
+          "maxDescriptionLength": "反馈详情最大长度",
+          "allowUserReplies": "允许提交者继续回复",
+          "allowContextCapture": "允许附带页面与客户端上下文",
+          "maxSubmissionsPerHour": "单用户每小时最大提交次数",
+          "categories": "反馈分类列表",
+          "notifyAdminsOnSubmit": "新反馈提交时通知管理员",
+          "notifyUserOnReply": "管理员回复时通知提交者",
+          "notifyUserOnStatusChange": "状态变更时通知提交者",
+          "notifyAccountIds": "额外接收通知的账号 ID",
+          "retentionDays": "反馈保留天数"
+        },
+        "identity_federation": {
+          "ssoEnabled": "启用企业单点登录（SSO）",
+          "forceSsoLogin": "强制仅允许 SSO 登录",
+          "forceSsoAllowAdminFallback": "强制 SSO 时允许管理员密码兜底",
+          "autoProvisionJit": "首次 SSO 登录自动开通账号（JIT）",
+          "defaultSsoRole": "SSO 新用户默认角色",
+          "scimEnabled": "启用 SCIM 2.0 目录同步",
+          "scimOffboardRemoteWipe": "SCIM 离职停用时自动远程擦除终端",
+          "ldapSyncIntervalMinutes": "LDAP 定时同步间隔（分钟）",
+          "guestsEnabled": "启用外部访客账号",
+          "guestAllowedDomains": "允许邀请的外部访客邮箱域名",
+          "guestMaxExpiryDays": "外部访客最长有效天数",
+          "guestRequireMfa": "强制外部访客启用 MFA",
+          "serviceAccountsEnabled": "启用 OAuth 2.0 服务账号",
+          "oauthTokenTtlSeconds": "服务账号访问令牌有效期（秒）"
+        },
+        "identity_invitations": {
+          "userCooldownHours": "单用户邀请冷却时间（小时）",
+          "adminBatchMaxCount": "管理员单次批量邀请上限"
+        },
+        "identity_passkeys": {
+          "enabled": "启用 WebAuthn 通行密钥（Passkeys）",
+          "rpDisplayName": "信赖方显示名称（RP Display Name）",
+          "rpId": "信赖方域名（RP ID）",
+          "rpOrigins": "允许的 WebAuthn 来源列表",
+          "userVerification": "生物/PIN 用户验证策略",
+          "allowStepUp": "允许使用通行密钥完成二次提权验证",
+          "maxCredentialsPerUser": "单用户最多绑定通行密钥数"
+        },
+        "integrations_webhooks": {
+          "enabled": "启用出站 Webhook",
+          "maxSubscriptionsPerSpace": "单空间最多 Webhook 订阅数",
+          "maxGlobalSubscriptions": "全局最多 Webhook 订阅数",
+          "deliveryTimeoutSeconds": "Webhook 推送超时（秒）",
+          "maxRetries": "推送失败最大重试次数",
+          "autoDisableAfterFailures": "连续失败自动禁用阈值",
+          "allowedInternalCidrs": "允许回调的内网 CIDR",
+          "allowHttpForAllowedCidrs": "允许对放行 CIDR 使用明文 HTTP"
+        },
+        "library_approvals": {
+          "enabled": "启用文档审批流",
+          "allowSelfApproval": "允许申请人审批自己的提交",
+          "autoExpireDays": "待审批请求自动过期天数",
+          "maxPendingPerSpace": "单空间最多待审批数量",
+          "enforceDesignatedReviewers": "强制仅允许指定审批人处理",
+          "defaultRequiredApprovals": "默认所需审批通过人数",
+          "allowStageDelegation": "允许审批节点转交他人",
+          "maxStages": "单条审批流最大阶段数",
+          "defaultStageSlaHours": "默认单阶段处理时限（小时）",
+          "escalationCheckIntervalMinutes": "超时升级扫描间隔（分钟）",
+          "escalationTargetMode": "超时升级提醒对象策略",
+          "remindCooldownMinutes": "同一审批单连续发送催办提醒的最短冷却间隔（分钟）。"
+        },
+        "library_collab": {
+          "locksEnabled": "启用文档签出锁",
+          "defaultLockTtlMinutes": "默认签出锁时长（分钟）",
+          "maxLockTtlMinutes": "签出锁最大时长（分钟）",
+          "collabEnabled": "启用多人实时协同编辑",
+          "archiveIntervalSeconds": "协同编辑快照归档间隔（秒）",
+          "maxRoomParticipants": "单文档最多同时协同编辑人数",
+          "maxUpdateHistoryEntries": "协同增量日志最大保留条数",
+          "allowedOrigins": "允许连接的协同 WebSocket 来源"
+        },
+        "mail_delivery": {
+          "enabled": "启用邮件发送（SMTP）",
+          "host": "SMTP 服务器地址",
+          "port": "SMTP 服务器端口",
+          "tlsMode": "SMTP TLS 加密模式",
+          "username": "SMTP 认证用户名",
+          "password": "SMTP 认证密码",
+          "fromAddress": "默认发件人邮箱地址",
+          "fromName": "默认发件人显示名称",
+          "timeoutSeconds": "SMTP 连接超时（秒）"
+        },
+        "notifications": {
+          "inAppEnabled": "启用站内消息通知",
+          "emailEnabled": "启用邮件通知",
+          "pushEnabled": "启用浏览器与移动端推送",
+          "retentionDays": "通知记录保留天数",
+          "maxPerUser": "单用户最多保留通知条数",
+          "digestIntervalMinutes": "汇总邮件发送间隔（分钟）",
+          "defaultQuietHoursTimezone": "默认免打扰时段时区",
+          "imEnabled": "启用 IM 机器人通知",
+          "maxImChannels": "最多 IM 通知渠道数"
+        },
+        "pats": {
+          "enabled": "启用个人访问令牌（PAT）签发与鉴权功能。",
+          "maxTokensPerUser": "单个账号允许同时持有的最大有效个人访问令牌数量。",
+          "maxExpiryDays": "新建个人访问令牌允许的最大有效天数。",
+          "lastUsedFlushSeconds": "单个令牌最近使用时间的最小持久化刷盘间隔（秒）。",
+          "allowedScopes": "允许签发的个人访问令牌作用域白名单（逗号分隔）。"
+        },
+        "preview_ocr": {
+          "enabled": "启用图片与扫描版 PDF 的光学字符识别（OCR）。",
+          "driver": "OCR 执行驱动（disabled、http 或 tesseract_cli）。",
+          "endpoint": "外部 HTTP OCR 识别服务的端点地址。",
+          "apiToken": "调用 HTTP OCR 端点时用于认证的 Bearer API 令牌。",
+          "httpFormat": "HTTP OCR 请求体编码格式（multipart 或 json_base64）。",
+          "acceptsPdf": "允许直接向 HTTP OCR 端点发送 PDF 文件，而无需先提取逐页图片。",
+          "tesseractBin": "本地 Tesseract OCR 命令行可执行文件名或完整路径。",
+          "languages": "传递给 OCR 引擎的识别语言代码（例如 chi_sim+eng）。",
+          "timeoutSeconds": "单次 OCR 识别请求的超时时间（秒）。",
+          "maxFileSizeMb": "允许执行 OCR 识别的源文件最大体积（MB）。",
+          "maxPages": "扫描版 PDF 触发 OCR 兜底时单文档最多处理的页数。",
+          "minTextCharsForFallback": "PDF 原生提取字符数低于该阈值时触发 OCR 识别兜底。",
+          "allowedInternalCidrs": "允许 HTTP OCR 客户端访问的内网 CIDR 网段白名单。",
+          "autoIndexImages": "对受支持的位图图片自动执行 OCR 文本识别。",
+          "autoFallbackScannedPdf": "对内嵌文本稀少的扫描版 PDF 自动启用 OCR 识别兜底。"
+        },
+        "preview_renderer": {
+          "enabled": "启用服务端文档预览渲染",
+          "watermarkEnabled": "启用 PDF 与文档水印",
+          "watermarkDeliveryMode": "水印下发策略（tiered：普通授权预览走零算力缓存 PDF/原图 Range 直出与防篡改前端水印层，仅预览/高敏/下载保持服务端烧录；server_always：全部水印预览由服务端烧录）。",
+          "imageWatermarkEnabled": "启用服务端图片烧录水印",
+          "watermarkTiled": "整页平铺水印",
+          "watermarkOnDownloadDefault": "默认在下载时附加水印",
+          "watermarkOpacity": "水印透明度（0.05–0.8）",
+          "watermarkRotation": "水印旋转角度（度）",
+          "watermarkFontSize": "水印字号（pt）",
+          "maxPages": "单文档最大渲染页数",
+          "thumbnailMaxSize": "缩略图最大边长（像素）",
+          "externalServiceUrl": "外部转换服务地址（Gotenberg）",
+          "externalServiceToken": "外部转换服务认证令牌",
+          "externalTimeoutSeconds": "外部转换服务超时（秒）",
+          "allowedInternalCidrs": "允许访问的内网转换服务 CIDR",
+          "enableExternalFallback": "外部转换失败时回退内置渲染",
+          "prewarmOnUpload": "文件上传后自动预热预览缓存",
+          "cjkFontPath": "自定义中文字体文件路径",
+          "failClosedOnWatermarkError": "水印烧录失败时拒绝输出（安全优先）",
+          "artifactRetentionDays": "预览缓存产物保留天数",
+          "artifactMaxBytes": "预览缓存总容量上限（字节）",
+          "artifactEvictIntervalHours": "预览缓存清理间隔（小时）",
+          "pollTimeoutSeconds": "客户端轮询异步预览渲染状态的最长等待秒数。",
+          "zipPreviewMaxMb": "允许在线预览目录结构的 ZIP 压缩包最大体积（MB）。",
+          "csvPreviewMaxRows": "在线 CSV 表格预览最多渲染的行数。",
+          "conversionStrategy": "Office 转 PDF 转换路由策略（external_preferred、external_required、libreoffice_cli 或 builtin_only）。",
+          "failoverToBuiltin": "外部或本地 CLI 转换器失败时自动回退至内置纯 Go 排版引擎。",
+          "maxSourceSizeMb": "服务端执行文档转换所允许的最大源文件体积（MB）。",
+          "maxConcurrentConversions": "单服务进程允许并发执行的 Office 转换任务上限。",
+          "libreofficeBinPath": "本地无头 LibreOffice（soffice）可执行文件名或完整路径。",
+          "gotenbergApiVersion": "Gotenberg LibreOffice 表单参数兼容版本（auto、v8 或 v9）。",
+          "gotenbergLandscapeSpreadsheets": "通过 Gotenberg 转换电子表格时默认采用横向页面布局。",
+          "gotenbergSinglePageSheets": "通过 Gotenberg 转换电子表格时将每个工作表缩放到单页。",
+          "gotenbergNativeBookmarks": "通过 Gotenberg 转换文档时导出原生 PDF 书签目录大纲。",
+          "gotenbergPdfa": "Gotenberg 可选输出的 PDF/A 归档规范（留空、PDF/A-1b、PDF/A-2b 或 PDF/A-3b）。",
+          "gotenbergImageMaxDpi": "通过 Gotenberg 转换 Office 文档时内嵌图片的最大分辨率（DPI，0 表示不降采样）。",
+          "gotenbergImageQuality": "通过 Gotenberg 转换 Office 文档时内嵌图片的 JPEG 压缩质量（1-100，0 表示使用默认值）。",
+          "rasterizerDriver": "可选 PDF 光栅化驱动（disabled、pdftoppm_cli、mutool_cli 或 http）。",
+          "rasterizerBinPath": "本地 CLI 光栅化器（pdftoppm 或 mutool）的可执行文件名或路径。",
+          "rasterizerEndpoint": "外部 HTTP PDF 页面光栅化服务的端点地址。",
+          "rasterizerToken": "调用外部 HTTP PDF 光栅化服务时使用的 Bearer 认证令牌。",
+          "rasterizerDpi": "将 PDF 页面光栅化为防泄密图片页或首页缩略图时使用的分辨率（DPI）。",
+          "secureRasterMode": "高密防泄密栅格图片预览策略（off、sensitivity_driven、preview_only 或 always）。",
+          "secureRasterFallbackPolicy": "命中高密栅格预览但未配置光栅化器时的兜底行为（fallback_watermarked_pdf 或 fail_closed）。",
+          "officeClientViewerMode": "浏览器原生只读渲染安全策略（disabled、download_allowed_only 或 always_with_overlay）。",
+          "officeClientMaxFileMb": "允许浏览器原生只读渲染的 Office 文档最大体积（MB）。",
+          "defaultSpreadsheetView": "电子表格的默认只读阅读视图（grid 或 pdf）。",
+          "defaultPresentationView": "演示文稿的默认只读阅读视图（slides 或 pdf）。",
+          "spreadsheetMaxFileMb": "允许执行服务端结构化电子表格预览的工作簿最大体积（MB）。",
+          "spreadsheetMaxRowsPerSheet": "服务端结构化电子表格预览单工作表最多读取的行数。",
+          "spreadsheetMaxCols": "服务端结构化电子表格预览单工作表最多返回的列数。",
+          "spreadsheetPageSize": "分页电子表格预览每次默认返回的行数。",
+          "hideHiddenSheetsOnPreviewOnly": "仅预览模式下隐藏电子表格中的隐藏工作表。",
+          "hideFormulasOnPreviewOnly": "仅预览模式下隐藏电子表格原始公式，仅展示格式化结果值。",
+          "enabledFormats": "可选的在线预览扩展名白名单（逗号分隔，留空表示允许全部受支持格式）。",
+          "disabledFormats": "明确禁止在线预览的文件扩展名黑名单（逗号分隔）。",
+          "emailBlockRemoteImages": "浏览 EML/MSG 邮件归档时默认拦截外链追踪图片。",
+          "cacheMaxAgeSeconds": "预览流与缩略图的浏览器私有缓存时长（Cache-Control max-age，单位秒；设为 0 则禁用缓存）。"
+        },
+        "push_delivery": {
+          "vapidPublicKey": "Web Push VAPID 公钥",
+          "vapidPrivateKey": "Web Push VAPID 私钥",
+          "vapidSubject": "Web Push VAPID 联系主体",
+          "mobileGatewayUrl": "移动端推送网关地址",
+          "mobileGatewayToken": "移动端推送网关令牌",
+          "fcmProjectId": "Firebase（FCM）项目 ID",
+          "fcmServiceAccountJson": "Firebase（FCM）服务账号 JSON",
+          "apnsKeyId": "Apple APNs 密钥 ID",
+          "apnsTeamId": "Apple APNs 团队 ID",
+          "apnsBundleId": "Apple APNs 应用 Bundle ID",
+          "apnsAuthKeyP8": "Apple APNs 认证私钥（.p8）",
+          "apnsProduction": "使用 Apple APNs 生产环境",
+          "allowedInternalCidrs": "允许访问的内网推送网关 CIDR"
+        },
+        "realtime_gateway": {
+          "allowedOrigins": "允许连接的 WebSocket 来源",
+          "maxConnsPerAccount": "单账号最大并发实时连接数",
+          "ticketTtlSeconds": "WebSocket 握手票据有效期（秒）",
+          "heartbeatSeconds": "心跳保活间隔（秒）"
+        },
+        "search_engine": {
+          "enabled": "启用全文检索",
+          "driver": "搜索引擎驱动",
+          "endpoint": "搜索引擎服务地址",
+          "apiKey": "搜索引擎 API 密钥",
+          "username": "搜索引擎认证用户名",
+          "password": "搜索引擎认证密码",
+          "indexName": "索引名称",
+          "dataDir": "内置索引数据目录",
+          "allowedInternalCidrs": "允许访问的内网搜索服务 CIDR",
+          "analyzer": "分词分析器",
+          "aclFilterMaxRounds": "ACL 权限过滤最大补页轮次",
+          "indexFolders": "将文件夹纳入全文搜索索引",
+          "maxExtractBytes": "索引内容提取最大字节数",
+          "snippetLength": "搜索摘要高亮片段长度（字符）",
+          "autoIndexOnChange": "文档变更时自动实时更新索引"
+        },
+        "security_dlp": {
+          "downloadAllowedCidrs": "全局下载允许 CIDR 白名单",
+          "downloadDeniedCidrs": "全局下载禁止 CIDR 黑名单",
+          "syncAllowedCidrs": "全局桌面同步允许 CIDR 白名单",
+          "syncDeniedCidrs": "全局桌面同步禁止 CIDR 黑名单",
+          "trustedInternalCidrs": "受信任内网 CIDR 列表",
+          "stepUpTtlMinutes": "敏感操作二次验证有效期（分钟）",
+          "requireStepUpOnAclChange": "变更 ACL 权限时要求二次验证",
+          "requireStepUpOnSensitiveDownload": "下载敏感文档时要求二次验证",
+          "sensitivityLabelsEnabled": "启用文档密级/敏感度标签",
+          "contentScanEnabled": "启用上传文件内容 DLP 扫描",
+          "contentScanMode": "内容 DLP 命中处置动作",
+          "contentScanMaxBytes": "内容扫描最大文件字节数",
+          "contentScanBuiltinPii": "启用内置个人隐私（PII）规则",
+          "contentScanBuiltinSecrets": "启用内置密钥与凭证泄露规则",
+          "contentScanCustomRules": "自定义正则 DLP 规则（JSON）",
+          "contentScanKeywords": "敏感关键词列表",
+          "avScanEnabled": "启用文件上传防病毒扫描",
+          "avProvider": "杀毒引擎类型",
+          "avEndpoint": "杀毒引擎服务地址",
+          "avTimeoutSeconds": "杀毒扫描超时时间（秒）",
+          "avFailurePolicy": "杀毒引擎不可用时的降级策略",
+          "avInfectedAction": "检测到恶意文件后的处置方式",
+          "avMaxBytes": "杀毒扫描最大文件字节数"
+        },
+        "security_headers": {
+          "enabled": "启用 HTTP 安全响应头",
+          "hsts": "HSTS 强制 HTTPS 策略头",
+          "frameOptions": "X-Frame-Options 防点击劫持策略",
+          "referrerPolicy": "Referrer-Policy 来源信息策略",
+          "permissionsPolicy": "Permissions-Policy 浏览器权限策略"
+        },
+        "security_login": {
+          "passwordMinLength": "密码最小长度",
+          "passwordRequireUppercase": "密码必须包含大写字母",
+          "passwordRequireLowercase": "密码必须包含小写字母",
+          "passwordRequireDigit": "密码必须包含数字",
+          "passwordRequireSymbol": "密码必须包含特殊符号",
+          "maxFailedLoginAttempts": "账号锁定前最大密码错误次数",
+          "lockoutDurationMinutes": "登录失败锁定时长（分钟）",
+          "sessionTtlHours": "登录会话有效期（小时）",
+          "elevatedBearerTtlMinutes": "高危操作提权令牌有效期（分钟）",
+          "requireMfaForAdmins": "强制管理员账号开启 MFA",
+          "requireMfaForAllUsers": "强制全体成员开启 MFA",
+          "allowMagicLinkLogin": "允许邮箱免密魔法链接登录",
+          "allowSelfPasswordReset": "允许用户通过自助邮箱验证码重置忘记的密码。",
+          "require2faOnElevatedBearer": "高危提权解锁时强制校验二次验证",
+          "adminBatchImportMaxRows": "管理员单次批量导入用户最大行数",
+          "adminBatchOpMaxUsers": "单次管理端批量用户操作允许的最大账号数（1–500）。",
+          "adminBatchPurgeMaxUsers": "单次管理端批量永久硬删除或清空到期回收站允许的最大账号数（1–200）。",
+          "adminPasswordResetRevokeSessions": "管理员重置密码后强制踢出所有会话",
+          "requirePasswordChangeOnAdminCreate": "后台新建员工账号时默认要求首次登录强制修改密码。",
+          "requirePasswordChangeOnAdminReset": "管理员重置员工密码时默认要求下次登录强制修改密码。",
+          "passwordMaxAgeDays": "密码最长有效天数，超期将在下次登录强制改密（0 表示永不过期）。",
+          "defaultUserRoles": "新建账号未指定角色时默认授予的 RBAC 角色列表。",
+          "defaultTeamIds": "新建账号未指定组织或部门时默认加入的团队 ID 列表。",
+          "requireTeamOnAdminCreate": "后台新增用户时是否强制要求选择至少一个组织或部门。",
+          "allowAdminHardDelete": "允许具备彻底清除权限的管理员永久物理删除账号。",
+          "requireSoftDeleteBeforeHardDelete": "执行永久硬删除前是否要求账号先进入软删除状态。",
+          "softDeleteRetentionDays": "软删除账号在回收站中的保留天数（0 表示不设置自动清理日期）。",
+          "softDeleteAutoPurgeEnabled": "软删除保留期到期后是否自动执行后台物理硬删除。",
+          "softDeleteRevokeSyncClients": "账号软删除时是否立即吊销已绑定的桌面同步客户端。",
+          "softDeleteRemoteWipeSyncClients": "账号软删除时是否要求桌面同步端远程擦除本地缓存数据。",
+          "softDeleteRevokeUserShares": "账号软删除时是否立即撤销该用户创建的外部文档分享链接。",
+          "deactivationCoolingOffDefaultDays": "用户自助注销账号的默认冷静期天数。",
+          "deactivationCoolingOffMinDays": "用户自助注销账号允许的最短冷静期天数。",
+          "deactivationCoolingOffMaxDays": "用户自助注销账号允许的最大冷静期天数。"
+        },
+        "security_rbac": {
+          "cacheTtlSeconds": "L1 RBAC 权限决策缓存有效期（秒，范围 5-600）。",
+          "maxBulkRoleUsers": "单次批量角色变更允许的最大用户数（范围 10-500）。",
+          "maxRoleInheritanceDepth": "角色继承有向无环图（DAG）最大深度（范围 1-10）。",
+          "maxTeamBindingsPerTeam": "单个部门/团队允许绑定的最大 RBAC 角色数（范围 1-100）。",
+          "allowSuperAdminTeamBinding": "是否允许将内置 super_admin 角色直接绑定到部门或团队（不建议开启）。",
+          "blockTeamManagerOnRoleBoundTeams": "禁止非后台管理员的团队负责人/管理员直接增删已绑定 RBAC 角色的团队成员（防提权）。",
+          "enforceDelegationSuperset": "强制执行授权超集约束：管理员只能授予自己已拥有的权限子集。",
+          "requireElevatedBearerForRbacMutations": "要求所有 RBAC 角色、权限与团队绑定变更操作必须携带提权 Bearer 令牌。",
+          "revokeSessionsOnRoleDemotion": "员工或管理员被降权时自动吊销其既有会话。",
+          "expiredGrantCleanupIntervalHours": "后台清理过期临时角色授权与团队绑定的任务间隔（小时，范围 1-168）。",
+          "sodEnforcementMode": "职责分离（SoD）互斥角色冲突处理模式：off（关闭）、warn（告警）、block（拦截）。",
+          "mutuallyExclusiveRolePairs": "互斥角色对列表，每项格式为 roleA:roleB。"
+        },
+        "security_retention": {
+          "enabled": "启用合规保留与不可篡改策略（WORM）",
+          "defaultWormMaxDays": "默认最长 WORM 锁定天数",
+          "allowAdminOverrideHold": "允许超级管理员强制解除合规保留"
+        },
+        "site_branding": {
+          "siteName": "站点名称",
+          "siteTagline": "站点副标题",
+          "logoUrl": "站点 Logo 图片地址",
+          "faviconUrl": "浏览器标签页图标（Favicon）地址",
+          "publicBaseUrl": "对外公开访问基础地址",
+          "defaultLocale": "默认界面语言",
+          "customFooterText": "页脚自定义版权/备案文案",
+          "announcementEnabled": "启用全站顶部公告横幅",
+          "announcementText": "全站公告内容",
+          "supportEmail": "技术支持联系邮箱"
+        },
+        "site_portal": {
+          "consoleUrl": "管理控制台访问地址",
+          "uploadMultipartThresholdMb": "分片上传触发阈值（MB）",
+          "uploadChunkSizeMb": "分片上传单片大小（MB）",
+          "uploadConcurrency": "分片上传最大并发数",
+          "avatarMaxSizeMb": "用户头像文件大小上限（MB）",
+          "avatarAllowedMimeTypes": "用户头像允许的 MIME 类型",
+          "directorySearchEnabled": "启用成员通讯录搜索",
+          "directoryShowEmail": "在成员目录中显示邮箱",
+          "allowPublicShares": "允许创建公开外链分享",
+          "allowShareAttachments": "允许外链分享解析文档内嵌附件",
+          "shareViewTtlMinutes": "外链访问会话有效期（分钟）",
+          "shareDefaultExpiryDays": "外链默认有效天数",
+          "realtimeEnabled": "启用前端实时事件推送",
+          "realtimeAutoRefresh": "收到实时事件时自动刷新列表",
+          "realtimeBaseUrl": "自定义实时 WebSocket 地址",
+          "defaultPageSize": "列表默认每页条数",
+          "searchDebounceMs": "搜索输入防抖延迟（毫秒）",
+          "editorPasteUploadEnabled": "允许编辑器粘贴图片/文件自动上传",
+          "editorDropUploadEnabled": "允许编辑器拖拽上传附件",
+          "editorMaxConcurrentUploads": "编辑器最大并发上传数",
+          "editorMaxFilesPerBatch": "编辑器单次拖拽/粘贴最多文件数",
+          "editorAttachmentSubfolder": "编辑器默认附件存放子目录名"
+        },
+        "storage_mobility": {
+          "defaultMaxMBps": "数据迁移默认限速（MB/s）",
+          "defaultMaxIOPS": "数据迁移默认 IOPS 上限",
+          "defaultConcurrency": "数据迁移默认并发协程数",
+          "sourceDbRttBackoffMs": "源库延迟退避阈值（毫秒）",
+          "cacheDrainGraceSeconds": "切流前缓存排空宽限期（秒）",
+          "pubsubBridgeSeconds": "消息总线双写桥接窗口（秒）",
+          "bitrotScrubIntervalDays": "对象静默损坏定期校验间隔（天）",
+          "maxConcurrentJobs": "最多同时运行的存储迁移任务数"
+        },
+        "storage_quotas": {
+          "globalQuotaBytes": "全站存储总配额（字节，0 为不限）",
+          "globalWarningPercent": "全站容量告警百分比阈值（%）",
+          "defaultSpaceQuotaBytes": "新建空间默认容量配额（字节）",
+          "globalMaxFileBytes": "全站单文件上传大小上限（字节）",
+          "gcGraceHours": "孤儿对象垃圾回收宽限期（小时）",
+          "gcSweepIntervalHours": "对象垃圾回收扫描间隔（小时）",
+          "trashPurgeIntervalHours": "回收站过期清理间隔（小时）",
+          "usageReconcileIntervalHours": "空间用量对账校准间隔（小时）",
+          "uploadTransportMode": "文件上传传输模式",
+          "uploadTimeoutSeconds": "文件上传超时时间（秒）",
+          "streamGrantTtlSeconds": "流式预览/下载签名票据有效期（秒）",
+          "uploadSessionTtlSeconds": "分片上传会话有效期（秒）",
+          "partUrlTtlSeconds": "直传分片预签名 URL 有效期（秒）"
+        },
+        "storage_telemetry": {
+          "defaultSoftBudgetBytes": "单存储节点默认软预算（字节）",
+          "warnThresholdPct": "存储水位告警阈值（%）",
+          "critThresholdPct": "存储水位严重告警阈值（%）",
+          "inventoryScanIntervalHours": "存储清点巡检间隔（小时）",
+          "orphanGraceHours": "孤儿对象判定宽限期（小时）",
+          "liveWindowSeconds": "实时吞吐指标统计窗口（秒）"
+        },
+        "system_backup": {
+          "backupIntervalHours": "自动备份周期（小时）",
+          "retentionCount": "保留历史备份份数",
+          "targetBlobStoreId": "备份目标对象存储 ID",
+          "includeBlobs": "备份中包含文件二进制对象",
+          "encryptionKeyRef": "备份加密密钥引用"
+        },
+        "system_cluster": {
+          "heartbeatIntervalSeconds": "集群节点心跳上报间隔（秒）",
+          "staleThresholdSeconds": "节点失联判定阈值（秒）",
+          "offlineRetentionHours": "离线节点记录保留时长（小时）"
+        },
+        "system_maintenance": {
+          "repairBatchLimit": "单次修复任务最大处理条数",
+          "reportRetentionDays": "巡检与修复报告保留天数",
+          "maxStoredReports": "最多保留维护报告份数"
+        },
+        "system_observability": {
+          "enabled": "启用 OpenTelemetry 链路追踪",
+          "sampleRatio": "链路采样率（0–1）",
+          "enabledSpanGroups": "启用的追踪 Span 分组"
+        },
+        "system_outbox": {
+          "enabled": "启用事务发件箱中继器",
+          "pollIntervalMs": "发件箱轮询间隔（毫秒）",
+          "batchSize": "单批投递事件条数",
+          "maxAttempts": "进入死信队列前最大重试次数",
+          "retentionDays": "已投递事件保留天数",
+          "deadLetterMaxKeep": "死信队列最大保留条数"
         }
       },
       "fieldDescs": {
@@ -1617,6 +2115,139 @@
         "defaultHydrationMode": {
           "full": "全量本地保留 (full)",
           "on_demand": "Windows 按需拉取占位符 (on_demand)"
+        },
+        "contentScanMode": {
+          "alert": "仅告警",
+          "block": "拦截上传",
+          "quarantine": "隔离文件"
+        },
+        "avProvider": {
+          "clamav": "ClamAV（INSTREAM 协议）",
+          "icap": "ICAP（RFC 3507 RESPMOD）"
+        },
+        "avFailurePolicy": {
+          "fail_closed": "故障拦截（安全优先）",
+          "fail_open": "故障放行（可用优先）"
+        },
+        "avInfectedAction": {
+          "block": "直接拒绝",
+          "quarantine": "移入隔离区"
+        },
+        "chatProvider": {
+          "openai_compatible": "OpenAI 兼容接口",
+          "ollama": "Ollama（本地 / 内网）",
+          "vllm": "vLLM（私有部署）"
+        },
+        "embeddingProvider": {
+          "local_hash": "本地三元组哈希（零依赖）",
+          "openai_compatible": "OpenAI 兼容接口",
+          "ollama": "Ollama 向量模型"
+        },
+        "vectorBackend": {
+          "embedded_hnsw": "内置 HNSW（纯 Go）",
+          "qdrant": "Qdrant 向量数据库"
+        },
+        "userVerification": {
+          "preferred": "优先验证",
+          "required": "强制验证",
+          "discouraged": "不要求"
+        },
+        "sodEnforcementMode": {
+          "off": "关闭",
+          "warn": "仅告警",
+          "block": "拦截冲突"
+        },
+        "escalationTargetMode": {
+          "space_admins": "空间管理员",
+          "team_manager": "所属团队主管"
+        },
+        "watermarkDeliveryMode": {
+          "tiered": "分级交付（前端覆盖 / 服务端 PDF）",
+          "server_always": "始终服务端烧录"
+        },
+        "officeConversionStrategy": {
+          "external_preferred": "优先外部转换（失败回退内置）",
+          "external_required": "强制使用外部转换",
+          "libreoffice_cli": "本地 LibreOffice CLI",
+          "builtin_only": "仅使用内置渲染"
+        },
+        "externalGotenbergApiVersion": {
+          "auto": "自动探测",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "officePdfAProfile": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "rasterDriver": {
+          "disabled": "禁用",
+          "pdftoppm_cli": "pdftoppm 命令行",
+          "mutool_cli": "MuTool 命令行",
+          "http": "外部 HTTP 栅格化服务"
+        },
+        "secureRasterPolicy": {
+          "off": "关闭",
+          "sensitivity_driven": "按敏感度标签自动触发",
+          "preview_only": "仅对禁止下载文档启用",
+          "always": "始终栅格化"
+        },
+        "secureRasterFallback": {
+          "fallback_watermarked_pdf": "降级为水印 PDF",
+          "fail_closed": "故障拦截（拒绝预览）"
+        },
+        "clientViewerMode": {
+          "disabled": "禁用（仅服务端预览）",
+          "download_allowed_only": "仅允许下载的文档启用",
+          "always_with_overlay": "始终启用（叠加前端水印）"
+        },
+        "spreadsheetDefaultView": {
+          "grid": "交互式表格",
+          "pdf": "PDF 分页视图"
+        },
+        "presentationDefaultView": {
+          "slides": "幻灯片视图",
+          "pdf": "PDF 分页视图"
+        },
+        "driver": {
+          "disabled": "禁用",
+          "http": "外部 HTTP 接口",
+          "tesseract_cli": "Tesseract 命令行",
+          "embedded": "内置引擎（Bleve）",
+          "meilisearch": "Meilisearch",
+          "opensearch": "OpenSearch"
+        },
+        "httpFormat": {
+          "multipart": "Multipart 表单上传",
+          "json_base64": "JSON（Base64 编码）"
+        },
+        "analyzer": {
+          "gse": "GSE（中文智能分词）",
+          "cjk": "CJK 双字分词",
+          "standard": "标准分词（Unicode）"
+        },
+        "defaultLocale": {
+          "en": "English（英语）",
+          "zh-Hans": "简体中文",
+          "zh-Hant": "繁体中文",
+          "ja": "日语",
+          "ko": "韩语"
+        },
+        "tlsMode": {
+          "mandatory": "强制 STARTTLS",
+          "opportunistic": "优先 STARTTLS（可回退）",
+          "implicit": "隐式 TLS（SMTPS）",
+          "none": "不加密（明文）"
+        },
+        "frameOptions": {
+          "DENY": "DENY（禁止所有嵌套）",
+          "SAMEORIGIN": "SAMEORIGIN（仅允许同源嵌套）"
+        },
+        "uploadTransportMode": {
+          "proxy": "服务端中转",
+          "auto": "自动选择（支持时直传）",
+          "direct": "对象存储直传"
         }
       }
     },
@@ -3231,7 +3862,14 @@
     "colRequests": "请求数",
     "colPromptTokens": "输入 Tokens",
     "colCompletionTokens": "输出 Tokens",
-    "colTotalTokens": "总 Tokens"
+    "colTotalTokens": "总 Tokens",
+    "apiKey": "API 密钥",
+    "qdrantUrl": "Qdrant 服务地址",
+    "qdrantCollection": "Qdrant 集合名称",
+    "qdrantApiKey": "Qdrant API 密钥",
+    "maxContextChunks": "最大上下文切片数",
+    "chunkSizeChars": "切片长度（字符）",
+    "colAccountId": "账号 ID"
   },
   "feedback": {
     "title": "用户意见反馈工单",
@@ -3319,5 +3957,19 @@
     "rbacDesc": "控制系统功能与后台 API 权限，支持部门→角色自动绑定、委派管理范围、角色继承与职责分离（SoD）。",
     "aclTitle": "空间与文档精细权限 (ACL)",
     "aclDesc": "对具体空间、目录、单文件分配 12 项原子操作能力，支持按员工、部门（可限管理层/直属成员）、RBAC 角色与全员授权，受组织天花板硬约束。"
+  },
+  "commandMenu": {
+    "placeholder": "输入命令或搜索...",
+    "noResults": "未找到匹配结果。",
+    "theme": "外观主题",
+    "light": "浅色",
+    "dark": "深色",
+    "system": "跟随系统"
+  },
+  "errors": {
+    "forbiddenTitle": "无权访问",
+    "forbiddenDesc": "您当前账号缺少访问该页面所需的管理权限。",
+    "goBack": "返回上一页",
+    "backHome": "返回控制台首页"
   }
 }

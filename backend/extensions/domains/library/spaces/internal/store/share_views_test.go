@@ -65,18 +65,29 @@ func (shareTestGrants) IssueShareStream(_ context.Context, in ShareStreamInput) 
 	return PresignedGrant{URL: "/" + in.Action + "/" + in.NodeID, ExpiresAt: time.Now().Add(in.TTL).UnixMilli()}, nil
 }
 
+type shareTestBlobGrants struct {
+	BlobGrants
+}
+
+func (shareTestBlobGrants) IssuePreviewGrant(_ context.Context, in StreamGrantInput) (PresignedGrant, error) {
+	return PresignedGrant{URL: "/preview/" + in.SHA256, ExpiresAt: time.Now().Add(in.TTL).UnixMilli()}, nil
+}
+func (shareTestBlobGrants) IssueDownloadGrant(_ context.Context, in StreamGrantInput) (PresignedGrant, error) {
+	return PresignedGrant{URL: "/download/" + in.SHA256, ExpiresAt: time.Now().Add(in.TTL).UnixMilli()}, nil
+}
+
 func newShareFixture(t *testing.T) *shareFixture {
 	t.Helper()
 	db := memstore.New("share")
 	router := memstore.NewRouter(db, nil)
 	content := map[string][]byte{"body": []byte("![image](kanri-node://space/image) [archive](kanri-node://space/archive)")}
 	denied := map[string]bool{}
-	s := New(router, shareTestBlobs{content: content}, nil, shareTestACL{denied: denied}, nil, nil, nil)
+	s := New(router, shareTestBlobs{content: content}, shareTestBlobGrants{}, shareTestACL{denied: denied}, nil, nil, nil)
 	s.SetExtensions(Extensions{SharePolicy: defaultTestSharePolicy, ShareGrants: shareTestGrants{}, ShareAccounts: shareTestAccounts{}})
 	if err := Descriptor().Prepare(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Collection(colSpaces).Insert(t.Context(), spaceDoc{SpaceID: "space", Slug: "space"}); err != nil {
+	if err := db.Collection(colSpaces).Insert(t.Context(), spaceDoc{SpaceID: "space", Slug: "space", Name: "Test Space"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []nodeDoc{
@@ -531,5 +542,50 @@ func TestFolderShareScopeSurvivesLastView(t *testing.T) {
 	f.updateNode(t, "image", datastore.NewUpdate().Set("parentId", "").Set("ancestorIds", []string{}))
 	if err := f.AuthorizeShareStream(ctx, check); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("moved outside folder: %v", err)
+	}
+}
+
+func TestSingleSegmentAttachmentURIAndEmbedPurpose(t *testing.T) {
+	refs := referencedAttachmentIDs(
+		[]byte("![a](kanri-node://space/img1) ![b](kanri-node://img2) ![bad](kanri-node://img3#frag)"),
+		"space",
+	)
+	if !slices.Contains(refs, "img1") || !slices.Contains(refs, "img2") || slices.Contains(refs, "img3") {
+		t.Fatalf("referencedAttachmentIDs = %v; want img1 and img2 without fragment img3", refs)
+	}
+
+	f := newShareFixture(t)
+	ctx := t.Context()
+	// Preview with purpose="embed" must NOT increment document view analytics.
+	_, err := f.CreatePreviewSessionWithPurpose(ctx, "space", "image", nil, "embed", f.owner)
+	if err != nil {
+		t.Fatalf("CreatePreviewSessionWithPurpose(embed): %v", err)
+	}
+	topBefore, err := f.GetTopAnalytics(ctx, 30, 10)
+	if err != nil {
+		t.Fatalf("GetTopAnalytics: %v", err)
+	}
+	for _, doc := range topBefore.Nodes {
+		if doc.NodeID == "image" && doc.Views > 0 {
+			t.Fatalf("embed preview unexpectedly incremented views: %+v", doc)
+		}
+	}
+	// Normal "view" preview increments views.
+	_, err = f.CreatePreviewSessionWithPurpose(ctx, "space", "doc", nil, "view", f.owner)
+	if err != nil {
+		t.Fatalf("CreatePreviewSessionWithPurpose(view): %v", err)
+	}
+	topAfter, err := f.GetTopAnalytics(ctx, 30, 10)
+	if err != nil {
+		t.Fatalf("GetTopAnalytics after view: %v", err)
+	}
+	foundDoc := false
+	for _, doc := range topAfter.Nodes {
+		if doc.NodeID == "doc" && doc.Views >= 1 {
+			foundDoc = true
+		}
+	}
+	if !foundDoc {
+		t.Fatalf("expected normal view preview to record views for doc; got %+v", topAfter.Nodes)
 	}
 }

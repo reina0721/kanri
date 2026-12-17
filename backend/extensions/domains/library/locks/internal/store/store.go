@@ -1628,8 +1628,8 @@ func (s *Store) consumeTicket(ctx context.Context, spaceID, nodeID, tok string) 
 func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *collabPeer, maxPeers int) bool {
 	key := roomKey(spaceID, nodeID)
 	s.roomMu.Lock()
-	defer s.roomMu.Unlock()
 	room, exists := s.rooms[key]
+	created := false
 	if !exists {
 		room = &collabRoom{
 			key:     key,
@@ -1637,35 +1637,54 @@ func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *coll
 			nodeID:  nodeID,
 			peers:   make(map[string]*collabPeer),
 		}
-		if s.broker != nil {
-			unsub, err := s.broker.Subscribe(ctx, "collab:"+key, func(_ context.Context, payload []byte) {
-				var env brokerEnvelope
-				if json.Unmarshal(payload, &env) != nil {
-					return
-				}
-				if strings.HasPrefix(env.SenderID, s.instanceID+":") {
-					return
-				}
-				raw, dErr := base64.StdEncoding.DecodeString(env.DataB64)
-				if dErr != nil || len(raw) == 0 {
-					return
-				}
-				room.broadcastLocal("", raw)
-			})
-			if err == nil {
-				room.unsubscribe = unsub
-			}
-		}
 		s.rooms[key] = room
+		created = true
 	}
 
 	room.mu.Lock()
-	defer room.mu.Unlock()
 	if len(room.peers) >= maxPeers {
+		room.mu.Unlock()
+		if created && len(room.peers) == 0 {
+			delete(s.rooms, key)
+		}
+		s.roomMu.Unlock()
 		return false
 	}
 	peer.room = room
 	room.peers[peer.id] = peer
+	room.mu.Unlock()
+	s.roomMu.Unlock()
+
+	// Subscribe to cross-instance broker outside s.roomMu so broker network latency never stalls
+	// unrelated collaboration rooms on this instance.
+	if created && s.broker != nil {
+		unsub, err := s.broker.Subscribe(ctx, "collab:"+key, func(_ context.Context, payload []byte) {
+			var env brokerEnvelope
+			if json.Unmarshal(payload, &env) != nil {
+				return
+			}
+			if strings.HasPrefix(env.SenderID, s.instanceID+":") {
+				return
+			}
+			raw, dErr := base64.StdEncoding.DecodeString(env.DataB64)
+			if dErr != nil || len(raw) == 0 {
+				return
+			}
+			room.broadcastLocal("", raw)
+		})
+		if err == nil && unsub != nil {
+			s.roomMu.Lock()
+			if s.rooms[key] == room {
+				room.unsubscribe = unsub
+			} else {
+				// Room was already emptied & removed while Subscribe was in flight.
+				s.roomMu.Unlock()
+				unsub()
+				return true
+			}
+			s.roomMu.Unlock()
+		}
+	}
 	return true
 }
 

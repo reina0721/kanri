@@ -68,12 +68,6 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
     retry: false,
   })
 
-  const subordinatesQ = useQuery({
-    queryKey: ['admin-user-subordinates', user.accountId],
-    queryFn: () => adminAPI.listUserSubordinates(user.accountId, false),
-    retry: false,
-  })
-
   const rolesQ = useQuery({
     queryKey: ['admin-user-roles-detail', user.uid],
     queryFn: () => adminAPI.getUserRoles(user.uid),
@@ -81,10 +75,19 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
   })
 
   const managerId = managerOverride ?? reportingQ.data?.managerAccountId ?? user.managerAccountId ?? ''
-  const managerLabel = managerLabelOverride ?? managerId
+  const hydratedManager = reportingQ.data?.manager
+  const managerLabel =
+    managerLabelOverride ??
+    (hydratedManager
+      ? hydratedManager.nickname ||
+        hydratedManager.username ||
+        hydratedManager.email ||
+        (hydratedManager.uid ? `#${hydratedManager.uid}` : managerId)
+      : managerId)
   const primaryTeamId =
     primaryTeamOverride ?? reportingQ.data?.primaryTeamId ?? user.primaryTeamId ?? ''
-  const primaryTeamLabel = primaryTeamLabelOverride ?? primaryTeamId
+  const primaryTeamLabel =
+    primaryTeamLabelOverride ?? reportingQ.data?.primaryTeamName ?? primaryTeamId
 
   const saveReportingMut = useMutation({
     mutationFn: () =>
@@ -112,14 +115,14 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
       setTransferOpen(false)
       setTransferTargetId('')
       setTransferTargetLabel('')
-      void qc.invalidateQueries({ queryKey: ['admin-user-subordinates', user.accountId] })
+      void qc.invalidateQueries({ queryKey: ['admin-user-reporting', user.accountId] })
       void qc.invalidateQueries({ queryKey: ['admin-user-delete-impact', user.uid] })
       onUpdated?.()
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
-  const subordinates = subordinatesQ.data ?? []
+  const subordinates = reportingQ.data?.directReports ?? []
   const directAssignments = rolesQ.data?.assignments ?? []
   const directRoleNames = rolesQ.data?.roleNames ?? user.roles ?? []
   const inheritedRoles = rolesQ.data?.inheritedRoles ?? user.inheritedRoles ?? []
@@ -150,7 +153,15 @@ export function UserOrgRbacPanel({ user, onUpdated }: UserOrgRbacPanelProps) {
           )}
         </div>
 
-        <div className='grid gap-3 sm:grid-cols-2'>
+          {reportingQ.isError && (
+            <div className='flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive'>
+              <span>{parseAdminError(reportingQ.error).message}</span>
+              <Button size='sm' variant='outline' className='h-7 text-xs' onClick={() => void reportingQ.refetch()}>
+                {t('common.refresh')}
+              </Button>
+            </div>
+          )}
+          <div className='grid gap-3 sm:grid-cols-2'>
           <div className='space-y-1'>
             <Label className='text-xs'>{t('users.detail.directManager')}</Label>
             <RemoteEntityCombobox

@@ -51,7 +51,14 @@ http.interceptors.request.use((config) => {
   return config
 })
 
-export function parseAdminError(err: unknown, fallback = '请求失败'): KanriAdminError {
+let api401Handler: ((usedBearerToken: boolean) => void) | null = null
+
+export function registerApi401Handler(handler: (usedBearerToken: boolean) => void) {
+  api401Handler = handler
+}
+
+export function parseAdminError(err: unknown, fallback?: string): KanriAdminError {
+  const defaultFallback = fallback || i18next.t('common.error', { defaultValue: 'Request failed' })
   if (err instanceof KanriAdminError) return err
   if (err instanceof AxiosError) {
     const status = err.response?.status ?? 0
@@ -59,11 +66,11 @@ export function parseAdminError(err: unknown, fallback = '请求失败'): KanriA
       | { error?: { code?: string; message?: string; requestId?: string; params?: Record<string, unknown> } }
       | undefined
     const code = body?.error?.code || `http.${status}`
-    const msg = body?.error?.message || err.message || fallback
+    const msg = body?.error?.message || err.message || defaultFallback
     return new KanriAdminError(status, code, msg, body?.error?.requestId, body?.error?.params)
   }
   if (err instanceof Error) return new KanriAdminError(0, 'client.error', err.message)
-  return new KanriAdminError(0, 'unknown', fallback)
+  return new KanriAdminError(0, 'unknown', defaultFallback)
 }
 
 export async function apiRequestWithMeta<T>(
@@ -94,8 +101,12 @@ export async function apiRequestWithMeta<T>(
     return { data: payload as T }
   } catch (err) {
     const parsed = parseAdminError(err)
-    if (config.bearerToken?.trim()) {
+    const usedBearer = Boolean(config.bearerToken?.trim())
+    if (usedBearer) {
       parsed.usedBearerToken = true
+    }
+    if (parsed.status === 401) {
+      api401Handler?.(usedBearer)
     }
     throw parsed
   }

@@ -16,11 +16,14 @@ export interface AttachmentAccess {
   canDownload: boolean
 }
 
-export async function workspaceAttachment({
-  spaceId,
-  nodeId,
-}: NodeReference): Promise<AttachmentAccess> {
-  const session = await createPreviewSession(spaceId, nodeId)
+export async function workspaceAttachment(
+  { spaceId, nodeId }: NodeReference,
+  options?: { purpose?: 'view' | 'embed'; signal?: AbortSignal },
+): Promise<AttachmentAccess> {
+  const session = await createPreviewSession(spaceId, nodeId, {
+    purpose: options?.purpose ?? 'embed',
+    signal: options?.signal,
+  })
   return {
     ...session,
     name: session.filename,
@@ -30,6 +33,7 @@ export async function workspaceAttachment({
 }
 
 export const SharedAttachmentContext = createContext<{
+  cacheKey?: string
   open: (payload: ShareAccessPayload) => void
   load: (ref: NodeReference) => Promise<ShareAccessPayload>
 } | null>(null)

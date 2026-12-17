@@ -217,8 +217,12 @@ func (e *Engine) copyAndVerifyCollections(ctx context.Context, rec *JobRecord, j
 		srcCol := srcDS.Collection(colName)
 		dstCol := dstDS.Collection(colName)
 
-		var skip int64
-		var srcDocHashes []string
+		var (
+			skip         int64
+			lastID       any
+			useKeyset    = true
+			srcDocHashes []string
+		)
 		// rtt-guard:bounded paginated collection scan with 250-doc batch inserts
 		for {
 			if sig, _ := e.checkControlSignal(ctx, rec.JobID); sig == StatusPaused || sig == StatusCancelled {
@@ -229,7 +233,17 @@ func (e *Engine) copyAndVerifyCollections(ctx context.Context, rec *JobRecord, j
 			}
 			e.adaptiveBackoffIfHot(ctx, rec.SourceStoreID, rttThresholdMs, rec)
 
-			docs, err := datastore.FindAll[map[string]any](ctx, srcCol, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			var (
+				docs []map[string]any
+				err  error
+			)
+			if useKeyset && lastID != nil {
+				docs, err = datastore.FindAll[map[string]any](ctx, srcCol, datastore.Gt("_id", lastID), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else if useKeyset {
+				docs, err = datastore.FindAll[map[string]any](ctx, srcCol, datastore.All(), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else {
+				docs, err = datastore.FindAll[map[string]any](ctx, srcCol, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			}
 			if err != nil {
 				return fmt.Errorf("read collection %s: %w", colName, err)
 			}
@@ -261,6 +275,11 @@ func (e *Engine) copyAndVerifyCollections(ctx context.Context, rec *JobRecord, j
 			}
 			rec.Progress.ProcessedItems += int64(len(docs))
 			skip += int64(len(docs))
+			if idVal, hasID := docs[len(docs)-1]["_id"]; hasID && idVal != nil {
+				lastID = idVal
+			} else {
+				useKeyset = false
+			}
 			rec.Progress.LastCursor = fmt.Sprintf("%s:%d", colName, skip)
 			if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
 				return err
@@ -282,11 +301,25 @@ func (e *Engine) copyAndVerifyCollections(ctx context.Context, rec *JobRecord, j
 			continue
 		}
 		dstCol := dstDS.Collection(colName)
-		var skip int64
-		var dstDocHashes []string
+		var (
+			skip         int64
+			lastID       any
+			useKeyset    = true
+			dstDocHashes []string
+		)
 		// rtt-guard:bounded paginated verification scan
 		for {
-			docs, err := datastore.FindAll[map[string]any](ctx, dstCol, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			var (
+				docs []map[string]any
+				err  error
+			)
+			if useKeyset && lastID != nil {
+				docs, err = datastore.FindAll[map[string]any](ctx, dstCol, datastore.Gt("_id", lastID), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else if useKeyset {
+				docs, err = datastore.FindAll[map[string]any](ctx, dstCol, datastore.All(), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else {
+				docs, err = datastore.FindAll[map[string]any](ctx, dstCol, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			}
 			if err != nil {
 				return fmt.Errorf("verify collection %s: %w", colName, err)
 			}
@@ -298,6 +331,11 @@ func (e *Engine) copyAndVerifyCollections(ctx context.Context, rec *JobRecord, j
 			}
 			rec.Progress.VerifiedItems += int64(len(docs))
 			skip += int64(len(docs))
+			if idVal, hasID := docs[len(docs)-1]["_id"]; hasID && idVal != nil {
+				lastID = idVal
+			} else {
+				useKeyset = false
+			}
 			if int64(len(docs)) < pageSize {
 				break
 			}

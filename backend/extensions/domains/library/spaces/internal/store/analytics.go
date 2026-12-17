@@ -310,7 +310,11 @@ func (s *Store) GetTopAnalytics(ctx context.Context, days, limit int) (api.Analy
 
 	topSpaces := make([]api.TopSpaceMetric, 0, len(spaceAgg))
 	for _, v := range spaceAgg {
-		v.SpaceName = spaceNames[v.SpaceID]
+		name := spaceNames[v.SpaceID]
+		if name == "" {
+			continue
+		}
+		v.SpaceName = name
 		topSpaces = append(topSpaces, *v)
 	}
 	slices.SortFunc(topSpaces, func(a, b api.TopSpaceMetric) int {
@@ -328,8 +332,13 @@ func (s *Store) GetTopAnalytics(ctx context.Context, days, limit int) (api.Analy
 
 	topNodes := make([]api.TopNodeMetric, 0, len(nodeAgg))
 	for _, v := range nodeAgg {
-		v.SpaceName = spaceNames[v.SpaceID]
-		v.NodeName = nodeNames[v.NodeID]
+		spName := spaceNames[v.SpaceID]
+		ndName := nodeNames[v.NodeID]
+		if spName == "" || ndName == "" {
+			continue
+		}
+		v.SpaceName = spName
+		v.NodeName = ndName
 		topNodes = append(topNodes, *v)
 	}
 	slices.SortFunc(topNodes, func(a, b api.TopNodeMetric) int {

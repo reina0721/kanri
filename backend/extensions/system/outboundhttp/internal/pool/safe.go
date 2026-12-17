@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -86,10 +88,24 @@ func ParseCIDRs(raw []string) []netip.Prefix {
 	return out
 }
 
+const (
+	defaultFetchMaxBytes  = 32 << 20 // 32 MiB cap when caller omits maxBytes
+	maxCachedPolicyPools  = 32
+)
+
+type cachedPolicyClient struct {
+	client          *http.Client
+	clientNoTimeout *http.Client
+	transport       *http.Transport
+}
+
 type SafeClient struct {
 	baseTransport *http.Transport
 	observer      telemetry.Observer
 	client        *http.Client
+
+	policyMu    sync.Mutex
+	policyPools map[string]cachedPolicyClient
 }
 
 func extractBaseTransport(base *http.Client) (*http.Transport, telemetry.Observer) {
@@ -178,11 +194,54 @@ func NewSafeClient(base *http.Client) *SafeClient {
 		baseTransport: baseHT,
 		observer:      obs,
 		client:        c,
+		policyPools:   make(map[string]cachedPolicyClient),
 	}
 }
 
 func (s *SafeClient) Do(req *http.Request) (*http.Response, error) {
 	return s.client.Do(req)
+}
+
+func policyCacheKey(prefixes []netip.Prefix, allowHTTP bool) string {
+	parts := make([]string, len(prefixes))
+	for i, p := range prefixes {
+		parts[i] = p.String()
+	}
+	slices.Sort(parts)
+	if allowHTTP {
+		return "http:" + strings.Join(parts, ",")
+	}
+	return "https:" + strings.Join(parts, ",")
+}
+
+func (s *SafeClient) policyClientFor(prefixes []netip.Prefix, allowHTTP bool) cachedPolicyClient {
+	key := policyCacheKey(prefixes, allowHTTP)
+	s.policyMu.Lock()
+	defer s.policyMu.Unlock()
+	if s.policyPools == nil {
+		s.policyPools = make(map[string]cachedPolicyClient)
+	}
+	if entry, ok := s.policyPools[key]; ok {
+		return entry
+	}
+	if len(s.policyPools) >= maxCachedPolicyPools {
+		for k, v := range s.policyPools {
+			if v.transport != nil {
+				v.transport.CloseIdleConnections()
+			}
+			delete(s.policyPools, k)
+		}
+	}
+	c, ht := buildPolicyClient(s.baseTransport, s.observer, prefixes, allowHTTP)
+	cNoTimeout := *c
+	cNoTimeout.Timeout = 0
+	entry := cachedPolicyClient{
+		client:          c,
+		clientNoTimeout: &cNoTimeout,
+		transport:       ht,
+	}
+	s.policyPools[key] = entry
+	return entry
 }
 
 // DoWithPolicy executes req under the default public-only SSRF policy extended with
@@ -192,20 +251,22 @@ func (s *SafeClient) DoWithPolicy(req *http.Request, allowedCIDRs []string, allo
 	if len(prefixes) == 0 && !allowHTTPForAllowed {
 		return s.client.Do(req)
 	}
-	c, ht := buildPolicyClient(s.baseTransport, s.observer, prefixes, allowHTTPForAllowed)
+	entry := s.policyClientFor(prefixes, allowHTTPForAllowed)
 	if req != nil {
 		if _, hasDeadline := req.Context().Deadline(); hasDeadline {
 			// Honor caller's explicit context deadline (e.g. Gotenberg/OCR 60s timeout)
 			// instead of truncating at the 10s fallback cap.
-			c.Timeout = 0
+			return entry.clientNoTimeout.Do(req)
 		}
 	}
-	defer ht.CloseIdleConnections()
-	return c.Do(req)
+	return entry.client.Do(req)
 }
 
 // Fetch performs an SSRF-hardened HTTPS GET request and reads at most maxBytes of response body.
 func (s *SafeClient) Fetch(ctx context.Context, rawURL string, headers map[string]string, maxBytes int64) (statusCode int, finalURL string, body []byte, err error) {
+	if maxBytes <= 0 {
+		maxBytes = defaultFetchMaxBytes
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return 0, "", nil, err

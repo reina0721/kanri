@@ -100,7 +100,9 @@
       "hideFormulasOnPreviewOnly": true,
       "enabledFormats": [],
       "disabledFormats": [],
-      "emailBlockRemoteImages": true
+      "emailBlockRemoteImages": true,
+      "streamGrantTtlSeconds": 300,
+      "maxInlineTextBytes": 4194304
     },
     "realtime": {
       "heartbeatSeconds": 39

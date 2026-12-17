@@ -153,6 +153,7 @@ export function BatchTagsDialog({
                   value={addInput}
                   onChange={(e) => setAddInput(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
                       commitInput(addInput, addTags, setAddTags, () => setAddInput(''))
@@ -189,6 +190,7 @@ export function BatchTagsDialog({
                   value={removeInput}
                   onChange={(e) => setRemoveInput(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     if (e.key === 'Enter') {
                       e.preventDefault()
                       commitInput(removeInput, removeTags, setRemoveTags, () => setRemoveInput(''))
@@ -226,6 +228,7 @@ export function BatchTagsDialog({
                 value={replaceInput}
                 onChange={(e) => setReplaceInput(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter') {
                     e.preventDefault()
                     commitInput(replaceInput, replaceTags, setReplaceTags, () => setReplaceInput(''))

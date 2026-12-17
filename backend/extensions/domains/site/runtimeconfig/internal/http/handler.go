@@ -227,6 +227,8 @@ type sitePreviewPolicyDTO struct {
 	EnabledFormats                []string `json:"enabledFormats"`
 	DisabledFormats               []string `json:"disabledFormats"`
 	EmailBlockRemoteImages        bool     `json:"emailBlockRemoteImages"`
+	StreamGrantTTLSeconds         int      `json:"streamGrantTtlSeconds"`
+	MaxInlineTextBytes            int64    `json:"maxInlineTextBytes"`
 }
 
 type siteRealtimePolicyDTO struct {
@@ -1222,6 +1224,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			EnabledFormats:                policies["preview.renderer"].formatList("enabledFormats"),
 			DisabledFormats:               policies["preview.renderer"].formatList("disabledFormats"),
 			EmailBlockRemoteImages:        policies["preview.renderer"].enabledDefault("emailBlockRemoteImages", true),
+			StreamGrantTTLSeconds:         int(policies["storage.quotas"].integerDefault("streamGrantTtlSeconds", 300)),
+			MaxInlineTextBytes:            policies["library.spaces"].integerDefault("maxInlineTextBytes", 4<<20),
 		},
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),

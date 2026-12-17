@@ -1404,11 +1404,11 @@ export function UsersPage({
                         >
                           <div className='font-medium'>{u.nickname || u.username}</div>
                         </button>
-                        <div className='text-xs text-muted-foreground'>
+                        <div
+                          className='text-xs text-muted-foreground'
+                          title={u.accountId}
+                        >
                           @{u.username} · {u.email}
-                        </div>
-                        <div className='font-mono text-[11px] text-muted-foreground'>
-                          {u.accountId}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -1450,13 +1450,13 @@ export function UsersPage({
                       <TableCell>
                         <div className='flex flex-wrap gap-1'>
                           {(u.roles ?? []).length === 0 ? (
-                            <Badge variant='outline' className='text-xs'>
-                              user
+                            <Badge variant='outline' className='text-xs' title='user'>
+                              {t('rbac.builtinRoles.user', { defaultValue: 'user' })}
                             </Badge>
                           ) : (
                             (u.roles ?? []).map((r) => (
-                              <Badge key={r} variant='secondary' className='text-xs'>
-                                {r}
+                              <Badge key={r} variant='secondary' className='text-xs' title={r}>
+                                {t(`rbac.builtinRoles.${r}`, { defaultValue: r })}
                               </Badge>
                             ))
                           )}

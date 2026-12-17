@@ -156,15 +156,18 @@ export function SpreadsheetPreviewViewer({
     return () => ctrl.abort()
   }, [activeSheet, appliedQuery, filterCol, fetchRowsPage])
 
+  const searchDebounceMs = useSiteConfigStore((s) => s.config.portal.searchDebounceMs || 250)
+  const configuredMaxCols = useSiteConfigStore((s) => s.config.preview.spreadsheetMaxCols || 200)
+
   // Debounce search input
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setAppliedQuery(searchInput)
-    }, 280)
+    }, searchDebounceMs)
     return () => window.clearTimeout(timer)
-  }, [searchInput])
+  }, [searchInput, searchDebounceMs])
 
-  const displayCols = Math.min(Math.max(colCount, 1), 100)
+  const displayCols = Math.min(Math.max(colCount, 1), configuredMaxCols)
   const colIndexes = useMemo(
     () => Array.from({ length: displayCols }, (_, i) => i),
     [displayCols],

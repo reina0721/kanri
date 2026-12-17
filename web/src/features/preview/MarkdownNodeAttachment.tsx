@@ -20,6 +20,8 @@ import {
 import { formatBytes } from '@/lib/config'
 import type { NodeReference } from '@/lib/nodeUri'
 import { useSessionStore } from '@/stores/session'
+import { useSiteConfigStore } from '@/stores/siteConfig'
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
 import {
   ExternalLink,
   Eye,
@@ -29,7 +31,17 @@ import {
   Paperclip,
   Presentation,
 } from 'lucide-react'
-import { lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { MarkdownImage } from './MarkdownImage'
@@ -238,51 +250,103 @@ function ResolvedAttachment({ spaceId, nodeId, embed, label, width }: Props) {
   const share = useContext(SharedAttachmentContext)
   const parent = useWatermarkProtection()
   const { t } = useTranslation('kanri')
-  const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{
-    access?: AttachmentAccess
-    shared?: ShareAccessPayload
-    failed?: boolean
-  }>()
+  const accountId = useSessionStore((s) => s.profile?.accountId ?? '')
+  const streamGrantTtlSeconds = useSiteConfigStore(
+    (s) => s.config.preview.streamGrantTtlSeconds ?? 300,
+  )
+  const appQueryClient = useContext(QueryClientContext)
+  const fallbackQueryClient = useMemo(
+    () =>
+      appQueryClient
+        ? undefined
+        : new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+          }),
+    [appQueryClient],
+  )
+  const activeQueryClient = appQueryClient ?? fallbackQueryClient
+  const [imageErrorState, setImageErrorState] = useState<{
+    failed: boolean
+    autoRenewed: boolean
+  }>({ failed: false, autoRenewed: false })
+  const shareRef = useRef(share)
   useEffect(() => {
-    let current = true
-    const ref = { spaceId, nodeId }
-    const request = share
-      ? share
-          .load(ref)
-          .then((s) => ({
+    shareRef.current = share
+  }, [share])
+
+  // Keep preview-session cache strictly inside the backend signed-token TTL (with 60s safety margin).
+  const safeStaleTimeMs = Math.max(30_000, (streamGrantTtlSeconds - 60) * 1000)
+  const queryKey = useMemo(
+    () =>
+      share
+        ? ['share-attachment-preview', share.cacheKey ?? 'shared', spaceId, nodeId]
+        : ['attachment-preview', accountId, spaceId, nodeId],
+    [share, accountId, spaceId, nodeId],
+  )
+
+  const attachmentQ = useQuery<
+    { access: AttachmentAccess; shared?: ShareAccessPayload },
+    Error
+  >(
+    {
+      queryKey,
+      queryFn: async ({ signal }) => {
+        const ref = { spaceId, nodeId }
+        const activeShare = shareRef.current
+        if (activeShare) {
+          const s = await activeShare.load(ref)
+          return {
             access: { ...s, canDownload: Boolean(s.downloadUrl) },
             shared: s,
-          }))
-      : workspaceAttachment(ref).then((access) => ({ access }))
-    setResult(undefined)
-    request
-      .then((value) => {
-        if (current) setResult(value)
-      })
-      .catch(() => {
-        if (current) setResult({ failed: true })
-      })
-    return () => {
-      current = false
-    }
-  }, [spaceId, nodeId, share, attempt])
-  if (!result)
+          }
+        }
+        const access = await workspaceAttachment(ref, { purpose: 'embed', signal })
+        return { access }
+      },
+      staleTime: safeStaleTimeMs,
+      gcTime: Math.max(60_000, streamGrantTtlSeconds * 1000),
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+    activeQueryClient,
+  )
+
+  const handleRetry = useCallback(() => {
+    setImageErrorState({ failed: false, autoRenewed: false })
+    void attachmentQ.refetch()
+  }, [attachmentQ])
+
+  const handleImageError = useCallback(() => {
+    setImageErrorState((prev) => {
+      if (!prev.autoRenewed) {
+        // Auto-renew once in case a cached preview-session token expired while the tab was idle.
+        void attachmentQ.refetch()
+        return { failed: false, autoRenewed: true }
+      }
+      return { failed: true, autoRenewed: true }
+    })
+  }, [attachmentQ])
+
+  if (attachmentQ.isPending)
     return (
-      <span role="status">
+      <span
+        role="status"
+        className="inline-flex items-center gap-1.5 rounded bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
+      >
         {label} · {t('common.loading')}
       </span>
     )
-  if (!result.access)
+  if (attachmentQ.isError || !attachmentQ.data?.access || imageErrorState.failed)
     return (
       <span>
         {label} · {t('share.attachmentUnavailable')}{' '}
-        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+        <button type="button" onClick={handleRetry}>
           {t('upload.retry')}
         </button>
       </span>
     )
-  const item = result.access
+  const item = attachmentQ.data.access
+  const sharedPayload = attachmentQ.data.shared
   const preview = item.previewUrl && resolveApiUrl(item.previewUrl)
   const name = typeof label === 'string' && label ? label : item.name
   const iconLabel = (
@@ -316,11 +380,15 @@ function ResolvedAttachment({ spaceId, nodeId, embed, label, width }: Props) {
         src={preview}
         alt={name}
         width={width}
-        onError={() => setResult({ failed: true })}
+        onLoad={() => {
+          if (imageErrorState.failed || imageErrorState.autoRenewed) {
+            setImageErrorState({ failed: false, autoRenewed: false })
+          }
+        }}
+        onError={handleImageError}
       />
     )
   } else if (embed && isOfficeFile(item.name, item.mimeType, item.previewKind)) {
-    const sharedPayload = result.shared
     content = (
       <OfficeAttachmentCard
         spaceId={spaceId}
@@ -343,8 +411,8 @@ function ResolvedAttachment({ spaceId, nodeId, embed, label, width }: Props) {
         {iconLabel}
       </Link>
     )
-  } else if (result.shared) {
-    const payload = result.shared
+  } else if (sharedPayload) {
+    const payload = sharedPayload
     content = (
       <button
         type="button"

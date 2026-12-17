@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -93,14 +94,60 @@ func (h *blobHandle) PutObject(ctx context.Context, in objectstore.PutInput) (ob
 	if len(s.syncReplicas) == 0 {
 		return s.primary.PutObject(ctx, in)
 	}
-	// Opt-in synchronous replication buffers body once and writes primary + replicas.
-	raw, readErr := io.ReadAll(in.Body)
+	// Opt-in synchronous replication buffers body once (in RAM <= 8 MiB, else spooled to temp file)
+	// and writes primary + replicas without risking OOM on large blobs.
+	const spoolThreshold = 8 << 20
+	var (
+		rawBuf   []byte
+		spool    *os.File
+		bodySize int64
+	)
+	limited := io.LimitReader(in.Body, spoolThreshold+1)
+	head, readErr := io.ReadAll(limited)
 	if readErr != nil {
 		return objectstore.ObjectInfo{}, readErr
 	}
+	if int64(len(head)) <= spoolThreshold {
+		rawBuf = head
+		bodySize = int64(len(head))
+	} else {
+		f, fErr := os.CreateTemp("", "kanri-sync-put-*")
+		if fErr != nil {
+			return objectstore.ObjectInfo{}, fErr
+		}
+		defer func() {
+			// Best-effort temp spool close after dual-write put completes or returns error.
+			_ = f.Close()
+			// Best-effort temp spool removal; leftover temp file does not affect object store state.
+			_ = os.Remove(f.Name())
+		}()
+		if _, wErr := f.Write(head); wErr != nil {
+			return objectstore.ObjectInfo{}, wErr
+		}
+		rest, cErr := io.Copy(f, in.Body)
+		if cErr != nil {
+			return objectstore.ObjectInfo{}, cErr
+		}
+		spool = f
+		bodySize = int64(len(head)) + rest
+	}
+	openReader := func() (io.Reader, error) {
+		if spool != nil {
+			if _, sErr := spool.Seek(0, io.SeekStart); sErr != nil {
+				return nil, sErr
+			}
+			return spool, nil
+		}
+		return bytes.NewReader(rawBuf), nil
+	}
+
+	pReader, rErr := openReader()
+	if rErr != nil {
+		return objectstore.ObjectInfo{}, rErr
+	}
 	primaryIn := in
-	primaryIn.Body = bytes.NewReader(raw)
-	primaryIn.Size = int64(len(raw))
+	primaryIn.Body = pReader
+	primaryIn.Size = bodySize
 	info, err := s.primary.PutObject(ctx, primaryIn)
 	if err != nil {
 		return objectstore.ObjectInfo{}, err
@@ -110,10 +157,14 @@ func (h *blobHandle) PutObject(ctx context.Context, in objectstore.PutInput) (ob
 		timeout = 5 * time.Second
 	}
 	for _, rep := range s.syncReplicas {
+		repReader, rErr := openReader()
+		if rErr != nil {
+			return info, rErr
+		}
 		repCtx, cancel := context.WithTimeout(ctx, timeout)
 		repIn := in
-		repIn.Body = bytes.NewReader(raw)
-		repIn.Size = int64(len(raw))
+		repIn.Body = repReader
+		repIn.Size = bodySize
 		_, repErr := rep.store.PutObject(repCtx, repIn)
 		cancel()
 		if repErr != nil {

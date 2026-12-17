@@ -483,6 +483,7 @@ export function FilePreviewView({
   }
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key !== 'Enter') return
     e.preventDefault()
     const clean = tagDraft.trim()

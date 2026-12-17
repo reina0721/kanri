@@ -70,6 +70,7 @@ type Settings struct {
 	EnabledFormats                 []string
 	DisabledFormats                []string
 	EmailBlockRemoteImages         bool
+	CacheMaxAgeSeconds             int
 }
 
 type rawSettings struct {
@@ -130,6 +131,7 @@ type rawSettings struct {
 	EnabledFormats                 string  `json:"enabledFormats"`
 	DisabledFormats                string  `json:"disabledFormats"`
 	EmailBlockRemoteImages         bool    `json:"emailBlockRemoteImages"`
+	CacheMaxAgeSeconds             int     `json:"cacheMaxAgeSeconds"`
 }
 
 func Defaults() Settings {
@@ -180,6 +182,7 @@ func Defaults() Settings {
 		HideHiddenSheetsOnPreviewOnly:  true,
 		HideFormulasOnPreviewOnly:      true,
 		EmailBlockRemoteImages:         true,
+		CacheMaxAgeSeconds:             300,
 	}
 }
 
@@ -281,6 +284,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		HideHiddenSheetsOnPreviewOnly:  d.HideHiddenSheetsOnPreviewOnly,
 		HideFormulasOnPreviewOnly:      d.HideFormulasOnPreviewOnly,
 		EmailBlockRemoteImages:         d.EmailBlockRemoteImages,
+		CacheMaxAgeSeconds:             d.CacheMaxAgeSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
@@ -341,6 +345,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		EnabledFormats:                 splitFormats(loaded.EnabledFormats),
 		DisabledFormats:                splitFormats(loaded.DisabledFormats),
 		EmailBlockRemoteImages:         loaded.EmailBlockRemoteImages,
+		CacheMaxAgeSeconds:             loaded.CacheMaxAgeSeconds,
 	}
 	if out.WatermarkOpacity <= 0 || out.WatermarkOpacity > 1 {
 		out.WatermarkOpacity = d.WatermarkOpacity
@@ -454,6 +459,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	}
 	if out.SpreadsheetPageSize < 50 || out.SpreadsheetPageSize > 1000 {
 		out.SpreadsheetPageSize = d.SpreadsheetPageSize
+	}
+	if out.CacheMaxAgeSeconds < 0 || out.CacheMaxAgeSeconds > 86400 {
+		out.CacheMaxAgeSeconds = d.CacheMaxAgeSeconds
 	}
 	return out
 }
@@ -626,6 +634,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "enabledFormats", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "renderer.cfg_enabled_formats"},
 			{Key: "disabledFormats", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "renderer.cfg_disabled_formats"},
 			{Key: "emailBlockRemoteImages", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "renderer.cfg_email_block_remote_images"},
+			{Key: "cacheMaxAgeSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: ptr(0), Max: ptr(86400), HotReload: true, DescriptionKey: "renderer.cfg_cache_max_age_seconds"},
 		},
 	}
 }

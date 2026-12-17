@@ -86,6 +86,8 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     enabledFormats: [],
     disabledFormats: [],
     emailBlockRemoteImages: true,
+    streamGrantTtlSeconds: 300,
+    maxInlineTextBytes: 4 * 1024 * 1024,
   },
   realtime: { heartbeatSeconds: 25 },
   sync: {

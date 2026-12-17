@@ -27,12 +27,13 @@ import { resolveEditorLanguage } from '@/features/editor/languageRegistry'
 import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
 import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
-import { extractTocEntries } from '@/features/preview/extractTocEntries'
+import { extractTocEntries, type TocEntry } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { TocDropdownButton } from '@/features/preview/TocDropdownButton'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
 import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
+import { buildWikiTitleIndex, preprocessWikilinks } from '@/lib/preprocessWikilinks'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
@@ -49,7 +50,7 @@ import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as recentAPI from '@/lib/api/recent'
 import * as offlineCache from '@/lib/offlineCache'
-import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
+import type { BreadcrumbItem, NodeLink, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import {
   exportDocumentPdf,
@@ -102,6 +103,32 @@ import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
 
 const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
+
+const EMPTY_LINKS: NodeLink[] = []
+
+function DocumentTocDesktopPanel({ entries }: { entries: TocEntry[] }) {
+  const headingsSection = useHeadingsSection(entries)
+  const sections = useMemo(() => [headingsSection], [headingsSection])
+  return <TocSidePanel sections={sections} />
+}
+
+function DocumentMobileTocDropdown({ entries }: { entries: TocEntry[] }) {
+  const headingsSection = useHeadingsSection(entries)
+  const sections = useMemo(() => [headingsSection], [headingsSection])
+  return <TocDropdownButton sections={sections} />
+}
+
+function DocumentMobileTocDrawerPanel({
+  entries,
+  onSelect,
+}: {
+  entries: TocEntry[]
+  onSelect: () => void
+}) {
+  const headingsSection = useHeadingsSection(entries)
+  const sections = useMemo(() => [headingsSection], [headingsSection])
+  return <TocSidePanel sections={sections} forceExpanded onItemSelect={onSelect} />
+}
 
 interface DocumentViewProps {
   space: Space
@@ -157,6 +184,7 @@ export function DocumentView({
   const queryClient = useQueryClient()
   const previewContainerRef = useRef<HTMLDivElement | null>(null)
   const handledCommentLinkRef = useRef<string | null>(null)
+  const lastLocallySavedVersionRef = useRef<{ nodeId: string; versionNo: number } | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [doc, setDoc] = useState<TextContentPayload | null>(null)
@@ -247,8 +275,8 @@ export function DocumentView({
     retry: false,
   })
 
-  const backlinks = backlinksQ.data ?? []
-  const outgoingLinks = outgoingLinksQ.data ?? []
+  const backlinks = backlinksQ.data ?? EMPTY_LINKS
+  const outgoingLinks = outgoingLinksQ.data ?? EMPTY_LINKS
   const openCommentsCount = openCommentsQ.data?.total ?? 0
 
   // Keep open comment count synced with live comment events
@@ -425,10 +453,15 @@ export function DocumentView({
   }
 
   useEffect(() => {
+    const saved = lastLocallySavedVersionRef.current
+    if (saved && saved.nodeId === node.nodeId && saved.versionNo === node.currentVersionNo) {
+      lastLocallySavedVersionRef.current = null
+      return
+    }
     const controller = new AbortController()
     void loadContent(controller.signal)
     return () => controller.abort()
-  }, [loadContent, node.currentVersionNo])
+  }, [loadContent, node.nodeId, node.currentVersionNo])
 
   const enterEdit = () => {
     if (!canEdit || isExclusivelyLockedByOther) return
@@ -492,6 +525,8 @@ export function DocumentView({
           mimeType: doc.mimeType,
           changeNote: changeNote.trim() || undefined,
         })
+        const nextVersionNo = updated.currentVersionNo ?? doc.versionNo + 1
+        lastLocallySavedVersionRef.current = { nodeId: node.nodeId, versionNo: nextVersionNo }
         upsertNode(updated)
         onNodeUpdated(updated)
         setDoc((prev) =>
@@ -499,7 +534,7 @@ export function DocumentView({
             ? {
                 ...prev,
                 content: contentToSave,
-                versionNo: updated.currentVersionNo ?? prev.versionNo + 1,
+                versionNo: nextVersionNo,
               }
             : prev,
         )
@@ -659,6 +694,7 @@ export function DocumentView({
   }
 
   const handleAddTag = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key !== 'Enter') return
     e.preventDefault()
     const clean = tagDraft.trim()
@@ -670,12 +706,23 @@ export function DocumentView({
     void persistTags([...tags, clean])
   }
 
+  const treeById = useTreeStore((s) => s.byId)
+  const wikiTitleIndex = useMemo(() => buildWikiTitleIndex(treeById ?? {}), [treeById])
   const isMd = doc ? isMarkdownFile(node.name, doc.mimeType) : false
-  const tocEntries = useMemo(
-    () => (isMd && !isEditing && doc ? extractTocEntries(doc.content) : []),
-    [isMd, isEditing, doc],
+  const tocEntries = useMemo(() => {
+    if (!isMd || isEditing || !doc) return []
+    const resolvedMd = preprocessWikilinks(
+      doc.content,
+      (title) => wikiTitleIndex.get(title.toLowerCase()) ?? [],
+      outgoingLinks,
+    )
+    return extractTocEntries(resolvedMd)
+  }, [isMd, isEditing, doc, wikiTitleIndex, outgoingLinks])
+
+  const onCreateMissingPage = useMemo(
+    () => (canCreateSibling ? (title: string) => void handleCreateMissingPage(title) : undefined),
+    [canCreateSibling, handleCreateMissingPage],
   )
-  const headingsSection = useHeadingsSection(tocEntries)
 
   const handlePreviewSelection = useCallback(() => {
     if (!commentsEnabled) {
@@ -961,7 +1008,7 @@ export function DocumentView({
               <MarkdownEditor
                 ref={editorRef}
                 key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
-                initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
+                initialValue={collabMode && collabProvider ? collabProvider.getText() : doc.content}
                 onChange={setDraft}
                 spaceId={space.spaceId}
                 nodeId={node.nodeId}
@@ -1042,13 +1089,13 @@ export function DocumentView({
         createPortal(
           isMd && tocEntries.length > 0 ? (
             <div className="flex min-h-0 flex-1 flex-col">
-              <TocSidePanel sections={[headingsSection]} />
+              <DocumentTocDesktopPanel entries={tocEntries} />
               <BacklinksPanel
                 currentSpaceId={space.spaceId}
                 backlinks={backlinks}
                 outgoingLinks={outgoingLinks}
                 loading={backlinksQ.isLoading}
-                onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+                onCreateMissingPage={onCreateMissingPage}
               />
             </div>
           ) : (
@@ -1058,7 +1105,7 @@ export function DocumentView({
               backlinks={backlinks}
               outgoingLinks={outgoingLinks}
               loading={backlinksQ.isLoading}
-              onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+              onCreateMissingPage={onCreateMissingPage}
             />
           ),
           tocPaneRoot,
@@ -1130,7 +1177,7 @@ export function DocumentView({
         <div className="flex flex-wrap items-center gap-1.5">
           {isMd && tocEntries.length > 0 && (
             <div className="xl:hidden" data-testid="doc-mobile-toc">
-              <TocDropdownButton sections={[headingsSection]} />
+              <DocumentMobileTocDropdown entries={tocEntries} />
             </div>
           )}
           <Button
@@ -1394,7 +1441,7 @@ export function DocumentView({
                 showToc={false}
                 enableHeadlineLinks={false}
                 outgoingLinks={outgoingLinks}
-                onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+                onCreateMissingPage={onCreateMissingPage}
               />
             </div>
           ) : (
@@ -1413,7 +1460,7 @@ export function DocumentView({
         backlinks={backlinks}
         outgoingLinks={outgoingLinks}
         loading={backlinksQ.isLoading}
-        onCreateMissingPage={canCreateSibling ? (title) => void handleCreateMissingPage(title) : undefined}
+        onCreateMissingPage={onCreateMissingPage}
       />
 
       {/* Mobile / Tablet (<1280px) floating TOC button & slide-over drawer */}
@@ -1457,7 +1504,10 @@ export function DocumentView({
                   </Button>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                  <TocSidePanel sections={[headingsSection]} />
+                  <DocumentMobileTocDrawerPanel
+                    entries={tocEntries}
+                    onSelect={() => setMobileTocDrawerOpen(false)}
+                  />
                 </div>
               </div>
             </div>

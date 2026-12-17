@@ -35,6 +35,7 @@ type Settings struct {
 	AllowCrossDepartmentSpaces    bool
 	OnOwnerTeamDeleted            string
 	DefaultPublicAccessPreset     string
+	MaxInlineTextBytes            int64
 }
 
 type rawSettings struct {
@@ -58,6 +59,7 @@ type rawSettings struct {
 	AllowCrossDepartmentSpaces    bool   `json:"allowCrossDepartmentSpaces"`
 	OnOwnerTeamDeleted            string `json:"onOwnerTeamDeleted"`
 	DefaultPublicAccessPreset     string `json:"defaultPublicAccessPreset"`
+	MaxInlineTextBytes            int64  `json:"maxInlineTextBytes"`
 }
 
 func Defaults() Settings {
@@ -82,6 +84,7 @@ func Defaults() Settings {
 		AllowCrossDepartmentSpaces:    true,
 		OnOwnerTeamDeleted:            OnOwnerTeamDeletedDetachToParent,
 		DefaultPublicAccessPreset:     "none",
+		MaxInlineTextBytes:            4 << 20,
 	}
 }
 
@@ -108,6 +111,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		AllowCrossDepartmentSpaces:    d.AllowCrossDepartmentSpaces,
 		OnOwnerTeamDeleted:            d.OnOwnerTeamDeleted,
 		DefaultPublicAccessPreset:     d.DefaultPublicAccessPreset,
+		MaxInlineTextBytes:            d.MaxInlineTextBytes,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, rawDef)
 	out := Settings{
@@ -131,6 +135,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		AllowCrossDepartmentSpaces:    loaded.AllowCrossDepartmentSpaces,
 		OnOwnerTeamDeleted:            loaded.OnOwnerTeamDeleted,
 		DefaultPublicAccessPreset:     loaded.DefaultPublicAccessPreset,
+		MaxInlineTextBytes:            loaded.MaxInlineTextBytes,
 	}
 	if out.BatchMaxItems < 1 || out.BatchMaxItems > 2000 {
 		out.BatchMaxItems = d.BatchMaxItems
@@ -181,6 +186,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	default:
 		out.DefaultPublicAccessPreset = d.DefaultPublicAccessPreset
 	}
+	if out.MaxInlineTextBytes < 65536 || out.MaxInlineTextBytes > 64<<20 {
+		out.MaxInlineTextBytes = d.MaxInlineTextBytes
+	}
 	return out
 }
 
@@ -197,6 +205,7 @@ func Schema() runtimecfg.SchemaSpec {
 	minImportDepth, maxImportDepth := 1.0, 64.0
 	minRecent, maxRecent := 10.0, 500.0
 	minMaxSpaces, maxMaxSpaces := 0.0, 10000.0
+	minInlineText, maxInlineText := float64(65536), float64(64<<20)
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.spaces",
@@ -221,6 +230,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "allowCrossDepartmentSpaces", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "spaces.cfg_allow_cross_department_spaces"},
 			{Key: "onOwnerTeamDeleted", Type: runtimecfg.TypeString, Default: OnOwnerTeamDeletedDetachToParent, Enum: []string{OnOwnerTeamDeletedDetachToParent, OnOwnerTeamDeletedDetach, OnOwnerTeamDeletedBlock}, HotReload: true, DescriptionKey: "spaces.cfg_on_owner_team_deleted"},
 			{Key: "defaultPublicAccessPreset", Type: runtimecfg.TypeString, Default: "none", Enum: []string{"none", "viewer", "reader"}, HotReload: true, DescriptionKey: "spaces.cfg_default_public_access_preset"},
+			{Key: "maxInlineTextBytes", Type: runtimecfg.TypeInt, Default: int64(4 << 20), Min: &minInlineText, Max: &maxInlineText, HotReload: true, DescriptionKey: "spaces.cfg_max_inline_text_bytes"},
 		},
 	}
 }

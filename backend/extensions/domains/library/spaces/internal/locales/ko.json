@@ -5,6 +5,7 @@
   "spaces.cfg_allow_cross_department_spaces": "비슈퍼관리자가 본인이 관리하는 여러 부서를 공동 관리 부서로 지정할 수 있도록 허용합니다.",
   "spaces.cfg_allow_team_owners_create_spaces": "부서 소유자가 워크스페이스에서 자신이 관리하는 부서 소속 공간을 직접 생성할 수 있도록 허용합니다.",
   "spaces.cfg_default_public_access_preset": "공개 범위를 지정하지 않고 공간을 생성할 때 기본 전사 접근 프리셋입니다(none / viewer / reader).",
+  "spaces.cfg_max_inline_text_bytes": "온라인 읽기·편집·비교에서 허용되는 단일 텍스트 파일 최대 크기(바이트)입니다.",
   "spaces.cfg_max_spaces_per_user": "일반 사용자가 생성할 수 있는 활성 공간 최대 개수입니다(0은 무제한).",
   "spaces.cfg_on_owner_team_deleted": "소유 공간이 있는 부서를 삭제할 때 처리 정책입니다(detach_to_parent: 상위 부서로 승계, detach: 독립 공간화, block: 삭제 차단).",
   "spaces.conflict": "다른 사용자가 파일을 업데이트했거나 같은 이름의 항목이 이미 존재합니다.",

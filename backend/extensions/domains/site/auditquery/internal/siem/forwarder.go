@@ -198,31 +198,37 @@ func (f *Forwarder) processSink(ctx context.Context, st datastore.Store, tailer 
 		return uErr
 	}
 
-	// Exhausted retries: record dead-letter batch and advance cursor so healthy sinks and subsequent
-	// events are never permanently wedged behind one transient outage.
-	payload, _ := json.Marshal(filtered)
+	// Exhausted retries: persist dead-letter batch BEFORE advancing cursor so a transient DB
+	// error never silently drops audit events from both SIEM and DLQ.
+	payload, marshalErr := json.Marshal(filtered)
+	if marshalErr != nil {
+		return fmt.Errorf("siem dlq marshal: %w (delivery: %v)", marshalErr, delivErr)
+	}
 	dlqID, idErr := newUUIDv7(time.UnixMilli(now))
-	if idErr == nil {
-		// Best-effort DLQ persistence so operator can inspect and replay later.
-		_ = st.Collection(colDLQ).Insert(ctx, dlqDoc{
-			DLQID:       dlqID,
-			SinkID:      sk.SinkID,
-			FromSeq:     filtered[0].ChainSeq,
-			ToSeq:       filtered[len(filtered)-1].ChainSeq,
-			EventCount:  len(filtered),
-			PayloadJSON: string(payload),
-			LastError:   truncateErr(delivErr.Error()),
-			Attempts:    attempts,
-			CreatedAt:   now,
-			UpdatedAt:   now,
-		})
+	if idErr != nil {
+		return fmt.Errorf("siem dlq id: %w (delivery: %v)", idErr, delivErr)
+	}
+	if dlqErr := st.Collection(colDLQ).Insert(ctx, dlqDoc{
+		DLQID:       dlqID,
+		SinkID:      sk.SinkID,
+		FromSeq:     filtered[0].ChainSeq,
+		ToSeq:       filtered[len(filtered)-1].ChainSeq,
+		EventCount:  len(filtered),
+		PayloadJSON: string(payload),
+		LastError:   truncateErr(delivErr.Error()),
+		Attempts:    attempts,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}); dlqErr != nil {
+		return fmt.Errorf("siem dlq insert failed (cursor preserved for retry): %w (delivery: %v)", dlqErr, delivErr)
 	}
 	cur.LastSeq = lastSeq
 	cur.FailedTotal += int64(len(filtered))
 	cur.LastError = truncateErr(delivErr.Error())
 	cur.UpdatedAt = now
-	// Best-effort cursor advance after DLQ quarantine.
-	_, _ = curCol.Replace(ctx, datastore.Eq("sinkId", sk.SinkID), cur, datastore.WithUpsert(true))
+	if _, curErr := curCol.Replace(ctx, datastore.Eq("sinkId", sk.SinkID), cur, datastore.WithUpsert(true)); curErr != nil {
+		return fmt.Errorf("siem cursor update after dlq: %w (delivery: %v)", curErr, delivErr)
+	}
 	return delivErr
 }
 

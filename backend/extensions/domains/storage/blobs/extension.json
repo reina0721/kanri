@@ -44,7 +44,8 @@
       "settings": "in.Settings",
       "config": [
         "STORAGE_SIGNING_SECRET",
-        "STORAGE_MAX_FILE_BYTES"
+        "STORAGE_MAX_FILE_BYTES",
+        "KANRI_CLUSTER_MODE"
       ],
       "requires": [
         {

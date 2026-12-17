@@ -69,6 +69,19 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [activeId, setActiveId] = useState<string | null>(initialFeedbackId ?? null)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  const [prevInitialStatus, setPrevInitialStatus] = useState(initialStatus)
+  const [prevInitialFeedbackId, setPrevInitialFeedbackId] = useState(initialFeedbackId)
+
+  if (prevInitialStatus !== initialStatus) {
+    setPrevInitialStatus(initialStatus)
+    setStatus(initialStatus)
+  }
+  if (prevInitialFeedbackId !== initialFeedbackId) {
+    setPrevInitialFeedbackId(initialFeedbackId)
+    if (initialFeedbackId) {
+      setActiveId(initialFeedbackId)
+    }
+  }
 
   const debouncedSearch = useDebouncedValue(search, 250)
 

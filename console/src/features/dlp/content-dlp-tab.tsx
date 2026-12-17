@@ -23,9 +23,14 @@ import {
 interface ContentDlpTabProps {
   canWrite: boolean
   dlpConfig?: adminAPI.RuntimeConfigNamespaceView
+  dlpReady?: boolean
 }
 
-export function ContentDlpTab({ canWrite, dlpConfig }: ContentDlpTabProps) {
+export function ContentDlpTab({
+  canWrite,
+  dlpConfig,
+  dlpReady = Boolean(dlpConfig),
+}: ContentDlpTabProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -50,6 +55,9 @@ export function ContentDlpTab({ canWrite, dlpConfig }: ContentDlpTabProps) {
 
   const saveMut = useMutation({
     mutationFn: async () => {
+      if (!dlpReady) {
+        throw new Error(t('common.loadError'))
+      }
       const rawCustom = String(effective.contentScanCustomRules ?? '[]').trim()
       if (rawCustom) {
         try {
@@ -71,6 +79,7 @@ export function ContentDlpTab({ canWrite, dlpConfig }: ContentDlpTabProps) {
       qc.setQueryData(['rc-namespace', 'security.dlp'], saved)
       setDraft(null)
       toast.success(t('dlp.policySavedToast'))
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -201,7 +210,7 @@ export function ContentDlpTab({ canWrite, dlpConfig }: ContentDlpTabProps) {
             <div className='flex justify-end'>
               <Button
                 type='button'
-                disabled={saveMut.isPending}
+                disabled={saveMut.isPending || !dlpReady}
                 onClick={() => saveMut.mutate()}
                 data-testid='dlp-save-content-scan-btn'
               >

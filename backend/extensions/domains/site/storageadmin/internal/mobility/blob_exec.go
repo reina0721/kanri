@@ -1,13 +1,13 @@
 package mobility
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -449,20 +449,32 @@ func (e *Engine) execBlobBitrotScrub(ctx context.Context, rec *JobRecord, jobCtx
 				}
 				peerOut, pgErr := peerOpened.Blob.GetObject(ctx, objectstore.GetInput{Key: b.ObjectKey})
 				if pgErr == nil {
-					raw, rErr := io.ReadAll(peerOut.Body)
-					// Best-effort close of healthy replica stream after reading recovery bytes.
-					_ = peerOut.Body.Close()
-					sum := sha256.Sum256(raw)
-					if rErr == nil && hex.EncodeToString(sum[:]) == b.SHA256 {
-						if _, putErr := srcOpened.Blob.PutObject(ctx, objectstore.PutInput{
-							Key:         b.ObjectKey,
-							Body:        bytes.NewReader(raw),
-							Size:        int64(len(raw)),
-							ContentType: b.MIMEType,
-						}); putErr == nil {
-							healed = true
-							rec.Progress.HealedItems++
+					spool, spErr := os.CreateTemp("", "kanri-heal-*")
+					if spErr == nil {
+						h := sha256.New()
+						written, cErr := io.Copy(io.MultiWriter(spool, h), peerOut.Body)
+						// Best-effort close of healthy replica stream after spooling recovery bytes.
+						_ = peerOut.Body.Close()
+						if cErr == nil && hex.EncodeToString(h.Sum(nil)) == b.SHA256 {
+							if _, sErr := spool.Seek(0, io.SeekStart); sErr == nil {
+								if _, putErr := srcOpened.Blob.PutObject(ctx, objectstore.PutInput{
+									Key:         b.ObjectKey,
+									Body:        spool,
+									Size:        written,
+									ContentType: b.MIMEType,
+								}); putErr == nil {
+									healed = true
+									rec.Progress.HealedItems++
+								}
+							}
 						}
+						// Best-effort temp spool cleanup; peer body has already been verified and copied.
+						_ = spool.Close()
+						// Best-effort temp spool removal; leftover temp files do not affect blob integrity.
+						_ = os.Remove(spool.Name())
+					} else {
+						// Best-effort close on failed temp spool creation; peer connection is released below.
+						_ = peerOut.Body.Close()
 					}
 				}
 				relPeer()

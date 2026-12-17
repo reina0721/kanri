@@ -14,8 +14,13 @@ import (
 )
 
 func (s *Store) resolveNodeSensitivity(ctx context.Context, sp spaceDoc, doc nodeDoc) (SensitivityPolicy, error) {
+	pol, _, err := s.resolveNodeSensitivityWithLabels(ctx, sp, doc)
+	return pol, err
+}
+
+func (s *Store) resolveNodeSensitivityWithLabels(ctx context.Context, sp spaceDoc, doc nodeDoc) (SensitivityPolicy, []string, error) {
 	if s == nil || s.sensitivity == nil {
-		return SensitivityPolicy{}, nil
+		return SensitivityPolicy{}, nil, nil
 	}
 	labelIDs := make([]string, 0, len(doc.AncestorIDs)+2)
 	addLabel := func(id string) {
@@ -28,7 +33,7 @@ func (s *Store) resolveNodeSensitivity(ctx context.Context, sp spaceDoc, doc nod
 	if len(doc.AncestorIDs) > 0 {
 		st, err := s.store()
 		if err != nil {
-			return SensitivityPolicy{}, err
+			return SensitivityPolicy{}, nil, err
 		}
 		ancDocs, err := datastore.FindAll[nodeDoc](
 			ctx,
@@ -41,7 +46,7 @@ func (s *Store) resolveNodeSensitivity(ctx context.Context, sp spaceDoc, doc nod
 			datastore.WithPrimaryRead(),
 		)
 		if err != nil {
-			return SensitivityPolicy{}, err
+			return SensitivityPolicy{}, nil, err
 		}
 		ancLabels := make(map[string]string, len(ancDocs))
 		for _, a := range ancDocs {
@@ -55,9 +60,10 @@ func (s *Store) resolveNodeSensitivity(ctx context.Context, sp spaceDoc, doc nod
 	}
 	addLabel(doc.SensitivityLabelID)
 	if len(labelIDs) == 0 {
-		return SensitivityPolicy{}, nil
+		return SensitivityPolicy{}, nil, nil
 	}
-	return s.sensitivity.ResolveEffectivePolicy(ctx, labelIDs)
+	pol, err := s.sensitivity.ResolveEffectivePolicy(ctx, labelIDs)
+	return pol, labelIDs, err
 }
 
 func (s *Store) resolveNodesSensitivityBatch(ctx context.Context, sp spaceDoc, nodes []nodeDoc) (map[string]SensitivityPolicy, error) {

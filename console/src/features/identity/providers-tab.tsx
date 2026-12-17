@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -45,6 +46,8 @@ interface ProvidersTabProps {
   canWrite: boolean
   federationCfg?: adminAPI.RuntimeConfigNamespaceView
   passkeysCfg?: adminAPI.RuntimeConfigNamespaceView
+  federationReady?: boolean
+  passkeysReady?: boolean
 }
 
 interface ProviderFormState {
@@ -115,7 +118,13 @@ function splitCsv(raw: string): string[] {
     .filter(Boolean)
 }
 
-export function ProvidersTab({ canWrite, federationCfg, passkeysCfg }: ProvidersTabProps) {
+export function ProvidersTab({
+  canWrite,
+  federationCfg,
+  passkeysCfg,
+  federationReady = Boolean(federationCfg),
+  passkeysReady = Boolean(passkeysCfg),
+}: ProvidersTabProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -150,31 +159,43 @@ export function ProvidersTab({ canWrite, federationCfg, passkeysCfg }: Providers
   )
 
   const saveFedPolicyMut = useMutation({
-    mutationFn: () =>
-      adminAPI.putRuntimeConfigNamespace(
+    mutationFn: () => {
+      if (!federationReady) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      return adminAPI.putRuntimeConfigNamespace(
         'identity.federation',
         effectiveFed,
         t('identity.changeNoteSso'),
-      ),
+      )
+    },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.federation'], saved)
       setFedDraft(null)
       toast.success(t('identity.policySavedToast'))
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.federation'] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const savePkPolicyMut = useMutation({
-    mutationFn: () =>
-      adminAPI.putRuntimeConfigNamespace(
+    mutationFn: () => {
+      if (!passkeysReady) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      return adminAPI.putRuntimeConfigNamespace(
         'identity.passkeys',
         effectivePk,
         t('identity.changeNotePasskeys'),
-      ),
+      )
+    },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.passkeys'], saved)
       setPkDraft(null)
       toast.success(t('identity.policySavedToast'))
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.passkeys'] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -249,7 +270,7 @@ export function ProvidersTab({ canWrite, federationCfg, passkeysCfg }: Providers
       if (res.ok) {
         toast.success(t('identity.testSucceeded'))
       } else {
-        toast.error(`${t('identity.testFailed')}: ${res.errorCode || 'unknown'}`)
+        toast.error(`${t('identity.testFailed')}: ${res.errorCode || t('common.unknown')}`)
       }
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -410,7 +431,7 @@ export function ProvidersTab({ canWrite, federationCfg, passkeysCfg }: Providers
                 <Button
                   type='button'
                   size='sm'
-                  disabled={saveFedPolicyMut.isPending}
+                  disabled={saveFedPolicyMut.isPending || !federationReady}
                   onClick={() => saveFedPolicyMut.mutate()}
                   data-testid='identity-save-sso-policy-btn'
                 >
@@ -525,7 +546,7 @@ export function ProvidersTab({ canWrite, federationCfg, passkeysCfg }: Providers
                 <Button
                   type='button'
                   size='sm'
-                  disabled={savePkPolicyMut.isPending}
+                  disabled={savePkPolicyMut.isPending || !passkeysReady}
                   onClick={() => savePkPolicyMut.mutate()}
                   data-testid='identity-save-passkeys-policy-btn'
                 >

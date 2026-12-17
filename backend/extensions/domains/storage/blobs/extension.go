@@ -41,6 +41,14 @@ func LoadSettings(_ context.Context, s configport.Section) (Settings, error) {
 	if v, ok := s.Lookup("STORAGE_SIGNING_SECRET"); ok {
 		out.SigningSecret = strings.TrimSpace(v)
 	}
+	clusterMode := false
+	if v, ok := s.Lookup("KANRI_CLUSTER_MODE"); ok {
+		lv := strings.ToLower(strings.TrimSpace(v))
+		clusterMode = lv == "1" || lv == "true" || lv == "yes" || lv == "multi" || lv == "ha"
+	}
+	if clusterMode && len(out.SigningSecret) < 16 {
+		return Settings{}, errors.New("STORAGE_SIGNING_SECRET is missing or shorter than 16 bytes in cluster mode; refusing to start with an ephemeral per-process key because signed preview/download/upload tokens would fail across replicas — set a shared STORAGE_SIGNING_SECRET (>= 32 random bytes) across all nodes")
+	}
 	if v, ok := s.Lookup("STORAGE_MAX_FILE_BYTES"); ok && strings.TrimSpace(v) != "" {
 		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
 		if err != nil || n <= 0 {
@@ -104,6 +112,9 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	}
 	if in.BlobRouter == nil {
 		return StoreOutputs{}, errors.New("domains.blobs.store requires objectstore router")
+	}
+	if len(strings.TrimSpace(in.Settings.SigningSecret)) < 16 && in.Logger != nil {
+		in.Logger.Warn("STORAGE_SIGNING_SECRET is unset or shorter than 16 bytes; using an ephemeral random signing key (single-node dev only — configure a persistent secret for production/multi-node)")
 	}
 	signer, err := iblob.NewTokenSigner(in.Settings.SigningSecret, in.Random)
 	if err != nil {

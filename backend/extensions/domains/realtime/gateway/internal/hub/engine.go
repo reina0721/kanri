@@ -777,6 +777,7 @@ func (e *Engine) unsubscribeSession(s *session, channel string) {
 		delete(members, s.id)
 		if len(members) == 0 {
 			delete(e.rooms, channel)
+			delete(e.presenceLastSent, channel)
 			if t, ok := e.presenceTimers[channel]; ok {
 				t.Stop()
 				delete(e.presenceTimers, channel)
@@ -834,6 +835,7 @@ func (e *Engine) closeSession(s *session) {
 			delete(members, s.id)
 			if len(members) == 0 {
 				delete(e.rooms, ch)
+				delete(e.presenceLastSent, ch)
 				if t, ok := e.presenceTimers[ch]; ok {
 					t.Stop()
 					delete(e.presenceTimers, ch)

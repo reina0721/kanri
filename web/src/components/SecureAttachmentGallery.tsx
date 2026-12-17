@@ -4,8 +4,10 @@ import { mapApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useDialogsStore } from '@/stores/dialogs'
+import { useSiteConfigStore } from '@/stores/siteConfig'
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
 import { Download, Eye, FileText, Image as ImageIcon, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -32,26 +34,40 @@ function ImageAttachmentThumb({
   onRequestPreviewUrl: (blobHash: string) => Promise<{ url: string }>
   onOpenLightbox: (src: string, alt: string) => void
 }) {
-  const [src, setSrc] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-
+  const fetcherRef = useRef(onRequestPreviewUrl)
   useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    void onRequestPreviewUrl(att.blobHash)
-      .then((g) => {
-        if (!cancelled) setSrc(resolveApiUrl(g.url))
-      })
-      .catch(() => {
-        if (!cancelled) setSrc(null)
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [att.blobHash, onRequestPreviewUrl])
+    fetcherRef.current = onRequestPreviewUrl
+  }, [onRequestPreviewUrl])
+  const streamGrantTtlSeconds = useSiteConfigStore(
+    (s) => s.config.preview.streamGrantTtlSeconds ?? 300,
+  )
+  const appQueryClient = useContext(QueryClientContext)
+  const fallbackQueryClient = useMemo(
+    () =>
+      appQueryClient
+        ? undefined
+        : new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    [appQueryClient],
+  )
+  const activeQueryClient = appQueryClient ?? fallbackQueryClient
+
+  const thumbQ = useQuery(
+    {
+      queryKey: ['secure-attachment-preview', att.blobHash],
+      queryFn: async () => {
+        const g = await fetcherRef.current(att.blobHash)
+        return resolveApiUrl(g.url)
+      },
+      staleTime: Math.max(30_000, (streamGrantTtlSeconds - 60) * 1000),
+      gcTime: Math.max(60_000, streamGrantTtlSeconds * 1000),
+      retry: false,
+      refetchOnWindowFocus: false,
+    },
+    activeQueryClient,
+  )
+
+  const src = thumbQ.data ?? null
+  const loading = thumbQ.isPending
 
   return (
     <button

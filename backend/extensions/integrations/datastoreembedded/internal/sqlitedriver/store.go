@@ -499,6 +499,9 @@ func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (d
 		}
 		present[name] = sqlText.String
 	}
+	if err := rows.Err(); err != nil {
+		return rep, err
+	}
 	for _, idx := range spec.Indexes {
 		wantName := safeIndexName(tbl, idx.Name)
 		sqlDef, ok := present[wantName]

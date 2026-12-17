@@ -76,9 +76,29 @@ export function WatermarkShield({
     if (!disableDownload) return
     const onKeyDown = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase()
-      if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p' || k === 'c')) {
+      if (!(e.ctrlKey || e.metaKey)) return
+      if (k === 's' || k === 'p') {
         e.preventDefault()
         e.stopPropagation()
+        return
+      }
+      if (k === 'c') {
+        // Allow Ctrl+C inside unrelated inputs/textareas/dialogs outside this protected shield,
+        // while still blocking document-level and in-shield copying.
+        const frame = innerFrameRef.current
+        const targetEl = e.target instanceof HTMLElement ? e.target : null
+        const targetInsideFrame = Boolean(frame && targetEl && frame.contains(targetEl))
+        const isEditableOutsideFrame = Boolean(
+          targetEl &&
+            !targetInsideFrame &&
+            (['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName) ||
+              targetEl.isContentEditable ||
+              targetEl.closest('[role="dialog"]')),
+        )
+        if (!isEditableOutsideFrame) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -154,15 +174,39 @@ export function WatermarkShield({
           })
         : null
 
-    observer?.observe(container, {
-      childList: true,
-      subtree: true,
+    // Observe only direct childList mutations on container (to detect overlay removal)
+    // and attributes on the overlay itself — never subtree mutations on children!
+    const observeOverlay = (target: HTMLElement) => {
+      observer?.observe(target, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'hidden'],
+      })
+    }
+
+    const ensureOverlayIntactWithReobserve = () => {
+      const prev = overlay
+      ensureOverlayIntact()
+      if (overlay !== prev) {
+        observeOverlay(overlay)
+      }
+    }
+
+    const scopedObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            ensureOverlayIntactWithReobserve()
+          })
+        : null
+
+    scopedObserver?.observe(container, { childList: true })
+    scopedObserver?.observe(overlay, {
       attributes: true,
       attributeFilter: ['style', 'class', 'hidden'],
     })
 
     return () => {
       observer?.disconnect()
+      scopedObserver?.disconnect()
       if (overlay.parentNode) {
         overlay.parentNode.removeChild(overlay)
       }
@@ -174,16 +218,9 @@ export function WatermarkShield({
     [active, disableDownload, label],
   )
 
-  if (!active && !disableDownload) {
-    return (
-      <WatermarkProtectionContext.Provider value={ctxValue}>
-        {children}
-      </WatermarkProtectionContext.Provider>
-    )
-  }
-
   const Frame = compact ? 'span' : 'div'
   const frameClass = compact ? 'relative inline-block max-w-full' : 'relative'
+  const protectedMode = active || disableDownload
   return (
     <WatermarkProtectionContext.Provider value={ctxValue}>
       <Frame
@@ -191,9 +228,9 @@ export function WatermarkShield({
         onContextMenu={disableDownload ? (e) => e.preventDefault() : undefined}
         onDragStart={disableDownload ? (e) => e.preventDefault() : undefined}
         onCopy={disableDownload ? (e) => e.preventDefault() : undefined}
-        data-testid="watermark-shield"
-        data-watermark-active={active}
-        data-print-protected={disableDownload}
+        data-testid={protectedMode ? 'watermark-shield' : undefined}
+        data-watermark-active={protectedMode ? active : undefined}
+        data-print-protected={protectedMode ? disableDownload : undefined}
       >
         {active && !compact && (
           <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 print:hidden">

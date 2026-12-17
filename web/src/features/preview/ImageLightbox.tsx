@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { diagnoseStreamFailure } from '@/lib/api/errors'
+import { isKanriApiUrl } from '@/lib/assetSrc'
 import { formatBytes } from '@/lib/config'
 import {
   ChevronLeft,
@@ -34,6 +35,7 @@ interface ImageLightboxProps {
   onDownload?: () => void
   gallery?: LightboxGalleryItem[]
   initialIndex?: number
+  onActiveItemChange?: (item: LightboxGalleryItem, index: number) => void
   className?: string
 }
 
@@ -71,6 +73,10 @@ function LightboxStage({
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
   const [image, setImage] = useState({ src, attempt: 0 })
   const probeAbortRef = useRef<AbortController | null>(null)
+  const renewSourceRef = useRef(renewSource)
+  useEffect(() => {
+    renewSourceRef.current = renewSource
+  }, [renewSource])
 
   useEffect(() => {
     return () => {
@@ -80,10 +86,11 @@ function LightboxStage({
 
   // Lazily resolve source if gallery item was deferred with empty src + renewSource
   useEffect(() => {
-    if (src || !renewSource) return
+    const renew = renewSourceRef.current
+    if (src || !renew) return
     let cancelled = false
     setLoadState('loading')
-    renewSource()
+    renew()
       .then((resolved) => {
         if (cancelled) return
         if (resolved) {
@@ -98,7 +105,7 @@ function LightboxStage({
     return () => {
       cancelled = true
     }
-  }, [src, renewSource])
+  }, [src])
 
   const retry = async () => {
     probeAbortRef.current?.abort()
@@ -301,7 +308,7 @@ function LightboxStage({
                 <img
                   key={image.attempt}
                   src={image.src}
-                  crossOrigin="use-credentials"
+                  crossOrigin={isKanriApiUrl(image.src) ? 'use-credentials' : undefined}
                   onLoad={(e) => {
                     const el = e.currentTarget
                     if (el.naturalWidth > 0 && el.naturalHeight > 0) {
@@ -334,6 +341,7 @@ export function ImageLightbox({
   onDownload,
   gallery,
   initialIndex = 0,
+  onActiveItemChange,
   className,
 }: ImageLightboxProps) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
@@ -353,6 +361,12 @@ export function ImageLightbox({
 
   const hasGallery = items.length > 1
   const currentItem = items[activeIndex] ?? items[0]
+
+  useEffect(() => {
+    if (currentItem) {
+      onActiveItemChange?.(currentItem, activeIndex)
+    }
+  }, [currentItem, activeIndex, onActiveItemChange])
 
   const handlePrev = useCallback(() => {
     setActiveIndex((idx) => (idx - 1 + items.length) % items.length)

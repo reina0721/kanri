@@ -1,6 +1,6 @@
 # Kanri Web 管理控制台功能清单（已实现）
 
-管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core`、`hash-wasm`、`p-limit` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，源码静态用键和五语词库对齐校验）与基于 `GET /api/v1/me/permissions` 的侧边栏分权裁切。
+管理控制台（`console/`）基于 React 19、TypeScript、TanStack Router/Query、Zustand、Recharts、`@dnd-kit/core`、`hash-wasm`、`p-limit` 与 PapaParse 构建，支持 5 种界面语言（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`，源码静态用键和五语词库 100% 对齐校验）、4 大领域侧边栏分组（概览与组织目录 / 内容与协作 / 安全与合规 / 平台与基础设施）、基于单真源 `ROUTE_PERMISSIONS` 的路由级 403 门禁与全局 `MutationCache` 401 会话失效保护。
 
 ---
 
@@ -14,7 +14,7 @@
 ## 2. 员工账号、组织架构与资料空间治理
 
 - [x] **员工账号全生命周期治理、回收站批量运维、删前影响评估与资产交接（`/users`、`/sign-in`）**
-  - URL 查询参数持久化筛选、排序与分页（`validateSearch`），支持全状态筛选（含 `deactivating` / `anonymized` / 回收站 `soft_deleted`）、组织/部门远程筛选（含「包含子部门」开关）、角色筛选、注册时间区间预设（7/30/90 天）、每页条数切换（20/50/100）、骨架屏加载、错误重试横幅、全量按钮 RBAC 显隐门禁与 Radix `Select`/`Checkbox`/`DropdownMenu` 规范化交互。
+  - URL 查询参数持久化筛选、排序与分页（`validateSearch`），支持全状态筛选（含 `deactivating` / `anonymized` / 回收站 `soft_deleted`）、组织/部门远程筛选（含「包含子部门」开关）、角色筛选、注册时间区间预设（7/30/90 天）、每页条数切换（20/50/100）、骨架屏加载、错误重试横幅、全量按钮 RBAC 显隐门禁、主表隐藏裸 UUID 并本地化内置角色标签与 Radix `Select`/`Checkbox`/`DropdownMenu` 规范化交互。
   - 回收站专属视图：顶部呈现 `RecycleBinBanner`（已删总数、已到期、7 天内到期、保留策略徽标、直达 `/system?namespace=security.login` 配置入口及 Sudo + `PURGE EXPIRED` 一键清空已到期弹窗）；表格切换「删除时间」与「计划清除倒计时」可排序列；切换回收站与在册视图自动隔离勾选集；上下文感知浮动批量栏在回收站模式提供 **批量恢复**（`bulk-restore`）与 **批量彻底删除**（`BulkPurgeDialog`：聚合 `DeleteImpactCard` + Sudo 提权 + `PURGE <N>` 确认词 + `adminBatchPurgeMaxUsers` 动态上限校验）。
   - 在册视图浮动批量栏提供批量分配角色、**批量分配组织/部门**（`BulkTeamsDialog`：`add`/`replace`/`remove` + 角色）、批量封禁/禁言（支持时长选择）/解封/解锁、Sudo 批量强制下线、批量软删除与防公式注入 CSV 导出；所有批量操作出现部分失败时弹出可操作 `BulkOpResultDialog` 明细表并支持「仅选中失败行重试」。
   - 支持单个创建（可选多选组织/部门、CSPRNG 合规随机密码生成器与复制、`mustChangePassword` 勾选默认跟随 `requirePasswordChangeOnAdminCreate`、关闭自动重置草稿）与 `p-limit(5)` 并发 RFC-4180 CSV 批量导入（支持 `mustChangePassword` 列、前置 `requireTeamOnAdminCreate` 校验、失败行导出脱敏密码）。
@@ -47,7 +47,7 @@
 - [x] **员工跨空间权限审计视图（`/acl` Audit 标签页）**
   - 选择任意员工查看其可访问空间与全公司直授 ACL 规则，支持单条即时撤销或经确认后一键清空全部直授规则。
 - [x] **桌面同步终端管控台（`/sync-clients`）**
-  - 支持按员工、平台与是否包含已吊销设备筛选，展示水合后的所属员工姓名/用户名（`accountName`/`accountUsername`）、设备形态/OS/架构/客户端版本、挂载空间名称徽标（`spaceNames`）与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记；顶部策略摘要卡实时展示最低客户端版本、On-Demand 模式与直达 `/system?namespace=sync.clients` 的入口，且五语种完整覆盖 `sync.clients` 全部 35 项运行期热配字段（含 `desktopDownloadUrl`）。
+  - 支持按员工、平台与是否包含已吊销设备筛选，表格支持横向防裁切滚动，展示水合后的所属员工姓名/用户名（`accountName`/`accountUsername`）、去重后的平台/OS/架构/客户端版本、挂载空间名称徽标（`spaceNames`）与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记；顶部策略摘要卡实时展示最低客户端版本、本地化擦除策略/更新通道/按需拉取徽标与直达 `/system?namespace=sync.clients` 的入口，且五语种完整覆盖 `sync.clients` 全部 35 项运行期热配字段（含 `desktopDownloadUrl`）。
   - 支持经二次确认执行远程吊销（`DELETE /api/v1/admin/sync/clients/{clientId}`）与远程擦除（`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`）。
 - [x] **统一后台与工作区 RBAC 分权管理、团队绑定矩阵与权限诊断（`/rbac`）**
   - URL 查询参数持久化（`tab`、`explainUid`、`explainPerm`），在开启 `security.rbac.requireElevatedBearerForRbacMutations` 时自动浮现 `ElevatedBearerBar` 提权保护条；拆分为四标签页：**角色管理**（后端托管模板一键套用、父角色 DAG 继承勾选、直授+继承权限计数、已分配用户数/绑定团队数统计、可搜索的权限绑定弹窗含父角色只读继承徽标、滑出式角色归属反查抽屉 `RoleAssignmentsSheet` 含直授员工/团队绑定/关联空间 ACL 三页签及删前跨领域影响预警）、**团队角色绑定**（全组织筛选与增删改绑定矩阵，支持子部门传递、团队职级过滤、四类委派作用域与过期时间）、**权限目录** 与 **权限诊断 (Explain)**（按员工与可选权限码透视允许/拒绝结论、直接/团队/继承来源链、Org SCP 拦截、已过期授权与 SoD 互斥冲突）；`/teams` Org SCP 编辑器提供 `acl:download`/`acl:share`/`acl:delete`/`acl:*`/`admin.*` 快捷红线芯片，`/system` 将 `access.acl` 纳入安全配置分组。
@@ -87,7 +87,7 @@
   - 展示全局 CAS 物理去重占用、逻辑/回收站/历史版本容量、去重比、待回收孤儿 Blob 指标（`GET /api/v1/admin/storage/gc-stats`）、部门容量对比柱状图与 `7d`/`30d`/`90d` 每日存储容量增长曲线。
   - 物理存储池表单补齐 S3 服务端加密（`none` / `sse-s3` / `sse-kms` 与 `sseKmsKeyId`）及本地对象存储静态加密（`encryptAtRest`）配置；支持手动触发容量校准、定时清理任务管理与结构化摘要查阅。
 - [x] **运行时配置、搜索/预览/OCR/推送诊断中心与邀请码中心（`/system`）**
-  - 按结构化分组（`site`、`security`、`identity`、`library`、`collab`、`storage`、`mail`、`search`、`preview`、`notifications`、`push`、`sync`、`system`）渲染带人类可读五语种字段标题/说明/枚举选项的 Schema 表单（涵盖 `access.acl`、`library.spaces`、`org.teams`、`collab.feedback`、`collab.comments`、`site.portal`、`security.login` 等，`StringListEditor` 补齐 IME `isComposing` 保护，顶部标签页自动换行防裁切）、带二次确认的版本历史回滚与分页历史；特性开关列表支持远程搜索分页、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
+  - 按全量结构化分组（`site`、`security`、`identity`、`library`、`collab`、`storage`、`mail`、`search`、`preview`、`ai`、`notifications`、`push`、`realtime`、`sync`、`audit`、`integrations`、`system`）渲染带人类可读五语种字段标题/说明/枚举选项的 Schema 表单（**全量 38 个命名空间、475 项字段与 39 组枚举选项五语种 100% 覆盖**，加载失败时禁用保存防覆盖，支持 `float` `step="any"`、`TypeJSON` 编辑器、多行 `.p8`/JSON 密钥显隐文本域、`StringListEditor` IME 保护及 URL `?tab=`/`?namespace=` 双向同步）、带二次确认的版本历史回滚与分页历史；特性开关列表按页签按需加载，支持远程搜索分页、错误重试、带原因二次确认的急停开关，以及按用户白名单/黑名单（`allowUids`/`denyUids`）与角色白名单/黑名单（`allowRoles`/`denyRoles`）精准定向。
   - 新增「诊断中心」页签：展示结构化全文检索状态、按空间或全库重建索引与切换 Meilisearch/OpenSearch 前连通性探活；提供 Gotenberg 外部转换探活、OCR 引擎探活与服务端真实 PNG 水印样式实时预览器；提供 VAPID 密钥对一键生成、推送实测及飞书/钉钉/企业微信/Slack/Microsoft Teams 企业 IM 机器人通道管理与实发测试。
   - 邀请码管理页签支持按状态筛选、防抖搜索、分页、受 `identity.invitations.adminBatchMaxCount` 约束的批量生成与一键复制、详情检视及作废。
 - [x] **大规模远程搜索分页、防抖检索与全量高危操作确认**

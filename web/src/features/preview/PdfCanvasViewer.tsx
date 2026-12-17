@@ -122,6 +122,19 @@ function PdfPageSurface({
   const [isVisible, setIsVisible] = useState(!lazy || forceVisible)
   const [rendering, setRendering] = useState(false)
   const [detectedRasterUrl, setDetectedRasterUrl] = useState<string | null>(null)
+  const onVisibleRef = useRef(onVisible)
+  const searchStateRef = useRef({ searchQuery, activeMatchIndexInPage })
+  const slotRefCallbackRef = useRef(slotRef)
+  useEffect(() => {
+    onVisibleRef.current = onVisible
+    searchStateRef.current = { searchQuery, activeMatchIndexInPage }
+    slotRefCallbackRef.current = slotRef
+  }, [onVisible, searchQuery, activeMatchIndexInPage, slotRef])
+
+  const setWrapperRef = useCallback((el: HTMLDivElement | null) => {
+    wrapperRef.current = el
+    slotRefCallbackRef.current?.(el)
+  }, [])
 
   useEffect(() => {
     setDetectedRasterUrl(null)
@@ -142,7 +155,7 @@ function PdfPageSurface({
         for (const entry of entries) {
           if (entry.isIntersecting) {
             setIsVisible(true)
-            onVisible?.(pageNo)
+            onVisibleRef.current?.(pageNo)
           }
         }
       },
@@ -150,7 +163,7 @@ function PdfPageSurface({
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [lazy, forceVisible, pageNo, onVisible])
+  }, [lazy, forceVisible, pageNo])
 
   useEffect(() => {
     if (!isVisible || rasterMode || detectedRasterUrl) return
@@ -236,7 +249,11 @@ function PdfPageSurface({
               textLayerTaskRef.current = tl
               await tl.render()
               if (!cancelled) {
-                applySearchHighlight(textDiv, searchQuery, activeMatchIndexInPage)
+                applySearchHighlight(
+                  textDiv,
+                  searchStateRef.current.searchQuery,
+                  searchStateRef.current.activeMatchIndexInPage,
+                )
               }
             } catch {
               // Text layer is progressive enhancement; canvas remains usable
@@ -291,8 +308,6 @@ function PdfPageSurface({
     loadPageDoc,
     onError,
     t,
-    searchQuery,
-    activeMatchIndexInPage,
   ])
 
   useEffect(() => {
@@ -305,10 +320,7 @@ function PdfPageSurface({
 
   return (
     <div
-      ref={(el) => {
-        wrapperRef.current = el
-        slotRef?.(el)
-      }}
+      ref={setWrapperRef}
       data-testid={`pdf-page-${pageNo}`}
       className={`relative inline-block min-h-[240px] min-w-[200px] shadow-md bg-white ${
         disableTextSelection || effectiveRasterSrc ? 'select-none' : ''
@@ -864,6 +876,7 @@ export function PdfCanvasViewer({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   jumpToMatch(e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1)

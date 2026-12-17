@@ -1842,7 +1842,19 @@ func (s *Store) resolveFileBlob(ctx context.Context, doc nodeDoc, versionNo *int
 	return v.BlobHash, v.SizeBytes, v.MIMEType, v.VersionNo, nil
 }
 
+func (s *Store) streamGrantTTL(ctx context.Context) time.Duration {
+	return loadStreamGrantTTL(ctx, s.runtimeCfg)
+}
+
+func (s *Store) maxInlineTextBytes(ctx context.Context) int64 {
+	return cfgpkg.Load(ctx, s.runtimeCfg).MaxInlineTextBytes
+}
+
 func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor api.Actor) (api.PreviewSession, error) {
+	return s.CreatePreviewSessionWithPurpose(ctx, spaceID, nodeID, versionNo, "view", actor)
+}
+
+func (s *Store) CreatePreviewSessionWithPurpose(ctx context.Context, spaceID, nodeID string, versionNo *int64, purpose string, actor api.Actor) (api.PreviewSession, error) {
 	if !actor.ScopeAllowed("files:preview") {
 		return api.PreviewSession{}, api.ErrForbidden
 	}
@@ -1861,7 +1873,7 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
-	sensPol, err := s.resolveNodeSensitivity(ctx, sp, doc)
+	sensPol, labelIDs, err := s.resolveNodeSensitivityWithLabels(ctx, sp, doc)
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
@@ -1873,12 +1885,10 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 	wm := s.watermarkText(sp, doc.Name, actor, sensPol.ForceWatermark)
 	canDownload := hasCap(dec, capDownload) && !sensPol.DisableDownload
 	forceRaster := false
-	if s.sensitivity != nil {
+	if s.sensitivity != nil && len(labelIDs) > 0 {
 		if rp, ok := s.sensitivity.(rasterSensitivityResolver); ok {
-			if labelIDs := s.collectNodeLabelIDs(ctx, sp, doc); len(labelIDs) > 0 {
-				if reqRaster, rErr := rp.RequiresRasterPreview(ctx, labelIDs); rErr == nil && reqRaster {
-					forceRaster = true
-				}
+			if reqRaster, rErr := rp.RequiresRasterPreview(ctx, labelIDs); rErr == nil && reqRaster {
+				forceRaster = true
 			}
 		}
 	}
@@ -1889,7 +1899,7 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 		MIMEType:      mime,
 		AccountID:     actor.AccountID,
 		WatermarkText: wm,
-		TTL:           defaultStreamGrantTTL,
+		TTL:           s.streamGrantTTL(ctx),
 	}
 	var grant PresignedGrant
 	if allowClientWM {
@@ -1912,7 +1922,9 @@ func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string
 			}
 		}
 	}
-	s.trackNodeMetric(spaceID, doc.NodeID, 1, 0, 0)
+	if !strings.EqualFold(strings.TrimSpace(purpose), "embed") {
+		s.trackNodeMetric(spaceID, doc.NodeID, 1, 0, 0)
+	}
 	return api.PreviewSession{
 		NodeID:           doc.NodeID,
 		VersionNo:        ver,
@@ -1956,7 +1968,7 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 	if err != nil {
 		return api.TextContent{}, err
 	}
-	data, _, err := s.blobs.ReadBounded(ctx, hash, defaultMaxInlineTextBytes)
+	data, _, err := s.blobs.ReadBounded(ctx, hash, s.maxInlineTextBytes(ctx))
 	if err != nil {
 		return api.TextContent{}, api.ErrContentTooLarge
 	}

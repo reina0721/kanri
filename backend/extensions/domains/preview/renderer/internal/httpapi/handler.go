@@ -3,7 +3,9 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -430,10 +432,25 @@ func (h Handlers) getThumbnail(w http.ResponseWriter, r *http.Request, p access.
 		h.mapErr(w, r, err)
 		return
 	}
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	maxAge := 300
+	if prov, ok := h.Service.(interface{ CacheMaxAgeSeconds(context.Context) int }); ok {
+		maxAge = prov.CacheMaxAgeSeconds(r.Context())
+	}
+	cacheCtrl := "private, no-store"
+	if maxAge > 0 {
+		cacheCtrl = "private, max-age=" + strconv.Itoa(maxAge) + ", must-revalidate"
+	}
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", cacheCtrl)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if previewETagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set("Content-Type", mimeType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Header().Set("Cache-Control", "private, max-age=300")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	// Ignore network write error on streaming response flush after headers sent.
 	_, _ = w.Write(data)

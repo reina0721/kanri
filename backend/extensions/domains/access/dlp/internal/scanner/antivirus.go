@@ -55,17 +55,43 @@ func ProbeAntivirus(ctx context.Context, cfg policy.Settings) AVProbeResult {
 		res.Version = ver
 		return res
 	default:
+		probeCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		c := clamd.NewClamd(cfg.AVEndpoint)
-		if err := c.Ping(); err != nil {
+		pingCh := make(chan error, 1)
+		go func() { pingCh <- c.Ping() }()
+		var pingErr error
+		select {
+		case pingErr = <-pingCh:
+		case <-probeCtx.Done():
+			pingErr = probeCtx.Err()
+		}
+		if pingErr != nil {
 			res.LatencyMs = time.Since(start).Milliseconds()
 			res.ErrorCode = "clamav_unreachable"
 			return res
 		}
 		ver := "clamd"
-		if ch, err := c.Version(); err == nil {
-			if v, ok := <-ch; ok && v != nil {
-				ver = strings.TrimSpace(v.Raw)
+		verCh := make(chan string, 1)
+		go func() {
+			if ch, err := c.Version(); err == nil {
+				for v := range ch {
+					if v != nil && strings.TrimSpace(v.Raw) != "" {
+						select {
+						case verCh <- strings.TrimSpace(v.Raw):
+						default:
+						}
+					}
+				}
 			}
+			close(verCh)
+		}()
+		select {
+		case v, ok := <-verCh:
+			if ok && v != "" {
+				ver = v
+			}
+		case <-probeCtx.Done():
 		}
 		res.LatencyMs = time.Since(start).Milliseconds()
 		res.OK = true
@@ -77,27 +103,47 @@ func ProbeAntivirus(ctx context.Context, cfg policy.Settings) AVProbeResult {
 func scanClamAV(ctx context.Context, endpoint string, r io.Reader) (infected bool, signature string, err error) {
 	c := clamd.NewClamd(endpoint)
 	abort := make(chan bool, 1)
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		<-ctx.Done()
 		select {
-		case abort <- true:
-		default:
+		case <-ctx.Done():
+			select {
+			case abort <- true:
+			default:
+			}
+		case <-done:
 		}
 	}()
 	ch, err := c.ScanStream(r, abort)
 	if err != nil {
 		return false, "", err
 	}
+	var (
+		found    bool
+		sig      string
+		scanErr  error
+	)
 	for res := range ch {
-		if res == nil {
+		if res == nil || found || scanErr != nil {
 			continue
 		}
 		switch res.Status {
 		case clamd.RES_FOUND:
-			return true, res.Description, nil
+			found = true
+			sig = res.Description
 		case clamd.RES_ERROR, clamd.RES_PARSE_ERROR:
-			return false, "", errors.New(res.Raw)
+			scanErr = errors.New(res.Raw)
 		}
+	}
+	if found {
+		return true, sig, nil
+	}
+	if scanErr != nil {
+		return false, "", scanErr
+	}
+	if ctx.Err() != nil {
+		return false, "", ctx.Err()
 	}
 	return false, "", nil
 }

@@ -174,13 +174,16 @@ export async function deleteNodeToTrash(spaceId: string, nodeId: string): Promis
 export async function createPreviewSession(
   spaceId: string,
   nodeId: string,
-  options?: { versionNo?: number; signal?: AbortSignal },
+  options?: { versionNo?: number; purpose?: 'view' | 'embed'; signal?: AbortSignal },
 ): Promise<PreviewSessionPayload> {
+  const query: Record<string, string | number> = {}
+  if (options?.versionNo) query.versionNo = options.versionNo
+  if (options?.purpose) query.purpose = options.purpose
   return apiRequest<PreviewSessionPayload>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/preview-session`,
     {
       method: 'POST',
-      query: options?.versionNo ? { versionNo: options.versionNo } : undefined,
+      query: Object.keys(query).length > 0 ? query : undefined,
       signal: options?.signal,
     },
   )

@@ -58,7 +58,11 @@
     "webhooks": "イベント Webhook",
     "identity": "エンタープライズ認証・SSO",
     "ai": "AI ナレッジエンジン",
-    "feedback": "ユーザーフィードバック"
+    "feedback": "ユーザーフィードバック",
+    "groupDirectory": "概要とディレクトリ",
+    "groupContent": "コンテンツとコラボレーション",
+    "groupSecurity": "セキュリティとコンプライアンス",
+    "groupPlatform": "プラットフォームとインフラ"
   },
   "common": {
     "create": "作成",
@@ -88,7 +92,10 @@
     "copy": "コピー",
     "error": "エラー",
     "retry": "再試行",
-    "all": "すべて"
+    "all": "すべて",
+    "loadError": "データの読み込みに失敗しました",
+    "unknown": "不明",
+    "unreachable": "到達不能"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -1092,7 +1099,8 @@
     "policyAutoDisabled": "自動同期禁止",
     "policyBandwidth": "帯域幅上限",
     "policyUnlimited": "無制限",
-    "policyWipeAndUpdate": "リモートワイプと更新チャネル"
+    "policyWipeAndUpdate": "リモートワイプと更新チャネル",
+    "policyOnDemand": "オンデマンド同期"
   },
   "rbac": {
     "title": "管理ロール・RBAC",
@@ -1287,7 +1295,15 @@
     "assignmentsAclTab": "スペース ACL ({{count}})",
     "noAssignedAclRules": "このロールを参照しているスペース/フォルダ ACL ルールはありません。",
     "openInAcl": "ACL で開く",
-    "deleteRoleImpactSummary": "削除影響: 直接割当 {{users}} 件、部門バインド {{teams}} 件、リソース ACL ルール {{aclRules}} 件が整理されます。"
+    "deleteRoleImpactSummary": "削除影響: 直接割当 {{users}} 件、部門バインド {{teams}} 件、リソース ACL ルール {{aclRules}} 件が整理されます。",
+    "builtinRoles": {
+      "super_admin": "特権管理者",
+      "admin": "管理者",
+      "security_admin": "セキュリティ管理者",
+      "auditor": "監査人",
+      "space_admin": "スペース管理者",
+      "user": "一般ユーザー"
+    }
   },
   "auditLogs": {
     "title": "コンプライアンス監査ログ",
@@ -1441,7 +1457,11 @@
         "preview": "プレビュー・OCR",
         "notifications": "通知設定",
         "push": "Web Push・モバイル配信",
-        "collab": "コラボレーション・コメント・フィードバック"
+        "collab": "コラボレーション・コメント・フィードバック",
+        "ai": "AI ナレッジエンジン",
+        "realtime": "リアルタイムゲートウェイ",
+        "audit": "監査・SIEM",
+        "integrations": "連携・Webhook"
       },
       "addListItemPlaceholder": "項目を入力して Enter...",
       "mailTestTitle": "SMTP 接続・テストメール送信",
@@ -1485,7 +1505,23 @@
           "allowTeamOwnersCreateSpaces": "部門責任者のワークスペース作成を許可",
           "allowCrossDepartmentSpaces": "部門横断共同管理スペースの作成を許可",
           "onOwnerTeamDeleted": "管轄部門削除時のスペース処理ポリシー",
-          "defaultPublicAccessPreset": "新規スペースの既定全社公開プリセット"
+          "defaultPublicAccessPreset": "新規スペースの既定全社公開プリセット",
+          "batchMaxItems": "一括操作の最大件数",
+          "zipMaxFiles": "ZIP エクスポート最大ファイル数",
+          "zipMaxBytes": "ZIP エクスポート最大バイト数",
+          "linksEnabled": "Wiki バックリンクとグラフを有効化",
+          "linksAutoRewriteOnRename": "リネーム時にリンクを自動更新",
+          "linksMaxSuggest": "リンク補完の最大候補数",
+          "reviewReminderLeadDays": "レビューリマインダー事前通知日数",
+          "reviewReminderIntervalHours": "レビューリマインダー確認間隔（時間）",
+          "capacitySnapshotRetentionDays": "容量スナップショット保持日数",
+          "analyticsRetentionDays": "スペース分析データ保持日数",
+          "importEnabled": "アーカイブインポートを有効化",
+          "importMaxArchiveMb": "インポートアーカイブ最大サイズ（MB）",
+          "importMaxFiles": "インポート最大ファイル数",
+          "importMaxDepth": "インポート最大ディレクトリ階層",
+          "recentMaxPerUser": "ユーザー別最近の履歴最大件数",
+          "maxInlineTextBytes": "オンライン閲覧・編集・差分比較で読み込める単一テキストファイルの最大バイト数。"
         },
         "org_teams": {
           "maxHierarchyDepth": "組織ツリーの最大階層深さ",
@@ -1534,6 +1570,468 @@
           "allowMultiAccount": "マルチアカウントプロファイルを許可",
           "allowWindowsHelloUnlock": "Windows Hello 生体認証ロック解除を許可",
           "windowsHelloCacheMinutes": "Windows Hello ロック解除キャッシュ（分）"
+        },
+        "ai_assistant": {
+          "enabled": "AI ナレッジアシスタントを有効化",
+          "chatProvider": "チャット LLM プロバイダー",
+          "chatBaseUrl": "チャット API ベース URL",
+          "chatApiKey": "チャット API キー",
+          "chatModel": "チャットモデル名",
+          "embeddingProvider": "埋め込みプロバイダー",
+          "embeddingBaseUrl": "埋め込み API ベース URL",
+          "embeddingApiKey": "埋め込み API キー",
+          "embeddingModel": "埋め込みモデル名",
+          "vectorBackend": "ベクトルストレージバックエンド",
+          "qdrantUrl": "Qdrant サービス URL",
+          "qdrantApiKey": "Qdrant API キー",
+          "qdrantCollection": "Qdrant コレクション名",
+          "allowedCidrs": "許可するアウトバウンド CIDR",
+          "allowHttpForAllowedCidrs": "許可 CIDR に対する HTTP 通信を許可",
+          "allowedSpaceIds": "許可するスペース ID",
+          "redactPiiBeforeLlm": "LLM 送信前に個人情報をマスク",
+          "dailyTokenQuotaPerUser": "ユーザー別 1 日トークン上限",
+          "maxContextChunks": "最大 RAG コンテキストチャンク数",
+          "chunkSizeChars": "ドキュメントチャンク長（文字）",
+          "semanticSearchEnabled": "セマンティック検索を有効化",
+          "ragEnabled": "RAG Q&A を有効化",
+          "editorAssistEnabled": "エディタ執筆支援を有効化"
+        },
+        "audit_siem": {
+          "enabled": "SIEM 転送を有効化",
+          "pollIntervalSeconds": "ポーリング間隔（秒）",
+          "batchSize": "転送バッチサイズ",
+          "maxRetries": "最大再試行回数",
+          "s3FlushIntervalSeconds": "S3 アーカイブフラッシュ間隔（秒）",
+          "chainCheckpointInterval": "ハッシュチェーンチェックポイント間隔"
+        },
+        "auditquery": {
+          "maxPageSize": "監査クエリ最大ページ件数",
+          "maxExportRecords": "最大エクスポート監査件数",
+          "defaultWindowDays": "デフォルト検索期間（日）",
+          "maxWindowDays": "最大検索期間（日）"
+        },
+        "collab_comments": {
+          "enabled": "ドキュメントコメントを有効化",
+          "maxBodyLength": "コメント最大文字数",
+          "maxMentionsPerComment": "1 コメントあたりの最大メンション数",
+          "allowVersionAnchors": "バージョンアンカーコメントを許可",
+          "notifyOnReply": "返信時に通知を送信",
+          "allowAttachments": "コメント添付ファイルを許可",
+          "maxAttachmentsPerComment": "1 コメントあたりの最大添付数",
+          "maxAttachmentSizeMb": "コメント添付最大サイズ（MB）",
+          "allowedAttachmentMimeTypes": "許可する添付ファイル MIME タイプ"
+        },
+        "collab_feedback": {
+          "enabled": "ユーザーフィードバックを有効化",
+          "allowAttachments": "フィードバック添付ファイルを許可",
+          "maxAttachmentsPerSubmission": "1 投稿あたりの最大添付数",
+          "maxAttachmentsPerReply": "1 返信あたりの最大添付数",
+          "maxAttachmentSizeMb": "添付最大サイズ（MB）",
+          "allowedAttachmentMimeTypes": "許可する添付 MIME タイプ",
+          "maxTitleLength": "タイトル最大文字数",
+          "maxDescriptionLength": "説明最大文字数",
+          "allowUserReplies": "投稿者の追加返信を許可",
+          "allowContextCapture": "クライアントコンテキスト取得を許可",
+          "maxSubmissionsPerHour": "1 時間あたりの最大投稿数",
+          "categories": "フィードバックカテゴリ",
+          "notifyAdminsOnSubmit": "新規投稿時に管理者に通知",
+          "notifyUserOnReply": "返信時に投稿者に通知",
+          "notifyUserOnStatusChange": "ステータス変更時に投稿者に通知",
+          "notifyAccountIds": "追加通知先アカウント ID",
+          "retentionDays": "フィードバック保持日数"
+        },
+        "identity_federation": {
+          "ssoEnabled": "エンタープライズ SSO を有効化",
+          "forceSsoLogin": "SSO ログインを強制",
+          "forceSsoAllowAdminFallback": "管理者のパスワードログイン例外を許可",
+          "autoProvisionJit": "JIT ユーザー自動プロビジョニング",
+          "defaultSsoRole": "SSO ユーザーのデフォルトロール",
+          "scimEnabled": "SCIM 2.0 ディレクトリ同期を有効化",
+          "scimOffboardRemoteWipe": "SCIM 退職処理時にリモートワイプを実行",
+          "ldapSyncIntervalMinutes": "LDAP 同期間隔（分）",
+          "guestsEnabled": "外部ゲストアカウントを有効化",
+          "guestAllowedDomains": "許可する外部ゲストドメイン",
+          "guestMaxExpiryDays": "外部ゲスト最大有効日数",
+          "guestRequireMfa": "外部ゲストに MFA を必須化",
+          "serviceAccountsEnabled": "OAuth 2.0 サービスアカウントを有効化",
+          "oauthTokenTtlSeconds": "サービストークン有効期間（秒）"
+        },
+        "identity_invitations": {
+          "userCooldownHours": "招待再送クールダウン（時間）",
+          "adminBatchMaxCount": "管理者一括招待最大件数"
+        },
+        "identity_passkeys": {
+          "enabled": "WebAuthn パスキーを有効化",
+          "rpDisplayName": "RP 表示名",
+          "rpId": "RP ID（ドメイン）",
+          "rpOrigins": "許可する WebAuthn オリジン",
+          "userVerification": "ユーザー検証ポリシー",
+          "allowStepUp": "ステップアップ認証でのパスキー利用を許可",
+          "maxCredentialsPerUser": "ユーザー別最大パスキー登録数"
+        },
+        "integrations_webhooks": {
+          "enabled": "アウトバウンド Webhook を有効化",
+          "maxSubscriptionsPerSpace": "スペース別最大 Webhook 購読数",
+          "maxGlobalSubscriptions": "グローバル最大 Webhook 購読数",
+          "deliveryTimeoutSeconds": "Webhook 配信タイムアウト（秒）",
+          "maxRetries": "最大配信リトライ回数",
+          "autoDisableAfterFailures": "連続失敗による自動無効化回数",
+          "allowedInternalCidrs": "許可する内部 Webhook CIDR",
+          "allowHttpForAllowedCidrs": "許可 CIDR に対する HTTP を許可"
+        },
+        "library_approvals": {
+          "enabled": "ドキュメント承認フローを有効化",
+          "allowSelfApproval": "自己承認を許可",
+          "autoExpireDays": "承認待ち自動期限切れ日数",
+          "maxPendingPerSpace": "スペース別最大承認待ち件数",
+          "enforceDesignatedReviewers": "指定承認者のみ承認を許可",
+          "defaultRequiredApprovals": "デフォルト必要承認人数",
+          "allowStageDelegation": "承認ステージの委任を許可",
+          "maxStages": "最大承認ステージ数",
+          "defaultStageSlaHours": "デフォルトステージ SLA（時間）",
+          "escalationCheckIntervalMinutes": "エスカレーション確認間隔（分）",
+          "escalationTargetMode": "エスカレーション先モード",
+          "remindCooldownMinutes": "同じ承認リクエストに対するリマインド通知の最小クールダウン間隔（分）。"
+        },
+        "library_collab": {
+          "locksEnabled": "ドキュメントチェックアウトロックを有効化",
+          "defaultLockTtlMinutes": "デフォルトロック有効期間（分）",
+          "maxLockTtlMinutes": "最大ロック有効期間（分）",
+          "collabEnabled": "リアルタイム共同編集を有効化",
+          "archiveIntervalSeconds": "共同編集スナップショット保存間隔（秒）",
+          "maxRoomParticipants": "同時共同編集最大参加人数",
+          "maxUpdateHistoryEntries": "CRDT 更新履歴最大保持数",
+          "allowedOrigins": "許可する共同編集 WebSocket オリジン"
+        },
+        "mail_delivery": {
+          "enabled": "メール送信 (SMTP) を有効化",
+          "host": "SMTP サーバーホスト",
+          "port": "SMTP ポート番号",
+          "tlsMode": "SMTP TLS モード",
+          "username": "SMTP ユーザー名",
+          "password": "SMTP パスワード",
+          "fromAddress": "デフォルト送信元メールアドレス",
+          "fromName": "デフォルト送信元表示名",
+          "timeoutSeconds": "SMTP 接続タイムアウト（秒）"
+        },
+        "notifications": {
+          "inAppEnabled": "アプリ内通知を有効化",
+          "emailEnabled": "メール通知を有効化",
+          "pushEnabled": "プッシュ通知を有効化",
+          "retentionDays": "通知保持日数",
+          "maxPerUser": "ユーザー別最大通知保持件数",
+          "digestIntervalMinutes": "ダイジェストメール間隔（分）",
+          "defaultQuietHoursTimezone": "デフォルトおやすみ時間タイムゾーン",
+          "imEnabled": "IM ボット通知を有効化",
+          "maxImChannels": "最大 IM チャンネル数"
+        },
+        "pats": {
+          "enabled": "パーソナルアクセストークン（PAT）の発行と認証を有効にします。",
+          "maxTokensPerUser": "1アカウントあたり同時に有効にできるパーソナルアクセストークンの最大数。",
+          "maxExpiryDays": "新規パーソナルアクセストークンに設定可能な最大有効日数。",
+          "lastUsedFlushSeconds": "トークンごとの最終使用日時を永続化する最小間隔（秒）。",
+          "allowedScopes": "発行を許可するパーソナルアクセストークンのスコープ一覧（カンマ区切り）。"
+        },
+        "preview_ocr": {
+          "enabled": "画像およびスキャン PDF の光学文字認識（OCR）を有効にします。",
+          "driver": "OCR 実行ドライバ（disabled、http、または tesseract_cli）。",
+          "endpoint": "外部 HTTP OCR 認識サービスのエンドポイント URL。",
+          "apiToken": "HTTP OCR エンドポイント認証に使用する Bearer API トークン。",
+          "httpFormat": "HTTP OCR リクエストのペイロード形式（multipart または json_base64）。",
+          "acceptsPdf": "ページ画像を抽出せず PDF を HTTP OCR エンドポイントへ直接送信することを許可します。",
+          "tesseractBin": "ローカル Tesseract OCR CLI バイナリの実行ファイル名またはパス。",
+          "languages": "OCR エンジンに渡す認識言語コード（例: chi_sim+eng）。",
+          "timeoutSeconds": "各 OCR 認識リクエストのタイムアウト時間（秒）。",
+          "maxFileSizeMb": "OCR 処理対象となるソースファイルの最大サイズ（MB）。",
+          "maxPages": "OCR フォールバック時に 1 ドキュメントあたり処理する PDF の最大ページ数。",
+          "minTextCharsForFallback": "PDF のネイティブ抽出文字数がこの値未満の場合に OCR フォールバックを実行します。",
+          "allowedInternalCidrs": "HTTP OCR クライアントからの接続を許可する内部 CIDR 範囲。",
+          "autoIndexImages": "対応しているラスター画像に対して自動で OCR テキスト認識を実行します。",
+          "autoFallbackScannedPdf": "埋め込みテキストが少ないスキャン PDF に対して自動で OCR フォールバックを実行します。"
+        },
+        "preview_renderer": {
+          "enabled": "サーバー側プレビューを有効化",
+          "watermarkEnabled": "PDF・ドキュメント透かしを有効化",
+          "watermarkDeliveryMode": "透かし配信モード（tiered：ダウンロード許可済みの通常閲覧はキャッシュ済み Range PDF/原画＋改ざん防止クライアント透かし、閲覧専用・高機密・ダウンロードはサーバー焼付け；server_always：すべてサーバー側で焼付け）。",
+          "imageWatermarkEnabled": "サーバー側画像透かしを有効化",
+          "watermarkTiled": "ページ全体に透かしをタイル表示",
+          "watermarkOnDownloadDefault": "ダウンロード時にデフォルトで透かし付与",
+          "watermarkOpacity": "透かしの不透明度（0.05〜0.8）",
+          "watermarkRotation": "透かしの回転角度（度）",
+          "watermarkFontSize": "透かしのフォントサイズ（pt）",
+          "maxPages": "最大レンダリングページ数",
+          "thumbnailMaxSize": "サムネイル最大サイズ（px）",
+          "externalServiceUrl": "外部変換サービス URL（Gotenberg）",
+          "externalServiceToken": "外部変換サービス認証トークン",
+          "externalTimeoutSeconds": "外部変換タイムアウト（秒）",
+          "allowedInternalCidrs": "許可する内部変換サービス CIDR",
+          "enableExternalFallback": "外部失敗時に組み込みへフォールバック",
+          "prewarmOnUpload": "アップロード時にプレビューを事前生成",
+          "cjkFontPath": "カスタム CJK フォントパス",
+          "failClosedOnWatermarkError": "透かし失敗時はフェイルクローズ",
+          "artifactRetentionDays": "プレビューキャッシュ保持日数",
+          "artifactMaxBytes": "プレビューキャッシュ最大容量（バイト）",
+          "artifactEvictIntervalHours": "キャッシュクリーンアップ間隔（時間）",
+          "pollTimeoutSeconds": "非同期プレビュー生成のポーリング最大待機時間（秒）。",
+          "zipPreviewMaxMb": "インライン ZIP ディレクトリプレビューで許可するアーカイブ最大サイズ（MB）。",
+          "csvPreviewMaxRows": "インライン CSV テーブルプレビューで表示する最大行数。",
+          "conversionStrategy": "Office から PDF への変換ルーティング戦略（external_preferred、external_required、libreoffice_cli、builtin_only）。",
+          "failoverToBuiltin": "外部または CLI 変換に失敗した場合に内蔵純 Go レンダラーへフォールバックします。",
+          "maxSourceSizeMb": "サーバー側変換を受け付けるソースファイルの最大サイズ（MB）。",
+          "maxConcurrentConversions": "サーバープロセスあたりの同時 Office 変換ジョブ上限。",
+          "libreofficeBinPath": "ローカルのヘッドレス LibreOffice（soffice）実行ファイル名またはパス。",
+          "gotenbergApiVersion": "Gotenberg LibreOffice フォーム API 互換モード（auto、v8、v9）。",
+          "gotenbergLandscapeSpreadsheets": "Gotenberg でスプレッドシートを変換する際に横向きページを使用します。",
+          "gotenbergSinglePageSheets": "Gotenberg でスプレッドシートを変換する際に各シートを 1 ページに収めます。",
+          "gotenbergNativeBookmarks": "Gotenberg 変換時にネイティブ PDF しおり・アウトラインを出力します。",
+          "gotenbergPdfa": "Gotenberg に要求する任意の PDF/A プロファイル（空、PDF/A-1b、PDF/A-2b、PDF/A-3b）。",
+          "gotenbergImageMaxDpi": "Gotenberg で Office 文書を変換する際の埋め込み画像最大解像度（DPI、0 で無効）。",
+          "gotenbergImageQuality": "Gotenberg で変換する埋め込み画像の JPEG 品質（1-100、0 で既定値）。",
+          "rasterizerDriver": "任意の PDF 画像化ドライバ（disabled、pdftoppm_cli、mutool_cli、http）。",
+          "rasterizerBinPath": "CLI PDF ラスタライザ（pdftoppm または mutool）の実行ファイル名またはパス。",
+          "rasterizerEndpoint": "外部 HTTP PDF ラスタライズサービスのエンドポイント URL。",
+          "rasterizerToken": "HTTP PDF ラスタライズサービス認証用の Bearer トークン。",
+          "rasterizerDpi": "PDF ページを画像またはサムネイルへラスタライズする際の解像度（DPI）。",
+          "secureRasterMode": "サーバー透かし入りラスタ画像プレビュー方針（off、sensitivity_driven、preview_only、always）。",
+          "secureRasterFallbackPolicy": "高機密ラスタプレビューが必要でラスタライザ未設定時の動作（fallback_watermarked_pdf または fail_closed）。",
+          "officeClientViewerMode": "ブラウザネイティブ Office レンダリング方針（disabled、download_allowed_only、always_with_overlay）。",
+          "officeClientMaxFileMb": "ブラウザネイティブの閲覧専用 Office レンダリングで許可する最大サイズ（MB）。",
+          "defaultSpreadsheetView": "スプレッドシートのデフォルト閲覧モード（grid または pdf）。",
+          "defaultPresentationView": "プレゼンテーションのデフォルト閲覧モード（slides または pdf）。",
+          "spreadsheetMaxFileMb": "サーバー側構造化スプレッドシートプレビューで許可する最大ブックサイズ（MB）。",
+          "spreadsheetMaxRowsPerSheet": "構造化スプレッドシートプレビューで 1 シートあたり読み込む最大行数。",
+          "spreadsheetMaxCols": "構造化スプレッドシートプレビューで 1 シートあたり返す最大列数。",
+          "spreadsheetPageSize": "ページ分割スプレッドシートプレビューの既定 1 ページ行数。",
+          "hideHiddenSheetsOnPreviewOnly": "閲覧専用セッションでは非表示シートをプレビューから除外します。",
+          "hideFormulasOnPreviewOnly": "閲覧専用セッションではスプレッドシートの数式を隠し、計算値のみ表示します。",
+          "enabledFormats": "オンラインプレビューを許可する拡張子ホワイトリスト（空の場合は全対応形式を許可）。",
+          "disabledFormats": "オンラインプレビューを明示的に禁止する拡張子リスト（カンマ区切り）。",
+          "emailBlockRemoteImages": "EML/MSG メールアーカイブ閲覧時に外部トラッキング画像を既定でブロックします。",
+          "cacheMaxAgeSeconds": "プレビューストリームおよびサムネイルのブラウザ専用キャッシュ保持秒数（Cache-Control max-age、0 で無効化）。"
+        },
+        "push_delivery": {
+          "vapidPublicKey": "Web Push VAPID 公開鍵",
+          "vapidPrivateKey": "Web Push VAPID 秘密鍵",
+          "vapidSubject": "Web Push VAPID サブジェクト",
+          "mobileGatewayUrl": "モバイルプッシュゲートウェイ URL",
+          "mobileGatewayToken": "モバイルプッシュゲートウェイトークン",
+          "fcmProjectId": "Firebase (FCM) プロジェクト ID",
+          "fcmServiceAccountJson": "Firebase (FCM) サービスアカウント JSON",
+          "apnsKeyId": "Apple APNs キー ID",
+          "apnsTeamId": "Apple APNs チーム ID",
+          "apnsBundleId": "Apple APNs バンドル ID",
+          "apnsAuthKeyP8": "Apple APNs 認証鍵 (.p8)",
+          "apnsProduction": "APNs 本番環境を使用",
+          "allowedInternalCidrs": "許可する内部プッシュゲートウェイ CIDR"
+        },
+        "realtime_gateway": {
+          "allowedOrigins": "許可する WebSocket オリジン",
+          "maxConnsPerAccount": "アカウント別最大同時接続数",
+          "ticketTtlSeconds": "WebSocket 認証チケット有効期間（秒）",
+          "heartbeatSeconds": "ハートビート間隔（秒）"
+        },
+        "search_engine": {
+          "enabled": "全文検索を有効化",
+          "driver": "検索エンジンドライバー",
+          "endpoint": "検索エンジンエンドポイント URL",
+          "apiKey": "検索エンジン API キー",
+          "username": "検索エンジンユーザー名",
+          "password": "検索エンジンパスワード",
+          "indexName": "インデックス名",
+          "dataDir": "組み込みインデックスデータディレクトリ",
+          "allowedInternalCidrs": "許可する内部検索サービス CIDR",
+          "analyzer": "テキストアナライザー",
+          "aclFilterMaxRounds": "ACL フィルター最大再取得ラウンド数",
+          "indexFolders": "フォルダを検索インデックスに含める",
+          "maxExtractBytes": "インデックス抽出最大バイト数",
+          "snippetLength": "検索スニペット長（文字）",
+          "autoIndexOnChange": "更新時に自動インデックス"
+        },
+        "security_dlp": {
+          "downloadAllowedCidrs": "グローバルダウンロード許可 CIDR",
+          "downloadDeniedCidrs": "グローバルダウンロード拒否 CIDR",
+          "syncAllowedCidrs": "グローバル同期許可 CIDR",
+          "syncDeniedCidrs": "グローバル同期拒否 CIDR",
+          "trustedInternalCidrs": "信頼済み内部ネットワーク CIDR",
+          "stepUpTtlMinutes": "ステップアップ認証有効期間（分）",
+          "requireStepUpOnAclChange": "ACL 変更時にステップアップ認証を必須化",
+          "requireStepUpOnSensitiveDownload": "機密ファイルダウンロード時にステップアップ必須",
+          "sensitivityLabelsEnabled": "機密ラベル機能を有効化",
+          "contentScanEnabled": "コンテンツ DLP スキャンを有効化",
+          "contentScanMode": "コンテンツ DLP 検出時の動作",
+          "contentScanMaxBytes": "コンテンツスキャン最大サイズ（バイト）",
+          "contentScanBuiltinPii": "組み込み個人情報 (PII) パターンを検出",
+          "contentScanBuiltinSecrets": "組み込みシークレット・API キーを検出",
+          "contentScanCustomRules": "カスタム正規表現 DLP ルール（JSON）",
+          "contentScanKeywords": "機密キーワード一覧",
+          "avScanEnabled": "アップロードウイルススキャンを有効化",
+          "avProvider": "アンチウイルスプロバイダー",
+          "avEndpoint": "アンチウイルスエンドポイント",
+          "avTimeoutSeconds": "ウイルススキャンタイムアウト（秒）",
+          "avFailurePolicy": "スキャン障害時のポリシー",
+          "avInfectedAction": "感染ファイル検出時の処理",
+          "avMaxBytes": "ウイルススキャン最大サイズ（バイト）"
+        },
+        "security_headers": {
+          "enabled": "HTTP セキュリティヘッダーを有効化",
+          "hsts": "Strict-Transport-Security (HSTS)",
+          "frameOptions": "X-Frame-Options ポリシー",
+          "referrerPolicy": "Referrer-Policy ヘッダー",
+          "permissionsPolicy": "Permissions-Policy ヘッダー"
+        },
+        "security_login": {
+          "passwordMinLength": "パスワード最小文字数",
+          "passwordRequireUppercase": "大文字を必須にする",
+          "passwordRequireLowercase": "小文字を必須にする",
+          "passwordRequireDigit": "数字を必須にする",
+          "passwordRequireSymbol": "記号を必須にする",
+          "maxFailedLoginAttempts": "ロックアウトまでのログイン失敗上限",
+          "lockoutDurationMinutes": "アカウントロック期間（分）",
+          "sessionTtlHours": "ログインセッション有効期間（時間）",
+          "elevatedBearerTtlMinutes": "昇格トークン有効期間（分）",
+          "requireMfaForAdmins": "管理者に MFA を必須化",
+          "requireMfaForAllUsers": "全ユーザーに MFA を必須化",
+          "allowMagicLinkLogin": "マジックリンクログインを許可",
+          "allowSelfPasswordReset": "ユーザーがセルフサービスのメール認証でパスワードをリセットできるようにします。",
+          "require2faOnElevatedBearer": "昇格トークン発行時に 2FA を必須化",
+          "adminBatchImportMaxRows": "CSV 一括インポート最大行数",
+          "adminBatchOpMaxUsers": "管理一括ユーザー操作で1回に処理できる最大アカウント数（1〜500）。",
+          "adminBatchPurgeMaxUsers": "一括物理削除または期限切れごみ箱の一括消去で1回に処理できる最大アカウント数（1〜200）。",
+          "adminPasswordResetRevokeSessions": "パスワードリセット時に全セッションを失効",
+          "requirePasswordChangeOnAdminCreate": "管理者が新規作成したアカウントに初回ログイン時のパスワード変更を既定で強制します。",
+          "requirePasswordChangeOnAdminReset": "管理者がパスワードをリセットした際に次回ログイン時の変更を既定で強制します。",
+          "passwordMaxAgeDays": "次回ログイン時にパスワード変更を強制するまでの最大有効日数（0 は無期限）。",
+          "defaultUserRoles": "ロール未指定で作成された新規アカウントに既定で付与される RBAC ロール名リスト。",
+          "defaultTeamIds": "新規アカウント作成時に既定で所属させる組織または部門のチーム ID リスト。",
+          "requireTeamOnAdminCreate": "管理コンソールでのユーザー新規作成時に組織または部門の選択を必須とします。",
+          "allowAdminHardDelete": "完全削除権限を持つ管理者がアカウントを物理削除できるようにします。",
+          "requireSoftDeleteBeforeHardDelete": "物理削除を行う前に論理削除状態であることを必須とします。",
+          "softDeleteRetentionDays": "論理削除されたアカウントを完全削除予定日まで保持する日数（0 は自動削除期限なし）。",
+          "softDeleteAutoPurgeEnabled": "論理削除の保持期限を過ぎたアカウントを自動的に物理削除します。",
+          "softDeleteRevokeSyncClients": "アカウントの論理削除時に連携済みデスクトップ同期クライアントを即時失効します。",
+          "softDeleteRemoteWipeSyncClients": "アカウントの論理削除時にデスクトップ同期クライアントのローカルキャッシュをリモート消去します。",
+          "softDeleteRevokeUserShares": "アカウントの論理削除時にそのユーザーが作成した外部ドキュメント共有リンクを即時失効します。",
+          "deactivationCoolingOffDefaultDays": "ユーザー自身の退会申請におけるデフォルトのクーリングオフ日数。",
+          "deactivationCoolingOffMinDays": "ユーザー自身の退会申請で許可される最小クーリングオフ日数。",
+          "deactivationCoolingOffMaxDays": "ユーザー自身の退会申請で許可される最大クーリングオフ日数。"
+        },
+        "security_rbac": {
+          "cacheTtlSeconds": "L1 RBAC 権限キャッシュの有効期間（秒、5-600）。",
+          "maxBulkRoleUsers": "ロール一括更新の1リクエストあたり最大ユーザー数（10-500）。",
+          "maxRoleInheritanceDepth": "ロール継承 DAG の最大深度（1-10）。",
+          "maxTeamBindingsPerTeam": "単一チームに許可される最大 RBAC ロールバインディング数（1-100）。",
+          "allowSuperAdminTeamBinding": "組み込み super_admin ロールのチームへの直接バインドを許可する（非推奨）。",
+          "blockTeamManagerOnRoleBoundTeams": "RBAC ロールがバインドされたチームに対し、非管理者のチーム責任者によるメンバー変更を禁止する。",
+          "enforceDelegationSuperset": "委任管理者が自身が保持する権限のスーパーセット制約を満たす場合のみ付与を許可する。",
+          "requireElevatedBearerForRbacMutations": "RBAC ロール・権限・チームバインディングの変更に特権 Bearer トークンを必須にする。",
+          "revokeSessionsOnRoleDemotion": "特権ロールから降格された際に有効なセッションを自動的に失効させる。",
+          "expiredGrantCleanupIntervalHours": "期限切れの一時ロール付与およびチームバインディングを削除するジョブの間隔（時間、1-168）。",
+          "sodEnforcementMode": "職務分掌（SoD）競合時の処理モード：off、warn、または block。",
+          "mutuallyExclusiveRolePairs": "排他ロールペアのリスト（形式：roleA:roleB）。"
+        },
+        "security_retention": {
+          "enabled": "リーガルホールド・WORM 保持を有効化",
+          "defaultWormMaxDays": "デフォルト最大 WORM 保持日数",
+          "allowAdminOverrideHold": "特権管理者によるホールド解除を許可"
+        },
+        "site_branding": {
+          "siteName": "サイト名",
+          "siteTagline": "サイトキャッチコピー",
+          "logoUrl": "サイトロゴ URL",
+          "faviconUrl": "ファビコン URL",
+          "publicBaseUrl": "公開 Web ベース URL",
+          "defaultLocale": "デフォルト表示言語",
+          "customFooterText": "カスタムフッターテキスト",
+          "announcementEnabled": "全社お知らせバナーを有効化",
+          "announcementText": "お知らせテキスト",
+          "supportEmail": "サポート連絡先メール"
+        },
+        "site_portal": {
+          "consoleUrl": "管理コンソール URL",
+          "uploadMultipartThresholdMb": "マルチパートアップロード閾値（MB）",
+          "uploadChunkSizeMb": "アップロードチャンクサイズ（MB）",
+          "uploadConcurrency": "最大同時アップロードパート数",
+          "avatarMaxSizeMb": "アバター最大サイズ（MB）",
+          "avatarAllowedMimeTypes": "許可するアバター MIME タイプ",
+          "directorySearchEnabled": "メンバーディレクトリ検索を有効化",
+          "directoryShowEmail": "ディレクトリにメールアドレスを表示",
+          "allowPublicShares": "公開共有リンクを許可",
+          "allowShareAttachments": "公開共有での添付ファイル表示を許可",
+          "shareViewTtlMinutes": "共有閲覧セッション有効期間（分）",
+          "shareDefaultExpiryDays": "共有リンクデフォルト有効日数",
+          "realtimeEnabled": "Web リアルタイムイベントを有効化",
+          "realtimeAutoRefresh": "リアルタイムイベント時に自動更新",
+          "realtimeBaseUrl": "カスタムリアルタイム WebSocket URL",
+          "defaultPageSize": "デフォルト一覧表示件数",
+          "searchDebounceMs": "検索入力デバウンス（ミリ秒）",
+          "editorPasteUploadEnabled": "エディタ貼り付けアップロードを有効化",
+          "editorDropUploadEnabled": "エディタドラッグ＆ドロップを有効化",
+          "editorMaxConcurrentUploads": "エディタ最大同時アップロード数",
+          "editorMaxFilesPerBatch": "エディタ 1 回の最大アップロードファイル数",
+          "editorAttachmentSubfolder": "エディタ添付デフォルトサブフォルダ"
+        },
+        "storage_mobility": {
+          "defaultMaxMBps": "移行帯域上限（MB/s）",
+          "defaultMaxIOPS": "移行 IOPS 上限",
+          "defaultConcurrency": "移行ワーカー並列数",
+          "sourceDbRttBackoffMs": "ソース DB RTT バックオフ閾値（ms）",
+          "cacheDrainGraceSeconds": "キャッシュ排出猶予時間（秒）",
+          "pubsubBridgeSeconds": "Pub/Sub ブリッジ時間（秒）",
+          "bitrotScrubIntervalDays": "ビットロット整合性検査間隔（日）",
+          "maxConcurrentJobs": "最大同時ストレージ移行ジョブ数"
+        },
+        "storage_quotas": {
+          "globalQuotaBytes": "グローバルストレージ上限（バイト）",
+          "globalWarningPercent": "グローバル容量警告閾値（%）",
+          "defaultSpaceQuotaBytes": "スペースデフォルト容量上限（バイト）",
+          "globalMaxFileBytes": "単一ファイル最大サイズ（バイト）",
+          "gcGraceHours": "孤立ブロブ GC 猶予時間（時間）",
+          "gcSweepIntervalHours": "ブロブ GC スイープ間隔（時間）",
+          "trashPurgeIntervalHours": "ゴミ箱自動削除間隔（時間）",
+          "usageReconcileIntervalHours": "使用量整合性チェック間隔（時間）",
+          "uploadTransportMode": "アップロード転送モード",
+          "uploadTimeoutSeconds": "アップロードタイムアウト（秒）",
+          "streamGrantTtlSeconds": "署名付きストリーム許可有効期間（秒）",
+          "uploadSessionTtlSeconds": "マルチパートアップロードセッション有効期間（秒）",
+          "partUrlTtlSeconds": "署名付きパート URL 有効期間（秒）"
+        },
+        "storage_telemetry": {
+          "defaultSoftBudgetBytes": "ストレージデフォルトソフト上限（バイト）",
+          "warnThresholdPct": "使用率警告閾値（%）",
+          "critThresholdPct": "使用率緊急閾値（%）",
+          "inventoryScanIntervalHours": "インベントリスキャン間隔（時間）",
+          "orphanGraceHours": "孤立オブジェクト検出猶予（時間）",
+          "liveWindowSeconds": "ライブメトリクス集計ウィンドウ（秒）"
+        },
+        "system_backup": {
+          "backupIntervalHours": "自動バックアップ間隔（時間）",
+          "retentionCount": "バックアップ保持世代数",
+          "targetBlobStoreId": "バックアップ先ブロブストア ID",
+          "includeBlobs": "バックアップにファイル本体を含める",
+          "encryptionKeyRef": "バックアップ暗号化キー参照"
+        },
+        "system_cluster": {
+          "heartbeatIntervalSeconds": "ノードハートビート間隔（秒）",
+          "staleThresholdSeconds": "ノード応答遅延閾値（秒）",
+          "offlineRetentionHours": "オフラインノード履歴保持（時間）"
+        },
+        "system_maintenance": {
+          "repairBatchLimit": "修復バッチ最大件数",
+          "reportRetentionDays": "メンテナンスレポート保持日数",
+          "maxStoredReports": "最大保存レポート数"
+        },
+        "system_observability": {
+          "enabled": "OpenTelemetry トレーシングを有効化",
+          "sampleRatio": "トレースサンプリング率（0〜1）",
+          "enabledSpanGroups": "有効なトレーススパングループ"
+        },
+        "system_outbox": {
+          "enabled": "トランザクションアウトボックスを有効化",
+          "pollIntervalMs": "アウトボックスポーリング間隔（ms）",
+          "batchSize": "アウトボックスバッチサイズ",
+          "maxAttempts": "DLQ 移行前の最大試行回数",
+          "retentionDays": "配信済みイベント保持日数",
+          "deadLetterMaxKeep": "デッドレター最大保持件数"
         }
       },
       "fieldDescs": {
@@ -1617,6 +2115,139 @@
         "defaultHydrationMode": {
           "full": "常にローカル保持 (full)",
           "on_demand": "Windows ファイルオンデマンド (on_demand)"
+        },
+        "contentScanMode": {
+          "alert": "アラートのみ",
+          "block": "アップロードをブロック",
+          "quarantine": "ファイルを隔離"
+        },
+        "avProvider": {
+          "clamav": "ClamAV (INSTREAM)",
+          "icap": "ICAP (RFC 3507 RESPMOD)"
+        },
+        "avFailurePolicy": {
+          "fail_closed": "フェイルクローズ（ブロック）",
+          "fail_open": "フェイルオープン（許可）"
+        },
+        "avInfectedAction": {
+          "block": "即時ブロック",
+          "quarantine": "隔離領域へ移動"
+        },
+        "chatProvider": {
+          "openai_compatible": "OpenAI 互換 API",
+          "ollama": "Ollama（ローカル / LAN）",
+          "vllm": "vLLM（プライベート）"
+        },
+        "embeddingProvider": {
+          "local_hash": "ローカルトライグラム（依存なし）",
+          "openai_compatible": "OpenAI 互換 API",
+          "ollama": "Ollama 埋め込み"
+        },
+        "vectorBackend": {
+          "embedded_hnsw": "組み込み HNSW（Pure Go）",
+          "qdrant": "Qdrant ベクトル DB"
+        },
+        "userVerification": {
+          "preferred": "推奨 (preferred)",
+          "required": "必須 (required)",
+          "discouraged": "非推奨 (discouraged)"
+        },
+        "sodEnforcementMode": {
+          "off": "オフ",
+          "warn": "警告のみ",
+          "block": "違反をブロック"
+        },
+        "escalationTargetMode": {
+          "space_admins": "スペース管理者",
+          "team_manager": "チームマネージャー"
+        },
+        "watermarkDeliveryMode": {
+          "tiered": "段階的配信（クライアント / サーバー）",
+          "server_always": "常にサーバー側で焼き込み"
+        },
+        "officeConversionStrategy": {
+          "external_preferred": "外部サービス優先（組み込みフォールバック）",
+          "external_required": "外部サービス必須",
+          "libreoffice_cli": "LibreOffice CLI",
+          "builtin_only": "組み込みのみ"
+        },
+        "externalGotenbergApiVersion": {
+          "auto": "自動検出",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "officePdfAProfile": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "rasterDriver": {
+          "disabled": "無効",
+          "pdftoppm_cli": "pdftoppm CLI",
+          "mutool_cli": "MuTool CLI",
+          "http": "外部 HTTP サービス"
+        },
+        "secureRasterPolicy": {
+          "off": "オフ",
+          "sensitivity_driven": "機密ラベル連動",
+          "preview_only": "プレビュー専用のみ",
+          "always": "常にラスタライズ"
+        },
+        "secureRasterFallback": {
+          "fallback_watermarked_pdf": "透かし付き PDF にフォールバック",
+          "fail_closed": "フェイルクローズ（プレビュー拒否）"
+        },
+        "clientViewerMode": {
+          "disabled": "無効（サーバーのみ）",
+          "download_allowed_only": "ダウンロード許可時のみ",
+          "always_with_overlay": "常に有効（透かしオーバーレイ付き）"
+        },
+        "spreadsheetDefaultView": {
+          "grid": "インタラクティブグリッド",
+          "pdf": "PDF ページ"
+        },
+        "presentationDefaultView": {
+          "slides": "スライド表示",
+          "pdf": "PDF ページ"
+        },
+        "driver": {
+          "disabled": "無効",
+          "http": "外部 HTTP API",
+          "tesseract_cli": "Tesseract CLI",
+          "embedded": "組み込み（Bleve）",
+          "meilisearch": "Meilisearch",
+          "opensearch": "OpenSearch"
+        },
+        "httpFormat": {
+          "multipart": "Multipart フォームデータ",
+          "json_base64": "JSON（Base64）"
+        },
+        "analyzer": {
+          "gse": "GSE（中国語分かち書き）",
+          "cjk": "CJK バイグラム",
+          "standard": "標準（Unicode）"
+        },
+        "defaultLocale": {
+          "en": "English（英語）",
+          "zh-Hans": "簡体字中国語",
+          "zh-Hant": "繁体字中国語",
+          "ja": "日本語",
+          "ko": "韓国語"
+        },
+        "tlsMode": {
+          "mandatory": "STARTTLS 必須",
+          "opportunistic": "STARTTLS 推奨",
+          "implicit": "暗黙的 TLS (SMTPS)",
+          "none": "平文（TLS なし）"
+        },
+        "frameOptions": {
+          "DENY": "DENY（すべての埋め込み禁止）",
+          "SAMEORIGIN": "SAMEORIGIN（同一オリジンのみ）"
+        },
+        "uploadTransportMode": {
+          "proxy": "サーバープロキシ",
+          "auto": "自動（可能なら直接アップロード）",
+          "direct": "オブジェクトストレージへ直接アップロード"
         }
       }
     },
@@ -3231,7 +3862,14 @@
     "colRequests": "リクエスト数",
     "colPromptTokens": "入力トークン",
     "colCompletionTokens": "出力トークン",
-    "colTotalTokens": "合計トークン"
+    "colTotalTokens": "合計トークン",
+    "apiKey": "API キー",
+    "qdrantUrl": "Qdrant URL",
+    "qdrantCollection": "Qdrant コレクション",
+    "qdrantApiKey": "Qdrant API キー",
+    "maxContextChunks": "最大コンテキストチャンク数",
+    "chunkSizeChars": "チャンクサイズ（文字数）",
+    "colAccountId": "アカウント ID"
   },
   "feedback": {
     "title": "ユーザーフィードバック管理",
@@ -3319,5 +3957,19 @@
     "rbacDesc": "ロール、部門→ロール自動バインド、委任スコープ、職務分掌（SoD）で管理機能と API 権限を制御します。",
     "aclTitle": "スペース・文書詳細 ACL",
     "aclDesc": "スペース・フォルダ・ファイル単位で 12 の原子操作権限をユーザー・部門（役職/配下指定可）・RBAC ロール・全社へ付与します。"
+  },
+  "commandMenu": {
+    "placeholder": "コマンドを入力または検索...",
+    "noResults": "結果が見つかりません。",
+    "theme": "テーマ",
+    "light": "ライト",
+    "dark": "ダーク",
+    "system": "システム設定"
+  },
+  "errors": {
+    "forbiddenTitle": "アクセスが拒否されました",
+    "forbiddenDesc": "このページを表示するために必要な権限がありません。",
+    "goBack": "戻る",
+    "backHome": "ダッシュボードへ戻る"
   }
 }

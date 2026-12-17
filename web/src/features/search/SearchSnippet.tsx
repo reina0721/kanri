@@ -1,5 +1,25 @@
 import { Fragment } from 'react'
 
+function decodeHtmlEntities(input: string): string {
+  if (!input.includes('&')) return input
+  if (typeof DOMParser !== 'undefined') {
+    const parsed = new DOMParser().parseFromString(input, 'text/html')
+    return parsed.documentElement.textContent ?? input
+  }
+  return input
+    .replace(/&gt;/gi, '>')
+    .replace(/&lt;/gi, '<')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+}
+
+function sanitizeSnippetSegment(text: string): string {
+  return decodeHtmlEntities(text)
+    .replace(/!?\[([^\]]*)\]\(kanri-node:\/\/[^)\s]+\)/g, '$1')
+    .replace(/kanri-node:\/\/[^\s)\]]+/g, '')
+}
+
 /**
  * Safely renders backend search snippets as React elements without innerHTML.
  * Supports `<mark>...</mark>` tags emitted by Bleve/FTS highlighters as well as
@@ -24,28 +44,29 @@ export function SearchSnippet({ snippet, query }: { snippet?: string; query: str
                 key={idx}
                 className="rounded bg-amber-300/40 px-0.5 text-foreground dark:bg-amber-500/30"
               >
-                {match[1]}
+                {sanitizeSnippetSegment(match[1])}
               </mark>
             )
           }
-          return <Fragment key={idx}>{part}</Fragment>
+          return <Fragment key={idx}>{sanitizeSnippetSegment(part)}</Fragment>
         })}
       </p>
     )
   }
 
+  const displayClean = sanitizeSnippetSegment(clean)
   const tokens = query
     .trim()
     .split(/\s+/)
     .filter((tok) => tok.length >= 2)
     .slice(0, 5)
   if (tokens.length === 0) {
-    return <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{clean}</p>
+    return <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">{displayClean}</p>
   }
 
   const escaped = tokens.map((tok) => tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   const pattern = new RegExp(`(${escaped.join('|')})`, 'gi')
-  const segments = clean.split(pattern)
+  const segments = displayClean.split(pattern)
 
   return (
     <p className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground">

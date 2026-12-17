@@ -343,6 +343,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+        requiresRestart:
+          type: boolean
     FeatureFlagEvaluationBatch:
       type: object
       required: [flags]
@@ -656,7 +658,7 @@ components:
           format: date-time
     PageMeta:
       type: object
-      required: [page, pageSize, total, totalPages, hasNext]
+      required: [hasMore]
       properties:
         page:
           type: integer
@@ -664,10 +666,11 @@ components:
           type: integer
         total:
           type: integer
-        totalPages:
-          type: integer
-        hasNext:
+          format: int64
+        hasMore:
           type: boolean
+        nextCursor:
+          type: string
     PatchFeatureFlagRequest:
       type: object
       properties:
@@ -822,6 +825,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+        requiresRestart:
+          type: boolean
     RuntimeConfigRevision:
       type: object
       required: [namespace, version, values, action, createdAt]
@@ -1112,6 +1117,14 @@ components:
                 type: string
             emailBlockRemoteImages:
               type: boolean
+            streamGrantTtlSeconds:
+              type: integer
+              minimum: 60
+              maximum: 1800
+            maxInlineTextBytes:
+              type: integer
+              format: int64
+              minimum: 65536
         realtime:
           type: object
           required: [heartbeatSeconds]
@@ -11294,9 +11307,49 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
           description: UTF-8 text and version metadata with watermarkEnabled and the final viewer-specific watermarkText.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, name, mimeType, previewKind, sizeBytes, content, watermarkEnabled, canEdit, canDownload]
+                    properties:
+                      nodeId:
+                        type: string
+                      versionNo:
+                        type: integer
+                        format: int64
+                      name:
+                        type: string
+                      mimeType:
+                        type: string
+                      previewKind:
+                        type: string
+                      sizeBytes:
+                        type: integer
+                        format: int64
+                      content:
+                        type: string
+                      watermarkEnabled:
+                        type: boolean
+                      watermarkText:
+                        type: string
+                      canEdit:
+                        type: boolean
+                      canDownload:
+                        type: boolean
     put:
       operationId: updateFileContent
       tags: [library, spaces]
@@ -11355,9 +11408,44 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "201":
           description: Download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, filename, mimeType, sha256, sizeBytes, downloadUrl, expiresAt]
+                    properties:
+                      nodeId:
+                        type: string
+                      versionNo:
+                        type: integer
+                        format: int64
+                      filename:
+                        type: string
+                      mimeType:
+                        type: string
+                      sha256:
+                        type: string
+                      sizeBytes:
+                        type: integer
+                        format: int64
+                      downloadUrl:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
         "403":
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session:
@@ -11494,9 +11582,58 @@ paths:
           required: true
           schema:
             type: string
+        - name: versionNo
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+        - name: purpose
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [view, embed]
       responses:
         "201":
           description: Controlled inline preview session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, filename, mimeType, previewKind, sizeBytes, streamUrl, expiresAt, watermarkEnabled, canDownload]
+                    properties:
+                      nodeId:
+                        type: string
+                      versionNo:
+                        type: integer
+                        format: int64
+                      filename:
+                        type: string
+                      mimeType:
+                        type: string
+                      previewKind:
+                        type: string
+                      sizeBytes:
+                        type: integer
+                        format: int64
+                      streamUrl:
+                        type: string
+                      rawStreamUrl:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+                      watermarkEnabled:
+                        type: boolean
+                      watermarkText:
+                        type: string
+                      canDownload:
+                        type: boolean
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview/document:
     get:
       operationId: getNodePreviewDocument

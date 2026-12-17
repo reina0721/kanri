@@ -13,9 +13,11 @@ import { mapApiError } from '@/lib/api/errors'
 import type { ApprovalRequest } from '@/lib/api/types'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
+import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckSquare, Clock, FileText, Loader2, RefreshCw } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ApprovalDetailModal } from './ApprovalDetailModal'
@@ -43,9 +45,17 @@ export function ApprovalsDrawer({
 
   const [tab, setTab] = useState<ApprovalsTab>(initialTab)
   const [statusFilter, setStatusFilter] = useState<string>('')
-  const [items, setItems] = useState<ApprovalRequest[]>([])
-  const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState<ApprovalRequest | null>(null)
+  const defaultPageSize = useSiteConfigStore((s) => s.config.portal.defaultPageSize || 50)
+  const appQueryClient = useContext(QueryClientContext)
+  const fallbackQueryClient = useMemo(
+    () =>
+      appQueryClient
+        ? undefined
+        : new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    [appQueryClient],
+  )
+  const activeQueryClient = appQueryClient ?? fallbackQueryClient
 
   const spacesById = useMemo(() => {
     const map: Record<string, string> = {}
@@ -59,48 +69,48 @@ export function ApprovalsDrawer({
     }
   }, [open, initialTab, spaceId])
 
-  const loadList = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!open) return
-      setLoading(true)
-      try {
-        let res: { items: ApprovalRequest[] }
+  const approvalsQ = useQuery(
+    {
+      queryKey: ['approvals-list', tab, spaceId ?? '', statusFilter, defaultPageSize],
+      enabled: open,
+      queryFn: async ({ signal }) => {
         if (tab === 'space' && spaceId) {
-          res = await approvalsAPI.listSpaceApprovals(spaceId, {
+          return approvalsAPI.listSpaceApprovals(spaceId, {
             status: statusFilter || undefined,
             page: 1,
-            pageSize: 50,
-            signal,
-          })
-        } else {
-          res = await approvalsAPI.listMyApprovals({
-            role: tab === 'submitted' ? 'submitted' : 'pending_my_review',
-            status: statusFilter || (tab === 'pending_my_review' ? 'pending' : undefined),
-            page: 1,
-            pageSize: 50,
+            pageSize: defaultPageSize,
             signal,
           })
         }
-        if (signal?.aborted) return
-        setItems(res.items)
-        void resolveIds(res.items.map((it) => it.submitterAccountId))
-      } catch (err) {
-        if (!signal?.aborted) {
-          setItems([])
-          toast.error(mapApiError(err, t('common.unknownError')).message)
-        }
-      } finally {
-        if (!signal?.aborted) setLoading(false)
-      }
+        return approvalsAPI.listMyApprovals({
+          role: tab === 'submitted' ? 'submitted' : 'pending_my_review',
+          status: statusFilter || (tab === 'pending_my_review' ? 'pending' : undefined),
+          page: 1,
+          pageSize: defaultPageSize,
+          signal,
+        })
+      },
+      retry: false,
     },
-    [open, tab, spaceId, statusFilter, resolveIds, t],
+    activeQueryClient,
   )
 
   useEffect(() => {
-    const ctrl = new AbortController()
-    void loadList(ctrl.signal)
-    return () => ctrl.abort()
-  }, [loadList])
+    if (approvalsQ.isError && approvalsQ.error) {
+      toast.error(mapApiError(approvalsQ.error, t('common.unknownError')).message)
+    }
+  }, [approvalsQ.isError, approvalsQ.error, t])
+
+  const items = useMemo(() => approvalsQ.data?.items ?? [], [approvalsQ.data])
+  const loading = approvalsQ.isFetching
+
+  useEffect(() => {
+    if (items.length > 0) {
+      void resolveIds(items.map((it) => it.submitterAccountId))
+    }
+  }, [items, resolveIds])
+
+  const loadList = () => approvalsQ.refetch()
 
   const renderList = () => {
     if (loading && items.length === 0) {
@@ -265,9 +275,19 @@ export function ApprovalsDrawer({
           requestId={selected.requestId}
           initialRequest={selected}
           onUpdated={(updated) => {
-            setItems((prev) =>
-              prev.map((it) => (it.requestId === updated.requestId ? updated : it)),
+            activeQueryClient?.setQueryData<{ items?: ApprovalRequest[]; total?: number }>(
+              ['approvals-list', tab, spaceId ?? '', statusFilter, defaultPageSize],
+              (prev) =>
+                prev?.items
+                  ? {
+                      ...prev,
+                      items: prev.items.map((it) =>
+                        it.requestId === updated.requestId ? updated : it,
+                      ),
+                    }
+                  : prev,
             )
+            void activeQueryClient?.invalidateQueries({ queryKey: ['approvals-list'] })
             setSelected(updated)
           }}
         />

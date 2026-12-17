@@ -58,10 +58,11 @@ type Store struct {
 	uploadMode  string
 	sseMode     string
 	sseKMSKeyID string
-	client      *s3.Client
-	presigner   *s3.PresignClient
-	gate        dependency.Gate
-	clock       clock.Source
+	client          *s3.Client
+	presigner       *s3.PresignClient
+	clonedTransport *http.Transport
+	gate            dependency.Gate
+	clock           clock.Source
 }
 
 func normalizeUploadMode(raw string) string {
@@ -127,6 +128,7 @@ func New(opts Options) *Store {
 		if cloned.ResponseHeaderTimeout == 0 || cloned.ResponseHeaderTimeout < headerTimeout {
 			cloned.ResponseHeaderTimeout = headerTimeout
 		}
+		st.clonedTransport = cloned
 		rt = cloned
 	}
 	httpClient := &http.Client{
@@ -166,7 +168,12 @@ func (s *Store) UploadTransportMode() string { return s.uploadMode }
 
 func (s *Store) Open(context.Context) error { return nil }
 
-func (s *Store) Close() error { return nil }
+func (s *Store) Close() error {
+	if s != nil && s.clonedTransport != nil {
+		s.clonedTransport.CloseIdleConnections()
+	}
+	return nil
+}
 
 func (s *Store) configured() error {
 	if s.client == nil || s.presigner == nil || s.bucket == "" {

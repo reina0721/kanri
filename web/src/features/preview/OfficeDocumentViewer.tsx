@@ -297,14 +297,19 @@ export function OfficeDocumentViewer({
     [previewCfg.enabled, formatAllowed, triggerRender, onArtifactChange, t],
   )
 
+  const autoTriggeredKeyRef = useRef<string | null>(null)
+  const renderTriggerKey = `${filename}:${sizeBytes ?? ''}:${viewMode}`
+
   useEffect(() => {
     if (!needsServerPdfArtifact || !previewCfg.enabled || !formatAllowed) return
     if (artifact && artifact.status !== 'none') return
+    if (autoTriggeredKeyRef.current === renderTriggerKey) return
+    autoTriggeredKeyRef.current = renderTriggerKey
     void startRender(false)
     return () => {
       abortRef.current?.abort()
     }
-  }, [needsServerPdfArtifact, previewCfg.enabled, formatAllowed, artifact, startRender])
+  }, [needsServerPdfArtifact, previewCfg.enabled, formatAllowed, artifact, renderTriggerKey, startRender])
 
   // Poll pending/processing artifact status with dynamic pollTimeoutSeconds cap
   useEffect(() => {

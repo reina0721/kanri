@@ -1,5 +1,5 @@
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
-import { versionAssetSrc } from '@/lib/assetSrc'
+import { isKanriApiUrl, versionAssetSrc } from '@/lib/assetSrc'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useMemo } from 'react'
@@ -39,7 +39,7 @@ export function MarkdownImage({
     <img
       src={versionedSrc || undefined}
       alt={alt}
-      crossOrigin="use-credentials"
+      crossOrigin={isKanriApiUrl(versionedSrc) ? 'use-credentials' : undefined}
       data-lightbox-src={versionedSrc || undefined}
       data-lightbox-alt={alt || ''}
       style={{

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/federation/api"
@@ -56,12 +57,15 @@ func (rt safeRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	return rt.safe.Do(req)
 }
 
-func oidcClientContext(ctx context.Context, safe SafeHTTPClient, allowedCIDRs []string) context.Context {
+func oidcClientContext(ctx context.Context, safe SafeHTTPClient, allowedCIDRs []string) (context.Context, error) {
 	if safe == nil {
-		return ctx
+		return nil, errors.New("outbound safe HTTP client unavailable for OIDC")
 	}
-	c := &http.Client{Transport: safeRoundTripper{safe: safe, allowedCIDRs: allowedCIDRs}}
-	return gooidc.ClientContext(ctx, c)
+	c := &http.Client{
+		Transport: safeRoundTripper{safe: safe, allowedCIDRs: allowedCIDRs},
+		Timeout:   15 * time.Second,
+	}
+	return gooidc.ClientContext(ctx, c), nil
 }
 
 type oidcClaims struct {
@@ -77,7 +81,10 @@ func oidcBuildAuthURL(ctx context.Context, safe SafeHTTPClient, p api.Provider, 
 	if strings.TrimSpace(p.IssuerURL) == "" || strings.TrimSpace(p.ClientID) == "" {
 		return "", fmt.Errorf("%w: oidc issuerUrl and clientId are required", api.ErrInvalidInput)
 	}
-	octx := oidcClientContext(ctx, safe, p.AllowedCIDRs)
+	octx, err := oidcClientContext(ctx, safe, p.AllowedCIDRs)
+	if err != nil {
+		return "", err
+	}
 	provider, err := gooidc.NewProvider(octx, strings.TrimSpace(p.IssuerURL))
 	if err != nil {
 		return "", fmt.Errorf("oidc discovery failed: %w", err)
@@ -97,7 +104,10 @@ func oidcBuildAuthURL(ctx context.Context, safe SafeHTTPClient, p api.Provider, 
 }
 
 func oidcExchangeAndVerify(ctx context.Context, safe SafeHTTPClient, p api.Provider, redirectURL, code, expectedNonce string) (oidcClaims, error) {
-	octx := oidcClientContext(ctx, safe, p.AllowedCIDRs)
+	octx, err := oidcClientContext(ctx, safe, p.AllowedCIDRs)
+	if err != nil {
+		return oidcClaims{}, err
+	}
 	provider, err := gooidc.NewProvider(octx, strings.TrimSpace(p.IssuerURL))
 	if err != nil {
 		return oidcClaims{}, fmt.Errorf("oidc discovery failed: %w", err)

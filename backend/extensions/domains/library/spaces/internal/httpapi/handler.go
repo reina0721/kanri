@@ -1271,7 +1271,25 @@ func (h Handlers) createPreviewSession(w http.ResponseWriter, r *http.Request, p
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
 		return
 	}
-	ps, err := h.Store.CreatePreviewSession(r.Context(), strings.TrimSpace(r.PathValue("spaceId")), strings.TrimSpace(r.PathValue("nodeId")), ver, h.actorForWatermarkReq(r.Context(), r, p))
+	purpose := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("purpose")))
+	if purpose != "" && purpose != "view" && purpose != "embed" {
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_input", nil)
+		return
+	}
+	actor := h.actorForWatermarkReq(r.Context(), r, p)
+	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
+	var (
+		ps  api.PreviewSession
+		err error
+	)
+	if sp, hasPurpose := h.Store.(interface {
+		CreatePreviewSessionWithPurpose(ctx context.Context, spaceID, nodeID string, versionNo *int64, purpose string, actor api.Actor) (api.PreviewSession, error)
+	}); hasPurpose && purpose != "" {
+		ps, err = sp.CreatePreviewSessionWithPurpose(r.Context(), spaceID, nodeID, ver, purpose, actor)
+	} else {
+		ps, err = h.Store.CreatePreviewSession(r.Context(), spaceID, nodeID, ver, actor)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return

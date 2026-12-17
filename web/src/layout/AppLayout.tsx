@@ -49,7 +49,7 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 
 export const MOBILE_SIDEBAR_WIDTH = 320
 
@@ -77,8 +77,21 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const setSidebarWidth = useSidebarStore((s) => s.setSidebarWidth)
   const isMobile = useIsMobile()
 
+  const location = useLocation()
   const profileAccountId = useSessionStore((s) => s.profile?.accountId)
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
+  const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
+
+  // Keep sidebar SpaceSwitcher & TreePanel strictly synchronized with any /s/:spaceId/* route
+  // (including /s/:spaceId/settings and /s/:spaceId/trash) so sidebar actions never target a stale space.
+  useEffect(() => {
+    const match = /^\/s\/([^/]+)/.exec(location.pathname)
+    if (!match) return
+    const routeSpaceId = decodeURIComponent(match[1])
+    if (routeSpaceId && routeSpaceId !== activeSpaceId) {
+      setActiveSpaceId(routeSpaceId)
+    }
+  }, [location.pathname, activeSpaceId, setActiveSpaceId])
   const openApprovals = useDrawersStore((s) => s.openApprovals)
   const openNotifications = useDrawersStore((s) => s.openNotifications)
   const openAi = useDrawersStore((s) => s.openAi)

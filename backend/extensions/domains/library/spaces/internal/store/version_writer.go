@@ -619,6 +619,14 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		return api.CommitFileResult{}, err
 	}
 	fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
+	var preloadedShareRefs map[string]bool
+	if doc.AttachmentApprovalSeq > 0 {
+		refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, doc.Name, mt, blobInfo.SHA256)
+		if rErr != nil {
+			return api.CommitFileResult{}, rErr
+		}
+		preloadedShareRefs = refs
+	}
 	var nextVer, revNo int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		nodesCol := st.Collection(colNodes)
@@ -670,7 +678,7 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		if !fauFound {
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
-		if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+		if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
 			return err
 		}
 		revNo, err = s.nextSpaceRevision(txCtx, st, in.SpaceID, now)

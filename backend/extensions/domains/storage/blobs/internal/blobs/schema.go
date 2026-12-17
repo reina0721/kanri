@@ -21,6 +21,9 @@ const (
 	DefaultTrashPurgeIntervalHours     = 6
 	DefaultUsageReconcileIntervalHours = 12
 	DefaultUploadTimeoutSeconds        = 600
+	DefaultStreamGrantTTLSeconds       = 300
+	DefaultUploadSessionTTLSeconds     = 7200
+	DefaultPartURLTTLSeconds           = 1800
 )
 
 type QuotaSettings struct {
@@ -34,6 +37,9 @@ type QuotaSettings struct {
 	UsageReconcileIntervalHours int
 	UploadTransportMode         string
 	UploadTimeoutSeconds        int
+	StreamGrantTTLSeconds       int
+	UploadSessionTTLSeconds     int
+	PartURLTTLSeconds           int
 }
 
 type rawQuotaSettings struct {
@@ -47,6 +53,9 @@ type rawQuotaSettings struct {
 	UsageReconcileIntervalHours int    `json:"usageReconcileIntervalHours"`
 	UploadTransportMode         string `json:"uploadTransportMode"`
 	UploadTimeoutSeconds        int    `json:"uploadTimeoutSeconds"`
+	StreamGrantTTLSeconds       int    `json:"streamGrantTtlSeconds"`
+	UploadSessionTTLSeconds     int    `json:"uploadSessionTtlSeconds"`
+	PartURLTTLSeconds           int    `json:"partUrlTtlSeconds"`
 }
 
 func NormalizeUploadTransportMode(raw string) string {
@@ -69,6 +78,12 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 	maxInterval := 168.0
 	minUploadTimeout := 30.0
 	maxUploadTimeout := 3600.0
+	minStreamTTL := 60.0
+	maxStreamTTL := 1800.0
+	minUploadTTL := 300.0
+	maxUploadTTL := 86400.0
+	minPartTTL := 60.0
+	maxPartTTL := 7200.0
 	return runtimecfg.SchemaSpec{
 		Namespace: StorageQuotasNamespace,
 		Owner:     "domains.blobs",
@@ -83,6 +98,9 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 			{Key: "usageReconcileIntervalHours", Type: runtimecfg.TypeInt, Default: DefaultUsageReconcileIntervalHours, Min: &minInterval, Max: &maxInterval, HotReload: true},
 			{Key: "uploadTransportMode", Type: runtimecfg.TypeString, Default: UploadTransportProxy, Enum: []string{UploadTransportProxy, UploadTransportAuto, UploadTransportDirect}, HotReload: true},
 			{Key: "uploadTimeoutSeconds", Type: runtimecfg.TypeInt, Default: DefaultUploadTimeoutSeconds, Min: &minUploadTimeout, Max: &maxUploadTimeout, HotReload: true},
+			{Key: "streamGrantTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultStreamGrantTTLSeconds, Min: &minStreamTTL, Max: &maxStreamTTL, HotReload: true},
+			{Key: "uploadSessionTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultUploadSessionTTLSeconds, Min: &minUploadTTL, Max: &maxUploadTTL, HotReload: true},
+			{Key: "partUrlTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultPartURLTTLSeconds, Min: &minPartTTL, Max: &maxPartTTL, HotReload: true},
 		},
 	}
 }
@@ -101,6 +119,9 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		UsageReconcileIntervalHours: DefaultUsageReconcileIntervalHours,
 		UploadTransportMode:         UploadTransportProxy,
 		UploadTimeoutSeconds:        DefaultUploadTimeoutSeconds,
+		StreamGrantTTLSeconds:       DefaultStreamGrantTTLSeconds,
+		UploadSessionTTLSeconds:     DefaultUploadSessionTTLSeconds,
+		PartURLTTLSeconds:           DefaultPartURLTTLSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, StorageQuotasNamespace, defaults)
 	out := QuotaSettings{
@@ -114,9 +135,21 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		UsageReconcileIntervalHours: loaded.UsageReconcileIntervalHours,
 		UploadTransportMode:         NormalizeUploadTransportMode(loaded.UploadTransportMode),
 		UploadTimeoutSeconds:        loaded.UploadTimeoutSeconds,
+		StreamGrantTTLSeconds:       loaded.StreamGrantTTLSeconds,
+		UploadSessionTTLSeconds:     loaded.UploadSessionTTLSeconds,
+		PartURLTTLSeconds:           loaded.PartURLTTLSeconds,
 	}
 	if out.UploadTimeoutSeconds < 30 || out.UploadTimeoutSeconds > 3600 {
 		out.UploadTimeoutSeconds = DefaultUploadTimeoutSeconds
+	}
+	if out.StreamGrantTTLSeconds < 60 || out.StreamGrantTTLSeconds > 1800 {
+		out.StreamGrantTTLSeconds = DefaultStreamGrantTTLSeconds
+	}
+	if out.UploadSessionTTLSeconds < 300 || out.UploadSessionTTLSeconds > 86400 {
+		out.UploadSessionTTLSeconds = DefaultUploadSessionTTLSeconds
+	}
+	if out.PartURLTTLSeconds < 60 || out.PartURLTTLSeconds > 7200 {
+		out.PartURLTTLSeconds = DefaultPartURLTTLSeconds
 	}
 	if out.GlobalWarningPercent < 1 || out.GlobalWarningPercent > 100 {
 		out.GlobalWarningPercent = 80

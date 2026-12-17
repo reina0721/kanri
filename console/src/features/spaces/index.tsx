@@ -86,66 +86,48 @@ function formatBytes(bytes?: number): string {
   return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`
 }
 
-function readInitialQueryParams(): {
-  status: StatusFilter
-  ownership: OwnershipFilter
-  health: HealthFilter
-  q: string
-  page: number
-} {
-  if (typeof window === 'undefined') {
-    return { status: 'all', ownership: 'all', health: 'all', q: '', page: 1 }
-  }
-  const sp = new URLSearchParams(window.location.search)
-  const rawStatus = sp.get('status')
-  const rawOwnership = sp.get('ownership')
-  const rawHealth = sp.get('health')
-  const rawPage = Number(sp.get('page') || '1')
-  return {
-    status: rawStatus === 'active' || rawStatus === 'archived' ? rawStatus : 'all',
-    ownership:
-      rawOwnership === 'department' ||
-      rawOwnership === 'co_governed' ||
-      rawOwnership === 'independent'
-        ? rawOwnership
-        : 'all',
-    health:
-      rawHealth === 'needs_attention' || rawHealth === 'orphan' || rawHealth === 'warning'
-        ? rawHealth
-        : 'all',
-    q: sp.get('q') || '',
-    page: Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1,
-  }
+export interface SpacesSearchParams {
+  status?: StatusFilter
+  ownership?: OwnershipFilter
+  health?: HealthFilter
+  q?: string
+  page?: number
 }
 
-export function SpacesPage() {
+export interface SpacesPageProps {
+  initialSearch?: SpacesSearchParams
+  onSearchChange?: (next: SpacesSearchParams) => void
+}
+
+export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
-  const init = useMemo(() => readInitialQueryParams(), [])
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(init.status)
-  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>(init.ownership)
-  const [healthFilter, setHealthFilter] = useState<HealthFilter>(init.health)
-  const [search, setSearch] = useState(init.q)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialSearch?.status ?? 'all')
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>(
+    initialSearch?.ownership ?? 'all',
+  )
+  const [healthFilter, setHealthFilter] = useState<HealthFilter>(initialSearch?.health ?? 'all')
+  const [search, setSearch] = useState(initialSearch?.q ?? '')
   const debouncedSearch = useDebouncedValue(search.trim(), 300)
-  const [page, setPage] = useState(init.page)
+  const [page, setPage] = useState(
+    initialSearch?.page && Number.isInteger(initialSearch.page) && initialSearch.page > 0
+      ? initialSearch.page
+      : 1,
+  )
   const pageSize = 20
 
-  // Keep URL query synchronized with active filters (refresh & share link preserve view).
+  // Keep TanStack Router search params synchronized with active filters (refresh & share link preserve view).
   useEffect(() => {
-    if (typeof window === 'undefined') return
-    const next = new URLSearchParams()
-    if (statusFilter !== 'all') next.set('status', statusFilter)
-    if (ownershipFilter !== 'all') next.set('ownership', ownershipFilter)
-    if (healthFilter !== 'all') next.set('health', healthFilter)
-    if (debouncedSearch) next.set('q', debouncedSearch)
-    if (page > 1) next.set('page', String(page))
-    const qs = next.toString()
-    const targetUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`
-    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
-      window.history.replaceState(null, '', targetUrl)
-    }
-  }, [statusFilter, ownershipFilter, healthFilter, debouncedSearch, page])
+    if (!onSearchChange) return
+    const next: SpacesSearchParams = {}
+    if (statusFilter !== 'all') next.status = statusFilter
+    if (ownershipFilter !== 'all') next.ownership = ownershipFilter
+    if (healthFilter !== 'all') next.health = healthFilter
+    if (debouncedSearch) next.q = debouncedSearch
+    if (page > 1) next.page = page
+    onSearchChange(next)
+  }, [statusFilter, ownershipFilter, healthFilter, debouncedSearch, page, onSearchChange])
 
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<adminAPI.Space | null>(null)

@@ -252,47 +252,74 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 						// Best-effort close of temporary snapshot file.
 						_ = f.Close()
 					}()
-					raw, readErr := io.ReadAll(f)
-					if readErr == nil {
-						sum := sha256.Sum256(raw)
-						key := prefix + storeID + ".sqlite"
-						if _, putErr := targetBlob.PutObject(ctx, objectstore.PutInput{
-							Key:         key,
-							Body:        bytes.NewReader(raw),
-							Size:        int64(len(raw)),
-							ContentType: "application/x-sqlite3",
-						}); putErr != nil {
-							return maintenance.BackupStoreArtifact{}, putErr
+					hasher := sha256.New()
+					snapSize, hashErr := io.Copy(hasher, f)
+					if hashErr == nil {
+						if _, seekErr := f.Seek(0, io.SeekStart); seekErr == nil {
+							key := prefix + storeID + ".sqlite"
+							if _, putErr := targetBlob.PutObject(ctx, objectstore.PutInput{
+								Key:         key,
+								Body:        f,
+								Size:        snapSize,
+								ContentType: "application/x-sqlite3",
+							}); putErr != nil {
+								return maintenance.BackupStoreArtifact{}, putErr
+							}
+							return maintenance.BackupStoreArtifact{
+								Roles:       roles,
+								StoreID:     storeID,
+								Driver:      ds.Driver(),
+								Format:      "sqlite-snapshot",
+								Key:         key,
+								SizeBytes:   snapSize,
+								SHA256:      hex.EncodeToString(hasher.Sum(nil)),
+								Collections: cols,
+							}, nil
 						}
-						return maintenance.BackupStoreArtifact{
-							Roles:       roles,
-							StoreID:     storeID,
-							Driver:      ds.Driver(),
-							Format:      "sqlite-snapshot",
-							Key:         key,
-							SizeBytes:   int64(len(raw)),
-							SHA256:      hex.EncodeToString(sum[:]),
-							Collections: cols,
-						}, nil
 					}
 				}
 			}
 		}
 	}
 
-	// Vendor-neutral fallback (PostgreSQL / MongoDB / memstore): gzipped canonical NDJSON stream.
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
+	// Vendor-neutral fallback (PostgreSQL / MongoDB / memstore): gzipped canonical NDJSON spooled
+	// to a temporary file so multi-GB backups never OOM Go heap.
+	spool, err := os.CreateTemp("", "kanri-backup-ndjson-*.gz")
+	if err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+	defer func() {
+		// Best-effort temp spool close; uploaded backup artifact is already persisted or error returned.
+		_ = spool.Close()
+		// Best-effort temp spool removal; orphaned temp files do not corrupt backup state.
+		_ = os.Remove(spool.Name())
+	}()
+	hasher := sha256.New()
+	gz := gzip.NewWriter(io.MultiWriter(spool, hasher))
 	enc := json.NewEncoder(gz)
 	var docCount int64
 	const pageSize = int64(250)
 	// rtt-guard:bounded per-collection backup dump over declared store collections
 	for _, colName := range cols {
 		col := ds.Collection(colName)
-		var skip int64
+		var (
+			skip      int64
+			lastID    any
+			useKeyset = true
+		)
 		// rtt-guard:bounded paginated collection snapshot stream
 		for {
-			docs, err := datastore.FindAll[map[string]any](ctx, col, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			var (
+				docs []map[string]any
+				err  error
+			)
+			if useKeyset && lastID != nil {
+				docs, err = datastore.FindAll[map[string]any](ctx, col, datastore.Gt("_id", lastID), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else if useKeyset {
+				docs, err = datastore.FindAll[map[string]any](ctx, col, datastore.All(), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else {
+				docs, err = datastore.FindAll[map[string]any](ctx, col, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			}
 			if err != nil {
 				// Best-effort close of partial gzip stream on datastore read failure.
 				_ = gz.Close()
@@ -310,6 +337,11 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 				docCount++
 			}
 			skip += int64(len(docs))
+			if idVal, hasID := docs[len(docs)-1]["_id"]; hasID && idVal != nil {
+				lastID = idVal
+			} else {
+				useKeyset = false
+			}
 			if int64(len(docs)) < pageSize {
 				break
 			}
@@ -318,13 +350,18 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 	if err := gz.Close(); err != nil {
 		return maintenance.BackupStoreArtifact{}, err
 	}
-	raw := buf.Bytes()
-	sum := sha256.Sum256(raw)
+	stat, err := spool.Stat()
+	if err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
 	key := prefix + storeID + ".ndjson.gz"
 	if _, err := targetBlob.PutObject(ctx, objectstore.PutInput{
 		Key:         key,
-		Body:        bytes.NewReader(raw),
-		Size:        int64(len(raw)),
+		Body:        spool,
+		Size:        stat.Size(),
 		ContentType: "application/gzip",
 	}); err != nil {
 		return maintenance.BackupStoreArtifact{}, err
@@ -335,8 +372,8 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 		Driver:      ds.Driver(),
 		Format:      "ndjson-gzip",
 		Key:         key,
-		SizeBytes:   int64(len(raw)),
-		SHA256:      hex.EncodeToString(sum[:]),
+		SizeBytes:   stat.Size(),
+		SHA256:      hex.EncodeToString(hasher.Sum(nil)),
 		Collections: cols,
 		DocCount:    docCount,
 	}, nil

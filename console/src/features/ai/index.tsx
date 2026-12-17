@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertCircle,
   CheckCircle2,
   Database,
   FileText,
@@ -16,6 +17,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -60,14 +62,33 @@ export function AiConsolePage() {
     [aiCfgQ.data?.values, draft],
   )
 
+  const aiConfigReady = Boolean(aiCfgQ.data) && !aiCfgQ.isError
+
   const saveCfgMut = useMutation({
-    mutationFn: () =>
-      adminAPI.putRuntimeConfigNamespace('ai.assistant', effective, t('ai.changeNote')),
+    mutationFn: () => {
+      if (!aiCfgQ.data) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      const clampInt = (raw: unknown, fallback: number, min: number, max: number) => {
+        const n = Number(raw)
+        if (!Number.isFinite(n)) return fallback
+        return Math.min(max, Math.max(min, Math.trunc(n)))
+      }
+      const payload: Record<string, unknown> = {
+        ...effective,
+        dailyTokenQuotaPerUser: clampInt(effective.dailyTokenQuotaPerUser, 100000, 1000, 10000000),
+        maxContextChunks: clampInt(effective.maxContextChunks, 6, 1, 20),
+        chunkSizeChars: clampInt(effective.chunkSizeChars, 1000, 200, 4000),
+      }
+      return adminAPI.putRuntimeConfigNamespace('ai.assistant', payload, t('ai.changeNote'))
+    },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'ai.assistant'], saved)
       setDraft(null)
       toast.success(t('ai.savedToast'))
       void qc.invalidateQueries({ queryKey: ['admin-ai-status'] })
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'ai.assistant'] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -177,6 +198,23 @@ export function AiConsolePage() {
             <CardDescription className='text-xs'>{t('ai.configDesc')}</CardDescription>
           </CardHeader>
           <CardContent className='space-y-5'>
+            {aiCfgQ.isLoading ? (
+              <div className='flex justify-center py-8'>
+                <Loader2 className='size-6 animate-spin text-muted-foreground' />
+              </div>
+            ) : aiCfgQ.isError ? (
+              <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+                <div className='flex items-center gap-2'>
+                  <AlertCircle className='size-4 shrink-0' />
+                  <span>{parseAdminError(aiCfgQ.error).message}</span>
+                </div>
+                <Button type='button' size='sm' variant='outline' onClick={() => void aiCfgQ.refetch()}>
+                  <RefreshCw className='mr-1.5 size-3.5' />
+                  {t('common.retry')}
+                </Button>
+              </div>
+            ) : (
+              <>
             {/* Feature Switches */}
             <div className='grid gap-3 md:grid-cols-2 lg:grid-cols-5'>
               <div className='flex items-center justify-between rounded-lg border px-3 py-2'>
@@ -249,9 +287,15 @@ export function AiConsolePage() {
                       onChange={(e) => setDraft({ ...effective, chatProvider: e.target.value })}
                       className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
                     >
-                      <option value='openai_compatible'>OpenAI-Compatible</option>
-                      <option value='ollama'>Ollama (Local / LAN)</option>
-                      <option value='vllm'>vLLM (Private)</option>
+                      <option value='openai_compatible'>
+                        {t('system.runtime.enumOptions.chatProvider.openai_compatible')}
+                      </option>
+                      <option value='ollama'>
+                        {t('system.runtime.enumOptions.chatProvider.ollama')}
+                      </option>
+                      <option value='vllm'>
+                        {t('system.runtime.enumOptions.chatProvider.vllm')}
+                      </option>
                     </select>
                   </div>
                   <div className='space-y-1'>
@@ -274,7 +318,7 @@ export function AiConsolePage() {
                     />
                   </div>
                   <div className='space-y-1 sm:col-span-2'>
-                    <Label className='text-xs'>API Key</Label>
+                    <Label className='text-xs'>{t('ai.apiKey')}</Label>
                     <Input
                       disabled={!canWrite}
                       type='password'
@@ -301,9 +345,15 @@ export function AiConsolePage() {
                       }
                       className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
                     >
-                      <option value='local_hash'>Local Trigram (Zero-Dependency)</option>
-                      <option value='openai_compatible'>OpenAI-Compatible</option>
-                      <option value='ollama'>Ollama Embeddings</option>
+                      <option value='local_hash'>
+                        {t('system.runtime.enumOptions.embeddingProvider.local_hash')}
+                      </option>
+                      <option value='openai_compatible'>
+                        {t('system.runtime.enumOptions.embeddingProvider.openai_compatible')}
+                      </option>
+                      <option value='ollama'>
+                        {t('system.runtime.enumOptions.embeddingProvider.ollama')}
+                      </option>
                     </select>
                   </div>
                   <div className='space-y-1'>
@@ -328,7 +378,7 @@ export function AiConsolePage() {
                     />
                   </div>
                   <div className='space-y-1 sm:col-span-2'>
-                    <Label className='text-xs'>API Key</Label>
+                    <Label className='text-xs'>{t('ai.apiKey')}</Label>
                     <Input
                       disabled={!canWrite}
                       type='password'
@@ -342,7 +392,7 @@ export function AiConsolePage() {
             </div>
 
             {/* Vector Backend & Governance */}
-            <div className='grid gap-3 md:grid-cols-3'>
+            <div className='grid gap-3 md:grid-cols-2 lg:grid-cols-4'>
               <div className='space-y-1'>
                 <Label className='text-xs'>{t('ai.vectorBackend')}</Label>
                 <select
@@ -351,12 +401,16 @@ export function AiConsolePage() {
                   onChange={(e) => setDraft({ ...effective, vectorBackend: e.target.value })}
                   className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
                 >
-                  <option value='embedded_hnsw'>Embedded HNSW (Pure Go)</option>
-                  <option value='qdrant'>Qdrant Vector DB</option>
+                  <option value='embedded_hnsw'>
+                    {t('system.runtime.enumOptions.vectorBackend.embedded_hnsw')}
+                  </option>
+                  <option value='qdrant'>
+                    {t('system.runtime.enumOptions.vectorBackend.qdrant')}
+                  </option>
                 </select>
               </div>
               <div className='space-y-1'>
-                <Label className='text-xs'>Qdrant URL</Label>
+                <Label className='text-xs'>{t('ai.qdrantUrl')}</Label>
                 <Input
                   disabled={!canWrite}
                   value={String(effective.qdrantUrl ?? '')}
@@ -366,7 +420,7 @@ export function AiConsolePage() {
                 />
               </div>
               <div className='space-y-1'>
-                <Label className='text-xs'>Qdrant Collection</Label>
+                <Label className='text-xs'>{t('ai.qdrantCollection')}</Label>
                 <Input
                   disabled={!canWrite}
                   value={String(effective.qdrantCollection ?? 'kanri_chunks')}
@@ -374,9 +428,19 @@ export function AiConsolePage() {
                   className='font-mono text-xs'
                 />
               </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('ai.qdrantApiKey')}</Label>
+                <Input
+                  disabled={!canWrite}
+                  type='password'
+                  value={String(effective.qdrantApiKey ?? '')}
+                  onChange={(e) => setDraft({ ...effective, qdrantApiKey: e.target.value })}
+                  className='font-mono text-xs'
+                />
+              </div>
             </div>
 
-            <div className='grid gap-3 md:grid-cols-2 lg:grid-cols-4'>
+            <div className='grid gap-3 md:grid-cols-2 lg:grid-cols-3'>
               <div className='space-y-1'>
                 <Label className='text-xs'>{t('ai.allowedCidrs')}</Label>
                 <Input
@@ -397,23 +461,6 @@ export function AiConsolePage() {
                   className='font-mono text-xs'
                 />
               </div>
-              <div className='space-y-1'>
-                <Label className='text-xs'>{t('ai.dailyQuota')}</Label>
-                <Input
-                  disabled={!canWrite}
-                  type='number'
-                  min={1000}
-                  max={10000000}
-                  value={Number(effective.dailyTokenQuotaPerUser ?? 100000)}
-                  onChange={(e) =>
-                    setDraft({
-                      ...effective,
-                      dailyTokenQuotaPerUser: Math.max(1000, Number(e.target.value) || 100000),
-                    })
-                  }
-                  className='font-mono text-xs'
-                />
-              </div>
               <div className='flex items-center justify-between rounded-lg border px-3 py-2'>
                 <Label className='text-xs font-medium'>{t('ai.allowHttpLan')}</Label>
                 <Switch
@@ -422,13 +469,76 @@ export function AiConsolePage() {
                   onCheckedChange={(v) => setDraft({ ...effective, allowHttpForAllowedCidrs: v })}
                 />
               </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('ai.dailyQuota')}</Label>
+                <Input
+                  disabled={!canWrite}
+                  type='number'
+                  min={1000}
+                  max={10000000}
+                  value={
+                    effective.dailyTokenQuotaPerUser === ''
+                      ? ''
+                      : String(effective.dailyTokenQuotaPerUser ?? 100000)
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...effective,
+                      dailyTokenQuotaPerUser: e.target.value === '' ? '' : Number(e.target.value),
+                    })
+                  }
+                  className='font-mono text-xs'
+                />
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('ai.maxContextChunks')}</Label>
+                <Input
+                  disabled={!canWrite}
+                  type='number'
+                  min={1}
+                  max={20}
+                  value={
+                    effective.maxContextChunks === ''
+                      ? ''
+                      : String(effective.maxContextChunks ?? 6)
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...effective,
+                      maxContextChunks: e.target.value === '' ? '' : Number(e.target.value),
+                    })
+                  }
+                  className='font-mono text-xs'
+                />
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('ai.chunkSizeChars')}</Label>
+                <Input
+                  disabled={!canWrite}
+                  type='number'
+                  min={200}
+                  max={4000}
+                  value={
+                    effective.chunkSizeChars === ''
+                      ? ''
+                      : String(effective.chunkSizeChars ?? 1000)
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...effective,
+                      chunkSizeChars: e.target.value === '' ? '' : Number(e.target.value),
+                    })
+                  }
+                  className='font-mono text-xs'
+                />
+              </div>
             </div>
 
             {canWrite && (
               <div className='flex justify-end'>
                 <Button
                   type='button'
-                  disabled={saveCfgMut.isPending}
+                  disabled={saveCfgMut.isPending || !aiConfigReady}
                   onClick={() => saveCfgMut.mutate()}
                   data-testid='ai-save-config-btn'
                 >
@@ -440,6 +550,8 @@ export function AiConsolePage() {
                   {t('common.save')}
                 </Button>
               </div>
+            )}
+              </>
             )}
           </CardContent>
         </Card>
@@ -499,9 +611,9 @@ export function AiConsolePage() {
               >
                 {(
                   [
-                    ['Chat LLM', probeResult.chatOk, probeResult.chatError],
-                    ['Embedding', probeResult.embeddingOk, probeResult.embeddingError],
-                    ['Vector Backend', probeResult.vectorOk, probeResult.vectorError],
+                    [t('ai.chatSection'), probeResult.chatOk, probeResult.chatError],
+                    [t('ai.embeddingSection'), probeResult.embeddingOk, probeResult.embeddingError],
+                    [t('ai.vectorBackend'), probeResult.vectorOk, probeResult.vectorError],
                   ] as const
                 ).map(([label, ok, err]) => (
                   <div key={label} className='flex items-center gap-2 rounded border p-2'>
@@ -540,7 +652,7 @@ export function AiConsolePage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Account ID</TableHead>
+                    <TableHead>{t('ai.colAccountId')}</TableHead>
                     <TableHead>{t('ai.colDay')}</TableHead>
                     <TableHead>{t('ai.colRequests')}</TableHead>
                     <TableHead>{t('ai.colPromptTokens')}</TableHead>

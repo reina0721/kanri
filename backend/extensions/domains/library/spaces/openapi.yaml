@@ -205,8 +205,33 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: purpose, in: query, required: false, schema: { type: string, enum: [view, embed] } }
       responses:
-        "201": { description: Controlled inline preview session }
+        "201":
+          description: Controlled inline preview session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, filename, mimeType, previewKind, sizeBytes, streamUrl, expiresAt, watermarkEnabled, canDownload]
+                    properties:
+                      nodeId: { type: string }
+                      versionNo: { type: integer, format: int64 }
+                      filename: { type: string }
+                      mimeType: { type: string }
+                      previewKind: { type: string }
+                      sizeBytes: { type: integer, format: int64 }
+                      streamUrl: { type: string }
+                      rawStreamUrl: { type: string }
+                      expiresAt: { type: string, format: date-time }
+                      watermarkEnabled: { type: boolean }
+                      watermarkText: { type: string }
+                      canDownload: { type: boolean }
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/content:
     get:
       operationId: readNodeTextContent
@@ -216,8 +241,31 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
-        "200": { description: UTF-8 text and version metadata with watermarkEnabled and the final viewer-specific watermarkText. }
+        "200":
+          description: UTF-8 text and version metadata with watermarkEnabled and the final viewer-specific watermarkText.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, name, mimeType, previewKind, sizeBytes, content, watermarkEnabled, canEdit, canDownload]
+                    properties:
+                      nodeId: { type: string }
+                      versionNo: { type: integer, format: int64 }
+                      name: { type: string }
+                      mimeType: { type: string }
+                      previewKind: { type: string }
+                      sizeBytes: { type: integer, format: int64 }
+                      content: { type: string }
+                      watermarkEnabled: { type: boolean }
+                      watermarkText: { type: string }
+                      canEdit: { type: boolean }
+                      canDownload: { type: boolean }
     put:
       operationId: updateFileContent
       tags: [library, spaces]
@@ -238,8 +286,28 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: versionNo, in: query, required: false, schema: { type: integer, minimum: 1 } }
       responses:
-        "201": { description: Download grant }
+        "201":
+          description: Download grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [nodeId, versionNo, filename, mimeType, sha256, sizeBytes, downloadUrl, expiresAt]
+                    properties:
+                      nodeId: { type: string }
+                      versionNo: { type: integer, format: int64 }
+                      filename: { type: string }
+                      mimeType: { type: string }
+                      sha256: { type: string }
+                      sizeBytes: { type: integer, format: int64 }
+                      downloadUrl: { type: string }
+                      expiresAt: { type: string, format: date-time }
         "403": { $ref: "#/components/responses/Error" }
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session:
     post:

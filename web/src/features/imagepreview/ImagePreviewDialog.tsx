@@ -10,7 +10,7 @@ import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { createHotkeyDefinition } from '@/lib/shortcuts/shortcutCatalog'
 import { useDialogsStore } from '@/stores/dialogs'
 import { HotKeyDefinition, useHotKeysStore } from '@/stores/hotkeys'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 type Props = {
@@ -37,6 +37,22 @@ export function ImagePreviewDialog({
   const registerHotkey = useHotKeysStore((s) => s.registerHotkey)
   const unregisterHotkey = useHotKeysStore((s) => s.unregisterHotkey)
   const open = useDialogsStore((s) => s.dialogType === DIALOG_IMAGE_PREVIEW)
+  const [activeMeta, setActiveMeta] = useState<{ src: string; alt?: string }>({ src, alt })
+
+  useEffect(() => {
+    const initial =
+      gallery && gallery.length > 0
+        ? gallery[Math.max(0, Math.min(gallery.length - 1, initialIndex ?? 0))]
+        : undefined
+    setActiveMeta({
+      src: initial?.src || src,
+      alt: initial?.alt ?? alt,
+    })
+  }, [src, alt, gallery, initialIndex])
+
+  const handleActiveItemChange = useCallback((item: LightboxGalleryItem) => {
+    setActiveMeta({ src: item.src, alt: item.alt })
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -50,6 +66,9 @@ export function ImagePreviewDialog({
     }
   }, [open, registerHotkey, unregisterHotkey, closeDialog])
 
+  const displaySrc = activeMeta.src || src
+  const displayAlt = activeMeta.alt ?? alt ?? ''
+
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && closeDialog()}>
       <DialogContent
@@ -60,10 +79,10 @@ export function ImagePreviewDialog({
       >
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-baseline gap-2 pr-6">
-            <span className="truncate">{alt ?? ''}</span>
-            {!disableDownload && (
+            <span className="truncate">{displayAlt}</span>
+            {!disableDownload && displaySrc && (
               <a
-                href={src}
+                href={displaySrc}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="text-muted-foreground hover:text-foreground ml-auto text-sm underline"
@@ -86,6 +105,7 @@ export function ImagePreviewDialog({
             alt={alt}
             gallery={gallery}
             initialIndex={initialIndex}
+            onActiveItemChange={handleActiveItemChange}
             allowFullscreen={false}
           />
         </WatermarkShield>

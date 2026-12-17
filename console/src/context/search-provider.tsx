@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { CommandMenu } from '@/components/command-menu'
 
 type SearchContextType = {
@@ -26,8 +26,10 @@ export function SearchProvider({ children }: SearchProviderProps) {
     return () => document.removeEventListener('keydown', down)
   }, [])
 
+  const value = useMemo(() => ({ open, setOpen }), [open])
+
   return (
-    <SearchContext value={{ open, setOpen }}>
+    <SearchContext value={value}>
       {children}
       <CommandMenu />
     </SearchContext>

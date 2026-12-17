@@ -5,6 +5,7 @@
   "spaces.cfg_allow_cross_department_spaces": "允许非平台超管在建库或编辑时将本人管辖的多个部门设为跨部门联合共治部门。",
   "spaces.cfg_allow_team_owners_create_spaces": "允许部门所有者（owner）在工作区自主创建资料空间并绑定其所管辖的部门。",
   "spaces.cfg_default_public_access_preset": "新建资料空间未显式指定对外开放范围时的默认全员访问档位（none 仅归属部门、viewer 全员仅在线查看、reader 全员可下载）。",
+  "spaces.cfg_max_inline_text_bytes": "在线阅读、编辑与版本对比允许加载的单文件最大文本字节数。",
   "spaces.cfg_max_spaces_per_user": "普通用户个人最多可创建的未归档空间数量上限（0 表示不限制）。",
   "spaces.cfg_on_owner_team_deleted": "删除仍有归属空间的部门时的处置策略：detach_to_parent 自动上移归属至上级部门，detach 直接解绑为独立空间，block 阻止删除该部门。",
   "spaces.conflict": "该文件刚被他人更新，或同目录下已存在同名文件/文件夹，请刷新确认后重试。",

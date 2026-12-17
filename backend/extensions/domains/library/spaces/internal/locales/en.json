@@ -5,6 +5,7 @@
   "spaces.cfg_allow_cross_department_spaces": "Allow non-super-admin managers to configure multiple co-governing departments on spaces they manage.",
   "spaces.cfg_allow_team_owners_create_spaces": "Allow department owners to self-create knowledge spaces bound to departments they manage in the workspace.",
   "spaces.cfg_default_public_access_preset": "Default company-wide (all_users) access preset when creating a space without explicit publicAccessPreset (none, viewer, reader).",
+  "spaces.cfg_max_inline_text_bytes": "Maximum file size in bytes allowed for inline text/Markdown reading, editing, and diffing.",
   "spaces.cfg_max_spaces_per_user": "Maximum number of active spaces a regular user can create (0 disables the limit).",
   "spaces.cfg_on_owner_team_deleted": "Policy when deleting a team that owns spaces: detach_to_parent escalates ownership to the parent team, detach clears ownerTeamId, block prevents team deletion.",
   "spaces.conflict": "This file or folder was updated by someone else or a sibling with the same name already exists.",

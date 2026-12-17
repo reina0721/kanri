@@ -34,7 +34,7 @@ func (h Handlers) createPDFExportSession(w http.ResponseWriter, r *http.Request,
 		strings.TrimSpace(r.PathValue("spaceId")),
 		strings.TrimSpace(r.PathValue("nodeId")),
 		ver,
-		h.actorForReq(r.Context(), r, p),
+		h.actorForWatermarkReq(r.Context(), r, p),
 	)
 	if err != nil {
 		h.mapErr(w, r, err)

@@ -4,6 +4,7 @@
   "renderer.cfg_default_presentation_view": "프레젠테이션의 기본 읽기 전용 보기 모드(slides 또는 pdf)입니다.",
   "renderer.cfg_default_spreadsheet_view": "스프레드시트의 기본 읽기 전용 보기 모드(grid 또는 pdf)입니다.",
   "renderer.cfg_disabled_formats": "온라인 미리보기를 명시적으로 차단할 파일 확장자 목록(쉼표 구분)입니다.",
+  "renderer.cfg_cache_max_age_seconds": "미리보기 스트림 및 썸네일의 브라우저 전용 캐시 유지 시간(Cache-Control max-age, 초 단위, 0이면 비활성화).",
   "renderer.cfg_email_block_remote_images": "EML/MSG 이메일 아카이브 미리보기 시 원격 추적 이미지를 기본적으로 차단합니다.",
   "renderer.cfg_enabled_formats": "온라인 미리보기를 허용할 선택적 확장자 허용 목록(비어 있으면 모든 지원 형식 허용)입니다.",
   "renderer.cfg_failover_to_builtin": "외부 또는 CLI 변환기 실패 시 내장 순수 Go PDF 렌더러로 폴백합니다.",

@@ -4,6 +4,7 @@
   "renderer.cfg_default_presentation_view": "Default viewer mode for presentations (slides or pdf).",
   "renderer.cfg_default_spreadsheet_view": "Default viewer mode for spreadsheets (grid or pdf).",
   "renderer.cfg_disabled_formats": "Comma-separated file extensions explicitly blocked from online preview.",
+  "renderer.cfg_cache_max_age_seconds": "Browser private Cache-Control max-age (seconds) for preview streams and thumbnails (0 disables caching).",
   "renderer.cfg_email_block_remote_images": "Block remote tracking images by default when previewing EML/MSG email archives.",
   "renderer.cfg_enabled_formats": "Optional comma-separated file extension allowlist for online preview (empty allows all supported formats).",
   "renderer.cfg_failover_to_builtin": "Fall back to the built-in pure-Go PDF renderer when an external or CLI converter fails.",

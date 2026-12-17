@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  Eye,
+  EyeOff,
   History,
   Loader2,
   Mail,
@@ -48,9 +50,13 @@ const NS_GROUP_ORDER = [
   'mail',
   'search',
   'preview',
+  'ai',
+  'realtime',
   'notifications',
   'push',
   'sync',
+  'audit',
+  'integrations',
   'system',
   'other',
 ] as const
@@ -59,8 +65,13 @@ function namespaceGroupKey(ns: string): string {
   const prefix = ns.split('.')[0] || 'other'
   if (prefix === 'pats' || prefix === 'access') return 'security'
   if (prefix === 'accounts' || prefix === 'invitations' || prefix === 'org') return 'identity'
+  if (prefix === 'auditquery') return 'audit'
   if ((NS_GROUP_ORDER as readonly string[]).includes(prefix)) return prefix
   return 'other'
+}
+
+function isMultilineSecretKey(key: string): boolean {
+  return /(p8|pem|cert|privatekey|serviceaccountjson|json)$/i.test(key)
 }
 
 function StringListEditor({
@@ -137,12 +148,30 @@ export function RuntimeConfigPanel({
   const [viewMode, setViewMode] = useState<'form' | 'json'>('form')
   const [draftValues, setDraftValues] = useState<Record<string, unknown> | null>(null)
   const [draftJson, setDraftJson] = useState<string | null>(null)
+  const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({})
+  const [jsonFieldDrafts, setJsonFieldDrafts] = useState<Record<string, string>>({})
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({})
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [rollingBackVersion, setRollingBackVersion] = useState<number | null>(null)
   const [rollbackConfirmVersion, setRollbackConfirmVersion] = useState<number | null>(null)
   const [revisionsPage, setRevisionsPage] = useState(1)
   const revisionsPageSize = 20
+  const [prevInitialNamespace, setPrevInitialNamespace] = useState(initialNamespace)
+
+  if (prevInitialNamespace !== initialNamespace) {
+    setPrevInitialNamespace(initialNamespace)
+    if (initialNamespace && initialNamespace !== selectedNs) {
+      setSelectedNs(initialNamespace)
+      setDraftValues(null)
+      setDraftJson(null)
+      setNumericDrafts({})
+      setJsonFieldDrafts({})
+      setRevealedSecrets({})
+      setChangeNote('')
+      setRevisionsPage(1)
+    }
+  }
 
   // Mail test widget state
   const [testMailRecipient, setTestMailRecipient] = useState('')
@@ -212,6 +241,9 @@ export function RuntimeConfigPanel({
     setSelectedNs(namespace)
     setDraftValues(null)
     setDraftJson(null)
+    setNumericDrafts({})
+    setJsonFieldDrafts({})
+    setRevealedSecrets({})
     setChangeNote('')
     setTestMailResult(null)
     setRevisionsPage(1)
@@ -224,7 +256,7 @@ export function RuntimeConfigPanel({
   }
 
   const handleSave = async () => {
-    if (!selectedNs) return
+    if (!selectedNs || !nsViewQ.data || nsViewQ.isError) return
     setSaving(true)
     try {
       const payload =
@@ -239,6 +271,8 @@ export function RuntimeConfigPanel({
       qc.setQueryData(['rc-namespace', selectedNs], saved)
       setDraftValues(null)
       setDraftJson(null)
+      setNumericDrafts({})
+      setJsonFieldDrafts({})
       setChangeNote('')
       toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', selectedNs] })
@@ -361,14 +395,18 @@ export function RuntimeConfigPanel({
           : []
       return (
         <div className='space-y-2 rounded-lg border p-3'>
-          <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{label}</span>
+          <Label className='flex flex-wrap items-center gap-2 text-xs'>
+            <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+            {fieldTitle && (
+              <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+            )}
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
             )}
           </Label>
+          {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <div className='grid gap-1.5 sm:grid-cols-2'>
             {(patScopesQ.data ?? []).map((sc) => {
               const checked = currentList.includes(sc.scope)
@@ -411,14 +449,18 @@ export function RuntimeConfigPanel({
       const list = Array.isArray(val) ? val.map(String) : []
       return (
         <div className='space-y-1.5'>
-          <Label className='flex items-center gap-2 text-xs'>
-            <span className='font-mono'>{label}</span>
+          <Label className='flex flex-wrap items-center gap-2 text-xs'>
+            <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+            {fieldTitle && (
+              <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+            )}
             {field.hotReload && (
               <Badge variant='outline' className='text-[10px]'>
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
             )}
           </Label>
+          {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <StringListEditor
             items={list}
             onChange={(next) => updateFieldValue(field.key, next)}
@@ -487,12 +529,38 @@ export function RuntimeConfigPanel({
           {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <Input
             type='number'
+            step={fieldType === 'float' ? 'any' : '1'}
             min={field.min}
             max={field.max}
-            value={val === undefined || val === null ? '' : String(val)}
+            value={
+              field.key in numericDrafts
+                ? numericDrafts[field.key]
+                : val === undefined || val === null
+                  ? ''
+                  : String(val)
+            }
             onChange={(e) => {
               const raw = e.target.value
-              updateFieldValue(field.key, raw === '' ? 0 : Number(raw))
+              setNumericDrafts((prev) => ({ ...prev, [field.key]: raw }))
+              if (raw !== '' && raw !== '-' && raw !== '.') {
+                const parsed = Number(raw)
+                if (Number.isFinite(parsed)) {
+                  updateFieldValue(field.key, parsed)
+                }
+              }
+            }}
+            onBlur={() => {
+              const raw = numericDrafts[field.key]
+              if (raw === undefined) return
+              setNumericDrafts((prev) => {
+                const next = { ...prev }
+                delete next[field.key]
+                return next
+              })
+              if (raw === '' || !Number.isFinite(Number(raw))) {
+                const fallbackNum = typeof field.default === 'number' ? field.default : 0
+                updateFieldValue(field.key, fallbackNum)
+              }
             }}
             className='font-mono text-sm'
           />
@@ -500,24 +568,98 @@ export function RuntimeConfigPanel({
       )
     }
 
+    if (fieldType === 'json') {
+      const jsonText =
+        field.key in jsonFieldDrafts
+          ? jsonFieldDrafts[field.key]
+          : typeof val === 'string'
+            ? val
+            : JSON.stringify(val ?? field.default ?? {}, null, 2)
+      return (
+        <div className='space-y-1.5'>
+          <Label className='flex flex-wrap items-center gap-2 text-xs'>
+            <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+            {fieldTitle && (
+              <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+            )}
+            {field.hotReload && (
+              <Badge variant='outline' className='text-[10px]'>
+                {t('system.runtime.hotReloadBadge')}
+              </Badge>
+            )}
+          </Label>
+          {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
+          <Textarea
+            aria-label={label}
+            rows={4}
+            value={jsonText}
+            onChange={(e) => {
+              const raw = e.target.value
+              setJsonFieldDrafts((prev) => ({ ...prev, [field.key]: raw }))
+              try {
+                updateFieldValue(field.key, JSON.parse(raw))
+              } catch {
+                // Keep raw text in local draft until valid JSON is finished
+              }
+            }}
+            className='font-mono text-xs'
+          />
+        </div>
+      )
+    }
+
+    const isMultilineSecret = Boolean(field.sensitive && isMultilineSecretKey(field.key))
+    const isSecretRevealed = Boolean(revealedSecrets[field.key])
+
     return (
       <div className='space-y-1.5'>
-        <Label className='flex items-center gap-2 text-xs'>
-          <span className='font-mono'>{label}</span>
+        <Label className='flex flex-wrap items-center gap-2 text-xs'>
+          <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
+          {fieldTitle && (
+            <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
+          )}
           {field.hotReload && (
             <Badge variant='outline' className='text-[10px]'>
               {t('system.runtime.hotReloadBadge')}
             </Badge>
           )}
+          {isMultilineSecret && (
+            <button
+              type='button'
+              onClick={() =>
+                setRevealedSecrets((prev) => ({ ...prev, [field.key]: !prev[field.key] }))
+              }
+              className='ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground'
+              aria-label={label}
+            >
+              {isSecretRevealed ? <EyeOff className='size-3' /> : <Eye className='size-3' />}
+            </button>
+          )}
         </Label>
-        <Input
-          aria-label={label}
-          aria-describedby={selectedNs === 'site.branding' && field.key === 'publicBaseUrl' ? 'public-base-url-hint' : undefined}
-          type={field.sensitive ? 'password' : 'text'}
-          value={typeof val === 'string' ? val : val == null ? '' : JSON.stringify(val)}
-          onChange={(e) => updateFieldValue(field.key, e.target.value)}
-          className='font-mono text-sm'
-        />
+        {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
+        {isMultilineSecret ? (
+          <Textarea
+            aria-label={label}
+            rows={4}
+            value={typeof val === 'string' ? val : val == null ? '' : JSON.stringify(val)}
+            onChange={(e) => updateFieldValue(field.key, e.target.value)}
+            className='font-mono text-xs'
+            style={
+              isSecretRevealed
+                ? undefined
+                : ({ WebkitTextSecurity: 'disc' } as React.CSSProperties)
+            }
+          />
+        ) : (
+          <Input
+            aria-label={label}
+            aria-describedby={selectedNs === 'site.branding' && field.key === 'publicBaseUrl' ? 'public-base-url-hint' : undefined}
+            type={field.sensitive ? 'password' : 'text'}
+            value={typeof val === 'string' ? val : val == null ? '' : JSON.stringify(val)}
+            onChange={(e) => updateFieldValue(field.key, e.target.value)}
+            className='font-mono text-sm'
+          />
+        )}
         {selectedNs === 'site.branding' && field.key === 'publicBaseUrl' && (
           <p id='public-base-url-hint' className='text-xs text-muted-foreground'>{t('auth.brandingPublicUrlHelp')}</p>
         )}
@@ -535,6 +677,15 @@ export function RuntimeConfigPanel({
           </CardDescription>
         </CardHeader>
         <CardContent className='space-y-4'>
+          {schemasQ.isError && (
+            <div className='space-y-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive'>
+              <p>{parseAdminError(schemasQ.error).message}</p>
+              <Button size='sm' variant='outline' className='h-7 text-xs' onClick={() => void schemasQ.refetch()}>
+                <RefreshCw className='mr-1.5 size-3' />
+                {t('common.refresh')}
+              </Button>
+            </div>
+          )}
           {groupedSchemas.map((grp) => (
             <div key={grp.groupKey} className='space-y-1'>
               <p className='px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase'>
@@ -585,11 +736,16 @@ export function RuntimeConfigPanel({
                   size='sm'
                   variant={viewMode === 'form' ? 'default' : 'outline'}
                   onClick={() => {
-                    try {
-                      const parsed = JSON.parse(effectiveJson) as Record<string, unknown>
-                      setDraftValues(parsed)
-                    } catch {
-                      // Keep existing form values if raw JSON is temporarily malformed.
+                    if (viewMode === 'json') {
+                      try {
+                        const parsed = JSON.parse(effectiveJson) as Record<string, unknown>
+                        setDraftValues(parsed)
+                        setNumericDrafts({})
+                        setJsonFieldDrafts({})
+                      } catch (err) {
+                        toast.error(parseAdminError(err).message)
+                        return
+                      }
                     }
                     setViewMode('form')
                   }}
@@ -621,6 +777,14 @@ export function RuntimeConfigPanel({
             ) : nsViewQ.isLoading ? (
               <div className='flex justify-center py-8'>
                 <Loader2 className='size-5 animate-spin text-muted-foreground' />
+              </div>
+            ) : nsViewQ.isError || !nsViewQ.data ? (
+              <div className='flex flex-col items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center text-xs text-destructive'>
+                <p>{nsViewQ.isError ? parseAdminError(nsViewQ.error).message : t('common.empty')}</p>
+                <Button size='sm' variant='outline' onClick={() => void nsViewQ.refetch()}>
+                  <RefreshCw className='mr-1.5 size-3.5' />
+                  {t('common.refresh')}
+                </Button>
               </div>
             ) : (
               <>
@@ -654,7 +818,7 @@ export function RuntimeConfigPanel({
                     placeholder={t('system.changeNote')}
                     className='flex-1'
                   />
-                  <Button onClick={() => void handleSave()} disabled={saving}>
+                  <Button onClick={() => void handleSave()} disabled={saving || !nsViewQ.data || nsViewQ.isError}>
                     {saving ? (
                       <Loader2 className='mr-1.5 size-4 animate-spin' />
                     ) : (

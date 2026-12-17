@@ -8381,6 +8381,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            requiresRestart?: boolean;
         };
         FeatureFlagEvaluationBatch: {
             flags: {
@@ -8549,11 +8550,12 @@ export interface components {
             updatedAt: string;
         };
         PageMeta: {
-            page: number;
-            pageSize: number;
-            total: number;
-            totalPages: number;
-            hasNext: boolean;
+            page?: number;
+            pageSize?: number;
+            /** Format: int64 */
+            total?: number;
+            hasMore: boolean;
+            nextCursor?: string;
         };
         PatchFeatureFlagRequest: {
             description?: string;
@@ -8628,6 +8630,7 @@ export interface components {
             changeNote?: string;
             /** Format: date-time */
             updatedAt?: string;
+            requiresRestart?: boolean;
         };
         RuntimeConfigRevision: {
             namespace: string;
@@ -8777,6 +8780,9 @@ export interface components {
                 enabledFormats?: string[];
                 disabledFormats?: string[];
                 emailBlockRemoteImages?: boolean;
+                streamGrantTtlSeconds?: number;
+                /** Format: int64 */
+                maxInlineTextBytes?: number;
             };
             realtime: {
                 heartbeatSeconds: number;
@@ -20021,7 +20027,9 @@ export interface operations {
     };
     readNodeTextContent: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -20036,7 +20044,25 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            nodeId: string;
+                            /** Format: int64 */
+                            versionNo: number;
+                            name: string;
+                            mimeType: string;
+                            previewKind: string;
+                            /** Format: int64 */
+                            sizeBytes: number;
+                            content: string;
+                            watermarkEnabled: boolean;
+                            watermarkText?: string;
+                            canEdit: boolean;
+                            canDownload: boolean;
+                        };
+                    };
+                };
             };
         };
     };
@@ -20085,7 +20111,9 @@ export interface operations {
     };
     createNodeDownloadSession: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -20100,7 +20128,23 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            nodeId: string;
+                            /** Format: int64 */
+                            versionNo: number;
+                            filename: string;
+                            mimeType: string;
+                            sha256: string;
+                            /** Format: int64 */
+                            sizeBytes: number;
+                            downloadUrl: string;
+                            /** Format: date-time */
+                            expiresAt: string;
+                        };
+                    };
+                };
             };
             403: components["responses"]["Error"];
         };
@@ -20236,7 +20280,10 @@ export interface operations {
     };
     createNodePreviewSession: {
         parameters: {
-            query?: never;
+            query?: {
+                versionNo?: number;
+                purpose?: "view" | "embed";
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -20251,7 +20298,27 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            nodeId: string;
+                            /** Format: int64 */
+                            versionNo: number;
+                            filename: string;
+                            mimeType: string;
+                            previewKind: string;
+                            /** Format: int64 */
+                            sizeBytes: number;
+                            streamUrl: string;
+                            rawStreamUrl?: string;
+                            /** Format: date-time */
+                            expiresAt: string;
+                            watermarkEnabled: boolean;
+                            watermarkText?: string;
+                            canDownload: boolean;
+                        };
+                    };
+                };
             };
         };
     };

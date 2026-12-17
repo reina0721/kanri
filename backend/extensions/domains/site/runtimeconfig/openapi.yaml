@@ -512,6 +512,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+        requiresRestart:
+          type: boolean
     RuntimeConfigRevision:
       type: object
       required: [namespace, version, values, action, createdAt]
@@ -603,6 +605,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+        requiresRestart:
+          type: boolean
     CreateFeatureFlagRequest:
       type: object
       required: [key]
@@ -917,6 +921,14 @@ components:
                 type: string
             emailBlockRemoteImages:
               type: boolean
+            streamGrantTtlSeconds:
+              type: integer
+              minimum: 60
+              maximum: 1800
+            maxInlineTextBytes:
+              type: integer
+              format: int64
+              minimum: 65536
         realtime:
           type: object
           required: [heartbeatSeconds]

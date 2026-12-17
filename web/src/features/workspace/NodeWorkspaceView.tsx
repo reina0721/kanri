@@ -10,7 +10,7 @@ import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
 import { FolderKanban, Loader2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useSearchParams } from 'react-router'
 import { DocumentView } from './DocumentView'
@@ -96,12 +96,17 @@ export function NodeWorkspaceView() {
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const loadedKeyRef = useRef<string>('')
 
   useEffect(() => {
     if (!spaceId || !nodeId) return
     const controller = new AbortController()
+    const targetKey = `${spaceId}:${nodeId}`
+    const isSameNodeBackgroundRefresh = loadedKeyRef.current === targetKey
     setActiveSpaceId(spaceId)
-    setLoading(true)
+    if (!isSameNodeBackgroundRefresh) {
+      setLoading(true)
+    }
     setError(null)
 
     const existingSpace =
@@ -115,6 +120,7 @@ export function NodeWorkspaceView() {
     ])
       .then(([sp, nd, crumbs]) => {
         if (controller.signal.aborted) return
+        loadedKeyRef.current = targetKey
         setSpace(sp)
         if (!existingSpace) upsertSpace(sp)
         setNode(nd)
@@ -124,7 +130,9 @@ export function NodeWorkspaceView() {
       })
       .catch((err) => {
         if (controller.signal.aborted) return
-        setError(mapApiError(err, t('common.unknownError')).message)
+        if (!isSameNodeBackgroundRefresh) {
+          setError(mapApiError(err, t('common.unknownError')).message)
+        }
         setLoading(false)
       })
 

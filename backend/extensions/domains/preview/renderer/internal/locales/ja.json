@@ -4,6 +4,7 @@
   "renderer.cfg_default_presentation_view": "プレゼンテーションのデフォルト閲覧モード（slides または pdf）。",
   "renderer.cfg_default_spreadsheet_view": "スプレッドシートのデフォルト閲覧モード（grid または pdf）。",
   "renderer.cfg_disabled_formats": "オンラインプレビューを明示的に禁止する拡張子リスト（カンマ区切り）。",
+  "renderer.cfg_cache_max_age_seconds": "プレビューストリームおよびサムネイルのブラウザ専用キャッシュ保持秒数（Cache-Control max-age、0 で無効化）。",
   "renderer.cfg_email_block_remote_images": "EML/MSG メールアーカイブ閲覧時に外部トラッキング画像を既定でブロックします。",
   "renderer.cfg_enabled_formats": "オンラインプレビューを許可する拡張子ホワイトリスト（空の場合は全対応形式を許可）。",
   "renderer.cfg_failover_to_builtin": "外部または CLI 変換に失敗した場合に内蔵純 Go レンダラーへフォールバックします。",

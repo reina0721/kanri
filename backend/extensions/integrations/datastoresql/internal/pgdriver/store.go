@@ -540,6 +540,9 @@ func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (d
 		}
 		present[name] = def
 	}
+	if err := rows.Err(); err != nil {
+		return rep, err
+	}
 	for _, idx := range spec.Indexes {
 		wantName := safePGIndexName(tbl, idx.Name)
 		def, ok := present[wantName]

@@ -12,6 +12,8 @@ import {
 
 type Props = {
   sections: PagePanelSection[]
+  forceExpanded?: boolean
+  onItemSelect?: () => void
 }
 
 function getIndentClass(level: number): string {
@@ -20,10 +22,15 @@ function getIndentClass(level: number): string {
   return 'pl-6'
 }
 
-export function TocSidePanel({ sections }: Props) {
+export function TocSidePanel({
+  sections,
+  forceExpanded = false,
+  onItemSelect,
+}: Props) {
   const { t } = useTranslation('viewer')
-  const collapsed = useTocPanelStore((state) => state.collapsed)
+  const storeCollapsed = useTocPanelStore((state) => state.collapsed)
   const setCollapsed = useTocPanelStore((state) => state.setCollapsed)
+  const collapsed = forceExpanded ? false : storeCollapsed
   const tabIndex = collapsed ? -1 : 0
 
   // The toggle button is a single, always-mounted element so it never moves
@@ -49,22 +56,24 @@ export function TocSidePanel({ sections }: Props) {
         >
           {t(panelTitleKey(sections))}
         </p>
-        <button
-          type="button"
-          className="page-viewer__toc-panel-toggle-button"
-          onClick={() => setCollapsed(!collapsed)}
-          title={collapsed ? t('toc.expand') : t('toc.collapse')}
-          aria-label={collapsed ? t('toc.expand') : t('toc.collapse')}
-          data-testid={
-            collapsed ? 'toc-side-panel-expand' : 'toc-side-panel-collapse'
-          }
-        >
-          {collapsed ? (
-            <PanelRightOpen size={14} />
-          ) : (
-            <PanelRightClose size={14} />
-          )}
-        </button>
+        {!forceExpanded && (
+          <button
+            type="button"
+            className="page-viewer__toc-panel-toggle-button"
+            onClick={() => setCollapsed(!collapsed)}
+            title={collapsed ? t('toc.expand') : t('toc.collapse')}
+            aria-label={collapsed ? t('toc.expand') : t('toc.collapse')}
+            data-testid={
+              collapsed ? 'toc-side-panel-expand' : 'toc-side-panel-collapse'
+            }
+          >
+            {collapsed ? (
+              <PanelRightOpen size={14} />
+            ) : (
+              <PanelRightClose size={14} />
+            )}
+          </button>
+        )}
       </div>
       <ul
         className={cn(
@@ -93,7 +102,11 @@ export function TocSidePanel({ sections }: Props) {
             )}
             {section.items.map((item) => (
               <li key={item.key}>
-                <SidePanelItem item={item} tabIndex={tabIndex} />
+                <SidePanelItem
+                  item={item}
+                  tabIndex={tabIndex}
+                  onItemSelect={onItemSelect}
+                />
               </li>
             ))}
           </Fragment>
@@ -106,9 +119,11 @@ export function TocSidePanel({ sections }: Props) {
 function SidePanelItem({
   item,
   tabIndex,
+  onItemSelect,
 }: {
   item: PagePanelItem
   tabIndex: number
+  onItemSelect?: () => void
 }) {
   if (item.kind === 'download') {
     return (
@@ -148,7 +163,10 @@ function SidePanelItem({
   return (
     <button
       className={className}
-      onClick={item.onSelect}
+      onClick={() => {
+        item.onSelect?.()
+        onItemSelect?.()
+      }}
       title={item.label}
       data-testid={`toc-${item.testId}`}
       tabIndex={tabIndex}

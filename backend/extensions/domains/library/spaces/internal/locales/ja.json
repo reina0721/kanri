@@ -5,6 +5,7 @@
   "spaces.cfg_allow_cross_department_spaces": "スーパー管理者以外の部門管理者が自身の管理下にある複数部門を共同管理部門として設定することを許可します。",
   "spaces.cfg_allow_team_owners_create_spaces": "部門所有者がワークスペースで自身が管理する部門に紐づくスペースを自主作成することを許可します。",
   "spaces.cfg_default_public_access_preset": "公開範囲を明示しないスペース作成時の既定全社アクセスプリセット（none / viewer / reader）。",
+  "spaces.cfg_max_inline_text_bytes": "オンライン閲覧・編集・差分比較で読み込める単一テキストファイルの最大バイト数。",
   "spaces.cfg_max_spaces_per_user": "一般ユーザーが作成できるアクティブなスペース数の上限（0 で無制限）。",
   "spaces.cfg_on_owner_team_deleted": "所有スペースが残る部門を削除する際の動作（detach_to_parent: 親部門へ移管、detach: 独立化、block: 削除拒否）。",
   "spaces.conflict": "他のユーザーによりファイルが更新されたか、同名の項目がすでに存在します。",

@@ -431,6 +431,14 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
 	expectedVer := doc.CurrentVersionNo
 	nextVer := expectedVer + 1
+	var preloadedShareRefs map[string]bool
+	if doc.AttachmentApprovalSeq > 0 {
+		refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, doc.Name, mimeType, blobInfo.SHA256)
+		if rErr != nil {
+			return api.Node{}, rErr
+		}
+		preloadedShareRefs = refs
+	}
 	var updated nodeDoc
 	var revNo int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
@@ -482,7 +490,7 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 			}
 			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
 		}
-		if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+		if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
 			return err
 		}
 		revNo, err = s.advanceSpaceRevisionAndUsage(txCtx, st, in.SpaceID, in.Now, blobInfo.SizeBytes-doc.SizeBytes, 0, doc.SizeBytes)
@@ -621,6 +629,14 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	var updated nodeDoc
 	var revNo int64
 	var movedAncestors map[string][]string
+	var preloadedShareRefs map[string]bool
+	if doc.AttachmentApprovalSeq > 0 && doc.Kind == api.NodeKindFile && spaces.ClassifyPreviewKind(newName, doc.MIMEType) != doc.PreviewKind {
+		refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, newName, doc.MIMEType, doc.BlobHash)
+		if rErr != nil {
+			return api.Node{}, rErr
+		}
+		preloadedShareRefs = refs
+	}
 
 	spaceTx := func(txCtx context.Context, st datastore.Store) error {
 		nodesCol := st.Collection(colNodes)
@@ -698,7 +714,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 			return api.ErrNotFound
 		}
 		if updated.PreviewKind != doc.PreviewKind {
-			if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+			if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
 				return err
 			}
 		}

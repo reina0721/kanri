@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
+  AlertCircle,
   AlertOctagon,
   ArrowRight,
   ChevronLeft,
@@ -11,6 +12,7 @@ import {
   Layers,
   Pencil,
   Plus,
+  RefreshCw,
   Server,
   Settings2,
   ShieldAlert,
@@ -56,8 +58,25 @@ function parseNumericUids(values: string[]): number[] {
     .filter((n) => Number.isInteger(n) && n > 0)
 }
 
-export function SystemOpsPage() {
-  const { namespace } = useSearch({ from: '/_authenticated/system/' })
+export type SystemTabId =
+  | 'runtime'
+  | 'diagnostics'
+  | 'flags'
+  | 'invitations'
+  | 'secrets'
+  | 'cluster'
+  | 'maintenance'
+  | 'update'
+
+export interface SystemOpsPageProps {
+  onTabChange?: (tab: SystemTabId) => void
+}
+
+export function SystemOpsPage({ onTabChange }: SystemOpsPageProps = {}) {
+  const { namespace, tab } = useSearch({ from: '/_authenticated/system/' }) as {
+    namespace?: string
+    tab?: SystemTabId
+  }
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -89,8 +108,26 @@ export function SystemOpsPage() {
 
   // Infrastructure reconfiguration modal
   const [infraOpen, setInfraOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState('runtime')
+  const [activeTab, setActiveTabState] = useState<SystemTabId>(
+    namespace ? 'runtime' : (tab ?? 'runtime'),
+  )
   const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>('search')
+  const navSyncKey = `${namespace ?? ''}|${tab ?? ''}`
+  const [prevNavSyncKey, setPrevNavSyncKey] = useState(navSyncKey)
+  if (prevNavSyncKey !== navSyncKey) {
+    setPrevNavSyncKey(navSyncKey)
+    if (namespace) {
+      setActiveTabState('runtime')
+    } else if (tab) {
+      setActiveTabState(tab)
+    }
+  }
+
+  const setActiveTab = (next: string) => {
+    const typed = next as SystemTabId
+    setActiveTabState(typed)
+    onTabChange?.(typed)
+  }
 
   const flagsQ = useQuery({
     queryKey: ['feature-flags', debouncedFlagSearch, flagPage, flagPageSize],
@@ -100,6 +137,7 @@ export function SystemOpsPage() {
         page: flagPage,
         pageSize: flagPageSize,
       }),
+    enabled: activeTab === 'flags',
   })
 
   const runtimeInfraQ = useQuery({
@@ -363,12 +401,11 @@ export function SystemOpsPage() {
         )}
 
         <Tabs
-          key={namespace}
           value={activeTab}
           onValueChange={setActiveTab}
           className='space-y-4'
         >
-          <TabsList className='h-auto w-full flex-wrap justify-start gap-1 p-1'>
+          <TabsList className='inline-flex h-auto max-w-full flex-wrap justify-start gap-1 p-1'>
             <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
               {t('system.runtimeTab')}
             </TabsTrigger>
@@ -436,7 +473,18 @@ export function SystemOpsPage() {
             </div>
 
             <div className='space-y-2'>
-              {flags.length === 0 ? (
+              {flagsQ.isError ? (
+                <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+                  <div className='flex items-center gap-2'>
+                    <AlertCircle className='size-4 shrink-0' />
+                    <span>{parseAdminError(flagsQ.error).message}</span>
+                  </div>
+                  <Button type='button' size='sm' variant='outline' onClick={() => void flagsQ.refetch()}>
+                    <RefreshCw className='mr-1.5 size-3.5' />
+                    {t('common.retry')}
+                  </Button>
+                </div>
+              ) : flags.length === 0 ? (
                 <p className='rounded-lg border py-8 text-center text-xs text-muted-foreground'>
                   {flagsQ.isLoading ? t('common.loading') : t('common.empty')}
                 </p>
@@ -524,6 +572,7 @@ export function SystemOpsPage() {
                         variant='ghost'
                         className='h-7 w-7 text-destructive'
                         onClick={() => setDeleteFlagTarget(f)}
+                        aria-label={t('common.delete')}
                         data-testid={`flag-delete-${f.key}`}
                       >
                         <Trash2 className='size-3.5' />

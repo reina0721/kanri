@@ -1,4 +1,16 @@
 import { apiRequest, apiRequestWithMeta, http, parseAdminError, unwrapList, type PageMeta } from './api-client'
+import type { paths as OpenAPIPaths } from './api-generated'
+
+/** Compile-time path validator bound to backend OpenAPI spec (`api-generated.d.ts`). */
+function openapiPath<P extends keyof OpenAPIPaths>(
+  template: P,
+  params?: Record<string, string>,
+): string {
+  if (!params) return template
+  return template.replace(/\{([^}]+)\}/g, (_, key: string) =>
+    encodeURIComponent(params[key] ?? ''),
+  )
+}
 
 export type Capability =
   | 'browse'
@@ -160,8 +172,13 @@ export interface TeamACLSummary {
 export interface ReportingLine {
   accountId: string
   managerAccountId?: string
+  manager?: SubordinateItem
   ancestorManagerIds: string[]
+  ancestorChain?: SubordinateItem[]
   primaryTeamId?: string
+  primaryTeamName?: string
+  directReports?: SubordinateItem[]
+  directReportsCount?: number
   updatedBy?: string
   updatedAt?: string
 }
@@ -1812,7 +1829,7 @@ export const getTeamACLSummary = (teamId: string) =>
 export const getUserReportingLine = (accountId: string) =>
   apiRequest<ReportingLine>({
     method: 'GET',
-    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/reporting-line`,
+    url: openapiPath('/api/v1/admin/org/reporting-lines/{accountId}', { accountId }),
   })
 
 export const setUserReportingLine = (
@@ -1821,26 +1838,23 @@ export const setUserReportingLine = (
 ) =>
   apiRequest<ReportingLine>({
     method: 'PUT',
-    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/reporting-line`,
+    url: openapiPath('/api/v1/admin/org/reporting-lines/{accountId}', { accountId }),
     data: body,
   })
 
 export const listUserSubordinates = async (
   accountId: string,
-  directOnly = false,
+  _directOnly = false,
 ): Promise<SubordinateItem[]> => {
-  const data = await apiRequest<SubordinateItem[] | { items?: SubordinateItem[] }>({
-    method: 'GET',
-    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/subordinates`,
-    params: directOnly ? { directOnly: 'true' } : undefined,
-  })
-  return unwrapList(data)
+  void _directOnly
+  const line = await getUserReportingLine(accountId)
+  return Array.isArray(line?.directReports) ? line.directReports : []
 }
 
 export const transferDirectReports = (accountId: string, toManagerAccountId: string) =>
   apiRequest<{ fromManagerAccountId: string; toManagerAccountId: string; transferredCount: number }>({
     method: 'POST',
-    url: `/api/v1/admin/users/${encodeURIComponent(accountId)}/transfer-reports`,
+    url: openapiPath('/api/v1/admin/org/reporting-lines/{accountId}/transfer-reports', { accountId }),
     data: { toManagerAccountId },
   })
 
@@ -4428,7 +4442,7 @@ export const cleanupAdminStorageStoreOrphans = (bearerToken: string, storeId: st
     abortedMultiparts: number
   }>({
     method: 'POST',
-    url: `/api/v1/admin/storage/stores/${encodeURIComponent(storeId)}/orphans/cleanup`,
+    url: openapiPath('/api/v1/admin/storage/stores/{storeId}/cleanup-orphans', { storeId }),
     bearerToken,
   })
 
@@ -6248,13 +6262,12 @@ export const listAdminFeedback = async (params?: {
 }): Promise<{ items: AdminFeedbackItem[]; total: number; page?: PageMeta }> => {
   const res = await apiRequestWithMeta<{ items?: AdminFeedbackItem[]; total?: number }>({
     method: 'GET',
-    url: '/api/v1/admin/feedback',
+    url: openapiPath('/api/v1/admin/feedback'),
     params: {
       status: params?.status || undefined,
       category: params?.category || undefined,
       priority: params?.priority || undefined,
-      assigneeId: params?.assigneeId || undefined,
-      unassigned: params?.unassigned ? 'true' : undefined,
+      assigneeAccountId: params?.unassigned ? '__unassigned__' : params?.assigneeId || undefined,
       q: params?.q || undefined,
       sortBy: params?.sortBy || undefined,
       sortOrder: params?.sortOrder || undefined,

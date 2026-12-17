@@ -142,7 +142,7 @@ export const AttachmentDropComposer = forwardRef<
       }
       if (valid.length === 0) return
 
-      const limit = pLimit(Math.max(1, Math.min(portal.uploadConcurrency || 3, 4)))
+      const limit = pLimit(Math.max(1, portal.uploadConcurrency || 3))
       for (const file of valid) {
         const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         const ctrl = new AbortController()
@@ -247,6 +247,23 @@ export const AttachmentDropComposer = forwardRef<
     }
     onChange(value.filter((it) => it.blobHash !== blobHash))
   }
+
+  // Reconcile tracked blob URLs whenever value or pending changes (e.g. parent resets list on submit)
+  useEffect(() => {
+    const active = new Set<string>()
+    for (const item of value) {
+      if (item.previewUrl) active.add(item.previewUrl)
+    }
+    for (const item of pending) {
+      if (item.previewUrl) active.add(item.previewUrl)
+    }
+    for (const url of Array.from(objectUrlsRef.current)) {
+      if (!active.has(url)) {
+        URL.revokeObjectURL(url)
+        objectUrlsRef.current.delete(url)
+      }
+    }
+  }, [value, pending])
 
   useImperativeHandle(
     ref,

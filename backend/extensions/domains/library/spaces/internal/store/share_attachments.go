@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -79,12 +80,21 @@ func (s *Store) readSharePolicy(ctx context.Context) (SharePolicy, error) {
 	return policy, nil
 }
 
-var attachmentURI = regexp.MustCompile(`^kanri-node://([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$`)
+var (
+	attachmentURI       = regexp.MustCompile(`^kanri-node://([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$`)
+	attachmentSingleURI = regexp.MustCompile(`^kanri-node://([A-Za-z0-9_-]+)$`)
+)
 
 func referencedAttachmentIDs(body []byte, spaceID string) []string {
 	doc := goldmark.DefaultParser().Parse(text.NewReader(body))
 	seen := map[string]bool{}
 	var ids []string
+	addID := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -98,13 +108,12 @@ func referencedAttachmentIDs(body []byte, spaceID string) []string {
 		default:
 			return ast.WalkContinue, nil
 		}
-		match := attachmentURI.FindSubmatch(dest)
-		if match != nil && string(match[1]) == spaceID {
-			id := string(match[2])
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
+		if match := attachmentURI.FindSubmatch(dest); match != nil {
+			if string(match[1]) == spaceID {
+				addID(string(match[2]))
 			}
+		} else if match := attachmentSingleURI.FindSubmatch(dest); match != nil {
+			addID(string(match[1]))
 		}
 		return ast.WalkContinue, nil
 	})
@@ -136,14 +145,38 @@ func (s *Store) documentRefs(ctx context.Context, root nodeDoc) ([]string, error
 	if root.Kind != api.NodeKindFile || spaces.ClassifyPreviewKind(root.Name, root.MIMEType) != "markdown" {
 		return nil, api.ErrInvalidInput
 	}
-	data, info, err := s.blobs.ReadBounded(ctx, root.BlobHash, defaultMaxInlineTextBytes)
-	if err != nil && info.SizeBytes > defaultMaxInlineTextBytes {
+	maxBytes := s.maxInlineTextBytes(ctx)
+	data, info, err := s.blobs.ReadBounded(ctx, root.BlobHash, maxBytes)
+	if err != nil && info.SizeBytes > maxBytes {
 		return nil, api.ErrContentTooLarge
 	}
 	if err != nil {
 		return nil, err
 	}
 	return referencedAttachmentIDs(data, root.SpaceID), nil
+}
+
+// preloadShareAttachmentRefs reads and parses immutable blob references BEFORE entering WithinTx,
+// avoiding object-storage network I/O while holding database transaction locks.
+func (s *Store) preloadShareAttachmentRefs(ctx context.Context, spaceID, name, mimeType, blobHash string) (map[string]bool, error) {
+	refs := map[string]bool{}
+	if spaces.ClassifyPreviewKind(name, mimeType) != "markdown" || strings.TrimSpace(blobHash) == "" {
+		return refs, nil
+	}
+	ids, err := s.documentRefs(ctx, nodeDoc{
+		SpaceID:  spaceID,
+		Kind:     api.NodeKindFile,
+		Name:     name,
+		MIMEType: mimeType,
+		BlobHash: blobHash,
+	})
+	if err != nil && !errors.Is(err, api.ErrContentTooLarge) {
+		return nil, err
+	}
+	for _, id := range ids {
+		refs[id] = true
+	}
+	return refs, nil
 }
 
 func (s *Store) ShareAttachmentCandidates(ctx context.Context, spaceID, nodeID string, actor api.Actor) (int64, []api.AttachmentCandidate, error) {
@@ -283,7 +316,9 @@ func (s *Store) approveAttachments(ctx context.Context, root nodeDoc, ids []stri
 }
 
 // pruneShareAttachments runs in the transaction that advances the document version.
-func (s *Store) pruneShareAttachments(ctx context.Context, st datastore.Store, root nodeDoc) error {
+// Callers pass preloadedRefs computed from immutable content-addressed blobs before WithinTx so no
+// object-storage I/O happens under database transaction locks.
+func (s *Store) pruneShareAttachments(ctx context.Context, st datastore.Store, root nodeDoc, preloadedRefs map[string]bool) error {
 	if root.AttachmentApprovalSeq == 0 {
 		return nil
 	}
@@ -295,14 +330,17 @@ func (s *Store) pruneShareAttachments(ctx context.Context, st datastore.Store, r
 	if !slices.ContainsFunc(docs, func(d shareDoc) bool { return len(d.Attachments) > 0 }) {
 		return nil
 	}
-	refs := map[string]bool{}
-	if spaces.ClassifyPreviewKind(root.Name, root.MIMEType) == "markdown" {
-		ids, err := s.documentRefs(ctx, root)
-		if err != nil && !errors.Is(err, api.ErrContentTooLarge) {
-			return err
-		}
-		for _, id := range ids {
-			refs[id] = true
+	refs := preloadedRefs
+	if refs == nil {
+		refs = map[string]bool{}
+		if spaces.ClassifyPreviewKind(root.Name, root.MIMEType) == "markdown" {
+			ids, err := s.documentRefs(ctx, root)
+			if err != nil && !errors.Is(err, api.ErrContentTooLarge) {
+				return err
+			}
+			for _, id := range ids {
+				refs[id] = true
+			}
 		}
 	}
 	// rtt-guard:bounded per-share optimistic-concurrency attachment list update for one document

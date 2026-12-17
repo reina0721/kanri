@@ -174,7 +174,8 @@ export function normalizeFootnoteHref(href?: string) {
     return href
   }
 
-  return `#${CLOBBER_PREFIX}${href.slice(1)}`
+  const stripped = href.slice('#user-content-'.length)
+  return `#${CLOBBER_PREFIX}${stripped}`
 }
 
 export const transformMarkdownUrl: UrlTransform = (url, key, node) => {

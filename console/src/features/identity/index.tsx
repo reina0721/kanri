@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { KeyRound } from 'lucide-react'
+import { AlertCircle, KeyRound, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
+import { parseAdminError } from '@/lib/api-client'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
@@ -29,6 +31,9 @@ export function IdentityConsolePage() {
     queryFn: () => adminAPI.getRuntimeConfigNamespace('identity.passkeys'),
   })
 
+  const federationReady = Boolean(fedCfgQ.data) && !fedCfgQ.isError
+  const passkeysReady = Boolean(pkCfgQ.data) && !pkCfgQ.isError
+
   return (
     <>
       <ConsoleHeader />
@@ -47,6 +52,29 @@ export function IdentityConsolePage() {
             </Badge>
           )}
         </div>
+
+        {(fedCfgQ.isError || pkCfgQ.isError) && (
+          <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+            <div className='flex items-center gap-2'>
+              <AlertCircle className='size-4 shrink-0' />
+              <span>
+                {parseAdminError(fedCfgQ.error ?? pkCfgQ.error).message}
+              </span>
+            </div>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              onClick={() => {
+                if (fedCfgQ.isError) void fedCfgQ.refetch()
+                if (pkCfgQ.isError) void pkCfgQ.refetch()
+              }}
+            >
+              <RefreshCw className='mr-1.5 size-3.5' />
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
 
         <Tabs defaultValue='providers' className='space-y-4'>
           <TabsList className='flex-wrap'>
@@ -72,19 +100,33 @@ export function IdentityConsolePage() {
               canWrite={canWrite}
               federationCfg={fedCfgQ.data}
               passkeysCfg={pkCfgQ.data}
+              federationReady={federationReady}
+              passkeysReady={passkeysReady}
             />
           </TabsContent>
 
           <TabsContent value='directory-sync'>
-            <DirectorySyncTab canWrite={canWrite} federationCfg={fedCfgQ.data} />
+            <DirectorySyncTab
+              canWrite={canWrite}
+              federationCfg={fedCfgQ.data}
+              federationReady={federationReady}
+            />
           </TabsContent>
 
           <TabsContent value='guests'>
-            <GuestsTab canWrite={canWrite} federationCfg={fedCfgQ.data} />
+            <GuestsTab
+              canWrite={canWrite}
+              federationCfg={fedCfgQ.data}
+              federationReady={federationReady}
+            />
           </TabsContent>
 
           <TabsContent value='service-accounts'>
-            <ServiceAccountsTab canWrite={canWrite} federationCfg={fedCfgQ.data} />
+            <ServiceAccountsTab
+              canWrite={canWrite}
+              federationCfg={fedCfgQ.data}
+              federationReady={federationReady}
+            />
           </TabsContent>
 
           <TabsContent value='registration'>

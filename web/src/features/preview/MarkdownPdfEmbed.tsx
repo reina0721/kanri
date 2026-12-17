@@ -1,20 +1,15 @@
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
-import { versionAssetSrc } from '@/lib/assetSrc'
+import { isKanriApiUrl, versionAssetSrc } from '@/lib/assetSrc'
 import i18next from '@/lib/i18n'
-import { ExternalLink, FileText } from 'lucide-react'
-import { useMemo } from 'react'
-import { PdfCanvasViewer } from './PdfCanvasViewer'
+import { ExternalLink, FileText, Loader2 } from 'lucide-react'
+import { lazy, Suspense, useMemo } from 'react'
+
+const PdfCanvasViewer = lazy(() =>
+  import('./PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
+)
 
 type MarkdownPdfEmbedProps = React.ImgHTMLAttributes<HTMLImageElement> & {
   resolveAssetUrl?: (src: string) => string
-}
-
-function isSameOrigin(src: string): boolean {
-  try {
-    return new URL(src, location.origin).origin === location.origin
-  } catch {
-    return false
-  }
 }
 
 function fileNameOf(src: string): string {
@@ -44,7 +39,7 @@ export function MarkdownPdfEmbed({
   )
   const openLabel = i18next.t('imagePreview.openInNewTab', { ns: 'viewer' })
 
-  if (!isSameOrigin(versionedSrc)) {
+  if (!isKanriApiUrl(versionedSrc)) {
     const fileName = fileNameOf(resolvedSrc)
     const title = alt || fileName
     if (disableDownload) {
@@ -83,10 +78,18 @@ export function MarkdownPdfEmbed({
 
   return (
     <span className="markdown-pdf-embed block" style={{ width: width || '100%' }}>
-      <PdfCanvasViewer
-        src={versionedSrc}
-        title={alt || i18next.t('pdfEmbed.defaultTitle', { ns: 'viewer' })}
-      />
+      <Suspense
+        fallback={
+          <span className="flex items-center justify-center py-8 text-muted-foreground">
+            <Loader2 className="size-5 animate-spin" />
+          </span>
+        }
+      >
+        <PdfCanvasViewer
+          src={versionedSrc}
+          title={alt || i18next.t('pdfEmbed.defaultTitle', { ns: 'viewer' })}
+        />
+      </Suspense>
       {!disableDownload && (
         <a
           href={versionedSrc}

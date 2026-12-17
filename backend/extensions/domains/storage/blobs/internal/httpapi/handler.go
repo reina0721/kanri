@@ -857,6 +857,19 @@ func (h Handlers) servePreview(w http.ResponseWriter, r *http.Request, claims ap
 	h.servePreviewWithOptions(w, r, claims, storeID, shared, requireConversion, false, false)
 }
 
+func (h Handlers) previewCacheControl(ctx context.Context) string {
+	maxAge := 300
+	if h.PreviewConverter != nil {
+		if prov, ok := h.PreviewConverter.(interface{ CacheMaxAgeSeconds(context.Context) int }); ok {
+			maxAge = prov.CacheMaxAgeSeconds(ctx)
+		}
+	}
+	if maxAge <= 0 {
+		return "private, no-store"
+	}
+	return "private, max-age=" + strconv.Itoa(maxAge) + ", must-revalidate"
+}
+
 func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion, rawSource, allowClientWM bool) {
 	if isGenericMIME(claims.MIMEType) {
 		if inferred := inferPreviewMIMEType(claims.Filename); inferred != "" {
@@ -871,7 +884,7 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 	// such as .docx "原格式") bypass server-side PDF conversion and stream raw bytes with Range + ETag.
 	if rawSource && !shared && !requireConversion {
 		etag := `"` + claims.SHA256 + `"`
-		h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, "private, max-age=300, must-revalidate")
+		h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, h.previewCacheControl(r.Context()))
 		return
 	}
 
@@ -907,7 +920,7 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 			etag := ""
 			if !shared && (!hasWatermark || allowClientWM) {
 				etag = `"` + out.BlobSHA256 + `"`
-				cacheCtrl = "private, max-age=300, must-revalidate"
+				cacheCtrl = h.previewCacheControl(r.Context())
 			}
 			h.serveObjectStreamHinted(w, r, "", blobs.ObjectKeyForHash(out.BlobSHA256), ct, disp, etag, cacheCtrl)
 			return
@@ -974,7 +987,7 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 	cacheCtrl := "private, no-store"
 	if !shared && (!hasWatermark || allowClientWM) {
 		etag = `"` + claims.SHA256 + `"`
-		cacheCtrl = "private, max-age=300, must-revalidate"
+		cacheCtrl = h.previewCacheControl(r.Context())
 	}
 	h.serveObjectStreamHinted(w, r, storeID, blobs.ObjectKeyForHash(claims.SHA256), claims.MIMEType, disp, etag, cacheCtrl)
 }

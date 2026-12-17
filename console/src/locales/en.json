@@ -58,7 +58,11 @@
     "webhooks": "Event Webhooks",
     "identity": "Identity & SSO",
     "ai": "AI Knowledge Engine",
-    "feedback": "User Feedback"
+    "feedback": "User Feedback",
+    "groupDirectory": "Overview & Directory",
+    "groupContent": "Content & Collaboration",
+    "groupSecurity": "Security & Compliance",
+    "groupPlatform": "Platform & Infrastructure"
   },
   "common": {
     "create": "Create",
@@ -88,7 +92,10 @@
     "copy": "Copy",
     "error": "Error",
     "retry": "Retry",
-    "all": "All"
+    "all": "All",
+    "loadError": "Failed to load data",
+    "unknown": "Unknown",
+    "unreachable": "Unreachable"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -1092,7 +1099,8 @@
     "policyAutoDisabled": "Auto Sync Disabled",
     "policyBandwidth": "Bandwidth Caps",
     "policyUnlimited": "Unlimited",
-    "policyWipeAndUpdate": "Remote Wipe & Update Channel"
+    "policyWipeAndUpdate": "Remote Wipe & Update Channel",
+    "policyOnDemand": "On-Demand Hydration"
   },
   "rbac": {
     "title": "Console Roles & RBAC",
@@ -1287,7 +1295,15 @@
     "assignmentsAclTab": "Space ACL ({{count}})",
     "noAssignedAclRules": "No space or folder ACL rules reference this role.",
     "openInAcl": "Open in ACL",
-    "deleteRoleImpactSummary": "Impact: {{users}} direct user(s), {{teams}} team binding(s), and {{aclRules}} resource ACL rule(s) will be cleaned up."
+    "deleteRoleImpactSummary": "Impact: {{users}} direct user(s), {{teams}} team binding(s), and {{aclRules}} resource ACL rule(s) will be cleaned up.",
+    "builtinRoles": {
+      "super_admin": "Super Admin",
+      "admin": "Administrator",
+      "security_admin": "Security Admin",
+      "auditor": "Auditor",
+      "space_admin": "Space Admin",
+      "user": "Standard User"
+    }
   },
   "auditLogs": {
     "title": "Compliance Audit Logs",
@@ -1441,7 +1457,11 @@
         "preview": "Preview & OCR",
         "notifications": "Notifications",
         "push": "Web Push & Mobile",
-        "collab": "Collaboration & Feedback"
+        "collab": "Collaboration & Feedback",
+        "ai": "AI Knowledge Engine",
+        "realtime": "Realtime Gateway",
+        "audit": "Audit & SIEM",
+        "integrations": "Integrations & Webhooks"
       },
       "addListItemPlaceholder": "Type item and press Enter...",
       "mailTestTitle": "SMTP Connectivity & Test Mail",
@@ -1485,7 +1505,23 @@
           "allowTeamOwnersCreateSpaces": "Allow Team Owners to Create Spaces",
           "allowCrossDepartmentSpaces": "Allow Cross-department Co-governed Spaces",
           "onOwnerTeamDeleted": "Space Policy on Owning Team Deletion",
-          "defaultPublicAccessPreset": "Default Company-wide Access Preset"
+          "defaultPublicAccessPreset": "Default Company-wide Access Preset",
+          "batchMaxItems": "Max Items per Batch Operation",
+          "zipMaxFiles": "Max Files per ZIP Export",
+          "zipMaxBytes": "Max Bytes per ZIP Export",
+          "linksEnabled": "Enable Wiki Backlinks & Graph",
+          "linksAutoRewriteOnRename": "Auto-Rewrite Links on Rename",
+          "linksMaxSuggest": "Max Link Autocomplete Suggestions",
+          "reviewReminderLeadDays": "Review Reminder Lead Time (days)",
+          "reviewReminderIntervalHours": "Review Reminder Check Interval (hours)",
+          "capacitySnapshotRetentionDays": "Capacity Snapshot Retention (days)",
+          "analyticsRetentionDays": "Space Analytics Retention (days)",
+          "importEnabled": "Enable Archive Import",
+          "importMaxArchiveMb": "Max Import Archive Size (MB)",
+          "importMaxFiles": "Max Files per Import Archive",
+          "importMaxDepth": "Max Directory Nesting Depth on Import",
+          "recentMaxPerUser": "Max Recent Items Tracked per User",
+          "maxInlineTextBytes": "Maximum file size in bytes allowed for inline text/Markdown reading, editing, and diffing."
         },
         "org_teams": {
           "maxHierarchyDepth": "Max Org Tree Depth",
@@ -1534,6 +1570,468 @@
           "allowMultiAccount": "Allow Multi-Account Profiles",
           "allowWindowsHelloUnlock": "Allow Windows Hello Unlock",
           "windowsHelloCacheMinutes": "Windows Hello Unlock Cache (Min)"
+        },
+        "ai_assistant": {
+          "enabled": "Enable AI Knowledge Assistant",
+          "chatProvider": "Chat LLM Provider",
+          "chatBaseUrl": "Chat API Base URL",
+          "chatApiKey": "Chat API Key",
+          "chatModel": "Chat Model Name",
+          "embeddingProvider": "Embedding Provider",
+          "embeddingBaseUrl": "Embedding API Base URL",
+          "embeddingApiKey": "Embedding API Key",
+          "embeddingModel": "Embedding Model Name",
+          "vectorBackend": "Vector Storage Backend",
+          "qdrantUrl": "Qdrant Service URL",
+          "qdrantApiKey": "Qdrant API Key",
+          "qdrantCollection": "Qdrant Collection Name",
+          "allowedCidrs": "Allowed Outbound CIDRs",
+          "allowHttpForAllowedCidrs": "Allow Plain HTTP for Allowed CIDRs",
+          "allowedSpaceIds": "Allowed Space IDs",
+          "redactPiiBeforeLlm": "Redact PII Before Sending to LLM",
+          "dailyTokenQuotaPerUser": "Daily Token Quota per User",
+          "maxContextChunks": "Max RAG Context Chunks",
+          "chunkSizeChars": "Document Chunk Size (chars)",
+          "semanticSearchEnabled": "Enable Semantic Search",
+          "ragEnabled": "Enable RAG Q&A",
+          "editorAssistEnabled": "Enable Editor Writing Assist"
+        },
+        "audit_siem": {
+          "enabled": "Enable SIEM Forwarding",
+          "pollIntervalSeconds": "Poll Interval (seconds)",
+          "batchSize": "Forwarding Batch Size",
+          "maxRetries": "Max Delivery Retries",
+          "s3FlushIntervalSeconds": "S3 Archive Flush Interval (seconds)",
+          "chainCheckpointInterval": "Hash-Chain Checkpoint Interval"
+        },
+        "auditquery": {
+          "maxPageSize": "Max Audit Query Page Size",
+          "maxExportRecords": "Max Exportable Audit Records",
+          "defaultWindowDays": "Default Query Time Window (days)",
+          "maxWindowDays": "Max Query Time Window (days)"
+        },
+        "collab_comments": {
+          "enabled": "Enable Document Comments",
+          "maxBodyLength": "Max Comment Length (chars)",
+          "maxMentionsPerComment": "Max @Mentions per Comment",
+          "allowVersionAnchors": "Allow Version-Anchored Comments",
+          "notifyOnReply": "Notify Participants on Reply",
+          "allowAttachments": "Allow Comment Attachments",
+          "maxAttachmentsPerComment": "Max Attachments per Comment",
+          "maxAttachmentSizeMb": "Max Comment Attachment Size (MB)",
+          "allowedAttachmentMimeTypes": "Allowed Comment Attachment MIME Types"
+        },
+        "collab_feedback": {
+          "enabled": "Enable User Feedback",
+          "allowAttachments": "Allow Feedback Attachments",
+          "maxAttachmentsPerSubmission": "Max Attachments per Submission",
+          "maxAttachmentsPerReply": "Max Attachments per Reply",
+          "maxAttachmentSizeMb": "Max Attachment Size (MB)",
+          "allowedAttachmentMimeTypes": "Allowed Attachment MIME Types",
+          "maxTitleLength": "Max Feedback Title Length",
+          "maxDescriptionLength": "Max Feedback Description Length",
+          "allowUserReplies": "Allow Reporter Follow-up Replies",
+          "allowContextCapture": "Allow Client Context Capture",
+          "maxSubmissionsPerHour": "Max Submissions per User per Hour",
+          "categories": "Feedback Categories",
+          "notifyAdminsOnSubmit": "Notify Admins on New Feedback",
+          "notifyUserOnReply": "Notify Reporter on Reply",
+          "notifyUserOnStatusChange": "Notify Reporter on Status Change",
+          "notifyAccountIds": "Additional Notification Account IDs",
+          "retentionDays": "Feedback Retention (days)"
+        },
+        "identity_federation": {
+          "ssoEnabled": "Enable Enterprise SSO",
+          "forceSsoLogin": "Enforce SSO-Only Login",
+          "forceSsoAllowAdminFallback": "Allow Admin Password Fallback",
+          "autoProvisionJit": "Just-In-Time (JIT) User Provisioning",
+          "defaultSsoRole": "Default Role for SSO Users",
+          "scimEnabled": "Enable SCIM 2.0 Directory Sync",
+          "scimOffboardRemoteWipe": "Trigger Remote Wipe on SCIM Offboarding",
+          "ldapSyncIntervalMinutes": "LDAP Sync Interval (minutes)",
+          "guestsEnabled": "Enable External Guest Accounts",
+          "guestAllowedDomains": "Allowed External Guest Email Domains",
+          "guestMaxExpiryDays": "Max Guest Access Expiry (days)",
+          "guestRequireMfa": "Require MFA for External Guests",
+          "serviceAccountsEnabled": "Enable OAuth 2.0 Service Accounts",
+          "oauthTokenTtlSeconds": "Service Account Access Token TTL (seconds)"
+        },
+        "identity_invitations": {
+          "userCooldownHours": "Invitation Resend Cooldown (hours)",
+          "adminBatchMaxCount": "Max Admin Batch Invitation Count"
+        },
+        "identity_passkeys": {
+          "enabled": "Enable WebAuthn Passkeys",
+          "rpDisplayName": "Relying Party Display Name",
+          "rpId": "Relying Party ID (Domain)",
+          "rpOrigins": "Allowed WebAuthn Origins",
+          "userVerification": "User Verification Policy",
+          "allowStepUp": "Allow Passkeys for Step-Up Verification",
+          "maxCredentialsPerUser": "Max Passkeys per User"
+        },
+        "integrations_webhooks": {
+          "enabled": "Enable Outbound Webhooks",
+          "maxSubscriptionsPerSpace": "Max Webhook Subscriptions per Space",
+          "maxGlobalSubscriptions": "Max Global Webhook Subscriptions",
+          "deliveryTimeoutSeconds": "Webhook Delivery Timeout (seconds)",
+          "maxRetries": "Max Delivery Retries",
+          "autoDisableAfterFailures": "Auto-Disable After Consecutive Failures",
+          "allowedInternalCidrs": "Allowed Internal Webhook CIDRs",
+          "allowHttpForAllowedCidrs": "Allow Plain HTTP for Allowed CIDRs"
+        },
+        "library_approvals": {
+          "enabled": "Enable Document Approvals",
+          "allowSelfApproval": "Allow Self-Approval",
+          "autoExpireDays": "Auto-Expire Pending Approvals (days)",
+          "maxPendingPerSpace": "Max Pending Approvals per Space",
+          "enforceDesignatedReviewers": "Enforce Designated Reviewers",
+          "defaultRequiredApprovals": "Default Required Approvals",
+          "allowStageDelegation": "Allow Approval Stage Delegation",
+          "maxStages": "Max Approval Stages",
+          "defaultStageSlaHours": "Default Stage SLA (hours)",
+          "escalationCheckIntervalMinutes": "Escalation Check Interval (minutes)",
+          "escalationTargetMode": "Escalation Target Mode",
+          "remindCooldownMinutes": "Minimum cooldown interval in minutes between reminder notifications for the same approval request."
+        },
+        "library_collab": {
+          "locksEnabled": "Enable Document Checkout Locks",
+          "defaultLockTtlMinutes": "Default Lock TTL (minutes)",
+          "maxLockTtlMinutes": "Max Lock TTL (minutes)",
+          "collabEnabled": "Enable Realtime Collaborative Editing",
+          "archiveIntervalSeconds": "Collab Snapshot Archive Interval (seconds)",
+          "maxRoomParticipants": "Max Participants per Collab Room",
+          "maxUpdateHistoryEntries": "Max CRDT Update History Entries",
+          "allowedOrigins": "Allowed Collab WebSocket Origins"
+        },
+        "mail_delivery": {
+          "enabled": "Enable Outbound Email (SMTP)",
+          "host": "SMTP Server Host",
+          "port": "SMTP Server Port",
+          "tlsMode": "SMTP TLS Security Mode",
+          "username": "SMTP Username",
+          "password": "SMTP Password",
+          "fromAddress": "Default Sender Email Address",
+          "fromName": "Default Sender Display Name",
+          "timeoutSeconds": "SMTP Connection Timeout (seconds)"
+        },
+        "notifications": {
+          "inAppEnabled": "Enable In-App Notifications",
+          "emailEnabled": "Enable Email Notifications",
+          "pushEnabled": "Enable Push Notifications",
+          "retentionDays": "Notification Retention (days)",
+          "maxPerUser": "Max Stored Notifications per User",
+          "digestIntervalMinutes": "Email Digest Interval (minutes)",
+          "defaultQuietHoursTimezone": "Default Quiet Hours Timezone",
+          "imEnabled": "Enable IM Bot Notifications",
+          "maxImChannels": "Max IM Webhook Channels"
+        },
+        "pats": {
+          "enabled": "Enable Personal Access Token issuance and authentication.",
+          "maxTokensPerUser": "Maximum number of active Personal Access Tokens allowed per account.",
+          "maxExpiryDays": "Maximum lifetime in days allowed for a newly created Personal Access Token.",
+          "lastUsedFlushSeconds": "Minimum interval in seconds between persisting last-used timestamps per token.",
+          "allowedScopes": "Comma-separated allowlist of Personal Access Token scopes."
+        },
+        "preview_ocr": {
+          "enabled": "Enable optical character recognition for images and scanned PDFs.",
+          "driver": "OCR execution driver (disabled, http, or tesseract_cli).",
+          "endpoint": "HTTP endpoint URL for the external OCR recognition service.",
+          "apiToken": "Bearer API token sent when authenticating to the HTTP OCR endpoint.",
+          "httpFormat": "Request payload encoding for HTTP OCR calls (multipart or json_base64).",
+          "acceptsPdf": "Allow sending PDF files directly to the HTTP OCR endpoint without page image extraction.",
+          "tesseractBin": "Executable name or path of the local Tesseract OCR CLI binary.",
+          "languages": "Recognition language codes passed to the OCR engine (for example, chi_sim+eng).",
+          "timeoutSeconds": "Timeout in seconds for each OCR recognition request.",
+          "maxFileSizeMb": "Maximum source file size in megabytes eligible for OCR processing.",
+          "maxPages": "Maximum number of PDF pages processed per document during OCR fallback.",
+          "minTextCharsForFallback": "Minimum extracted native text characters below which a PDF triggers OCR fallback.",
+          "allowedInternalCidrs": "Allowlisted internal CIDR ranges reachable by the HTTP OCR client.",
+          "autoIndexImages": "Automatically run OCR text recognition on supported raster images.",
+          "autoFallbackScannedPdf": "Automatically run OCR fallback on PDFs with sparse embedded text."
+        },
+        "preview_renderer": {
+          "enabled": "Enable Server-Side Document Preview",
+          "watermarkEnabled": "Enable PDF & Document Watermarks",
+          "watermarkDeliveryMode": "Watermark delivery mode (tiered serves cached Range PDFs/images with anti-tamper client shield for authorized users while burning server-side for preview-only/high-sensitivity/downloads; server_always burns every watermarked preview on the server).",
+          "imageWatermarkEnabled": "Enable Server-Side Image Watermarking",
+          "watermarkTiled": "Tile Watermark Across Page",
+          "watermarkOnDownloadDefault": "Apply Watermark on Download by Default",
+          "watermarkOpacity": "Watermark Opacity (0.05–0.8)",
+          "watermarkRotation": "Watermark Rotation Angle (degrees)",
+          "watermarkFontSize": "Watermark Font Size (pt)",
+          "maxPages": "Max Renderable Pages per Document",
+          "thumbnailMaxSize": "Max Thumbnail Edge Size (px)",
+          "externalServiceUrl": "External Converter URL (Gotenberg)",
+          "externalServiceToken": "External Converter Auth Token",
+          "externalTimeoutSeconds": "External Converter Timeout (seconds)",
+          "allowedInternalCidrs": "Allowed Internal Converter CIDRs",
+          "enableExternalFallback": "Fallback to Built-in Renderer on Failure",
+          "prewarmOnUpload": "Prewarm Preview Cache on Upload",
+          "cjkFontPath": "Custom CJK Font File Path",
+          "failClosedOnWatermarkError": "Fail-Closed on Watermark Error",
+          "artifactRetentionDays": "Preview Artifact Retention (days)",
+          "artifactMaxBytes": "Max Preview Artifact Cache Size (bytes)",
+          "artifactEvictIntervalHours": "Artifact Cache Eviction Interval (hours)",
+          "pollTimeoutSeconds": "Maximum seconds the client waits while polling asynchronous preview rendering status.",
+          "zipPreviewMaxMb": "Maximum archive size in megabytes allowed for inline ZIP directory preview.",
+          "csvPreviewMaxRows": "Maximum number of rows rendered in inline CSV table preview.",
+          "conversionStrategy": "Office-to-PDF conversion routing strategy (external_preferred, external_required, libreoffice_cli, or builtin_only).",
+          "failoverToBuiltin": "Fall back to the built-in pure-Go PDF renderer when an external or CLI converter fails.",
+          "maxSourceSizeMb": "Maximum source document size in megabytes accepted for server-side conversion.",
+          "maxConcurrentConversions": "Maximum number of concurrent Office conversion jobs per server process.",
+          "libreofficeBinPath": "Executable name or full path to local headless LibreOffice (soffice) for isolated CLI conversion.",
+          "gotenbergApiVersion": "Gotenberg LibreOffice form API compatibility mode (auto, v8, or v9).",
+          "gotenbergLandscapeSpreadsheets": "Export spreadsheets in landscape orientation when converting via Gotenberg.",
+          "gotenbergSinglePageSheets": "Fit each spreadsheet worksheet onto a single PDF page when converting via Gotenberg.",
+          "gotenbergNativeBookmarks": "Include native PDF outline bookmarks when converting documents via Gotenberg.",
+          "gotenbergPdfa": "Optional PDF/A archive profile requested from Gotenberg (blank, PDF/A-1b, PDF/A-2b, or PDF/A-3b).",
+          "gotenbergImageMaxDpi": "Maximum embedded image DPI when converting Office documents via Gotenberg (0 disables downscaling).",
+          "gotenbergImageQuality": "JPEG image quality (1-100) for embedded Office images converted via Gotenberg (0 uses default).",
+          "rasterizerDriver": "Optional PDF-to-image rasterizer driver (disabled, pdftoppm_cli, mutool_cli, or http).",
+          "rasterizerBinPath": "Executable name or full path for pdftoppm or mutool when using CLI PDF rasterization.",
+          "rasterizerEndpoint": "HTTP endpoint URL for an external PDF page rasterization service.",
+          "rasterizerToken": "Bearer API token sent when authenticating to the HTTP PDF rasterization service.",
+          "rasterizerDpi": "Output DPI used when rasterizing PDF pages into images or thumbnails.",
+          "secureRasterMode": "Server-side watermarked raster image preview policy (off, sensitivity_driven, preview_only, or always).",
+          "secureRasterFallbackPolicy": "Behavior when secure raster preview is required but no rasterizer is available (fallback_watermarked_pdf or fail_closed).",
+          "officeClientViewerMode": "Browser-native Office rendering policy (disabled, download_allowed_only, or always_with_overlay).",
+          "officeClientMaxFileMb": "Maximum document size in megabytes allowed for browser-native read-only Office rendering.",
+          "defaultSpreadsheetView": "Default viewer mode for spreadsheets (grid or pdf).",
+          "defaultPresentationView": "Default viewer mode for presentations (slides or pdf).",
+          "spreadsheetMaxFileMb": "Maximum workbook size in megabytes allowed for server-side structured spreadsheet preview.",
+          "spreadsheetMaxRowsPerSheet": "Maximum number of rows readable per worksheet in structured spreadsheet preview.",
+          "spreadsheetMaxCols": "Maximum number of columns returned per worksheet in structured spreadsheet preview.",
+          "spreadsheetPageSize": "Default number of rows per page in paginated spreadsheet preview.",
+          "hideHiddenSheetsOnPreviewOnly": "Hide hidden worksheets from spreadsheet preview in preview-only sessions.",
+          "hideFormulasOnPreviewOnly": "Strip raw spreadsheet formulas and serve formatted values only in preview-only sessions.",
+          "enabledFormats": "Optional comma-separated file extension allowlist for online preview (empty allows all supported formats).",
+          "disabledFormats": "Comma-separated file extensions explicitly blocked from online preview.",
+          "emailBlockRemoteImages": "Block remote tracking images by default when previewing EML/MSG email archives.",
+          "cacheMaxAgeSeconds": "Browser private Cache-Control max-age (seconds) for preview streams and thumbnails (0 disables caching)."
+        },
+        "push_delivery": {
+          "vapidPublicKey": "Web Push VAPID Public Key",
+          "vapidPrivateKey": "Web Push VAPID Private Key",
+          "vapidSubject": "Web Push VAPID Subject (mailto/URL)",
+          "mobileGatewayUrl": "Mobile Push Gateway URL",
+          "mobileGatewayToken": "Mobile Push Gateway Token",
+          "fcmProjectId": "Firebase (FCM) Project ID",
+          "fcmServiceAccountJson": "Firebase (FCM) Service Account JSON",
+          "apnsKeyId": "Apple APNs Key ID",
+          "apnsTeamId": "Apple APNs Team ID",
+          "apnsBundleId": "Apple APNs App Bundle ID",
+          "apnsAuthKeyP8": "Apple APNs Auth Key (.p8 PEM)",
+          "apnsProduction": "Use Apple APNs Production Environment",
+          "allowedInternalCidrs": "Allowed Internal Push Gateway CIDRs"
+        },
+        "realtime_gateway": {
+          "allowedOrigins": "Allowed WebSocket Origins",
+          "maxConnsPerAccount": "Max Concurrent Connections per Account",
+          "ticketTtlSeconds": "WebSocket Auth Ticket TTL (seconds)",
+          "heartbeatSeconds": "Heartbeat Ping Interval (seconds)"
+        },
+        "search_engine": {
+          "enabled": "Enable Full-Text Search",
+          "driver": "Search Engine Driver",
+          "endpoint": "Search Engine Endpoint URL",
+          "apiKey": "Search Engine API Key",
+          "username": "Search Engine Username",
+          "password": "Search Engine Password",
+          "indexName": "Search Index Name",
+          "dataDir": "Embedded Index Data Directory",
+          "allowedInternalCidrs": "Allowed Internal Search CIDRs",
+          "analyzer": "Text Tokenization Analyzer",
+          "aclFilterMaxRounds": "Max ACL Post-Filter Pagination Rounds",
+          "indexFolders": "Include Folders in Search Index",
+          "maxExtractBytes": "Max File Bytes Extracted for Indexing",
+          "snippetLength": "Search Result Snippet Length (chars)",
+          "autoIndexOnChange": "Auto-Index Documents on Save"
+        },
+        "security_dlp": {
+          "downloadAllowedCidrs": "Global Download Allowed CIDRs",
+          "downloadDeniedCidrs": "Global Download Denied CIDRs",
+          "syncAllowedCidrs": "Global Sync Allowed CIDRs",
+          "syncDeniedCidrs": "Global Sync Denied CIDRs",
+          "trustedInternalCidrs": "Trusted Internal Network CIDRs",
+          "stepUpTtlMinutes": "Step-Up Auth Validity (minutes)",
+          "requireStepUpOnAclChange": "Require Step-Up Auth on ACL Changes",
+          "requireStepUpOnSensitiveDownload": "Require Step-Up Auth on Sensitive Downloads",
+          "sensitivityLabelsEnabled": "Enable Sensitivity Labels",
+          "contentScanEnabled": "Enable Upload Content DLP Scanning",
+          "contentScanMode": "Content DLP Violation Action",
+          "contentScanMaxBytes": "Max File Size for Content Scan (bytes)",
+          "contentScanBuiltinPii": "Detect Built-in PII Patterns",
+          "contentScanBuiltinSecrets": "Detect Built-in Secrets & API Keys",
+          "contentScanCustomRules": "Custom Regex DLP Rules (JSON)",
+          "contentScanKeywords": "Blocked Sensitive Keywords",
+          "avScanEnabled": "Enable Upload Antivirus Scanning",
+          "avProvider": "Antivirus Engine Provider",
+          "avEndpoint": "Antivirus Service Endpoint",
+          "avTimeoutSeconds": "Antivirus Scan Timeout (seconds)",
+          "avFailurePolicy": "Antivirus Engine Failure Policy",
+          "avInfectedAction": "Infected File Action",
+          "avMaxBytes": "Max File Size for Antivirus Scan (bytes)"
+        },
+        "security_headers": {
+          "enabled": "Enable HTTP Security Headers",
+          "hsts": "Strict-Transport-Security (HSTS)",
+          "frameOptions": "X-Frame-Options Policy",
+          "referrerPolicy": "Referrer-Policy Header",
+          "permissionsPolicy": "Permissions-Policy Header"
+        },
+        "security_login": {
+          "passwordMinLength": "Minimum Password Length",
+          "passwordRequireUppercase": "Require Uppercase Letter",
+          "passwordRequireLowercase": "Require Lowercase Letter",
+          "passwordRequireDigit": "Require Numeric Digit",
+          "passwordRequireSymbol": "Require Special Character",
+          "maxFailedLoginAttempts": "Max Failed Login Attempts",
+          "lockoutDurationMinutes": "Account Lockout Duration (minutes)",
+          "sessionTtlHours": "Login Session Validity (hours)",
+          "elevatedBearerTtlMinutes": "Elevated Admin Token TTL (minutes)",
+          "requireMfaForAdmins": "Require MFA for Administrators",
+          "requireMfaForAllUsers": "Require MFA for All Users",
+          "allowMagicLinkLogin": "Allow Email Magic Link Login",
+          "allowSelfPasswordReset": "Allow users to reset forgotten passwords via self-service email verification.",
+          "require2faOnElevatedBearer": "Require 2FA for Elevated Admin Unlock",
+          "adminBatchImportMaxRows": "Max Rows per Admin CSV User Import",
+          "adminBatchOpMaxUsers": "Maximum number of user accounts allowed per administrative bulk operation (1–500).",
+          "adminBatchPurgeMaxUsers": "Maximum number of user accounts allowed per administrative bulk hard-delete or expired recycle-bin purge (1–200).",
+          "adminPasswordResetRevokeSessions": "Revoke Active Sessions on Admin Password Reset",
+          "requirePasswordChangeOnAdminCreate": "Default newly admin-provisioned accounts to require a password change on first sign-in.",
+          "requirePasswordChangeOnAdminReset": "Default admin-reset passwords to require a password change on next sign-in.",
+          "passwordMaxAgeDays": "Maximum password age in days before forcing rotation on next sign-in (0 disables expiration).",
+          "defaultUserRoles": "Default RBAC role names assigned to newly created accounts when no roles are specified.",
+          "defaultTeamIds": "Default organization or department team IDs automatically assigned to newly created accounts.",
+          "requireTeamOnAdminCreate": "Require selecting at least one organization or department when creating users in the admin console.",
+          "allowAdminHardDelete": "Allow administrators with purge permission to permanently delete accounts.",
+          "requireSoftDeleteBeforeHardDelete": "Require an account to be soft-deleted before permanent hard deletion is permitted.",
+          "softDeleteRetentionDays": "Number of days soft-deleted accounts are retained before scheduled purge (0 disables scheduled purge date).",
+          "softDeleteAutoPurgeEnabled": "Automatically hard-delete soft-deleted accounts after their retention period expires.",
+          "softDeleteRevokeSyncClients": "Immediately revoke linked desktop sync clients when an account is soft-deleted.",
+          "softDeleteRemoteWipeSyncClients": "Instruct desktop sync clients to remotely wipe local cached workspace data when an account is soft-deleted.",
+          "softDeleteRevokeUserShares": "Immediately revoke active external document share links created by an account when it is soft-deleted.",
+          "deactivationCoolingOffDefaultDays": "Default cooling-off period in days for user-initiated account deactivation.",
+          "deactivationCoolingOffMinDays": "Minimum allowed cooling-off period in days for user-initiated account deactivation.",
+          "deactivationCoolingOffMaxDays": "Maximum allowed cooling-off period in days for user-initiated account deactivation."
+        },
+        "security_rbac": {
+          "cacheTtlSeconds": "L1 RBAC permission cache TTL in seconds (5-600).",
+          "maxBulkRoleUsers": "Maximum number of users accepted per bulk role update request (10-500).",
+          "maxRoleInheritanceDepth": "Maximum role-to-role inheritance DAG depth (1-10).",
+          "maxTeamBindingsPerTeam": "Maximum active RBAC role bindings allowed on a single team (1-100).",
+          "allowSuperAdminTeamBinding": "Allow binding the built-in super_admin role directly to teams (not recommended).",
+          "blockTeamManagerOnRoleBoundTeams": "Prevent non-admin team owners/managers from mutating members on teams bound to RBAC roles.",
+          "enforceDelegationSuperset": "Require delegated administrators to hold a superset of all permissions they assign or inherit via teams.",
+          "requireElevatedBearerForRbacMutations": "Require an elevated Bearer access token for RBAC role, permission, and binding mutations.",
+          "revokeSessionsOnRoleDemotion": "Automatically revoke active sessions when an administrator is demoted from privileged roles.",
+          "expiredGrantCleanupIntervalHours": "Interval in hours for the background worker that purges expired temporary role grants and team bindings (1-168).",
+          "sodEnforcementMode": "Separation of Duties conflict handling mode: off, warn, or block.",
+          "mutuallyExclusiveRolePairs": "List of mutually exclusive role pairs formatted as roleA:roleB."
+        },
+        "security_retention": {
+          "enabled": "Enable Legal Hold & WORM Retention",
+          "defaultWormMaxDays": "Default Max WORM Retention (days)",
+          "allowAdminOverrideHold": "Allow Super Admin to Override Legal Hold"
+        },
+        "site_branding": {
+          "siteName": "Site name",
+          "siteTagline": "Site Tagline",
+          "logoUrl": "Site Logo URL",
+          "faviconUrl": "Browser Favicon URL",
+          "publicBaseUrl": "Public web URL",
+          "defaultLocale": "Default Interface Language",
+          "customFooterText": "Custom Footer Text",
+          "announcementEnabled": "Enable Global Announcement Banner",
+          "announcementText": "Global Announcement Text",
+          "supportEmail": "Support Contact Email"
+        },
+        "site_portal": {
+          "consoleUrl": "Admin Console URL",
+          "uploadMultipartThresholdMb": "Multipart Upload Threshold (MB)",
+          "uploadChunkSizeMb": "Upload Chunk Size (MB)",
+          "uploadConcurrency": "Max Concurrent Upload Parts",
+          "avatarMaxSizeMb": "Max User Avatar Size (MB)",
+          "avatarAllowedMimeTypes": "Allowed Avatar MIME Types",
+          "directorySearchEnabled": "Enable Member Directory Search",
+          "directoryShowEmail": "Show Email Addresses in Directory",
+          "allowPublicShares": "Allow Public Share Links",
+          "allowShareAttachments": "Allow Inline Attachments in Public Shares",
+          "shareViewTtlMinutes": "Share Access Session TTL (minutes)",
+          "shareDefaultExpiryDays": "Default Share Link Expiry (days)",
+          "realtimeEnabled": "Enable Realtime Events in Web",
+          "realtimeAutoRefresh": "Auto-Refresh Lists on Realtime Events",
+          "realtimeBaseUrl": "Custom Realtime WebSocket Base URL",
+          "defaultPageSize": "Default List Page Size",
+          "searchDebounceMs": "Search Input Debounce (ms)",
+          "editorPasteUploadEnabled": "Enable Paste-to-Upload in Editor",
+          "editorDropUploadEnabled": "Enable Drag-and-Drop Upload in Editor",
+          "editorMaxConcurrentUploads": "Max Concurrent Editor Uploads",
+          "editorMaxFilesPerBatch": "Max Files per Editor Upload Batch",
+          "editorAttachmentSubfolder": "Default Editor Attachment Subfolder"
+        },
+        "storage_mobility": {
+          "defaultMaxMBps": "Default Migration Bandwidth Limit (MB/s)",
+          "defaultMaxIOPS": "Default Migration IOPS Limit",
+          "defaultConcurrency": "Default Migration Worker Concurrency",
+          "sourceDbRttBackoffMs": "Source DB RTT Backoff Threshold (ms)",
+          "cacheDrainGraceSeconds": "Cache Drain Grace Period (seconds)",
+          "pubsubBridgeSeconds": "Pub/Sub Dual-Bridge Window (seconds)",
+          "bitrotScrubIntervalDays": "Bitrot Integrity Scrub Interval (days)",
+          "maxConcurrentJobs": "Max Concurrent Storage Mobility Jobs"
+        },
+        "storage_quotas": {
+          "globalQuotaBytes": "Global Storage Quota (bytes, 0 = unlimited)",
+          "globalWarningPercent": "Global Quota Warning Threshold (%)",
+          "defaultSpaceQuotaBytes": "Default Space Storage Quota (bytes)",
+          "globalMaxFileBytes": "Global Max Single File Size (bytes)",
+          "gcGraceHours": "Orphan Blob GC Grace Period (hours)",
+          "gcSweepIntervalHours": "Blob GC Sweep Interval (hours)",
+          "trashPurgeIntervalHours": "Trash Auto-Purge Interval (hours)",
+          "usageReconcileIntervalHours": "Storage Usage Reconcile Interval (hours)",
+          "uploadTransportMode": "Upload Transport Mode",
+          "uploadTimeoutSeconds": "Upload Request Timeout (seconds)",
+          "streamGrantTtlSeconds": "Signed Stream & Preview Grant TTL (seconds)",
+          "uploadSessionTtlSeconds": "Multipart Upload Session TTL (seconds)",
+          "partUrlTtlSeconds": "Presigned Upload Part URL TTL (seconds)"
+        },
+        "storage_telemetry": {
+          "defaultSoftBudgetBytes": "Default Store Soft Budget (bytes)",
+          "warnThresholdPct": "Store Usage Warning Threshold (%)",
+          "critThresholdPct": "Store Usage Critical Threshold (%)",
+          "inventoryScanIntervalHours": "Blob Inventory Scan Interval (hours)",
+          "orphanGraceHours": "Orphan Object Detection Grace (hours)",
+          "liveWindowSeconds": "Live Telemetry Metrics Window (seconds)"
+        },
+        "system_backup": {
+          "backupIntervalHours": "Automatic Backup Interval (hours)",
+          "retentionCount": "Retained Backup Snapshot Count",
+          "targetBlobStoreId": "Target Backup Blob Store ID",
+          "includeBlobs": "Include File Blobs in Backup",
+          "encryptionKeyRef": "Backup Encryption Key Reference"
+        },
+        "system_cluster": {
+          "heartbeatIntervalSeconds": "Node Heartbeat Interval (seconds)",
+          "staleThresholdSeconds": "Node Stale Threshold (seconds)",
+          "offlineRetentionHours": "Offline Node Record Retention (hours)"
+        },
+        "system_maintenance": {
+          "repairBatchLimit": "Repair Task Max Batch Limit",
+          "reportRetentionDays": "Maintenance Report Retention (days)",
+          "maxStoredReports": "Max Stored Maintenance Reports"
+        },
+        "system_observability": {
+          "enabled": "Enable OpenTelemetry Tracing",
+          "sampleRatio": "Trace Sampling Ratio (0–1)",
+          "enabledSpanGroups": "Enabled Trace Span Groups"
+        },
+        "system_outbox": {
+          "enabled": "Enable Transactional Outbox Relay",
+          "pollIntervalMs": "Outbox Poll Interval (ms)",
+          "batchSize": "Outbox Relay Batch Size",
+          "maxAttempts": "Max Delivery Attempts Before DLQ",
+          "retentionDays": "Dispatched Event Retention (days)",
+          "deadLetterMaxKeep": "Max Retained Dead-Letter Events"
         }
       },
       "fieldDescs": {
@@ -1617,6 +2115,139 @@
         "defaultHydrationMode": {
           "full": "Always Keep Local Copies (full)",
           "on_demand": "Windows Files On-Demand (on_demand)"
+        },
+        "contentScanMode": {
+          "alert": "Alert Only",
+          "block": "Block Upload",
+          "quarantine": "Quarantine File"
+        },
+        "avProvider": {
+          "clamav": "ClamAV (INSTREAM)",
+          "icap": "ICAP (RFC 3507 RESPMOD)"
+        },
+        "avFailurePolicy": {
+          "fail_closed": "Fail-Closed (Block)",
+          "fail_open": "Fail-Open (Allow)"
+        },
+        "avInfectedAction": {
+          "block": "Block Immediately",
+          "quarantine": "Move to Quarantine"
+        },
+        "chatProvider": {
+          "openai_compatible": "OpenAI-Compatible",
+          "ollama": "Ollama (Local / LAN)",
+          "vllm": "vLLM (Private)"
+        },
+        "embeddingProvider": {
+          "local_hash": "Local Trigram (Zero-Dependency)",
+          "openai_compatible": "OpenAI-Compatible",
+          "ollama": "Ollama Embeddings"
+        },
+        "vectorBackend": {
+          "embedded_hnsw": "Embedded HNSW (Pure Go)",
+          "qdrant": "Qdrant Vector DB"
+        },
+        "userVerification": {
+          "preferred": "Preferred",
+          "required": "Required",
+          "discouraged": "Discouraged"
+        },
+        "sodEnforcementMode": {
+          "off": "Off",
+          "warn": "Warn Only",
+          "block": "Block Violation"
+        },
+        "escalationTargetMode": {
+          "space_admins": "Space Administrators",
+          "team_manager": "Team Manager"
+        },
+        "watermarkDeliveryMode": {
+          "tiered": "Tiered (Client Overlay / Server PDF)",
+          "server_always": "Always Server-Rendered"
+        },
+        "officeConversionStrategy": {
+          "external_preferred": "External Preferred (Fallback Built-in)",
+          "external_required": "External Required",
+          "libreoffice_cli": "LibreOffice CLI",
+          "builtin_only": "Built-in Only"
+        },
+        "externalGotenbergApiVersion": {
+          "auto": "Auto Detect",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "officePdfAProfile": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "rasterDriver": {
+          "disabled": "Disabled",
+          "pdftoppm_cli": "pdftoppm CLI",
+          "mutool_cli": "MuTool CLI",
+          "http": "External HTTP Service"
+        },
+        "secureRasterPolicy": {
+          "off": "Off",
+          "sensitivity_driven": "Sensitivity Driven",
+          "preview_only": "Preview-Only Nodes",
+          "always": "Always Rasterize"
+        },
+        "secureRasterFallback": {
+          "fallback_watermarked_pdf": "Fallback to Watermarked PDF",
+          "fail_closed": "Fail-Closed (Deny Preview)"
+        },
+        "clientViewerMode": {
+          "disabled": "Disabled (Server Only)",
+          "download_allowed_only": "Download-Allowed Only",
+          "always_with_overlay": "Always (With Watermark Overlay)"
+        },
+        "spreadsheetDefaultView": {
+          "grid": "Interactive Grid",
+          "pdf": "PDF Pages"
+        },
+        "presentationDefaultView": {
+          "slides": "Slide Deck",
+          "pdf": "PDF Pages"
+        },
+        "driver": {
+          "disabled": "Disabled",
+          "http": "External HTTP API",
+          "tesseract_cli": "Tesseract CLI",
+          "embedded": "Embedded (Bleve)",
+          "meilisearch": "Meilisearch",
+          "opensearch": "OpenSearch"
+        },
+        "httpFormat": {
+          "multipart": "Multipart Form-Data",
+          "json_base64": "JSON (Base64)"
+        },
+        "analyzer": {
+          "gse": "GSE (Chinese Segmentation)",
+          "cjk": "CJK Bigram",
+          "standard": "Standard (Unicode)"
+        },
+        "defaultLocale": {
+          "en": "English",
+          "zh-Hans": "Simplified Chinese",
+          "zh-Hant": "Traditional Chinese",
+          "ja": "Japanese",
+          "ko": "Korean"
+        },
+        "tlsMode": {
+          "mandatory": "STARTTLS Mandatory",
+          "opportunistic": "STARTTLS Opportunistic",
+          "implicit": "Implicit TLS (SMTPS)",
+          "none": "Plaintext (No TLS)"
+        },
+        "frameOptions": {
+          "DENY": "DENY (Block All Framing)",
+          "SAMEORIGIN": "SAMEORIGIN (Same Origin Only)"
+        },
+        "uploadTransportMode": {
+          "proxy": "Server Proxy",
+          "auto": "Auto (Direct When Available)",
+          "direct": "Direct to Object Storage"
         }
       }
     },
@@ -3231,7 +3862,14 @@
     "colRequests": "Requests",
     "colPromptTokens": "Prompt Tokens",
     "colCompletionTokens": "Completion Tokens",
-    "colTotalTokens": "Total Tokens"
+    "colTotalTokens": "Total Tokens",
+    "apiKey": "API Key",
+    "qdrantUrl": "Qdrant URL",
+    "qdrantCollection": "Qdrant Collection",
+    "qdrantApiKey": "Qdrant API Key",
+    "maxContextChunks": "Max Context Chunks",
+    "chunkSizeChars": "Chunk Size (chars)",
+    "colAccountId": "Account ID"
   },
   "feedback": {
     "title": "User Feedback & Triage",
@@ -3319,5 +3957,19 @@
     "rbacDesc": "Control console/API capabilities via roles, team-to-role bindings, delegated scopes, and SoD policies.",
     "aclTitle": "Fine-Grained Space ACL",
     "aclDesc": "Grant 12 atomic file capabilities per space, folder, or file by user, team (with rank & subteam scope), RBAC role, or all users."
+  },
+  "commandMenu": {
+    "placeholder": "Type a command or search...",
+    "noResults": "No results found.",
+    "theme": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "errors": {
+    "forbiddenTitle": "Access Forbidden",
+    "forbiddenDesc": "You do not have the required permissions to view this page.",
+    "goBack": "Go Back",
+    "backHome": "Back to Dashboard"
   }
 }

@@ -39,23 +39,28 @@ func (s *Store) EngineStats(ctx context.Context) (datastore.EngineStats, error) 
 		FROM pg_tables
 		WHERE schemaname = $1
 	`, schema)
-	if err == nil {
-		defer rows.Close()
-		var sumData, sumIdx int64
-		for rows.Next() {
-			var tbl string
-			var dBytes, iBytes, tBytes int64
-			if rows.Scan(&tbl, &dBytes, &iBytes, &tBytes) == nil {
-				out.CollectionBytes[tbl] = tBytes
-				sumData += dBytes
-				sumIdx += iBytes
-			}
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	var sumData, sumIdx int64
+	for rows.Next() {
+		var tbl string
+		var dBytes, iBytes, tBytes int64
+		if scanErr := rows.Scan(&tbl, &dBytes, &iBytes, &tBytes); scanErr != nil {
+			return out, scanErr
 		}
-		out.DataBytes = sumData
-		out.IndexBytes = sumIdx
-		if out.TotalBytes == 0 {
-			out.TotalBytes = sumData + sumIdx
-		}
+		out.CollectionBytes[tbl] = tBytes
+		sumData += dBytes
+		sumIdx += iBytes
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	out.DataBytes = sumData
+	out.IndexBytes = sumIdx
+	if out.TotalBytes == 0 {
+		out.TotalBytes = sumData + sumIdx
 	}
 	return out, nil
 }

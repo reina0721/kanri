@@ -808,6 +808,32 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 	if err != nil {
 		return out, err
 	}
+	// Preload markdown attachment references outside WithinTx to avoid object-storage I/O under DB locks.
+	preloadedRefsByBlob := make(map[string]map[string]bool)
+	for _, op := range execOps {
+		if op.Op != api.SyncOpUpsertFile {
+			continue
+		}
+		hash := strings.ToLower(strings.TrimSpace(op.BlobHash))
+		if _, seen := preloadedRefsByBlob[hash]; seen {
+			continue
+		}
+		bInfo, ok := blobMap[hash]
+		if !ok {
+			continue
+		}
+		mt := strings.TrimSpace(op.MIMEType)
+		if mt == "" {
+			mt = bInfo.MIMEType
+		}
+		if spaces.ClassifyPreviewKind(path.Base(op.Path), mt) == "markdown" {
+			refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, path.Base(op.Path), mt, bInfo.SHA256)
+			if rErr != nil {
+				return out, rErr
+			}
+			preloadedRefsByBlob[bInfo.SHA256] = refs
+		}
+	}
 
 	var revNo int64
 	var added, modified, moved, deleted int
@@ -969,7 +995,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 					if !ok {
 						return api.ErrConflict
 					}
-					if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+					if err := s.pruneShareAttachments(txCtx, st, updated, preloadedRefsByBlob[bInfo.SHA256]); err != nil {
 						return err
 					}
 					if err := versionsCol.Insert(txCtx, versionDoc{
@@ -1275,6 +1301,22 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 			}
 		}
 	}
+	// Preload markdown attachment references for rollback targets outside WithinTx.
+	rollbackPreloadedRefs := make(map[string]map[string]bool)
+	for _, ch := range rev.Changes {
+		if ch.Op == "modify" && ch.OldBlobHash != "" {
+			if _, seen := rollbackPreloadedRefs[ch.OldBlobHash]; seen {
+				continue
+			}
+			if spaces.ClassifyPreviewKind(path.Base(ch.Path), "") == "markdown" {
+				refs, rErr := s.preloadShareAttachmentRefs(ctx, spaceID, path.Base(ch.Path), "", ch.OldBlobHash)
+				if rErr != nil {
+					return 0, rErr
+				}
+				rollbackPreloadedRefs[ch.OldBlobHash] = refs
+			}
+		}
+	}
 	var newRevNo int64
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		txNodes := st.Collection(colNodes)
@@ -1351,7 +1393,7 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 						if !ok {
 							return api.ErrConflict
 						}
-						if err := s.pruneShareAttachments(txCtx, st, updated); err != nil {
+						if err := s.pruneShareAttachments(txCtx, st, updated, rollbackPreloadedRefs[ch.OldBlobHash]); err != nil {
 							return err
 						}
 						_ = txVersions.Insert(txCtx, versionDoc{

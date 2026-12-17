@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Outlet, useNavigate } from '@tanstack/react-router'
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Loader2, RefreshCw, ServerOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getCookie } from '@/lib/cookies'
@@ -11,7 +11,9 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/app-sidebar'
+import { hasRouteAccess } from '@/components/layout/data/sidebar-data'
 import { SkipToMain } from '@/components/skip-to-main'
+import { ForbiddenError } from '@/features/errors/forbidden'
 
 type AuthenticatedLayoutProps = {
   children?: React.ReactNode
@@ -21,12 +23,15 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   const { t } = useTranslation()
   const defaultOpen = getCookie('sidebar_state') !== 'false'
   const navigate = useNavigate()
+  const location = useLocation()
   const initialized = useAuthStore((s) => s.initialized)
   const loading = useAuthStore((s) => s.loading)
   const setupStatus = useAuthStore((s) => s.setupStatus)
   const bootstrapped = useAuthStore((s) => s.bootstrapped)
   const backendUnreachable = useAuthStore((s) => s.backendUnreachable)
   const profile = useAuthStore((s) => s.profile)
+  const permissions = useAuthStore((s) => s.permissions)
+  const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin)
   const bootstrap = useAuthStore((s) => s.auth.bootstrap)
 
   useEffect(() => {
@@ -62,9 +67,6 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
             <CardDescription>{t('setup.unreachableDesc')}</CardDescription>
           </CardHeader>
           <CardContent className='space-y-4'>
-            <code className='block rounded-md border bg-muted/50 px-3 py-2 text-xs font-mono'>
-              cd backend &amp;&amp; make run
-            </code>
             <Button
               className='w-full'
               onClick={() => void bootstrap()}
@@ -87,6 +89,8 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
     )
   }
 
+  const routeAllowed = hasRouteAccess(location.pathname, permissions, isSuperAdmin)
+
   return (
     <SearchProvider>
       <LayoutProvider>
@@ -100,7 +104,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
               'peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]'
             )}
           >
-            {children ?? <Outlet />}
+            {routeAllowed ? (children ?? <Outlet />) : <ForbiddenError />}
           </SidebarInset>
         </SidebarProvider>
       </LayoutProvider>

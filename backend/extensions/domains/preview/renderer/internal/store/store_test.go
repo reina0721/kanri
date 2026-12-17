@@ -135,3 +135,28 @@ func TestPreviewFailClosedOnWatermarkError(t *testing.T) {
 		_ = out.Body.Close()
 	}
 }
+
+func TestRenderImageWatermarkDisabledUsesOriginal(t *testing.T) {
+	// Even when global watermarkEnabled=true and WatermarkText is set,
+	// if imageWatermarkEnabled=false a PNG image must stream original bytes (UseOriginalPDF=true)
+	// instead of returning 503 ErrUnsupported.
+	svc := New(Deps{
+		Engine:     &sharePDFEngine{},
+		Blobs:      pageBlobs{},
+		RuntimeCfg: shareRenderConfig(`{"watermarkEnabled":true,"imageWatermarkEnabled":false}`),
+	})
+	out, err := svc.Render(t.Context(), docpreview.RenderInput{
+		Filename:      "screenshot.png",
+		MIMEType:      "image/png",
+		WatermarkText: "Alice · 127.0.0.1",
+	})
+	if err != nil {
+		t.Fatalf("Render(image with imageWatermarkEnabled=false) returned error: %v", err)
+	}
+	if !out.UseOriginalPDF || out.Watermarked {
+		t.Fatalf("got %+v; want UseOriginalPDF=true, Watermarked=false", out)
+	}
+	if out.Body != nil {
+		_ = out.Body.Close()
+	}
+}

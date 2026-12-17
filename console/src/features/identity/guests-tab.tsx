@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,9 +33,14 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 interface GuestsTabProps {
   canWrite: boolean
   federationCfg?: adminAPI.RuntimeConfigNamespaceView
+  federationReady?: boolean
 }
 
-export function GuestsTab({ canWrite, federationCfg }: GuestsTabProps) {
+export function GuestsTab({
+  canWrite,
+  federationCfg,
+  federationReady = Boolean(federationCfg),
+}: GuestsTabProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -58,16 +64,22 @@ export function GuestsTab({ canWrite, federationCfg }: GuestsTabProps) {
   )
 
   const saveCfgMut = useMutation({
-    mutationFn: () =>
-      adminAPI.putRuntimeConfigNamespace(
+    mutationFn: () => {
+      if (!federationReady) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      return adminAPI.putRuntimeConfigNamespace(
         'identity.federation',
         effectiveCfg,
         t('identity.changeNoteGuests'),
-      ),
+      )
+    },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.federation'], saved)
       setDraft(null)
       toast.success(t('identity.policySavedToast'))
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.federation'] })
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -182,7 +194,7 @@ export function GuestsTab({ canWrite, federationCfg }: GuestsTabProps) {
               <Button
                 type='button'
                 size='sm'
-                disabled={saveCfgMut.isPending}
+                disabled={saveCfgMut.isPending || !federationReady}
                 onClick={() => saveCfgMut.mutate()}
               >
                 {saveCfgMut.isPending ? (

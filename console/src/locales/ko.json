@@ -58,7 +58,11 @@
     "webhooks": "이벤트 웹훅",
     "identity": "엔터프라이즈 인증 및 SSO",
     "ai": "AI 지식 엔진",
-    "feedback": "사용자 피드백"
+    "feedback": "사용자 피드백",
+    "groupDirectory": "개요 및 디렉터리",
+    "groupContent": "콘텐츠 및 협업",
+    "groupSecurity": "보안 및 컴플라이언스",
+    "groupPlatform": "플랫폼 및 인프라"
   },
   "common": {
     "create": "생성",
@@ -88,7 +92,10 @@
     "copy": "복사",
     "error": "오류",
     "retry": "다시 시도",
-    "all": "전체"
+    "all": "전체",
+    "loadError": "데이터를 불러오지 못했습니다",
+    "unknown": "알 수 없음",
+    "unreachable": "연결 불가"
   },
   "auth": {
     "signInTitle": "관리자 로그인",
@@ -1092,7 +1099,8 @@
     "policyAutoDisabled": "자동 동기화 비활성화",
     "policyBandwidth": "대역폭 제한",
     "policyUnlimited": "무제한",
-    "policyWipeAndUpdate": "원격 초기화 및 업데이트 채널"
+    "policyWipeAndUpdate": "원격 초기화 및 업데이트 채널",
+    "policyOnDemand": "온디맨드 동기화"
   },
   "rbac": {
     "title": "콘솔 역할 및 RBAC",
@@ -1287,7 +1295,15 @@
     "assignmentsAclTab": "공간 ACL ({{count}})",
     "noAssignedAclRules": "이 역할을 참조하는 공간 또는 폴더 ACL 규칙이 없습니다.",
     "openInAcl": "ACL에서 열기",
-    "deleteRoleImpactSummary": "삭제 영향: 직접 할당 {{users}}명, 부서 바인딩 {{teams}}건, 리소스 ACL 규칙 {{aclRules}}건이 함께 정리됩니다."
+    "deleteRoleImpactSummary": "삭제 영향: 직접 할당 {{users}}명, 부서 바인딩 {{teams}}건, 리소스 ACL 규칙 {{aclRules}}건이 함께 정리됩니다.",
+    "builtinRoles": {
+      "super_admin": "최고 관리자",
+      "admin": "관리자",
+      "security_admin": "보안 관리자",
+      "auditor": "감사자",
+      "space_admin": "스페이스 관리자",
+      "user": "일반 사용자"
+    }
   },
   "auditLogs": {
     "title": "컴플라이언스 감사 로그",
@@ -1441,7 +1457,11 @@
         "preview": "미리보기 및 OCR",
         "notifications": "알림 설정",
         "push": "웹 푸시 및 모바일",
-        "collab": "협업, 댓글 및 피드백"
+        "collab": "협업, 댓글 및 피드백",
+        "ai": "AI 지식 엔진",
+        "realtime": "실시간 게이트웨이",
+        "audit": "감사 및 SIEM",
+        "integrations": "연동 및 웹훅"
       },
       "addListItemPlaceholder": "항목 입력 후 Enter...",
       "mailTestTitle": "SMTP 연결 및 테스트 메일 발송",
@@ -1485,7 +1505,23 @@
           "allowTeamOwnersCreateSpaces": "부서 책임자 워크스페이스 생성 허용",
           "allowCrossDepartmentSpaces": "부서 간 공동 관리 스페이스 생성 허용",
           "onOwnerTeamDeleted": "관할 부서 삭제 시 스페이스 처리 정책",
-          "defaultPublicAccessPreset": "신규 스페이스 기본 전사 접근 프리셋"
+          "defaultPublicAccessPreset": "신규 스페이스 기본 전사 접근 프리셋",
+          "batchMaxItems": "일괄 작업 최대 항목 수",
+          "zipMaxFiles": "ZIP 내보내기 최대 파일 수",
+          "zipMaxBytes": "ZIP 내보내기 최대 바이트",
+          "linksEnabled": "위키 역링크 및 그래프 활성화",
+          "linksAutoRewriteOnRename": "이름 변경 시 링크 자동 수정",
+          "linksMaxSuggest": "링크 자동완성 최대 추천 수",
+          "reviewReminderLeadDays": "검토 알림 사전 통지(일)",
+          "reviewReminderIntervalHours": "검토 알림 점검 간격(시간)",
+          "capacitySnapshotRetentionDays": "용량 스냅샷 보존 기간(일)",
+          "analyticsRetentionDays": "스페이스 분석 데이터 보존 기간(일)",
+          "importEnabled": "아카이브 가져오기 활성화",
+          "importMaxArchiveMb": "가져오기 아카이브 최대 크기(MB)",
+          "importMaxFiles": "가져오기 최대 파일 수",
+          "importMaxDepth": "가져오기 최대 디렉터리 깊이",
+          "recentMaxPerUser": "사용자당 최근 항목 최대 수",
+          "maxInlineTextBytes": "온라인 읽기·편집·비교에서 허용되는 단일 텍스트 파일 최대 크기(바이트)입니다."
         },
         "org_teams": {
           "maxHierarchyDepth": "조직 트리 최대 중첩 깊이",
@@ -1534,6 +1570,468 @@
           "allowMultiAccount": "다중 계정 프로필 허용",
           "allowWindowsHelloUnlock": "Windows Hello 생체 인식 잠금 해제 허용",
           "windowsHelloCacheMinutes": "Windows Hello 잠금 해제 캐시 시간 (분)"
+        },
+        "ai_assistant": {
+          "enabled": "AI 지식 어시스턴트 활성화",
+          "chatProvider": "채팅 LLM 제공자",
+          "chatBaseUrl": "채팅 API 기본 URL",
+          "chatApiKey": "채팅 API 키",
+          "chatModel": "채팅 모델 이름",
+          "embeddingProvider": "임베딩 제공자",
+          "embeddingBaseUrl": "임베딩 API 기본 URL",
+          "embeddingApiKey": "임베딩 API 키",
+          "embeddingModel": "임베딩 모델 이름",
+          "vectorBackend": "벡터 스토리지 백엔드",
+          "qdrantUrl": "Qdrant 서비스 URL",
+          "qdrantApiKey": "Qdrant API 키",
+          "qdrantCollection": "Qdrant 컬렉션 이름",
+          "allowedCidrs": "허용 아웃바운드 CIDR",
+          "allowHttpForAllowedCidrs": "허용 CIDR에 HTTP 허용",
+          "allowedSpaceIds": "허용 스페이스 ID 목록",
+          "redactPiiBeforeLlm": "LLM 전송 전 개인정보 마스킹",
+          "dailyTokenQuotaPerUser": "사용자별 일일 토큰 한도",
+          "maxContextChunks": "최대 RAG 컨텍스트 청크 수",
+          "chunkSizeChars": "문서 청크 크기(문자)",
+          "semanticSearchEnabled": "시맨틱 검색 활성화",
+          "ragEnabled": "RAG Q&A 활성화",
+          "editorAssistEnabled": "에디터 작성 지원 활성화"
+        },
+        "audit_siem": {
+          "enabled": "SIEM 전달 활성화",
+          "pollIntervalSeconds": "폴링 간격(초)",
+          "batchSize": "전달 배치 크기",
+          "maxRetries": "최대 재시도 횟수",
+          "s3FlushIntervalSeconds": "S3 아카이브 플러시 간격(초)",
+          "chainCheckpointInterval": "해시 체인 체크포인트 간격"
+        },
+        "auditquery": {
+          "maxPageSize": "감사 조회 최대 페이지 크기",
+          "maxExportRecords": "최대 감사 로그 내보내기 건수",
+          "defaultWindowDays": "기본 조회 기간(일)",
+          "maxWindowDays": "최대 조회 기간(일)"
+        },
+        "collab_comments": {
+          "enabled": "문서 댓글 활성화",
+          "maxBodyLength": "댓글 최대 길이(문자)",
+          "maxMentionsPerComment": "댓글당 최대 @멘션 수",
+          "allowVersionAnchors": "버전 앵커 댓글 허용",
+          "notifyOnReply": "답글 시 알림 전송",
+          "allowAttachments": "댓글 첨부파일 허용",
+          "maxAttachmentsPerComment": "댓글당 최대 첨부파일 수",
+          "maxAttachmentSizeMb": "댓글 첨부파일 최대 크기(MB)",
+          "allowedAttachmentMimeTypes": "허용된 댓글 첨부 MIME 유형"
+        },
+        "collab_feedback": {
+          "enabled": "사용자 피드백 활성화",
+          "allowAttachments": "피드백 첨부파일 허용",
+          "maxAttachmentsPerSubmission": "제출당 최대 첨부파일 수",
+          "maxAttachmentsPerReply": "답변당 최대 첨부파일 수",
+          "maxAttachmentSizeMb": "첨부파일 최대 크기(MB)",
+          "allowedAttachmentMimeTypes": "허용된 첨부 MIME 유형",
+          "maxTitleLength": "제목 최대 길이",
+          "maxDescriptionLength": "설명 최대 길이",
+          "allowUserReplies": "작성자 추가 답글 허용",
+          "allowContextCapture": "클라이언트 컨텍스트 수집 허용",
+          "maxSubmissionsPerHour": "시간당 최대 제출 횟수",
+          "categories": "피드백 카테고리",
+          "notifyAdminsOnSubmit": "새 피드백 제출 시 관리자 알림",
+          "notifyUserOnReply": "답변 시 작성자 알림",
+          "notifyUserOnStatusChange": "상태 변경 시 작성자 알림",
+          "notifyAccountIds": "추가 알림 수신 계정 ID",
+          "retentionDays": "피드백 보존 기간(일)"
+        },
+        "identity_federation": {
+          "ssoEnabled": "기업용 SSO 활성화",
+          "forceSsoLogin": "SSO 로그인 강제",
+          "forceSsoAllowAdminFallback": "관리자 비밀번호 폴백 허용",
+          "autoProvisionJit": "JIT 사용자 자동 프로비저닝",
+          "defaultSsoRole": "SSO 사용자 기본 역할",
+          "scimEnabled": "SCIM 2.0 디렉터리 동기화 활성화",
+          "scimOffboardRemoteWipe": "SCIM 퇴사 처리 시 원격 삭제 실행",
+          "ldapSyncIntervalMinutes": "LDAP 동기화 간격(분)",
+          "guestsEnabled": "외부 게스트 계정 활성화",
+          "guestAllowedDomains": "허용된 외부 게스트 이메일 도메인",
+          "guestMaxExpiryDays": "외부 게스트 최대 만료 기간(일)",
+          "guestRequireMfa": "외부 게스트 MFA 필수",
+          "serviceAccountsEnabled": "OAuth 2.0 서비스 계정 활성화",
+          "oauthTokenTtlSeconds": "서비스 계정 토큰 유효기간(초)"
+        },
+        "identity_invitations": {
+          "userCooldownHours": "초대 재전송 대기 시간(시간)",
+          "adminBatchMaxCount": "관리자 일괄 초대 최대 수"
+        },
+        "identity_passkeys": {
+          "enabled": "WebAuthn 패스키 활성화",
+          "rpDisplayName": "신뢰 당사자 표시 이름 (RP)",
+          "rpId": "신뢰 당사자 ID (도메인)",
+          "rpOrigins": "허용된 WebAuthn 출처",
+          "userVerification": "사용자 인증 정책",
+          "allowStepUp": "단계별 인증에 패스키 허용",
+          "maxCredentialsPerUser": "사용자당 최대 패스키 수"
+        },
+        "integrations_webhooks": {
+          "enabled": "아웃바운드 웹훅 활성화",
+          "maxSubscriptionsPerSpace": "스페이스당 최대 웹훅 구독 수",
+          "maxGlobalSubscriptions": "전역 최대 웹훅 구독 수",
+          "deliveryTimeoutSeconds": "웹훅 전송 타임아웃(초)",
+          "maxRetries": "최대 전송 재시도 횟수",
+          "autoDisableAfterFailures": "연속 실패 시 자동 비활성화 횟수",
+          "allowedInternalCidrs": "허용 내부 웹훅 CIDR",
+          "allowHttpForAllowedCidrs": "허용 CIDR에 HTTP 허용"
+        },
+        "library_approvals": {
+          "enabled": "문서 승인 워크플로 활성화",
+          "allowSelfApproval": "자기 승인 허용",
+          "autoExpireDays": "대기 중 승인 자동 만료(일)",
+          "maxPendingPerSpace": "스페이스당 최대 대기 승인 수",
+          "enforceDesignatedReviewers": "지정 검토자 강제",
+          "defaultRequiredApprovals": "기본 필요 승인 인원",
+          "allowStageDelegation": "승인 단계 위임 허용",
+          "maxStages": "최대 승인 단계 수",
+          "defaultStageSlaHours": "기본 단계 SLA(시간)",
+          "escalationCheckIntervalMinutes": "에스컬레이션 점검 간격(분)",
+          "escalationTargetMode": "에스컬레이션 대상 모드",
+          "remindCooldownMinutes": "동일한 승인 요청에 대해 리마인드 알림을 다시 보내기 전 최소 대기 시간(분)입니다."
+        },
+        "library_collab": {
+          "locksEnabled": "문서 체크아웃 잠금 활성화",
+          "defaultLockTtlMinutes": "기본 잠금 유효시간(분)",
+          "maxLockTtlMinutes": "최대 잠금 유효시간(분)",
+          "collabEnabled": "실시간 공동 편집 활성화",
+          "archiveIntervalSeconds": "공동 편집 스냅샷 저장 간격(초)",
+          "maxRoomParticipants": "동시 공동 편집 최대 참여자 수",
+          "maxUpdateHistoryEntries": "CRDT 업데이트 이력 최대 보관 수",
+          "allowedOrigins": "허용된 공동 편집 WebSocket 출처"
+        },
+        "mail_delivery": {
+          "enabled": "이메일 발송 (SMTP) 활성화",
+          "host": "SMTP 서버 호스트",
+          "port": "SMTP 포트",
+          "tlsMode": "SMTP TLS 보안 모드",
+          "username": "SMTP 사용자명",
+          "password": "SMTP 비밀번호",
+          "fromAddress": "기본 발신자 이메일 주소",
+          "fromName": "기본 발신자 표시 이름",
+          "timeoutSeconds": "SMTP 연결 타임아웃(초)"
+        },
+        "notifications": {
+          "inAppEnabled": "인앱 알림 활성화",
+          "emailEnabled": "이메일 알림 활성화",
+          "pushEnabled": "푸시 알림 활성화",
+          "retentionDays": "알림 보존 기간(일)",
+          "maxPerUser": "사용자당 최대 알림 보관 수",
+          "digestIntervalMinutes": "요약 이메일 간격(분)",
+          "defaultQuietHoursTimezone": "기본 방해금지 시간대",
+          "imEnabled": "IM 봇 알림 활성화",
+          "maxImChannels": "최대 IM 채널 수"
+        },
+        "pats": {
+          "enabled": "개인 액세스 토큰(PAT) 발급 및 인증을 활성화합니다.",
+          "maxTokensPerUser": "계정당 동시에 유지할 수 있는 최대 활성 개인 액세스 토큰 수.",
+          "maxExpiryDays": "새 개인 액세스 토큰에 허용되는 최대 유효 일수.",
+          "lastUsedFlushSeconds": "토큰별 마지막 사용 시각 저장의 최소 간격(초).",
+          "allowedScopes": "발급 가능한 개인 액세스 토큰 스코프 허용 목록(쉼표 구분)."
+        },
+        "preview_ocr": {
+          "enabled": "이미지 및 스캔 PDF에 대한 광학 문자 인식(OCR)을 활성화합니다.",
+          "driver": "OCR 실행 드라이버(disabled, http 또는 tesseract_cli)입니다.",
+          "endpoint": "외부 HTTP OCR 인식 서비스의 엔드포인트 URL입니다.",
+          "apiToken": "HTTP OCR 엔드포인트 인증에 사용되는 Bearer API 토큰입니다.",
+          "httpFormat": "HTTP OCR 호출의 요청 페이로드 인코딩 형식(multipart 또는 json_base64)입니다.",
+          "acceptsPdf": "페이지 이미지를 추출하지 않고 PDF 파일을 HTTP OCR 엔드포인트로 직접 전송하도록 허용합니다.",
+          "tesseractBin": "로컬 Tesseract OCR CLI 바이너리의 실행 파일 이름 또는 경로입니다.",
+          "languages": "OCR 엔진에 전달할 인식 언어 코드(예: chi_sim+eng)입니다.",
+          "timeoutSeconds": "각 OCR 인식 요청의 제한 시간(초)입니다.",
+          "maxFileSizeMb": "OCR 처리를 수행할 수 있는 원본 파일의 최대 크기(MB)입니다.",
+          "maxPages": "OCR 폴백 시 문서당 처리할 최대 PDF 페이지 수입니다.",
+          "minTextCharsForFallback": "PDF 기본 추출 문자 수가 이 값 미만일 때 OCR 폴백을 트리거합니다.",
+          "allowedInternalCidrs": "HTTP OCR 클라이언트가 접근할 수 있는 허용된 내부 CIDR 대역 목록입니다.",
+          "autoIndexImages": "지원되는 래스터 이미지에 대해 자동으로 OCR 텍스트 인식을 실행합니다.",
+          "autoFallbackScannedPdf": "내장 텍스트가 부족한 스캔 PDF에 대해 자동으로 OCR 폴백을 실행합니다."
+        },
+        "preview_renderer": {
+          "enabled": "서버 측 문서 미리보기 활성화",
+          "watermarkEnabled": "PDF 및 문서 워터마크 활성화",
+          "watermarkDeliveryMode": "워터마크 전달 모드(tiered: 다운로드 허용 일반 미리보기는 캐시된 Range PDF/원본+변조 방지 클라이언트 워터마크 사용, 미리보기 전용·고민감·다운로드는 서버 측 워터마크 유지; server_always: 모든 워터마크 미리보기를 서버에서 생성).",
+          "imageWatermarkEnabled": "서버 측 이미지 워터마크 활성화",
+          "watermarkTiled": "페이지 전체 워터마크 바둑판 배열",
+          "watermarkOnDownloadDefault": "다운로드 시 기본 워터마크 적용",
+          "watermarkOpacity": "워터마크 불투명도 (0.05–0.8)",
+          "watermarkRotation": "워터마크 회전 각도(도)",
+          "watermarkFontSize": "워터마크 글꼴 크기(pt)",
+          "maxPages": "문서당 최대 렌더링 페이지 수",
+          "thumbnailMaxSize": "썸네일 최대 크기(px)",
+          "externalServiceUrl": "외부 변환 서비스 URL (Gotenberg)",
+          "externalServiceToken": "외부 변환 서비스 인증 토큰",
+          "externalTimeoutSeconds": "외부 변환 타임아웃(초)",
+          "allowedInternalCidrs": "허용 내부 변환 서비스 CIDR",
+          "enableExternalFallback": "외부 실패 시 내장 렌더러로 폴백",
+          "prewarmOnUpload": "업로드 시 미리보기 캐시 사전 생성",
+          "cjkFontPath": "사용자 지정 CJK 글꼴 경로",
+          "failClosedOnWatermarkError": "워터마크 오류 시 차단 (Fail-Closed)",
+          "artifactRetentionDays": "미리보기 캐시 보관 기간(일)",
+          "artifactMaxBytes": "미리보기 캐시 최대 용량(바이트)",
+          "artifactEvictIntervalHours": "캐시 정리 간격(시간)",
+          "pollTimeoutSeconds": "비동기 미리보기 렌더링 상태를 폴링할 때 클라이언트가 대기하는 최대 시간(초)입니다.",
+          "zipPreviewMaxMb": "인라인 ZIP 디렉터리 미리보기에 허용되는 최대 압축 파일 크기(MB)입니다.",
+          "csvPreviewMaxRows": "인라인 CSV 표 미리보기에서 렌더링할 최대 행 수입니다.",
+          "conversionStrategy": "Office-to-PDF 변환 라우팅 전략(external_preferred, external_required, libreoffice_cli 또는 builtin_only)입니다.",
+          "failoverToBuiltin": "외부 또는 CLI 변환기 실패 시 내장 순수 Go PDF 렌더러로 폴백합니다.",
+          "maxSourceSizeMb": "서버 측 변환에 허용되는 최대 원본 문서 크기(MB)입니다.",
+          "maxConcurrentConversions": "서버 프로세스당 동시 실행할 최대 Office 변환 작업 수입니다.",
+          "libreofficeBinPath": "격리된 CLI 변환용 로컬 헤드리스 LibreOffice(soffice) 실행 파일 이름 또는 경로입니다.",
+          "gotenbergApiVersion": "Gotenberg LibreOffice 폼 API 호환 모드(auto, v8 또는 v9)입니다.",
+          "gotenbergLandscapeSpreadsheets": "Gotenberg로 스프레드시트를 변환할 때 가로 방향 페이지를 사용합니다.",
+          "gotenbergSinglePageSheets": "Gotenberg로 스프레드시트를 변환할 때 각 시트를 한 페이지에 맞춥니다.",
+          "gotenbergNativeBookmarks": "Gotenberg 변환 시 기본 PDF 책갈피 개요를 포함합니다.",
+          "gotenbergPdfa": "Gotenberg에 요청할 선택적 PDF/A 아카이브 프로필(비어 있음, PDF/A-1b, PDF/A-2b, PDF/A-3b)입니다.",
+          "gotenbergImageMaxDpi": "Gotenberg로 Office 문서를 변환할 때 내장 이미지 최대 해상도(DPI, 0은 다운샘플링 비활성화)입니다.",
+          "gotenbergImageQuality": "Gotenberg로 변환되는 내장 이미지의 JPEG 압축 품질(1-100, 0은 기본값)입니다.",
+          "rasterizerDriver": "선택적 PDF 이미지 래스터화 드라이버(disabled, pdftoppm_cli, mutool_cli 또는 http)입니다.",
+          "rasterizerBinPath": "CLI PDF 래스터화에 사용할 pdftoppm 또는 mutool 실행 파일 이름 또는 경로입니다.",
+          "rasterizerEndpoint": "외부 HTTP PDF 페이지 래스터화 서비스의 엔드포인트 URL입니다.",
+          "rasterizerToken": "HTTP PDF 래스터화 서비스 인증에 사용되는 Bearer API 토큰입니다.",
+          "rasterizerDpi": "PDF 페이지를 이미지나 썸네일로 래스터화할 때 사용하는 해상도(DPI)입니다.",
+          "secureRasterMode": "서버 워터마크 래스터 이미지 미리보기 정책(off, sensitivity_driven, preview_only 또는 always)입니다.",
+          "secureRasterFallbackPolicy": "보안 래스터 미리보기가 필요하지만 래스터화기가 없을 때의 동작(fallback_watermarked_pdf 또는 fail_closed)입니다.",
+          "officeClientViewerMode": "브라우저 네이티브 Office 렌더링 정책(disabled, download_allowed_only 또는 always_with_overlay)입니다.",
+          "officeClientMaxFileMb": "브라우저 네이티브 읽기 전용 Office 렌더링에 허용되는 최대 파일 크기(MB)입니다.",
+          "defaultSpreadsheetView": "스프레드시트의 기본 읽기 전용 보기 모드(grid 또는 pdf)입니다.",
+          "defaultPresentationView": "프레젠테이션의 기본 읽기 전용 보기 모드(slides 또는 pdf)입니다.",
+          "spreadsheetMaxFileMb": "서버 측 구조화 스프레드시트 미리보기에 허용되는 최대 통합 문서 크기(MB)입니다.",
+          "spreadsheetMaxRowsPerSheet": "구조화 스프레드시트 미리보기에서 워크시트당 읽을 최대 행 수입니다.",
+          "spreadsheetMaxCols": "구조화 스프레드시트 미리보기에서 워크시트당 반환할 최대 열 수입니다.",
+          "spreadsheetPageSize": "페이지네이션 스프레드시트 미리보기의 기본 페이지당 행 수입니다.",
+          "hideHiddenSheetsOnPreviewOnly": "미리보기 전용 세션에서 숨겨진 워크시트를 미리보기에서 제외합니다.",
+          "hideFormulasOnPreviewOnly": "미리보기 전용 세션에서 스프레드시트 원본 수식을 숨기고 표시 값만 제공합니다.",
+          "enabledFormats": "온라인 미리보기를 허용할 선택적 확장자 허용 목록(비어 있으면 모든 지원 형식 허용)입니다.",
+          "disabledFormats": "온라인 미리보기를 명시적으로 차단할 파일 확장자 목록(쉼표 구분)입니다.",
+          "emailBlockRemoteImages": "EML/MSG 이메일 아카이브 미리보기 시 원격 추적 이미지를 기본적으로 차단합니다.",
+          "cacheMaxAgeSeconds": "미리보기 스트림 및 썸네일의 브라우저 전용 캐시 유지 시간(Cache-Control max-age, 초 단위, 0이면 비활성화)."
+        },
+        "push_delivery": {
+          "vapidPublicKey": "Web Push VAPID 공개 키",
+          "vapidPrivateKey": "Web Push VAPID 개인 키",
+          "vapidSubject": "Web Push VAPID 주체 (mailto/URL)",
+          "mobileGatewayUrl": "모바일 푸시 게이트웨이 URL",
+          "mobileGatewayToken": "모바일 푸시 게이트웨이 토큰",
+          "fcmProjectId": "Firebase (FCM) 프로젝트 ID",
+          "fcmServiceAccountJson": "Firebase (FCM) 서비스 계정 JSON",
+          "apnsKeyId": "Apple APNs 키 ID",
+          "apnsTeamId": "Apple APNs 팀 ID",
+          "apnsBundleId": "Apple APNs 번들 ID",
+          "apnsAuthKeyP8": "Apple APNs 인증 키 (.p8)",
+          "apnsProduction": "Apple APNs 프로덕션 환경 사용",
+          "allowedInternalCidrs": "허용 내부 푸시 게이트웨이 CIDR"
+        },
+        "realtime_gateway": {
+          "allowedOrigins": "허용된 WebSocket 출처",
+          "maxConnsPerAccount": "계정당 최대 동시 연결 수",
+          "ticketTtlSeconds": "WebSocket 인증 티켓 유효기간(초)",
+          "heartbeatSeconds": "하트비트 간격(초)"
+        },
+        "search_engine": {
+          "enabled": "전체 텍스트 검색 활성화",
+          "driver": "검색 엔진 드라이버",
+          "endpoint": "검색 엔진 엔드포인트 URL",
+          "apiKey": "검색 엔진 API 키",
+          "username": "검색 엔진 사용자명",
+          "password": "검색 엔진 비밀번호",
+          "indexName": "인덱스 이름",
+          "dataDir": "내장 인덱스 데이터 디렉터리",
+          "allowedInternalCidrs": "허용 내부 검색 서비스 CIDR",
+          "analyzer": "텍스트 형태소 분석기",
+          "aclFilterMaxRounds": "ACL 필터 최대 재조회 라운드",
+          "indexFolders": "검색 인덱스에 폴더 포함",
+          "maxExtractBytes": "인덱싱 최대 추출 바이트",
+          "snippetLength": "검색 스니펫 길이(문자)",
+          "autoIndexOnChange": "변경 시 자동 인덱싱"
+        },
+        "security_dlp": {
+          "downloadAllowedCidrs": "전역 다운로드 허용 CIDR",
+          "downloadDeniedCidrs": "전역 다운로드 차단 CIDR",
+          "syncAllowedCidrs": "전역 동기화 허용 CIDR",
+          "syncDeniedCidrs": "전역 동기화 차단 CIDR",
+          "trustedInternalCidrs": "신뢰 내부 네트워크 CIDR",
+          "stepUpTtlMinutes": "단계별 인증 유효시간(분)",
+          "requireStepUpOnAclChange": "ACL 변경 시 단계별 인증 필수",
+          "requireStepUpOnSensitiveDownload": "민감 문서 다운로드 시 단계별 인증 필수",
+          "sensitivityLabelsEnabled": "민감도 라벨 활성화",
+          "contentScanEnabled": "콘텐츠 DLP 스캔 활성화",
+          "contentScanMode": "콘텐츠 DLP 위반 시 조치",
+          "contentScanMaxBytes": "콘텐츠 스캔 최대 파일 크기(바이트)",
+          "contentScanBuiltinPii": "내장 개인정보(PII) 패턴 탐지",
+          "contentScanBuiltinSecrets": "내장 비밀키 및 API 키 탐지",
+          "contentScanCustomRules": "사용자 지정 정규식 DLP 규칙 (JSON)",
+          "contentScanKeywords": "민감 키워드 목록",
+          "avScanEnabled": "업로드 바이러스 스캔 활성화",
+          "avProvider": "백신 엔진 제공자",
+          "avEndpoint": "백신 서비스 엔드포인트",
+          "avTimeoutSeconds": "바이러스 스캔 타임아웃(초)",
+          "avFailurePolicy": "백신 장애 시 처리 정책",
+          "avInfectedAction": "감염 파일 탐지 시 조치",
+          "avMaxBytes": "바이러스 스캔 최대 크기(바이트)"
+        },
+        "security_headers": {
+          "enabled": "HTTP 보안 헤더 활성화",
+          "hsts": "Strict-Transport-Security (HSTS)",
+          "frameOptions": "X-Frame-Options 정책",
+          "referrerPolicy": "Referrer-Policy 헤더",
+          "permissionsPolicy": "Permissions-Policy 헤더"
+        },
+        "security_login": {
+          "passwordMinLength": "비밀번호 최소 길이",
+          "passwordRequireUppercase": "대문자 필수",
+          "passwordRequireLowercase": "소문자 필수",
+          "passwordRequireDigit": "숫자 필수",
+          "passwordRequireSymbol": "특수문자 필수",
+          "maxFailedLoginAttempts": "계정 잠금 전 최대 로그인 실패 횟수",
+          "lockoutDurationMinutes": "계정 잠금 시간(분)",
+          "sessionTtlHours": "로그인 세션 유효시간(시간)",
+          "elevatedBearerTtlMinutes": "관리자 승격 토큰 유효시간(분)",
+          "requireMfaForAdmins": "관리자 MFA 필수",
+          "requireMfaForAllUsers": "모든 사용자 MFA 필수",
+          "allowMagicLinkLogin": "이메일 매직 링크 로그인 허용",
+          "allowSelfPasswordReset": "사용자가 셀프 서비스 이메일 인증으로 비밀번호를 재설정할 수 있도록 허용합니다.",
+          "require2faOnElevatedBearer": "승격 토큰 발급 시 2FA 필수",
+          "adminBatchImportMaxRows": "관리자 CSV 일괄 가져오기 최대 행 수",
+          "adminBatchOpMaxUsers": "관리자 일괄 사용자 작업당 허용되는 최대 계정 수(1~500)입니다.",
+          "adminBatchPurgeMaxUsers": "관리자 일괄 영구 삭제 또는 만료된 휴지통 비우기당 허용되는 최대 계정 수(1~200)입니다.",
+          "adminPasswordResetRevokeSessions": "비밀번호 초기화 시 모든 세션 해지",
+          "requirePasswordChangeOnAdminCreate": "관리자가 새 계정을 생성할 때 첫 로그인 시 비밀번호 변경을 기본으로 요구합니다.",
+          "requirePasswordChangeOnAdminReset": "관리자가 비밀번호를 초기화할 때 다음 로그인 시 비밀번호 변경을 기본으로 요구합니다.",
+          "passwordMaxAgeDays": "다음 로그인 시 비밀번호 변경을 강제하기 전 최대 사용 기간(일, 0은 만료 없음)입니다.",
+          "defaultUserRoles": "신규 계정 생성 시 역할이 지정되지 않은 경우 기본으로 부여할 RBAC 역할 목록입니다.",
+          "defaultTeamIds": "신규 계정 생성 시 별도 지정이 없을 때 기본으로 소속될 조직 또는 부서 팀 ID 목록입니다.",
+          "requireTeamOnAdminCreate": "관리자 콘솔에서 사용자를 생성할 때 최소 하나의 조직 또는 부서 선택을 필수로 지정합니다.",
+          "allowAdminHardDelete": "영구 삭제 권한이 있는 관리자가 계정을 물리적으로 영구 삭제할 수 있도록 허용합니다.",
+          "requireSoftDeleteBeforeHardDelete": "영구 물리 삭제를 수행하기 전에 먼저 소프트 삭제 상태여야 하는지 여부를 설정합니다.",
+          "softDeleteRetentionDays": "소프트 삭제된 계정을 영구 삭제 예정일까지 보관하는 일수입니다(0은 자동 삭제 예정일 미설정).",
+          "softDeleteAutoPurgeEnabled": "소프트 삭제 보관 기간이 만료된 계정을 자동으로 물리 삭제합니다.",
+          "softDeleteRevokeSyncClients": "계정이 소프트 삭제될 때 연결된 데스크톱 동기화 클라이언트를 즉시 해지합니다.",
+          "softDeleteRemoteWipeSyncClients": "계정이 소프트 삭제될 때 데스크톱 동기화 클라이언트의 로컬 캐시 데이터를 원격 삭제하도록 지시합니다.",
+          "softDeleteRevokeUserShares": "계정이 소프트 삭제될 때 해당 사용자가 생성한 외부 문서 공유 링크를 즉시 해지합니다.",
+          "deactivationCoolingOffDefaultDays": "사용자 본인 탈퇴 신청 시 기본 유예 기간(일)입니다.",
+          "deactivationCoolingOffMinDays": "사용자 본인 탈퇴 신청 시 허용되는 최소 유예 기간(일)입니다.",
+          "deactivationCoolingOffMaxDays": "사용자 본인 탈퇴 신청 시 허용되는 최대 유예 기간(일)입니다."
+        },
+        "security_rbac": {
+          "cacheTtlSeconds": "L1 RBAC 권한 캐시 유효 시간(초, 5-600).",
+          "maxBulkRoleUsers": "일괄 역할 업데이트 요청당 최대 사용자 수(10-500).",
+          "maxRoleInheritanceDepth": "역할 상속 DAG 최대 깊이(1-10).",
+          "maxTeamBindingsPerTeam": "단일 팀당 허용되는 최대 RBAC 역할 바인딩 수(1-100).",
+          "allowSuperAdminTeamBinding": "기본 제공 super_admin 역할을 팀에 직접 바인딩하도록 허용(권장하지 않음).",
+          "blockTeamManagerOnRoleBoundTeams": "RBAC 역할이 바인딩된 팀에서 비관리자 팀 소유자/관리자의 구성원 변경을 차단합니다.",
+          "enforceDelegationSuperset": "위임 관리자가 본인이 보유한 권한의 하위 집합만 부여하도록 강제합니다.",
+          "requireElevatedBearerForRbacMutations": "RBAC 역할, 권한 및 팀 바인딩 변경에 승격된 Bearer 토큰을 요구합니다.",
+          "revokeSessionsOnRoleDemotion": "권한이 하향 조정될 때 활성 세션을 자동으로 해지합니다.",
+          "expiredGrantCleanupIntervalHours": "만료된 임시 역할 부여 및 팀 바인딩을 정리하는 백그라운드 작업 주기(시간, 1-168).",
+          "sodEnforcementMode": "직무 분리(SoD) 충돌 처리 모드: off, warn 또는 block.",
+          "mutuallyExclusiveRolePairs": "상호 배타적 역할 쌍 목록(형식: roleA:roleB)."
+        },
+        "security_retention": {
+          "enabled": "법적 보존 및 WORM 보존 활성화",
+          "defaultWormMaxDays": "기본 최대 WORM 보존 일수",
+          "allowAdminOverrideHold": "최고 관리자의 법적 보존 해제 허용"
+        },
+        "site_branding": {
+          "siteName": "사이트 이름",
+          "siteTagline": "사이트 슬로건",
+          "logoUrl": "사이트 로고 URL",
+          "faviconUrl": "파비콘 URL",
+          "publicBaseUrl": "공개 웹 기본 URL",
+          "defaultLocale": "기본 인터페이스 언어",
+          "customFooterText": "사용자 지정 푸터 텍스트",
+          "announcementEnabled": "전역 공지 배너 활성화",
+          "announcementText": "전역 공지 내용",
+          "supportEmail": "지원 문의 이메일"
+        },
+        "site_portal": {
+          "consoleUrl": "관리 콘솔 URL",
+          "uploadMultipartThresholdMb": "멀티파트 업로드 임계값(MB)",
+          "uploadChunkSizeMb": "업로드 청크 크기(MB)",
+          "uploadConcurrency": "최대 동시 업로드 파트 수",
+          "avatarMaxSizeMb": "아바타 최대 크기(MB)",
+          "avatarAllowedMimeTypes": "허용된 아바타 MIME 유형",
+          "directorySearchEnabled": "구성원 디렉터리 검색 활성화",
+          "directoryShowEmail": "디렉터리에 이메일 표시",
+          "allowPublicShares": "공개 공유 링크 허용",
+          "allowShareAttachments": "공개 공유에서 내장 첨부파일 허용",
+          "shareViewTtlMinutes": "공유 열람 세션 유효시간(분)",
+          "shareDefaultExpiryDays": "공유 링크 기본 만료일(일)",
+          "realtimeEnabled": "웹 실시간 이벤트 활성화",
+          "realtimeAutoRefresh": "실시간 이벤트 시 자동 새로고침",
+          "realtimeBaseUrl": "사용자 지정 실시간 WebSocket URL",
+          "defaultPageSize": "기본 목록 페이지 크기",
+          "searchDebounceMs": "검색 입력 디바운스(ms)",
+          "editorPasteUploadEnabled": "에디터 붙여넣기 업로드 활성화",
+          "editorDropUploadEnabled": "에디터 드래그 앤 드롭 업로드 활성화",
+          "editorMaxConcurrentUploads": "에디터 최대 동시 업로드 수",
+          "editorMaxFilesPerBatch": "에디터 일괄 업로드 최대 파일 수",
+          "editorAttachmentSubfolder": "에디터 기본 첨부 하위 폴더"
+        },
+        "storage_mobility": {
+          "defaultMaxMBps": "기본 마이그레이션 대역폭 제한(MB/s)",
+          "defaultMaxIOPS": "기본 마이그레이션 IOPS 제한",
+          "defaultConcurrency": "기본 마이그레이션 동시성",
+          "sourceDbRttBackoffMs": "소스 DB RTT 백오프 임계값(ms)",
+          "cacheDrainGraceSeconds": "캐시 드레인 유예 시간(초)",
+          "pubsubBridgeSeconds": "Pub/Sub 브리지 시간(초)",
+          "bitrotScrubIntervalDays": "비트롯 무결성 검사 간격(일)",
+          "maxConcurrentJobs": "최대 동시 스토리지 마이그레이션 작업 수"
+        },
+        "storage_quotas": {
+          "globalQuotaBytes": "전역 스토리지 할당량(바이트)",
+          "globalWarningPercent": "전역 용량 경고 임계값(%)",
+          "defaultSpaceQuotaBytes": "기본 스페이스 할당량(바이트)",
+          "globalMaxFileBytes": "단일 파일 최대 크기(바이트)",
+          "gcGraceHours": "고아 블롭 GC 유예 시간(시간)",
+          "gcSweepIntervalHours": "블롭 GC 정리 간격(시간)",
+          "trashPurgeIntervalHours": "휴지통 자동 영구 삭제 간격(시간)",
+          "usageReconcileIntervalHours": "사용량 정합성 점검 간격(시간)",
+          "uploadTransportMode": "업로드 전송 모드",
+          "uploadTimeoutSeconds": "업로드 타임아웃(초)",
+          "streamGrantTtlSeconds": "서명된 스트림/미리보기 토큰 유효기간(초)",
+          "uploadSessionTtlSeconds": "멀티파트 업로드 세션 유효기간(초)",
+          "partUrlTtlSeconds": "사전 서명 파트 URL 유효기간(초)"
+        },
+        "storage_telemetry": {
+          "defaultSoftBudgetBytes": "기본 스토리지 소프트 예산(바이트)",
+          "warnThresholdPct": "사용량 경고 임계값(%)",
+          "critThresholdPct": "사용량 위험 임계값(%)",
+          "inventoryScanIntervalHours": "인벤토리 스캔 간격(시간)",
+          "orphanGraceHours": "고아 객체 탐지 유예 시간(시간)",
+          "liveWindowSeconds": "실시간 텔레메트리 집계 창(초)"
+        },
+        "system_backup": {
+          "backupIntervalHours": "자동 백업 간격(시간)",
+          "retentionCount": "보관 백업 스냅샷 수",
+          "targetBlobStoreId": "백업 대상 블롭 스토어 ID",
+          "includeBlobs": "백업에 파일 블롭 포함",
+          "encryptionKeyRef": "백업 암호화 키 참조"
+        },
+        "system_cluster": {
+          "heartbeatIntervalSeconds": "노드 하트비트 간격(초)",
+          "staleThresholdSeconds": "노드 비정상 판정 임계값(초)",
+          "offlineRetentionHours": "오프라인 노드 기록 보존(시간)"
+        },
+        "system_maintenance": {
+          "repairBatchLimit": "복구 작업 최대 배치 수",
+          "reportRetentionDays": "유지보수 보고서 보존 기간(일)",
+          "maxStoredReports": "최대 보관 보고서 수"
+        },
+        "system_observability": {
+          "enabled": "OpenTelemetry 트레이싱 활성화",
+          "sampleRatio": "트레이스 샘플링 비율 (0–1)",
+          "enabledSpanGroups": "활성화된 트레이스 스팬 그룹"
+        },
+        "system_outbox": {
+          "enabled": "트랜잭션 아웃박스 릴레이 활성화",
+          "pollIntervalMs": "아웃박스 폴링 간격(ms)",
+          "batchSize": "아웃박스 배치 크기",
+          "maxAttempts": "DLQ 이동 전 최대 시도 횟수",
+          "retentionDays": "전달 완료 이벤트 보존(일)",
+          "deadLetterMaxKeep": "데드레터 최대 보관 수"
         }
       },
       "fieldDescs": {
@@ -1617,6 +2115,139 @@
         "defaultHydrationMode": {
           "full": "항상 로컬 보관 (full)",
           "on_demand": "Windows 요청 시 다운로드 (on_demand)"
+        },
+        "contentScanMode": {
+          "alert": "경고만",
+          "block": "업로드 차단",
+          "quarantine": "파일 격리"
+        },
+        "avProvider": {
+          "clamav": "ClamAV (INSTREAM)",
+          "icap": "ICAP (RFC 3507 RESPMOD)"
+        },
+        "avFailurePolicy": {
+          "fail_closed": "장애 시 차단 (Fail-Closed)",
+          "fail_open": "장애 시 허용 (Fail-Open)"
+        },
+        "avInfectedAction": {
+          "block": "즉시 차단",
+          "quarantine": "격리 보관함으로 이동"
+        },
+        "chatProvider": {
+          "openai_compatible": "OpenAI 호환 API",
+          "ollama": "Ollama (로컬 / LAN)",
+          "vllm": "vLLM (프라이빗)"
+        },
+        "embeddingProvider": {
+          "local_hash": "로컬 트라이그램 (의존성 없음)",
+          "openai_compatible": "OpenAI 호환 API",
+          "ollama": "Ollama 임베딩"
+        },
+        "vectorBackend": {
+          "embedded_hnsw": "내장 HNSW (Pure Go)",
+          "qdrant": "Qdrant 벡터 DB"
+        },
+        "userVerification": {
+          "preferred": "선호 (preferred)",
+          "required": "필수 (required)",
+          "discouraged": "권장 안 함 (discouraged)"
+        },
+        "sodEnforcementMode": {
+          "off": "끄기",
+          "warn": "경고만",
+          "block": "위반 차단"
+        },
+        "escalationTargetMode": {
+          "space_admins": "스페이스 관리자",
+          "team_manager": "팀 관리자"
+        },
+        "watermarkDeliveryMode": {
+          "tiered": "계층형 전달 (클라이언트 / 서버)",
+          "server_always": "항상 서버 렌더링"
+        },
+        "officeConversionStrategy": {
+          "external_preferred": "외부 우선 (내장 폴백)",
+          "external_required": "외부 서비스 필수",
+          "libreoffice_cli": "LibreOffice CLI",
+          "builtin_only": "내장 엔진만 사용"
+        },
+        "externalGotenbergApiVersion": {
+          "auto": "자동 감지",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "officePdfAProfile": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "rasterDriver": {
+          "disabled": "비활성화",
+          "pdftoppm_cli": "pdftoppm CLI",
+          "mutool_cli": "MuTool CLI",
+          "http": "외부 HTTP 서비스"
+        },
+        "secureRasterPolicy": {
+          "off": "끄기",
+          "sensitivity_driven": "민감도 라벨 연동",
+          "preview_only": "미리보기 전용만",
+          "always": "항상 래스터화"
+        },
+        "secureRasterFallback": {
+          "fallback_watermarked_pdf": "워터마크 PDF로 폴백",
+          "fail_closed": "장애 시 차단 (미리보기 거부)"
+        },
+        "clientViewerMode": {
+          "disabled": "비활성화 (서버 전용)",
+          "download_allowed_only": "다운로드 허용 시만",
+          "always_with_overlay": "항상 사용 (워터마크 오버레이)"
+        },
+        "spreadsheetDefaultView": {
+          "grid": "인터랙티브 그리드",
+          "pdf": "PDF 페이지"
+        },
+        "presentationDefaultView": {
+          "slides": "슬라이드 보기",
+          "pdf": "PDF 페이지"
+        },
+        "driver": {
+          "disabled": "비활성화",
+          "http": "외부 HTTP API",
+          "tesseract_cli": "Tesseract CLI",
+          "embedded": "내장 엔진 (Bleve)",
+          "meilisearch": "Meilisearch",
+          "opensearch": "OpenSearch"
+        },
+        "httpFormat": {
+          "multipart": "Multipart 폼 데이터",
+          "json_base64": "JSON (Base64)"
+        },
+        "analyzer": {
+          "gse": "GSE (중국어 형태소 분석)",
+          "cjk": "CJK 바이그램",
+          "standard": "표준 (Unicode)"
+        },
+        "defaultLocale": {
+          "en": "English (영어)",
+          "zh-Hans": "중국어(간체)",
+          "zh-Hant": "중국어(번체)",
+          "ja": "일본어",
+          "ko": "한국어"
+        },
+        "tlsMode": {
+          "mandatory": "STARTTLS 필수",
+          "opportunistic": "STARTTLS 우선",
+          "implicit": "암시적 TLS (SMTPS)",
+          "none": "평문 (TLS 없음)"
+        },
+        "frameOptions": {
+          "DENY": "DENY (모든 프레임 차단)",
+          "SAMEORIGIN": "SAMEORIGIN (동일 출처만 허용)"
+        },
+        "uploadTransportMode": {
+          "proxy": "서버 프록시",
+          "auto": "자동 (가능 시 직접 업로드)",
+          "direct": "오브젝트 스토리지 직접 업로드"
         }
       }
     },
@@ -3231,7 +3862,14 @@
     "colRequests": "요청 수",
     "colPromptTokens": "입력 토큰",
     "colCompletionTokens": "출력 토큰",
-    "colTotalTokens": "총 토큰"
+    "colTotalTokens": "총 토큰",
+    "apiKey": "API 키",
+    "qdrantUrl": "Qdrant URL",
+    "qdrantCollection": "Qdrant 컬렉션",
+    "qdrantApiKey": "Qdrant API 키",
+    "maxContextChunks": "최대 컨텍스트 청크 수",
+    "chunkSizeChars": "청크 크기(문자)",
+    "colAccountId": "계정 ID"
   },
   "feedback": {
     "title": "사용자 피드백 관리",
@@ -3319,5 +3957,19 @@
     "rbacDesc": "역할, 부서→역할 자동 바인딩, 위임 범위, 직무 분리(SoD)를 통해 콘솔 및 API 기능을 제어합니다.",
     "aclTitle": "공간·문서 세밀한 권한 (ACL)",
     "aclDesc": "공간·폴더·파일 단위로 12가지 원자 권한을 사용자·부서(직급/하위부서 제한 가능)·RBAC 역할·전체 구성원에게 부여합니다."
+  },
+  "commandMenu": {
+    "placeholder": "명령어 입력 또는 검색...",
+    "noResults": "검색 결과가 없습니다.",
+    "theme": "테마",
+    "light": "라이트",
+    "dark": "다크",
+    "system": "시스템 설정"
+  },
+  "errors": {
+    "forbiddenTitle": "접근 권한 없음",
+    "forbiddenDesc": "이 페이지를 보려면 필요한 관리자 권한이 있어야 합니다.",
+    "goBack": "뒤로 가기",
+    "backHome": "대시보드로 돌아가기"
   }
 }

@@ -34,9 +34,14 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 interface AntivirusTabProps {
   canWrite: boolean
   dlpConfig?: adminAPI.RuntimeConfigNamespaceView
+  dlpReady?: boolean
 }
 
-export function AntivirusTab({ canWrite, dlpConfig }: AntivirusTabProps) {
+export function AntivirusTab({
+  canWrite,
+  dlpConfig,
+  dlpReady = Boolean(dlpConfig),
+}: AntivirusTabProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
 
@@ -57,16 +62,21 @@ export function AntivirusTab({ canWrite, dlpConfig }: AntivirusTabProps) {
   )
 
   const saveMut = useMutation({
-    mutationFn: () =>
-      adminAPI.putRuntimeConfigNamespace(
+    mutationFn: () => {
+      if (!dlpReady) {
+        return Promise.reject(new Error(t('common.loadError')))
+      }
+      return adminAPI.putRuntimeConfigNamespace(
         'security.dlp',
         effective,
         t('dlp.antivirus.changeNote'),
-      ),
+      )
+    },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'security.dlp'], saved)
       setDraft(null)
       toast.success(t('dlp.policySavedToast'))
+      void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -82,7 +92,9 @@ export function AntivirusTab({ canWrite, dlpConfig }: AntivirusTabProps) {
       if (res.ok) {
         toast.success(t('dlp.antivirus.probeOkToast'))
       } else {
-        toast.error(`${t('dlp.antivirus.probeFailToast')}: ${res.error || 'unreachable'}`)
+        toast.error(
+          `${t('dlp.antivirus.probeFailToast')}: ${res.error || t('common.unreachable')}`,
+        )
       }
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -242,7 +254,7 @@ export function AntivirusTab({ canWrite, dlpConfig }: AntivirusTabProps) {
             {canWrite && (
               <Button
                 type='button'
-                disabled={saveMut.isPending}
+                disabled={saveMut.isPending || !dlpReady}
                 onClick={() => saveMut.mutate()}
                 data-testid='dlp-save-av-btn'
               >

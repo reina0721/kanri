@@ -324,8 +324,16 @@ export function PresentationSlideViewer({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const target = e.target instanceof HTMLElement ? e.target : null
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+          target.isContentEditable ||
+          Boolean(target.closest('[role="dialog"]')))
+      ) {
+        return
+      }
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         e.preventDefault()
         goNext()
@@ -580,18 +588,14 @@ export function PresentationSlideViewer({
       className="overflow-hidden rounded-lg border bg-background"
       data-testid="presentation-slide-viewer"
     >
-      {/* Keep WatermarkShield mounted INSIDE the fullscreen root so fullscreen presentations stay protected */}
-      {isFullscreen ? (
-        <WatermarkShield
-          enabled={watermarkEnabled}
-          watermarkText={watermarkText}
-          disableDownload={disableDownload}
-        >
-          {stageContent}
-        </WatermarkShield>
-      ) : (
-        stageContent
-      )}
+      {/* Always keep WatermarkShield mounted so toggling fullscreen never unmounts SlidePageCanvas */}
+      <WatermarkShield
+        enabled={isFullscreen && watermarkEnabled}
+        watermarkText={watermarkText}
+        disableDownload={isFullscreen && disableDownload}
+      >
+        {stageContent}
+      </WatermarkShield>
     </div>
   )
 }

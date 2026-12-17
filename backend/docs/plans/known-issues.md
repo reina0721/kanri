@@ -56,6 +56,9 @@
 | [ISS-038](#iss-038-windows-桌面端授权绑定死锁跨端契约漂移及现代化一键安装架构缺失) | `P0` | `architecture` / `bug` / `contract` / `ux` | `backend`, `desktop-win`, `console`, `web` | `fixed` | Windows 桌面端因 Wails v3 AssetServer 缓冲 SSE、后台登录吞错、`ResolveEffective` 误清策略与 `type="url"` 校验导致授权绑定全功能卡死；跨端存在 426 版本闸口/0 字节上传/`fallbackGrant`/实时票据复用/分享缺 `files:preview`/列表裸 UUID 等多处漂移；缺少含 PE 图标清单、注册表与资源管理器绑定的现代化一键安装包 |
 | [ISS-039](#iss-039-windows-桌面端-nil-切片致登录页锁死cfapi-全量模式锁目录服务提权报错及同步语义不清) | `P0` | `architecture` / `bug` / `ux` | `desktop-win` | `fixed` | Go `Snapshot()` 0 空间输出 `"spaces": null` 导致 React `setSnapshot` 抛 `TypeError` 卡死登录页；`full` 模式误绑 `CF_POPULATION_POLICY_FULL(2)` 且未连接致挂载非空空间失败、目录报「云文件提供程序未运行」；普通用户查询 Windows 服务显示 `unknown` 且安装报 `Access is denied.`；「同步」按钮仅拉取不扫描/推送本地改动 |
 | [ISS-040](#iss-040-桌面端与后端同步操作枚举漂移致推送误报-403增量拉取漏同步及-0-字节上传缺-content-length) | `P0` | `contract` / `bug` | `desktop-win`, `backend` | `fixed` | 桌面端发送 `create_file`/`update_file`/`create_folder` 而后端只认 `upsert_file`/`mkdir`，导致所有新建/修改文件推送落入 `unsupported_op` 并被后端误映为 `403 desktop.forbidden`；增量拉取 `PullSpace` 漏处理后端 `mkdir`/`add`/`modify`/`restore`；0 字节文件 PUT 未用 `http.NoBody` 触发 `chunked`；`ListSpaces` 缺分页截断 |
+| [ISS-041](#iss-041-web-阅读模式滚动反复重刷内嵌图片为正在加载及多处渲染风暴与交互失配) | `P0` | `bug` / `perf` / `ux` | `web`, `backend` | `fixed` | Web 端阅读长 Markdown 文档时滚动即反复将内嵌 `kanri-node://` 图片刷回「正在加载…」（`DocumentView` scrollspy 引发整树重渲染 + `MarkdownPreview` 渲染器闭包每帧重建致组件反复卸载重挂载 + `assetSrc` 拼接 `?v=Date.now()` 击穿缓存）；并伴随外链图片误带 `crossOrigin="use-credentials"` 裂图、评论/审批/PDF 预览请求与重绘风暴、`/s/:spaceId/settings` 侧栏空间失步、`SearchSnippet` 裸露实体与多处 IME 输入法回车误触 |
+| [ISS-042](#iss-042-后端图片预览关闭水印误报-503内嵌图污染热点统计硬编码有效期及流式并发与内存隐患) | `P1` | `architecture` / `bug` / `reliability` | `backend` | `fixed` | 关闭 `imageWatermarkEnabled` 时 `Render()` 落入 `ErrUnsupported` 误返 503；内嵌图片复用预览会话污染热门文档浏览计数；分享附件解析不支持单段 `kanri-node://<nodeId>`；多处预览/上传有效期与内联上限硬编码；流式路由缺统一清除写超时；存在事务内对象存储 I/O、分片上传并发覆盖、OIDC `safe==nil` 降级与迁移/备份大对象全量读入内存风险 |
+| [ISS-043](#iss-043-console-多处-404-契约失配运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷) | `P1` | `contract` / `i18n` / `ux` | `console` | `fixed` | Console 汇报线与孤儿清理 5 处接口路径 404、`feedback` 未分配筛选参数错位、`MutationCache` 缺 401 统一处理；专属配置页与通用配置页加载失败仍可误点保存覆盖、`TypeJSON`/多行 PEM 密钥与 `float` 输入受限、仅覆盖 4/38 个命名空间翻译；实测存在顶栏快捷键未本地化、`/users` 裸露 UUID 与原始角色键、`/sync-clients` 操作列裁切与 OS 前缀重复、无路由级权限守卫及残留模板死代码 |
 
 ---
 
@@ -66,6 +69,61 @@
 ---
 
 ## 已完成清单
+
+### ISS-043 Console 多处 404 契约失配、运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P1`（管理控制台 API 契约失配、配置误覆盖风险与全量五语种覆盖补齐）
+- **影响端**：`console`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 员工汇报线查询/修改/交接与存储孤儿清理共 5 处请求路径与后端 OpenAPI 失配返回 404，意见反馈未分配筛选误传 `unassigned` 而非 `assigneeAccountId=__unassigned__`，变更请求遇 401 未统一走会话失效处理。
+  - 运行时配置页与 AI/Identity/DLP 专属配置页在拉取失败时未禁用保存按钮，存在用空草稿覆盖服务端配置风险；`float` 缺 `step="any"`、多行 `.p8`/JSON 密钥挤在单行密码框、`TypeJSON` 字段无法编辑；38 个命名空间 475 项热配中仅 4 个有五语种标签。
+  - 实测界面发现顶栏 `Search ⌘ K` 未本地化且在 Windows 仍显示 `⌘`、`/users` 主表裸露 36 位 UUID 与原始角色键、`/sync-clients` 表格横向溢出裁切操作列且重复展示 `windows Windows 11`、直达无权路由缺少前端 403 守卫、侧栏 18 项分 2 组过长并残留 6 个模板死文件。
+- **修复摘要**：
+  - **契约与状态层**：`admin-api.ts` 接入 `openapiPath` 绑定 `api-generated.d.ts` 修复全部 5 处 404 与反馈未分配筛选，水合 `ReportingLine` 展示经理/主部门/直属下级；`api-client.ts` 与 `query-client.ts` 补齐 `MutationCache` 401 处理与错误文案本地化；Context Provider（Direction/Font/Search）全面 `useMemo`/`useCallback` 稳定化；`/spaces`、`/system`、`/feedback` 接入 TanStack Router 查询参数同步，移除 `window.history.replaceState`。
+  - **配置安全与全量 475 字段五语种覆盖**：`RuntimeConfigPanel`、`AiConsolePage`、`IdentityConsolePage` 与 `DlpCenterPage` 统一在配置加载失败时禁用保存并提供重试，同步刷新 `publicSiteConfigQuery` 与版本历史；补齐 `ai.assistant` 缺失 3 项字段、`float` `step="any"`、`TypeJSON` 编辑器与多行密钥显隐文本域；补全全部 38 个命名空间、475 个字段与 39 组枚举选项的 5 语种（`en`/`zh-Hans`/`zh-Hant`/`ja`/`ko`）100% 翻译对齐。
+  - **导航重组、路由守卫与 UX 修复**：侧栏 18 项重组为 4 大领域分组并与 `AuthenticatedLayout` 共享单真源 `ROUTE_PERMISSIONS`（无权直达呈现本地化 403 页）；修复 `Search`/`CommandMenu` 本地化与平台快捷键、`/users` 移除主表 UUID 并本地化内置角色、`/sync-clients` 表格增加 `overflow-x-auto` 与 OS 去重及策略徽标本地化、`RoleAssignmentsSheet` 补齐分页与错误重试，删除 6 个模板死文件并补齐 IME 保护。
+- **验收标准**：
+  - [x] `console` `api:check`、`eslint`（0 错）、`i18next-cli`（5 语种 100% 2627/2627 键）、Vitest 真实浏览器测试 33/33 文件 97/97 用例（含 `audit-hardening.test.tsx`）与 `vite build` 全绿。
+
+---
+
+### ISS-042 后端图片预览关闭水印误报 503、内嵌图污染热点统计、硬编码有效期及流式并发与内存隐患
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P1`（预览主链路故障、分析失真与多处高并发/大对象可靠性隐患）
+- **影响端**：`backend`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 当空间开启水印但关闭 `imageWatermarkEnabled` 时，`preview/renderer` `Render()` 对 PNG/JPEG 图像落入底部 `ErrUnsupported` 返回 503。
+  - Markdown 内嵌图片反复请求 `/preview-session` 导致 `GetTopAnalytics` 热门文档浏览量被图片严重刷高且包含已删除空间；部分导入文档使用单段 `kanri-node://<nodeId>` 未被分享附件扫描识别；缩略图缺 `ETag`/`304`；流令牌/分片会话/预签名 URL 有效期与内联文本上限硬编码。
+  - 后端系统审计还暴露：流式路由需手写清超时、OIDC `safe==nil` 回退原生无超时 `http.Client`、`DoWithPolicy` 每次新建 `Transport` 泄漏连接池、分片 `AckUploadPart` 并发覆盖与 `CompleteUploadSession` 缺状态 CAS、事务内调用对象存储读取分享附件、多处 DB 游标漏查 `rows.Err()`、ClamAV 扫描泄漏协程、以及迁移/备份大对象全量 `io.ReadAll` 进内存。
+- **修复摘要**：
+  - **预览、统计与动态配置底座**：`preview/renderer` 修复 `imageWatermarkEnabled=false` 直出原图（`UseOriginalPDF=true`），缩略图支持 SHA-256 `ETag`/`If-None-Match`（`304`）与热配 `cacheMaxAgeSeconds`；`spaces` 新增 `POST .../preview-session?purpose=view|embed`（`embed` 不计入热门浏览）、合并重复祖先查询、兼容单段 `kanri-node://<nodeId>`、`GetTopAnalytics` 过滤已删空间并新增 `library.spaces.maxInlineTextBytes`；`storage.quotas` 新增 `streamGrantTtlSeconds`/`uploadSessionTtlSeconds`/`partUrlTtlSeconds` 热配，并通过 `/api/v1/site/config` 投影前端消费。
+  - **并发、事务、流式与内存加固**：`system/http` 路由对 `Streaming: true` 统一通过 `http.NewResponseController` 清除读写超时；`outboundhttp` 缓存策略传输池并强制 32MiB 默认读取上限；`federation` OIDC `safe==nil` 改 fail-closed；`blobs` 集群模式强制校验 `STORAGE_SIGNING_SECRET`、`AckUploadPart` 加事务行锁、`CompleteUploadSession` 增加 `"open"→"completing"` 原子 CAS 与失败回滚、`StatBlobs` 先获信号量再起协程；`spaces` 全部 5 处写路径在 `WithinTx` 前预加载分享附件；`dlp` 修复 ClamAV 协程泄漏与探活超时；`sqlitedriver`/`pgdriver` 补全 `rows.Err()`；`gateway` 清理空房 `presenceLastSent`、`siem` DLQ 失败保留游标、`locks` 移出锁内 `Subscribe`、`runtimeconfig` 加 `LockForUpdate`、`s3driver` 关闭克隆传输池；`blob_handle`/`blob_exec`/`datastore_exec`/`backup` 全部改临时文件落盘与 `_id` 键集分页。
+- **验收标准**：
+  - [x] 全部 17 个受影响后端模块单测、`TestRenderImageWatermarkDisabledUsesOriginal`、`TestSingleSegmentAttachmentURIAndEmbedPurpose`、`extcatalog check`（全 6 Profile）、`surfacecheck` 与 `tests/arch` 静态门禁全绿。
+
+---
+
+### ISS-041 Web 阅读模式滚动反复重刷内嵌图片为「正在加载…」及多处渲染风暴与交互失配
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P0`（文档阅读核心体验严重阻断及全站多处同类渲染/请求风暴）
+- **影响端**：`web`、`backend`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 在阅读长 Markdown 文档（如 `资料库入门教程.md`）时，每滚动一次页面，文档中所有 `kanri-node://` 图片即瞬间闪回 `正在加载...` 并重新请求 `/preview-session` 与图片流，而编辑模式分栏预览完全正常。
+  - 根因三重叠加：`DocumentView` 将 `activeHeadingId`（滚动监听状态）存在父组件导致每次滚动触发整个 `DocumentView` 重渲染 → `MarkdownPreview` 在组件函数体内内联定义 `components={{ img, a, ... }}` 与 `remarkPlugins`/`rehypePlugins` 导致每次渲染组件类型身份变化、React 卸载重建全部 `<MarkdownNodeAttachment>` → `assetSrc` 又给签名 `/api/` 链接强拼 `?v=Date.now()` 彻底击穿浏览器缓存。
+  - 同类全站扫描同步定位：外部图片误设 `crossOrigin="use-credentials"` 导致无 CORS 图床裂图、`SecureAttachmentGallery` 每次敲字重拉缩略图、`ApprovalsDrawer` 未接入 React Query、`PdfCanvasViewer` 连续滚动观测抖动与搜索敲字重绘整页 Canvas、`OfficeDocumentViewer` 重复触发渲染、`PresentationSlideViewer` 劫持 `Ctrl+F` 且全屏丢失水印、`AppLayout` 进入 `/s/:spaceId/settings` 时左侧空间切换器不同步、`SearchSnippet` 原样暴露 `&gt;` 与 `kanri-node://`、`DocumentView` 保存后双请求闪屏、脚注 `#user-content-fn-*` 跳转失配及多处缺少中文 IME 输入法保护。
+- **修复摘要**：
+  - **消除滚动重刷根因**：`MarkdownPreview.tsx` 将全部元素渲染器提升为模块级稳定组件并共享 memo 化 `MarkdownPreviewRenderContext`，静态化 `MARKDOWN_COMPONENTS`/`REMARK_PLUGINS`/`REHYPE_PLUGINS`；`MarkdownNodeAttachment.tsx` 迁移至 `@tanstack/react-query` 按动态 `streamGrantTtlSeconds` 缓存并传 `purpose: 'embed'` 与 `AbortSignal`，出错自动单次续票；`assetSrc.ts` 停止对 `/api/` 签名流追加 `?v=Date.now()` 并通过 `isKanriApiUrl` 仅对同源/后端流附加 `crossOrigin="use-credentials"`；`DocumentView.tsx` 抽出独立 `<DocumentTocDesktopPanel>`/`<DocumentMobileTocDropdown>`/`<DocumentMobileTocDrawerPanel>` 隔离滚动高亮状态，编辑保存经 `lastLocallySavedVersionRef` 消除双拉闪屏。
+  - **同类问题一并闭环**：`SecureAttachmentGallery` 与 `ApprovalsDrawer` 迁移至 React Query；`AttachmentDropComposer` 修复对象 URL 泄漏与并发硬顶；`PdfCanvasViewer`/`OfficeDocumentViewer`/`PresentationSlideViewer`/`SpreadsheetPreviewViewer` 解决观测抖动、搜索重绘、全屏水印丢失与动态策略接线；`NodeWorkspaceView` 后台刷新不卸载视图；`AppLayout` 同步路由 `spaceId`；`SearchSnippet` 解码实体并净化 `kanri-node://`；`WatermarkShield` 缩小 `MutationObserver` 观测面并放行外部弹窗输入框 `Ctrl+C`；全站输入回车补齐 `isComposing` 保护。
+- **验收标准**：
+  - [x] `web` `api:check`、`site-config:check`、`test:i18n`（5 语种 100%）、`eslint`（0 错）、Vitest 44/44 文件 179/179 用例（含 `stabilityAndCaching.test.tsx`）与 `tsc -b && vite build` 全绿。
+
+---
 
 ### ISS-040 桌面端与后端同步操作枚举漂移致推送误报 403、增量拉取漏同步及 0 字节上传缺 Content-Length
 

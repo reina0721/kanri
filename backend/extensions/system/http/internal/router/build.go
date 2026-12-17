@@ -139,7 +139,15 @@ func (routes *Routes) BuildWithErrors(layers *Layers, errHandlers *ErrorHandlers
 		var bound http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			r.Handle.ServeHTTP(w, req.WithContext(transport.Dispatch(req.Context(), r.OperationOwner, r.OperationName)))
 		})
-		if !r.Streaming {
+		if r.Streaming {
+			next := bound
+			bound = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				rc := http.NewResponseController(w)
+				_ = rc.SetReadDeadline(time.Time{})
+				_ = rc.SetWriteDeadline(time.Time{})
+				next.ServeHTTP(w, req)
+			})
+		} else {
 			for i := len(perRouteLayers) - 1; i >= 0; i-- {
 				bound = perRouteLayers[i].Wrap(bound)
 			}
