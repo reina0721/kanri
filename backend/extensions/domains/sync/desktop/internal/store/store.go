@@ -152,6 +152,7 @@ type cursorDoc struct {
 type clientDoc struct {
 	ClientID              string               `json:"clientId"`
 	AccountID             string               `json:"accountId"`
+	InstallationID        string               `json:"installationId,omitempty"`
 	DeviceName            string               `json:"deviceName"`
 	DeviceKind            string               `json:"deviceKind,omitempty"`
 	Platform              string               `json:"platform"`
@@ -249,6 +250,7 @@ func toClient(d clientDoc) api.SyncClient {
 	return api.SyncClient{
 		ClientID:              d.ClientID,
 		AccountID:             d.AccountID,
+		InstallationID:        d.InstallationID,
 		DeviceName:            d.DeviceName,
 		DeviceKind:            deviceKind,
 		Platform:              d.Platform,
@@ -347,6 +349,51 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 	col := st.Collection(ClientsCollection)
 
 	clientID := strings.TrimSpace(in.ClientID)
+	installationID := strings.TrimSpace(in.InstallationID)
+	if len(installationID) > 128 {
+		return api.SyncClient{}, api.ErrInvalidInput
+	}
+	updateExisting := func(existing clientDoc) (api.SyncClient, error) {
+		effSpaceIDs := spaceIDs
+		if len(effSpaceIDs) == 0 && len(existing.SpaceIDs) > 0 {
+			effSpaceIDs = existing.SpaceIDs
+		}
+		effInstallID := installationID
+		if effInstallID == "" {
+			effInstallID = existing.InstallationID
+		}
+		upd := datastore.NewUpdate().
+			Set("deviceName", deviceName).
+			Set("deviceKind", deviceKind).
+			Set("platform", platform).
+			Set("osVersion", osVersion).
+			Set("arch", arch).
+			Set("appVersion", appVersion).
+			Set("rootPathHint", strings.TrimSpace(in.RootPathHint)).
+			Set("fsCapabilities", fsCaps).
+			Set("spaceIds", effSpaceIDs).
+			Set("lastIp", lastIP).
+			Set("lastSeenAt", in.Now)
+		if effInstallID != "" {
+			upd = upd.Set("installationId", effInstallID)
+		}
+		if _, err := col.UpdateOne(ctx, datastore.And(datastore.Eq("clientId", existing.ClientID), datastore.Eq("accountId", in.AccountID)), upd); err != nil {
+			return api.SyncClient{}, err
+		}
+		existing.InstallationID = effInstallID
+		existing.DeviceName = deviceName
+		existing.DeviceKind = deviceKind
+		existing.Platform = platform
+		existing.OSVersion = osVersion
+		existing.Arch = arch
+		existing.AppVersion = appVersion
+		existing.RootPathHint = strings.TrimSpace(in.RootPathHint)
+		existing.FSCapabilities = fsCaps
+		existing.SpaceIDs = effSpaceIDs
+		existing.LastIP = lastIP
+		existing.LastSeenAt = in.Now
+		return toClient(existing), nil
+	}
 	if clientID != "" {
 		var existing clientDoc
 		found, err := col.FindOne(ctx, datastore.Eq("clientId", clientID), &existing, datastore.WithOnePrimaryRead())
@@ -358,35 +405,31 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 				return api.SyncClient{}, api.ErrForbidden
 			}
 			if existing.RevokedAt != nil {
-				return api.SyncClient{}, api.ErrClientRevoked
+				// Re-authenticating with a fresh token after a prior device revocation must mint
+				// a new active clientId instead of permanently locking out the desktop client.
+				clientID = ""
+			} else {
+				return updateExisting(existing)
 			}
-			upd := datastore.NewUpdate().
-				Set("deviceName", deviceName).
-				Set("deviceKind", deviceKind).
-				Set("platform", platform).
-				Set("osVersion", osVersion).
-				Set("arch", arch).
-				Set("appVersion", appVersion).
-				Set("rootPathHint", strings.TrimSpace(in.RootPathHint)).
-				Set("fsCapabilities", fsCaps).
-				Set("spaceIds", spaceIDs).
-				Set("lastIp", lastIP).
-				Set("lastSeenAt", in.Now)
-			if _, err := col.UpdateOne(ctx, datastore.And(datastore.Eq("clientId", clientID), datastore.Eq("accountId", in.AccountID)), upd); err != nil {
-				return api.SyncClient{}, err
-			}
-			existing.DeviceName = deviceName
-			existing.DeviceKind = deviceKind
-			existing.Platform = platform
-			existing.OSVersion = osVersion
-			existing.Arch = arch
-			existing.AppVersion = appVersion
-			existing.RootPathHint = strings.TrimSpace(in.RootPathHint)
-			existing.FSCapabilities = fsCaps
-			existing.SpaceIDs = spaceIDs
-			existing.LastIP = lastIP
-			existing.LastSeenAt = in.Now
-			return toClient(existing), nil
+		}
+	}
+	if clientID == "" && installationID != "" {
+		var existing clientDoc
+		found, err := col.FindOne(
+			ctx,
+			datastore.And(
+				datastore.Eq("accountId", in.AccountID),
+				datastore.Eq("installationId", installationID),
+				datastore.Exists("revokedAt", false),
+			),
+			&existing,
+			datastore.WithOnePrimaryRead(),
+		)
+		if err != nil {
+			return api.SyncClient{}, err
+		}
+		if found {
+			return updateExisting(existing)
 		}
 	}
 
@@ -396,6 +439,7 @@ func (s *Store) RegisterClient(ctx context.Context, in api.RegisterClientInput) 
 	doc := clientDoc{
 		ClientID:       clientID,
 		AccountID:      in.AccountID,
+		InstallationID: installationID,
 		DeviceName:     deviceName,
 		DeviceKind:     deviceKind,
 		Platform:       platform,

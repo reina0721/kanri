@@ -108,6 +108,8 @@
     "sync": {
       "desktopSyncEnabled": true,
       "allowBrowserAuth": true,
+      "authSessionTtlSeconds": 300,
+      "desktopTokenExpiryDays": 90,
       "defaultSyncMode": "manual",
       "allowAutoSync": true,
       "autoSyncDebounceMs": 3000,
@@ -130,6 +132,7 @@
       "maxUploadRateKbps": 0,
       "maxDownloadRateKbps": 0,
       "maxOpsPerBatch": 2000,
+      "planTtlMinutes": 60,
       "remoteWipePolicy": "prompt",
       "desktopUpdateChannel": "stable",
       "allowWindowsServiceMode": true,

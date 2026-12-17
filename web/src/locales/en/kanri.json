@@ -844,6 +844,7 @@
     "deviceRevokeConfirmTitle": "Unlink \"{{name}}\"?",
     "deviceRevokeConfirmDesc": "This device will immediately lose access to sync updates until signed in again.",
     "devicesHint": "Install the Kanri Windows desktop client to keep local folders cleanly synchronized with the latest space version.",
+    "devicesDownloadBtn": "Download Windows Installer",
     "notificationsTab": "Notifications",
     "timezoneLabel": "Timezone",
     "editorModeLabel": "Default Editor Layout",

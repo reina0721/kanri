@@ -68,8 +68,8 @@ func (l *HelloLocker) Unlock(allowed bool, cacheMinutes int, title, message stri
 	if cacheMinutes <= 0 {
 		cacheMinutes = 15
 	}
-	if cacheMinutes > 120 {
-		cacheMinutes = 120
+	if cacheMinutes > 240 {
+		cacheMinutes = 240
 	}
 	ok, err := l.prompter(title, message)
 	if err != nil {

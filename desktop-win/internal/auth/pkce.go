@@ -39,10 +39,11 @@ type callbackResult struct {
 }
 
 type DeviceMeta struct {
-	DeviceName string
-	OSVersion  string
-	Arch       string
-	AppVersion string
+	DeviceName       string
+	OSVersion        string
+	Arch             string
+	AppVersion       string
+	AuthorizeBaseURL string
 }
 
 func generateRandomToken(numBytes int) (string, error) {
@@ -98,9 +99,14 @@ func StartBrowserFlow(ctx context.Context, client *api.Client, dev DeviceMeta, s
 		return nil, err
 	}
 
+	authorizeURL := client.ResolveURL(created.AuthorizePath)
+	if base := api.NormalizeServerURL(dev.AuthorizeBaseURL); base != "" && strings.HasPrefix(created.AuthorizePath, "/") {
+		authorizeURL = base + created.AuthorizePath
+	}
+
 	flow := &PendingBrowserFlow{
 		SessionID:    created.SessionID,
-		AuthorizeURL: client.ResolveURL(created.AuthorizePath),
+		AuthorizeURL: authorizeURL,
 		RedirectURI:  redirectURI,
 		State:        stateTok,
 		CodeVerifier: verifier,
@@ -152,6 +158,22 @@ func (f *PendingBrowserFlow) WaitAndExchange(ctx context.Context, client *api.Cl
 		}
 		return f.ExchangeCode(ctx, client, res.code)
 	}
+}
+
+// SubmitCallback delivers an authorization code received via kanri://auth/callback deep link.
+func (f *PendingBrowserFlow) SubmitCallback(code, state string) error {
+	if subtle.ConstantTimeCompare([]byte(state), []byte(f.State)) != 1 {
+		return errors.New("auth: invalid callback state")
+	}
+	trimmed := strings.TrimSpace(code)
+	if trimmed == "" {
+		return errors.New("auth: missing authorization code")
+	}
+	select {
+	case f.resultCh <- callbackResult{code: trimmed}:
+	default:
+	}
+	return nil
 }
 
 // ExchangeCode completes the flow with a manually copied one-time authorization code.

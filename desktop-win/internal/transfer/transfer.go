@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -293,10 +294,12 @@ func (m *Manager) uploadSingle(ctx context.Context, spaceID, relPath, localPath,
 	if planGrant != nil && planGrant.UploadID != "" && planGrant.URL != "" {
 		uploadID = planGrant.UploadID
 		primaryGrant = &api.UploadGrant{
-			URL:     planGrant.URL,
-			Method:  planGrant.Method,
-			Headers: planGrant.Headers,
+			URL:           planGrant.URL,
+			Method:        planGrant.Method,
+			Headers:       planGrant.Headers,
+			FallbackGrant: planGrant.FallbackGrant,
 		}
+		fallbackGrant = planGrant.FallbackGrant
 	} else {
 		sess, err := m.client.CreateUploadSession(ctx, api.CreateUploadRequest{
 			ExpectedSHA256: shaHex,
@@ -601,14 +604,28 @@ func (m *Manager) putBytesWithGrant(ctx context.Context, data []byte, grant *api
 		return "", err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode >= 400 {
 		return "", fmt.Errorf("transfer: part upload HTTP %d", resp.StatusCode)
 	}
 	etag := strings.Trim(resp.Header.Get("ETag"), `"`)
+	if etag == "" && len(respBody) > 0 {
+		var bodyEnv struct {
+			ETag string `json:"etag"`
+			Data struct {
+				ETag string `json:"etag"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(respBody, &bodyEnv) == nil {
+			if bodyEnv.Data.ETag != "" {
+				etag = strings.Trim(bodyEnv.Data.ETag, `"`)
+			} else if bodyEnv.ETag != "" {
+				etag = strings.Trim(bodyEnv.ETag, `"`)
+			}
+		}
+	}
 	if etag == "" {
-		sum := sha256.Sum256(data)
-		etag = hex.EncodeToString(sum[:16])
+		return "", errors.New("transfer: part upload response missing ETag")
 	}
 	return etag, nil
 }

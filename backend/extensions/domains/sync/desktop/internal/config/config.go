@@ -54,6 +54,7 @@ type Settings struct {
 	DesktopMinAppVersion      string
 	DesktopUpdateChannel      string
 	DesktopUpdateFeedURL      string
+	DesktopDownloadURL        string
 	AllowWindowsServiceMode   bool
 	AllowExplorerIntegration  bool
 	AllowOnDemandHydration    bool
@@ -91,6 +92,7 @@ type rawSettings struct {
 	DesktopMinAppVersion      string `json:"desktopMinAppVersion"`
 	DesktopUpdateChannel      string `json:"desktopUpdateChannel"`
 	DesktopUpdateFeedURL      string `json:"desktopUpdateFeedUrl"`
+	DesktopDownloadURL        string `json:"desktopDownloadUrl"`
 	AllowWindowsServiceMode   bool   `json:"allowWindowsServiceMode"`
 	AllowExplorerIntegration  bool   `json:"allowExplorerIntegration"`
 	AllowOnDemandHydration    bool   `json:"allowOnDemandHydration"`
@@ -131,6 +133,7 @@ func Defaults() Settings {
 		DesktopMinAppVersion:      "",
 		DesktopUpdateChannel:      UpdateChannelStable,
 		DesktopUpdateFeedURL:      "",
+		DesktopDownloadURL:        "",
 		AllowWindowsServiceMode:   true,
 		AllowExplorerIntegration:  true,
 		AllowOnDemandHydration:    true,
@@ -171,6 +174,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		DesktopMinAppVersion:      d.DesktopMinAppVersion,
 		DesktopUpdateChannel:      d.DesktopUpdateChannel,
 		DesktopUpdateFeedURL:      d.DesktopUpdateFeedURL,
+		DesktopDownloadURL:        d.DesktopDownloadURL,
 		AllowWindowsServiceMode:   d.AllowWindowsServiceMode,
 		AllowExplorerIntegration:  d.AllowExplorerIntegration,
 		AllowOnDemandHydration:    d.AllowOnDemandHydration,
@@ -208,6 +212,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		DesktopMinAppVersion:      strings.TrimSpace(loaded.DesktopMinAppVersion),
 		DesktopUpdateChannel:      normalizeEnum(loaded.DesktopUpdateChannel, d.DesktopUpdateChannel, UpdateChannelStable, UpdateChannelPreview, UpdateChannelDisabled),
 		DesktopUpdateFeedURL:      strings.TrimSpace(loaded.DesktopUpdateFeedURL),
+		DesktopDownloadURL:        strings.TrimSpace(loaded.DesktopDownloadURL),
 		AllowWindowsServiceMode:   loaded.AllowWindowsServiceMode,
 		AllowExplorerIntegration:  loaded.AllowExplorerIntegration,
 		AllowOnDemandHydration:    loaded.AllowOnDemandHydration,
@@ -252,6 +257,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "desktopMinAppVersion", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "desktopUpdateChannel", Type: runtimecfg.TypeString, Default: UpdateChannelStable, Enum: []string{UpdateChannelStable, UpdateChannelPreview, UpdateChannelDisabled}, HotReload: true},
 			{Key: "desktopUpdateFeedUrl", Type: runtimecfg.TypeString, Default: "", HotReload: true},
+			{Key: "desktopDownloadUrl", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "allowWindowsServiceMode", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "allowExplorerIntegration", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "allowOnDemandHydration", Type: runtimecfg.TypeBool, Default: true, HotReload: true},

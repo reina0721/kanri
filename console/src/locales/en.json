@@ -1497,6 +1497,43 @@
           "protectLastTeamOwner": "Protect Last Team Owner",
           "defaultMemberRole": "Default Team Member Role",
           "clearLeadAndPromoteReportsOnRemoveAll": "Clear Lead & Promote Reports on Offboard"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "Enable Desktop Sync Clients",
+          "requireRegisteredClientId": "Require Registered Client ID",
+          "allowBrowserAuth": "Allow Browser PKCE Authorization",
+          "authSessionTtlSeconds": "Auth Session TTL (Seconds)",
+          "desktopTokenExpiryDays": "Desktop Token Expiry (Days)",
+          "defaultSyncMode": "Default Sync Mode",
+          "allowAutoSync": "Allow Auto Silent Sync",
+          "autoSyncDebounceMs": "Auto Sync Debounce (ms)",
+          "fullScanIntervalMinutes": "Full Reconciliation Interval (Min)",
+          "pollFallbackSeconds": "Realtime Poll Fallback (Sec)",
+          "ignoredFilenamePatterns": "Global Ignored Filename Patterns",
+          "maxOfflineSessionsPerUser": "Max Mobile Offline Leases per User",
+          "offlineSessionTtlDays": "Offline Lease TTL (Days)",
+          "allowMobileOfflineCache": "Allow Mobile Offline Cache",
+          "allowSelectiveSubtreePull": "Allow Selective Subtree Sync",
+          "multipartThresholdMb": "Multipart Upload Threshold (MB)",
+          "multipartChunkSizeMb": "Multipart Chunk Size (MB)",
+          "maxConcurrentUploads": "Max Concurrent Uploads",
+          "maxConcurrentDownloads": "Max Concurrent Downloads",
+          "maxUploadRateKbps": "Global Upload Cap (KB/s, 0 = Unlimited)",
+          "maxDownloadRateKbps": "Global Download Cap (KB/s, 0 = Unlimited)",
+          "maxOpsPerBatch": "Max Operations per Sync Batch",
+          "planTtlMinutes": "Push Plan TTL (Min)",
+          "remoteWipePolicy": "Remote Wipe Policy",
+          "desktopMinAppVersion": "Minimum Allowed Desktop Version",
+          "desktopUpdateChannel": "Desktop Update Channel",
+          "desktopUpdateFeedUrl": "Desktop Update Feed URL",
+          "desktopDownloadUrl": "Desktop Installer Download URL",
+          "allowWindowsServiceMode": "Allow Windows Background Service",
+          "allowExplorerIntegration": "Allow Explorer Menu & Sidebar Integration",
+          "allowOnDemandHydration": "Allow Files On-Demand (CFAPI)",
+          "defaultHydrationMode": "Default Cloud Files Mode",
+          "allowMultiAccount": "Allow Multi-Account Profiles",
+          "allowWindowsHelloUnlock": "Allow Windows Hello Unlock",
+          "windowsHelloCacheMinutes": "Windows Hello Unlock Cache (Min)"
         }
       },
       "fieldDescs": {
@@ -1513,6 +1550,13 @@
         },
         "org_teams": {
           "clearLeadAndPromoteReportsOnRemoveAll": "Clears approval lead references and promotes direct reports to the departing manager's own manager during offboarding."
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "Master switch controlling whether Windows desktop clients may authorize and sync.",
+          "desktopMinAppVersion": "Optional SemVer floor (e.g. 0.1.0-rc.19). Older desktop clients receive HTTP 426 Upgrade Required.",
+          "desktopUpdateFeedUrl": "Public HTTPS URL of desktop-update-feed-<channel>.json for signed one-click desktop updates.",
+          "desktopDownloadUrl": "Public download URL for the KanriDesktop-Setup installer shown in Web Settings and upgrade prompts.",
+          "remoteWipePolicy": "Controls whether revoked clients prompt before deleting local synced folders, wipe metadata only, or wipe local files automatically."
         }
       },
       "enumOptions": {
@@ -1555,6 +1599,24 @@
           "member": "Member (member)",
           "manager": "Manager (manager)",
           "owner": "Owner (owner)"
+        },
+        "defaultSyncMode": {
+          "manual": "Manual Confirm (manual)",
+          "auto": "Auto Silent (auto)"
+        },
+        "remoteWipePolicy": {
+          "prompt": "Prompt User Before Deleting Files (prompt)",
+          "wipe_metadata_only": "Wipe Credentials & Metadata Only (wipe_metadata_only)",
+          "wipe_local_files": "Automatically Wipe Local Synced Files (wipe_local_files)"
+        },
+        "desktopUpdateChannel": {
+          "stable": "Stable Release (stable)",
+          "preview": "Preview / RC (preview)",
+          "disabled": "Updates Disabled (disabled)"
+        },
+        "defaultHydrationMode": {
+          "full": "Always Keep Local Copies (full)",
+          "on_demand": "Windows Files On-Demand (on_demand)"
         }
       }
     },

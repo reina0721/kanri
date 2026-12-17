@@ -4,6 +4,7 @@
   "desktop.auth_disabled": "站點原則目前已停用桌面端瀏覽器一鍵登入。",
   "desktop.auth_session_expired": "該桌面端授權請求已過期或已完成，請從桌面用戶端重新發起登入。",
   "desktop.blob_missing": "部分變更檔案尚未上傳完成，請先上傳缺失檔案後再完成同步。",
+  "desktop.client_outdated": "目前桌面用戶端版本（{currentVersion}）低於管理員要求的最低版本（{minVersion}），請先升級 Kanri 桌面端。",
   "desktop.client_required": "站點原則要求提供已註冊的同步用戶端識別碼。",
   "desktop.client_revoked": "該桌面同步裝置已被解除綁定或撤銷，請重新登入授權。",
   "desktop.conflict": "部分檔案在上次同步後已在其他位置被修改，請選擇衝突處理方式。",

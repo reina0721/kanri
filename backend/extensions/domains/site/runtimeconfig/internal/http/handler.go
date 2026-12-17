@@ -236,6 +236,8 @@ type siteRealtimePolicyDTO struct {
 type siteSyncPolicyDTO struct {
 	DesktopSyncEnabled        bool     `json:"desktopSyncEnabled"`
 	AllowBrowserAuth          bool     `json:"allowBrowserAuth"`
+	AuthSessionTTLSeconds     int      `json:"authSessionTtlSeconds"`
+	DesktopTokenExpiryDays    int      `json:"desktopTokenExpiryDays"`
 	DefaultSyncMode           string   `json:"defaultSyncMode"`
 	AllowAutoSync             bool     `json:"allowAutoSync"`
 	AutoSyncDebounceMs        int      `json:"autoSyncDebounceMs"`
@@ -251,10 +253,12 @@ type siteSyncPolicyDTO struct {
 	MaxUploadRateKbps         int      `json:"maxUploadRateKbps"`
 	MaxDownloadRateKbps       int      `json:"maxDownloadRateKbps"`
 	MaxOpsPerBatch            int      `json:"maxOpsPerBatch"`
+	PlanTTLMinutes            int      `json:"planTtlMinutes"`
 	RemoteWipePolicy          string   `json:"remoteWipePolicy"`
 	DesktopMinAppVersion      string   `json:"desktopMinAppVersion,omitempty"`
 	DesktopUpdateChannel      string   `json:"desktopUpdateChannel"`
 	DesktopUpdateFeedURL      string   `json:"desktopUpdateFeedUrl,omitempty"`
+	DesktopDownloadURL        string   `json:"desktopDownloadUrl,omitempty"`
 	AllowWindowsServiceMode   bool     `json:"allowWindowsServiceMode"`
 	AllowExplorerIntegration  bool     `json:"allowExplorerIntegration"`
 	AllowOnDemandHydration    bool     `json:"allowOnDemandHydration"`
@@ -1056,6 +1060,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		syncDTO = siteSyncPolicyDTO{
 			DesktopSyncEnabled:        syncPol.enabledDefault("desktopSyncEnabled", true),
 			AllowBrowserAuth:          syncPol.enabledDefault("allowBrowserAuth", true),
+			AuthSessionTTLSeconds:     int(syncPol.integerDefault("authSessionTtlSeconds", 300)),
+			DesktopTokenExpiryDays:    int(syncPol.integerDefault("desktopTokenExpiryDays", 90)),
 			DefaultSyncMode:           syncPol.strDefault("defaultSyncMode", "manual"),
 			AllowAutoSync:             syncPol.enabledDefault("allowAutoSync", true),
 			AutoSyncDebounceMs:        int(syncPol.integerDefault("autoSyncDebounceMs", 3000)),
@@ -1071,10 +1077,12 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			MaxUploadRateKbps:         int(syncPol.integer("maxUploadRateKbps")),
 			MaxDownloadRateKbps:       int(syncPol.integer("maxDownloadRateKbps")),
 			MaxOpsPerBatch:            int(syncPol.integerDefault("maxOpsPerBatch", 2000)),
+			PlanTTLMinutes:            int(syncPol.integerDefault("planTtlMinutes", 60)),
 			RemoteWipePolicy:          syncPol.strDefault("remoteWipePolicy", "prompt"),
 			DesktopMinAppVersion:      strings.TrimSpace(syncPol.str("desktopMinAppVersion")),
 			DesktopUpdateChannel:      syncPol.strDefault("desktopUpdateChannel", "stable"),
 			DesktopUpdateFeedURL:      strings.TrimSpace(syncPol.str("desktopUpdateFeedUrl")),
+			DesktopDownloadURL:        strings.TrimSpace(syncPol.str("desktopDownloadUrl")),
 			AllowWindowsServiceMode:   syncPol.enabledDefault("allowWindowsServiceMode", true),
 			AllowExplorerIntegration:  syncPol.enabledDefault("allowExplorerIntegration", true),
 			AllowOnDemandHydration:    syncPol.enabledDefault("allowOnDemandHydration", true),
@@ -1084,6 +1092,9 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			WindowsHelloCacheMinutes:  int(syncPol.integerDefault("windowsHelloCacheMinutes", 15)),
 		}
 	} else {
+		syncDTO.AuthSessionTTLSeconds = 300
+		syncDTO.DesktopTokenExpiryDays = 90
+		syncDTO.PlanTTLMinutes = 60
 		syncDTO.IgnoredFilenamePatterns = []string{}
 		syncDTO.DefaultHydrationMode = "full"
 		syncDTO.WindowsHelloCacheMinutes = 15

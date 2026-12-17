@@ -1497,6 +1497,43 @@
           "protectLastTeamOwner": "保护部门最后一名所有者",
           "defaultMemberRole": "新成员默认部门职级",
           "clearLeadAndPromoteReportsOnRemoveAll": "离职清空负责部门主管并提级汇报线"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "启用桌面端同步客户端",
+          "requireRegisteredClientId": "强制校验已注册设备 ID",
+          "allowBrowserAuth": "允许浏览器 PKCE 一键授权",
+          "authSessionTtlSeconds": "授权会话有效期（秒）",
+          "desktopTokenExpiryDays": "桌面端令牌有效期（天）",
+          "defaultSyncMode": "默认同步模式",
+          "allowAutoSync": "允许自动静默同步",
+          "autoSyncDebounceMs": "自动同步防抖延迟（毫秒）",
+          "fullScanIntervalMinutes": "全量对账间隔（分钟）",
+          "pollFallbackSeconds": "实时推送降级轮询间隔（秒）",
+          "ignoredFilenamePatterns": "全局忽略文件名规则（逗号分隔）",
+          "maxOfflineSessionsPerUser": "单用户最大离线缓存租约数",
+          "offlineSessionTtlDays": "离线缓存租约有效期（天）",
+          "allowMobileOfflineCache": "允许移动端离线缓存",
+          "allowSelectiveSubtreePull": "允许选择性子目录挂载同步",
+          "multipartThresholdMb": "分片上传阈值（MB）",
+          "multipartChunkSizeMb": "分片上传块大小（MB）",
+          "maxConcurrentUploads": "最大并发上传数",
+          "maxConcurrentDownloads": "最大并发下载数",
+          "maxUploadRateKbps": "全局上传限速（KB/s，0 为不限）",
+          "maxDownloadRateKbps": "全局下载限速（KB/s，0 为不限）",
+          "maxOpsPerBatch": "单批次最大同步变更条数",
+          "planTtlMinutes": "推送计划有效期（分钟）",
+          "remoteWipePolicy": "远程吊销擦除策略",
+          "desktopMinAppVersion": "桌面端最低允许版本",
+          "desktopUpdateChannel": "桌面端更新通道",
+          "desktopUpdateFeedUrl": "桌面端自动更新 Feed 地址",
+          "desktopDownloadUrl": "桌面端安装包下载地址",
+          "allowWindowsServiceMode": "允许安装 Windows 后台同步服务",
+          "allowExplorerIntegration": "允许资源管理器右键菜单与侧边栏集成",
+          "allowOnDemandHydration": "允许按需下载占位符 (CFAPI)",
+          "defaultHydrationMode": "默认云文件保留模式",
+          "allowMultiAccount": "允许多账号并发配置",
+          "allowWindowsHelloUnlock": "允许 Windows Hello 生物识别解锁",
+          "windowsHelloCacheMinutes": "Windows Hello 解锁缓存时长（分钟）"
         }
       },
       "fieldDescs": {
@@ -1513,6 +1550,13 @@
         },
         "org_teams": {
           "clearLeadAndPromoteReportsOnRemoveAll": "执行离职移出全部部门时，同步清除其审批主管挂名并将直属下级汇报线自动上提至其原上级。"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "总开关：控制 Windows 桌面端客户端是否允许授权登录和文件同步。",
+          "desktopMinAppVersion": "可选最低语义化版本（如 0.1.0-rc.19），低于此版本的桌面客户端将收到 HTTP 426 强制升级提示。",
+          "desktopUpdateFeedUrl": "用于桌面端签名单击升级的 desktop-update-feed-<channel>.json 公开 HTTPS 地址。",
+          "desktopDownloadUrl": "KanriDesktop-Setup 安装包公开下载链接，将在 Web 设置页及版本过低提示中展示。",
+          "remoteWipePolicy": "控制设备被管理员吊销后，是弹窗询问用户、仅清理本地凭据元数据，还是自动删除本地同步目录。"
         }
       },
       "enumOptions": {
@@ -1555,6 +1599,24 @@
           "member": "普通成员 (member)",
           "manager": "部门管理员 (manager)",
           "owner": "部门所有者 (owner)"
+        },
+        "defaultSyncMode": {
+          "manual": "手动确认推送 (manual)",
+          "auto": "自动静默同步 (auto)"
+        },
+        "remoteWipePolicy": {
+          "prompt": "弹窗询问是否删除本地文件 (prompt)",
+          "wipe_metadata_only": "仅清除凭据与元数据 (wipe_metadata_only)",
+          "wipe_local_files": "自动删除本地同步文件 (wipe_local_files)"
+        },
+        "desktopUpdateChannel": {
+          "stable": "稳定版通道 (stable)",
+          "preview": "预览 / RC 通道 (preview)",
+          "disabled": "关闭自动更新 (disabled)"
+        },
+        "defaultHydrationMode": {
+          "full": "全量本地保留 (full)",
+          "on_demand": "Windows 按需拉取占位符 (on_demand)"
         }
       }
     },

@@ -12,12 +12,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/minio/selfupdate"
+	"golang.org/x/mod/semver"
 )
 
 // ReleaseManifest mirrors Kanri's signed desktop update feed format.
@@ -32,6 +35,7 @@ type ReleaseManifest struct {
 type ArtifactRef struct {
 	OS        string `json:"os"`
 	Arch      string `json:"arch"`
+	Kind      string `json:"kind,omitempty"` // "installer" | "binary" | "msi"
 	URL       string `json:"url"`
 	SHA256    string `json:"sha256"`
 	Signature string `json:"signature"` // base64 Ed25519 signature over raw binary SHA-256 bytes or binary payload
@@ -68,6 +72,10 @@ func New(currentVersion string, pubKeyBase64 string) *Updater {
 }
 
 func (u *Updater) Check(ctx context.Context, feedURL, channel string) (CheckResult, error) {
+	return u.CheckWithMode(ctx, feedURL, channel, false)
+}
+
+func (u *Updater) CheckWithMode(ctx context.Context, feedURL, channel string, preferInstaller bool) (CheckResult, error) {
 	res := CheckResult{
 		CurrentVersion: u.currentVersion,
 		LatestVersion:  u.currentVersion,
@@ -99,19 +107,41 @@ func (u *Updater) Check(ctx context.Context, feedURL, channel string) (CheckResu
 	if !IsNewerVersion(u.currentVersion, manifest.Version) {
 		return res, nil
 	}
+	var fallback *ArtifactRef
 	for i := range manifest.Artifacts {
 		art := manifest.Artifacts[i]
-		if strings.EqualFold(art.OS, runtime.GOOS) && strings.EqualFold(art.Arch, runtime.GOARCH) {
-			res.Available = true
-			res.Artifact = &art
-			break
+		if !strings.EqualFold(art.OS, runtime.GOOS) || !strings.EqualFold(art.Arch, runtime.GOARCH) {
+			continue
 		}
+		if fallback == nil {
+			cp := art
+			fallback = &cp
+		}
+		isInst := isInstallerArtifact(art)
+		if (preferInstaller && isInst) || (!preferInstaller && !isInst && !strings.HasSuffix(strings.ToLower(art.URL), ".zip")) {
+			cp := art
+			res.Available = true
+			res.Artifact = &cp
+			return res, nil
+		}
+	}
+	if fallback != nil {
+		res.Available = true
+		res.Artifact = fallback
 	}
 	return res, nil
 }
 
+func isInstallerArtifact(art ArtifactRef) bool {
+	if strings.EqualFold(art.Kind, "installer") || strings.EqualFold(art.Kind, "msi") {
+		return true
+	}
+	lower := strings.ToLower(art.URL)
+	return strings.Contains(lower, "setup") && strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".msi")
+}
+
 // Apply downloads the release artifact, verifies SHA-256 and Ed25519 signature (fail-closed when a public key is pinned),
-// and atomically swaps the running binary via minio/selfupdate.
+// and either launches the verified installer silently (/S /AUTORESTART) or atomically swaps a portable executable via minio/selfupdate.
 func (u *Updater) Apply(ctx context.Context, art ArtifactRef) error {
 	if strings.TrimSpace(art.URL) == "" {
 		return errors.New("updater: artifact URL is empty")
@@ -147,35 +177,74 @@ func (u *Updater) Apply(ctx context.Context, art ArtifactRef) error {
 			return errors.New("updater: Ed25519 signature verification failed")
 		}
 	}
+
+	lowerURL := strings.ToLower(art.URL)
+	if isInstallerArtifact(art) {
+		ext := ".exe"
+		if strings.EqualFold(art.Kind, "msi") || strings.HasSuffix(lowerURL, ".msi") {
+			ext = ".msi"
+		}
+		tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("KanriDesktop-Update-%s%s", gotHex[:12], ext))
+		if err := os.WriteFile(tmpFile, payload, 0o700); err != nil {
+			return fmt.Errorf("updater: write installer: %w", err)
+		}
+		if ext == ".msi" {
+			cmd := exec.Command("msiexec", "/i", tmpFile, "/qn")
+			return cmd.Start()
+		}
+		cmd := exec.Command(tmpFile, "/S", "/AUTORESTART")
+		return cmd.Start()
+	}
+
+	if strings.HasSuffix(lowerURL, ".zip") {
+		return errors.New("updater: cannot self-replace executable with a .zip archive; configure an installer or binary artifact")
+	}
+
 	opts := selfupdate.Options{
 		Checksum: sum[:],
 	}
 	return selfupdate.Apply(bytes.NewReader(payload), opts)
 }
 
-// IsNewerVersion compares semantic version tuples (major.minor.patch), ignoring leading "v".
-func IsNewerVersion(current, candidate string) bool {
-	c := parseSemver(current)
-	n := parseSemver(candidate)
-	for i := 0; i < 3; i++ {
-		if n[i] != c[i] {
-			return n[i] > c[i]
-		}
+func normalizeSemver(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
 	}
-	return false
+	if !strings.HasPrefix(s, "v") {
+		s = "v" + s
+	}
+	if semver.IsValid(s) {
+		return s
+	}
+	return ""
 }
 
-func parseSemver(raw string) [3]int {
-	s := strings.TrimPrefix(strings.TrimSpace(raw), "v")
-	if dash := strings.IndexByte(s, '-'); dash >= 0 {
-		s = s[:dash]
+// CompareSemver compares two semantic versions using golang.org/x/mod/semver (with pre-release support).
+func CompareSemver(a, b string) int {
+	va := normalizeSemver(a)
+	vb := normalizeSemver(b)
+	if va == "" && vb == "" {
+		return 0
 	}
-	parts := strings.Split(s, ".")
-	var out [3]int
-	for i := 0; i < 3 && i < len(parts); i++ {
-		if v, err := strconv.Atoi(parts[i]); err == nil {
-			out[i] = v
-		}
+	if va == "" {
+		return -1
 	}
-	return out
+	if vb == "" {
+		return 1
+	}
+	return semver.Compare(va, vb)
+}
+
+// IsNewerVersion returns true if candidate is strictly newer than current (including pre-release ordering).
+func IsNewerVersion(current, candidate string) bool {
+	return CompareSemver(candidate, current) > 0
+}
+
+// IsVersionBelow returns true if current is strictly older than minVersion.
+func IsVersionBelow(current, minVersion string) bool {
+	if strings.TrimSpace(minVersion) == "" {
+		return false
+	}
+	return CompareSemver(current, minVersion) < 0
 }

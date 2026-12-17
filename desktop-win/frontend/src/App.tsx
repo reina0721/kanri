@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CloudOff,
   FolderSync,
   GitCompareArrows,
@@ -18,7 +19,7 @@ import { SpacesDashboard } from './components/SpacesDashboard'
 import { TrayHeader } from './components/TrayHeader'
 import { desktopBridge } from './lib/bridge'
 import './lib/i18n'
-import { useDesktopStore, type DesktopTab } from './stores/desktopStore'
+import { applyDesktopTheme, useDesktopStore, type DesktopTab } from './stores/desktopStore'
 
 export default function App() {
   const { t } = useTranslation('desktop')
@@ -38,6 +39,18 @@ export default function App() {
     })
     return unsubscribe
   }, [hydrate, setSnapshot])
+
+  const themePref = snapshot?.prefs.theme ?? 'system'
+  useEffect(() => {
+    applyDesktopTheme(themePref)
+    if (themePref !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = () => applyDesktopTheme('system')
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [themePref])
 
   const handleSyncAll = async () => {
     if (!snapshot) return
@@ -88,6 +101,30 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <Toaster position="top-center" richColors />
+
+      {snapshot?.outdatedClient && (
+        <div
+          className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-[11px] text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
+          data-testid="outdated-client-banner"
+        >
+          <span className="flex items-center gap-1.5">
+            <AlertTriangle className="size-3.5 shrink-0" />
+            {t('header.outdatedBanner', {
+              current: snapshot.outdatedClient.currentVersion,
+              min: snapshot.outdatedClient.minVersion,
+            })}
+          </span>
+          {snapshot.outdatedClient.downloadUrl && (
+            <button
+              type="button"
+              onClick={() => void desktopBridge.openUrl(snapshot.outdatedClient!.downloadUrl!)}
+              className="shrink-0 rounded bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-red-500"
+            >
+              {t('header.downloadUpdateBtn')}
+            </button>
+          )}
+        </div>
+      )}
 
       {!snapshot || !snapshot.signedIn ? (
         <OnboardingView />

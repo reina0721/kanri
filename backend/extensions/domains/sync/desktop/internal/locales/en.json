@@ -4,6 +4,7 @@
   "desktop.auth_disabled": "Desktop browser sign-in is disabled by site policy.",
   "desktop.auth_session_expired": "This desktop authorization request has expired or was already completed. Please start sign-in again from the desktop client.",
   "desktop.blob_missing": "Some changed files have not finished uploading yet. Please upload missing files before completing sync.",
+  "desktop.client_outdated": "Your desktop client version ({currentVersion}) is below the minimum required version ({minVersion}). Please update Kanri Desktop.",
   "desktop.client_required": "A registered sync client identifier is required by site policy.",
   "desktop.client_revoked": "This desktop sync device has been unlinked or revoked. Please sign in again.",
   "desktop.conflict": "One or more files were changed elsewhere since your last sync. Choose how to resolve the conflicts.",

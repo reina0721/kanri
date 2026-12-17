@@ -1,6 +1,7 @@
 {
   "common": {
     "cancel": "キャンセル",
+    "retry": "再試行",
     "actionFailed": "操作に失敗しました"
   },
   "trayState": {
@@ -12,7 +13,9 @@
   },
   "header": {
     "syncAll": "すべてのスペースを同期",
-    "offlineQueue": "{{count}} 件のオフライン同期バッチが再送待機中です"
+    "offlineQueue": "{{count}} 件のオフライン同期バッチが再送待機中です",
+    "outdatedBanner": "クライアント v{{current}} は最小要件 v{{min}} を下回っています。更新してください。",
+    "downloadUpdateBtn": "更新をダウンロード"
   },
   "nav": {
     "spaces": "スペース",
@@ -35,9 +38,16 @@
     "browserAuthHint": "既定のブラウザを開き、パスワードやトークンをコピーせずに安全に認証します。",
     "signInWithBrowser": "ブラウザでサインイン",
     "waitingCallback": "ブラウザの承認を待機中... またはワンタイムコードを入力してください:",
+    "exchangingToken": "認証トークンを交換中...",
+    "reopenBrowserBtn": "ブラウザを再度開く",
+    "copyAuthLinkBtn": "リンクをコピー",
+    "copiedUrlToast": "認証リンクをクリップボードにコピーしました",
     "manualCodePlaceholder": "ワンタイム認証コードを貼り付け",
     "verifyCodeBtn": "確認",
     "patLabel": "パーソナルアクセストークン",
+    "showPat": "トークンを表示",
+    "hidePat": "トークンを隠す",
+    "patPrefixHint": "パーソナルアクセストークンは kr_pat_ で始まります。完全な文字列が貼り付けられているか確認してください。",
     "patSubmitBtn": "トークンでサインイン",
     "loginSuccess": "デスクトップクライアントを接続しました",
     "authFailed": "認証に失敗しました",
@@ -68,6 +78,7 @@
     "syncModeLabel": "同期モード",
     "confirmMountBtn": "マウントして取得",
     "loadFailed": "スペース一覧の取得に失敗しました",
+    "folderLoadFailed": "フォルダツリーの読み込みに失敗しました",
     "pickFolderFailed": "フォルダ選択ダイアログを開けませんでした",
     "mountedToast": "スペースをマウントし初回同期を完了しました",
     "mountFailed": "スペースのマウントに失敗しました",
@@ -128,9 +139,23 @@
     "osHeading": "Windows 統合と言語",
     "autoStartLabel": "Windows サインイン時に自動起動",
     "explorerLabel": "エクスプローラー右クリックメニューと状態バッジ",
+    "navPaneLabel": "エクスプローラーのナビゲーションウィンドウに Kanri を固定",
+    "notificationsLabel": "Windows ネイティブ Toast 通知",
+    "themeLabel": "外観テーマ",
+    "themeSystem": "システムに従う",
+    "themeLight": "ライト",
+    "themeDark": "ダーク",
     "adminDisabled": "管理者により無効化",
     "languageLabel": "表示言語",
     "languageAuto": "Windows システム言語に従う",
+    "osStatusHeading": "Windows インストールとレジストリ統合",
+    "installModeInstalled": "インストール済み",
+    "installModePortable": "ポータブル",
+    "badgeExplorer": "右クリックメニュー",
+    "badgeNavPane": "ナビゲーション",
+    "badgeAutoStart": "自動起動",
+    "repairOsBtn": "Windows 統合を修復",
+    "osRepairedToast": "Windows レジストリとエクスプローラー統合を修復しました",
     "savedToast": "設定を保存しました",
     "serviceHeading": "Windows バックグラウンドサービス (kanri-syncd)",
     "installServiceBtn": "サービスをインストール",

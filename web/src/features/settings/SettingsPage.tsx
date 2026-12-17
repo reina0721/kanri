@@ -1253,9 +1253,23 @@ export function SettingsPage() {
 
         {/* DESKTOP SYNC DEVICES TAB */}
         <TabsContent value="devices" className="space-y-4 rounded-xl border bg-card p-6">
-          <div>
-            <h3 className="font-semibold">{t('settings.devicesTitle')}</h3>
-            <p className="mt-1 text-xs text-muted-foreground">{t('settings.devicesHint')}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold">{t('settings.devicesTitle')}</h3>
+              <p className="mt-1 text-xs text-muted-foreground">{t('settings.devicesHint')}</p>
+            </div>
+            {siteConfig.sync.desktopSyncEnabled && siteConfig.sync.desktopDownloadUrl && (
+              <Button asChild size="sm" variant="outline" data-testid="settings-download-desktop-btn">
+                <a
+                  href={siteConfig.sync.desktopDownloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Laptop className="mr-1.5 size-3.5" />
+                  {t('settings.devicesDownloadBtn')}
+                </a>
+              </Button>
+            )}
           </div>
           {clients.length === 0 ? (
             <p className="rounded-lg border border-dashed py-10 text-center text-xs text-muted-foreground">
@@ -1298,6 +1312,22 @@ export function SettingsPage() {
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
+                    {c.spaceIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {c.spaceIds.map((sid) => (
+                          <span
+                            key={sid}
+                            title={sid}
+                            className="rounded-md bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground"
+                          >
+                            {c.spaceNames?.[sid] || sid}
+                            {c.cursors?.[sid]?.lastRevision
+                              ? ` · Rev #${c.cursors[sid].lastRevision}`
+                              : ''}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <Button
                     size="sm"

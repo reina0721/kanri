@@ -1,13 +1,19 @@
 import {
+  AlertCircle,
   BookOpenCheck,
   CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Globe,
   KeyRound,
   Laptop,
   Loader2,
   Users,
+  X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { desktopBridge } from '../lib/bridge'
@@ -16,12 +22,15 @@ import type { BrowserAuthStartResult, SiteProbeResult } from '../types'
 
 export function OnboardingView() {
   const { t } = useTranslation('desktop')
+  const snapshot = useDesktopStore((s) => s.snapshot)
   const setSnapshot = useDesktopStore((s) => s.setSnapshot)
   const profiles = useDesktopStore((s) => s.profiles)
   const setProfiles = useDesktopStore((s) => s.setProfiles)
   const refreshProfiles = useDesktopStore((s) => s.refreshProfiles)
 
-  const [serverUrl, setServerUrl] = useState('https://')
+  const preconfiguredUrl = snapshot?.osIntegration?.preconfiguredServerUrl ?? ''
+  const [serverUrlDraft, setServerUrlDraft] = useState<string | null>(null)
+  const serverUrl = serverUrlDraft ?? preconfiguredUrl
   const [deviceName, setDeviceName] = useState('')
   const [probing, setProbing] = useState(false)
   const [siteInfo, setSiteInfo] = useState<SiteProbeResult | null>(null)
@@ -29,7 +38,37 @@ export function OnboardingView() {
   const [pendingFlow, setPendingFlow] = useState<BrowserAuthStartResult | null>(null)
   const [manualCode, setManualCode] = useState('')
   const [patToken, setPatToken] = useState('')
+  const [showPat, setShowPat] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  const authFlow = snapshot?.authFlow
+  const isWaitingAuth =
+    authFlow?.state !== 'failed' &&
+    (Boolean(pendingFlow) || authFlow?.state === 'waiting' || authFlow?.state === 'exchanging')
+
+  // Poll snapshot while browser authorization is in flight so UI transitions immediately
+  // even in environments where push events are delayed.
+  useEffect(() => {
+    if (!isWaitingAuth || snapshot?.signedIn) return
+    const timer = window.setInterval(() => {
+      void desktopBridge
+        .getSnapshot()
+        .then((nextSnap) => {
+          setSnapshot(nextSnap)
+          if (nextSnap.signedIn) {
+            setPendingFlow(null)
+            void refreshProfiles()
+            toast.success(t('onboarding.loginSuccess'))
+          } else if (nextSnap.authFlow?.state === 'failed') {
+            setPendingFlow(null)
+          }
+        })
+        .catch(() => {
+          // transient poll failure; retry next tick
+        })
+    }, 1200)
+    return () => window.clearInterval(timer)
+  }, [isWaitingAuth, snapshot?.signedIn, setSnapshot, refreshProfiles, t])
 
   const allowBrowser = siteInfo?.sync ? siteInfo.sync.allowBrowserAuth : true
 
@@ -56,11 +95,34 @@ export function OnboardingView() {
     try {
       const flow = await desktopBridge.startBrowserLogin(serverUrl.trim(), deviceName.trim())
       setPendingFlow(flow)
+      void desktopBridge.getSnapshot().then(setSnapshot).catch(() => {})
       await desktopBridge.openUrl(flow.authorizeUrl)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('onboarding.authFailed'))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const handleCancelBrowserLogin = async () => {
+    setBusy(true)
+    try {
+      const snap = await desktopBridge.cancelBrowserLogin()
+      setPendingFlow(null)
+      setSnapshot(snap)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('common.actionFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCopyAuthUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast.success(t('onboarding.copiedUrlToast'))
+    } catch {
+      toast.error(t('common.actionFailed'))
     }
   }
 
@@ -74,6 +136,7 @@ export function OnboardingView() {
         manualCode.trim(),
         deviceName.trim(),
       )
+      setPendingFlow(null)
       setSnapshot(snap)
       void refreshProfiles()
       toast.success(t('onboarding.loginSuccess'))
@@ -84,16 +147,19 @@ export function OnboardingView() {
     }
   }
 
+  const cleanedPat = patToken.trim().replace(/^["'`]|["'`]$/g, '').trim()
+
   const handlePATLogin = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!patToken.trim()) return
+    if (!cleanedPat) return
     setBusy(true)
     try {
       const snap = await desktopBridge.loginWithPAT(
         serverUrl.trim(),
-        patToken.trim(),
+        cleanedPat,
         deviceName.trim(),
       )
+      setPendingFlow(null)
       setSnapshot(snap)
       void refreshProfiles()
       toast.success(t('onboarding.loginSuccess'))
@@ -116,6 +182,8 @@ export function OnboardingView() {
       setBusy(false)
     }
   }
+
+  const activeAuthorizeUrl = pendingFlow?.authorizeUrl || authFlow?.authorizeUrl || ''
 
   return (
     <div className="flex h-full flex-col justify-between overflow-y-auto p-5">
@@ -163,9 +231,14 @@ export function OnboardingView() {
           </label>
           <div className="flex gap-2">
             <input
-              type="url"
+              type="text"
+              inputMode="url"
+              autoComplete="url"
               value={serverUrl}
-              onChange={(e) => setServerUrl(e.target.value)}
+              onChange={(e) => setServerUrlDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) e.stopPropagation()
+              }}
               placeholder="https://docs.example.com"
               className="flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 text-xs outline-none focus:border-blue-500 dark:border-slate-700"
               data-testid="onboarding-server-url"
@@ -205,6 +278,19 @@ export function OnboardingView() {
             </div>
           )}
         </form>
+
+        {authFlow?.state === 'failed' && authFlow.error && (
+          <div
+            className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+            data-testid="onboarding-auth-error"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="font-semibold">{t('onboarding.authFailed')}</p>
+              <p className="break-words text-[11px] opacity-90">{authFlow.error}</p>
+            </div>
+          </div>
+        )}
 
         {siteInfo && (
           <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
@@ -251,16 +337,55 @@ export function OnboardingView() {
                   {t('onboarding.signInWithBrowser')}
                 </button>
 
-                {pendingFlow && (
-                  <form onSubmit={handleManualSubmit} className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                    <p className="text-[11px] text-slate-500">
-                      {t('onboarding.waitingCallback')}
-                    </p>
+                {isWaitingAuth && (
+                  <form onSubmit={handleManualSubmit} className="space-y-2.5 border-t border-slate-200 pt-3 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                        <Loader2 className="size-3 animate-spin" />
+                        {authFlow?.state === 'exchanging'
+                          ? t('onboarding.exchangingToken')
+                          : t('onboarding.waitingCallback')}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleCancelBrowserLogin()}
+                        disabled={busy}
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <X className="size-3" />
+                        {t('common.cancel')}
+                      </button>
+                    </div>
+
+                    {activeAuthorizeUrl && (
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void desktopBridge.openUrl(activeAuthorizeUrl)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                        >
+                          <ExternalLink className="size-3" />
+                          {t('onboarding.reopenBrowserBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyAuthUrl(activeAuthorizeUrl)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                        >
+                          <Copy className="size-3" />
+                          {t('onboarding.copyAuthLinkBtn')}
+                        </button>
+                      </div>
+                    )}
+
                     <div className="flex gap-2">
                       <input
                         type="text"
                         value={manualCode}
                         onChange={(e) => setManualCode(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) e.stopPropagation()
+                        }}
                         placeholder={t('onboarding.manualCodePlaceholder')}
                         className="flex-1 rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none dark:border-slate-700"
                       />
@@ -281,15 +406,30 @@ export function OnboardingView() {
                   <KeyRound className="size-3.5 text-blue-600" />
                   {t('onboarding.patLabel')}
                 </label>
-                <input
-                  type="password"
-                  value={patToken}
-                  onChange={(e) => setPatToken(e.target.value)}
-                  placeholder="kr_pat_..."
-                  className="w-full rounded-lg border border-slate-300 bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-slate-700"
-                  data-testid="onboarding-pat-input"
-                  required
-                />
+                <div className="relative flex items-center">
+                  <input
+                    type={showPat ? 'text' : 'password'}
+                    value={patToken}
+                    onChange={(e) => setPatToken(e.target.value)}
+                    placeholder="kr_pat_..."
+                    className="w-full rounded-lg border border-slate-300 bg-transparent py-1.5 pl-2.5 pr-8 font-mono text-xs outline-none focus:border-blue-500 dark:border-slate-700"
+                    data-testid="onboarding-pat-input"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPat((v) => !v)}
+                    aria-label={showPat ? t('onboarding.hidePat') : t('onboarding.showPat')}
+                    className="absolute right-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {showPat ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  </button>
+                </div>
+                {cleanedPat.length > 0 && !cleanedPat.startsWith('kr_pat_') && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                    {t('onboarding.patPrefixHint')}
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={busy}

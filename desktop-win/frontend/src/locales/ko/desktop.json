@@ -1,6 +1,7 @@
 {
   "common": {
     "cancel": "취소",
+    "retry": "다시 시도",
     "actionFailed": "작업에 실패했습니다"
   },
   "trayState": {
@@ -12,7 +13,9 @@
   },
   "header": {
     "syncAll": "모든 스페이스 동기화",
-    "offlineQueue": "{{count}}개의 오프라인 동기화 배치가 자동 재시도를 대기 중입니다"
+    "offlineQueue": "{{count}}개의 오프라인 동기화 배치가 자동 재시도를 대기 중입니다",
+    "outdatedBanner": "클라이언트 v{{current}}이(가) 최소 요구 버전 v{{min}}보다 낮습니다. 업그레이드해 주세요.",
+    "downloadUpdateBtn": "업데이트 다운로드"
   },
   "nav": {
     "spaces": "스페이스",
@@ -35,9 +38,16 @@
     "browserAuthHint": "기본 브라우저를 열어 비밀번호나 토큰 복사 없이 안전하게 기기를 승인합니다.",
     "signInWithBrowser": "브라우저로 로그인",
     "waitingCallback": "브라우저 승인을 기다리는 중... 또는 아래에 일회용 코드를 붙여넣으세요:",
+    "exchangingToken": "인증 토큰 교환 중...",
+    "reopenBrowserBtn": "브라우저 다시 열기",
+    "copyAuthLinkBtn": "링크 복사",
+    "copiedUrlToast": "인증 링크가 클립보드에 복사되었습니다",
     "manualCodePlaceholder": "일회용 인증 코드 붙여넣기",
     "verifyCodeBtn": "확인",
     "patLabel": "개인 액세스 토큰",
+    "showPat": "토큰 표시",
+    "hidePat": "토큰 숨기기",
+    "patPrefixHint": "개인 액세스 토큰은 kr_pat_로 시작합니다. 전체 토큰이 올바르게 붙여넣어졌는지 확인하세요.",
     "patSubmitBtn": "토큰으로 로그인",
     "loginSuccess": "데스크톱 클라이언트가 연결되었습니다",
     "authFailed": "인증에 실패했습니다",
@@ -68,6 +78,7 @@
     "syncModeLabel": "동기화 모드",
     "confirmMountBtn": "마운트 및 가져오기",
     "loadFailed": "스페이스 목록을 불러오지 못했습니다",
+    "folderLoadFailed": "폴더 트리를 불러오지 못했습니다",
     "pickFolderFailed": "폴더 선택 창을 열지 못했습니다",
     "mountedToast": "스페이스가 마운트되고 초기 동기화가 완료되었습니다",
     "mountFailed": "스페이스 마운트에 실패했습니다",
@@ -128,9 +139,23 @@
     "osHeading": "Windows 통합 및 언어",
     "autoStartLabel": "Windows 로그인 시 자동 시작",
     "explorerLabel": "파일 탐색기 컨텍스트 메뉴 및 상태 배지",
+    "navPaneLabel": "파일 탐색기 탐색 창에 Kanri 폴더 고정",
+    "notificationsLabel": "Windows 기본 알림 (Toast)",
+    "themeLabel": "테마",
+    "themeSystem": "시스템 설정 따르기",
+    "themeLight": "라이트",
+    "themeDark": "다크",
     "adminDisabled": "관리자가 비활성화함",
     "languageLabel": "표시 언어",
     "languageAuto": "Windows 시스템 언어 따르기",
+    "osStatusHeading": "Windows 설치 및 레지스트리 통합",
+    "installModeInstalled": "설치됨",
+    "installModePortable": "포터블",
+    "badgeExplorer": "컨텍스트 메뉴",
+    "badgeNavPane": "탐색 창",
+    "badgeAutoStart": "자동 시작",
+    "repairOsBtn": "Windows 통합 복구",
+    "osRepairedToast": "Windows 레지스트리 및 탐색기 통합이 복구되었습니다",
     "savedToast": "설정이 저장되었습니다",
     "serviceHeading": "Windows 백그라운드 서비스 (kanri-syncd)",
     "installServiceBtn": "서비스 설치",

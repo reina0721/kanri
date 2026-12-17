@@ -1,6 +1,7 @@
 {
   "common": {
     "cancel": "Cancel",
+    "retry": "Retry",
     "actionFailed": "Action failed"
   },
   "trayState": {
@@ -12,7 +13,9 @@
   },
   "header": {
     "syncAll": "Sync All Spaces",
-    "offlineQueue": "{{count}} offline sync batch(es) waiting to retry automatically"
+    "offlineQueue": "{{count}} offline sync batch(es) waiting to retry automatically",
+    "outdatedBanner": "Client v{{current}} is below minimum required v{{min}}. Please upgrade.",
+    "downloadUpdateBtn": "Download Update"
   },
   "nav": {
     "spaces": "Spaces",
@@ -35,9 +38,16 @@
     "browserAuthHint": "Open your default browser to approve this device securely without copying passwords or tokens.",
     "signInWithBrowser": "Sign in with Browser",
     "waitingCallback": "Waiting for browser approval... Or paste the one-time code below:",
+    "exchangingToken": "Exchanging authorization token...",
+    "reopenBrowserBtn": "Re-open Browser",
+    "copyAuthLinkBtn": "Copy Link",
+    "copiedUrlToast": "Authorization link copied to clipboard",
     "manualCodePlaceholder": "Paste one-time authorization code",
     "verifyCodeBtn": "Verify",
     "patLabel": "Personal Access Token",
+    "showPat": "Show token",
+    "hidePat": "Hide token",
+    "patPrefixHint": "Personal access tokens start with kr_pat_ — double-check that you pasted the full token.",
     "patSubmitBtn": "Sign in with Token",
     "loginSuccess": "Desktop client linked successfully",
     "authFailed": "Authentication failed",
@@ -68,6 +78,7 @@
     "syncModeLabel": "Sync Mode",
     "confirmMountBtn": "Mount & Pull",
     "loadFailed": "Failed to load spaces",
+    "folderLoadFailed": "Failed to load folder tree",
     "pickFolderFailed": "Failed to open folder picker",
     "mountedToast": "Space mounted and initial pull completed",
     "mountFailed": "Failed to mount space",
@@ -128,9 +139,23 @@
     "osHeading": "Windows Integration & Language",
     "autoStartLabel": "Start Kanri Desktop on Windows sign-in",
     "explorerLabel": "Explorer context menu & status badges",
+    "navPaneLabel": "Pin Kanri folder in Explorer sidebar",
+    "notificationsLabel": "Native Windows Toast notifications",
+    "themeLabel": "Appearance Theme",
+    "themeSystem": "Follow System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
     "adminDisabled": "Disabled by Admin",
     "languageLabel": "Display Language",
     "languageAuto": "Follow Windows System",
+    "osStatusHeading": "Windows Installation & Registry Bindings",
+    "installModeInstalled": "Installed",
+    "installModePortable": "Portable",
+    "badgeExplorer": "Context Menu",
+    "badgeNavPane": "Nav Pane",
+    "badgeAutoStart": "Auto-Start",
+    "repairOsBtn": "Repair Windows Integration",
+    "osRepairedToast": "Windows registry and Explorer integration repaired",
     "savedToast": "Preferences saved",
     "serviceHeading": "Windows Background Service (kanri-syncd)",
     "installServiceBtn": "Install Service",

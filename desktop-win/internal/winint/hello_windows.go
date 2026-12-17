@@ -57,6 +57,7 @@ func PromptWindowsHello(title, message string) (bool, error) {
 	}
 	info := credUIInfoW{
 		Size:        uint32(unsafe.Sizeof(credUIInfoW{})),
+		HwndParent:  getHelloParentHWND(),
 		CaptionText: titlePtr,
 		MessageText: msgPtr,
 	}

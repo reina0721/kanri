@@ -53,6 +53,7 @@
 | [ISS-035](#iss-035-acl-全员授权契约错位422超管诊断失真权限提权自锁及三平面治理断层) | `P0` | `security` / `bug` / `contract` / `ux` | `backend`, `console`, `web` | `fixed` | Console 与 Web 选择「全员」授权时发送 `authenticated` 触发后端 422；ACL Explain 诊断其他超管恒判 `SuperAdmin=false`；`manage_acl` 缺不可超授、反自锁与上下级保护；Org SCP 天花板未拦截 ACL；规则列表裸露 UUID 且缺角色主语、团队职级/子部门开关与动态配置 |
 | [ISS-036](#iss-036-空间列表裸露创建人-uuid子部门职级继承失真rbac-计数失实显式拒绝陷阱及后台布局遮挡) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 空间列表裸露创建人 UUID 且缺部门归属自治建库与隐式可见；ACL 祖先团队递归把子部门 `owner` 抹平为 `member` 导致共治失效；`online_viewer` 含显式拒绝误杀共治管理层；RBAC 角色用户计数漏算基线角色；控制台顶栏穿透、三平面导览第 3 卡截断及缺少 OpenCloud 风格空间权限抽屉 |
 | [ISS-037](#iss-037-部门跨部门空间归属与开放范围耦合导致无主空间超管建库缺部门选择目录树-404-分裂及离职交接失配) | `P1` | `architecture` / `bug` / `security` / `ux` | `backend`, `console`, `web` | `fixed` | 部门空间开放给全员或跨部门共治时缺乏多归属部门底座，管理员离职易致无主空间且离职清理遗漏主管字段、汇报线与 SCIM 退组；超管因不属任何部门无法在工作区选择归属部门建库；`ListSpaces` 与 `ListTree`/搜索等 7 处端点可见集合分裂致点击 404；控制台团队 ACL 页裸露 UUID、系统配置缺中文说明、RBAC 4 项权限未汉化及 Web 侧栏图标裁切 |
+| [ISS-038](#iss-038-windows-桌面端授权绑定死锁跨端契约漂移及现代化一键安装架构缺失) | `P0` | `architecture` / `bug` / `contract` / `ux` | `backend`, `desktop-win`, `console`, `web` | `fixed` | Windows 桌面端因 Wails v3 AssetServer 缓冲 SSE、后台登录吞错、`ResolveEffective` 误清策略与 `type="url"` 校验导致授权绑定全功能卡死；跨端存在 426 版本闸口/0 字节上传/`fallbackGrant`/实时票据复用/分享缺 `files:preview`/列表裸 UUID 等多处漂移；缺少含 PE 图标清单、注册表与资源管理器绑定的现代化一键安装包 |
 
 ---
 
@@ -63,6 +64,29 @@
 ---
 
 ## 已完成清单
+
+### ISS-038 Windows 桌面端授权绑定死锁、跨端契约漂移及现代化一键安装架构缺失
+
+- **状态**：`fixed`（2026-12-17）
+- **级别**：`P0`（桌面端核心授权与绑定主流程不可用、跨端协议/权限/存储契约漂移及桌面分发安装底座缺失）
+- **影响端**：`backend`、`desktop-win`、`console`、`web`
+- **发现日期**：2026-12-17
+- **复现现象**：
+  - 用户在 Windows 安装便携包 `kanri-desktop.exe` 后无法完成授权与设备绑定，界面卡死：Wails v3 Windows `AssetServer` 会缓冲整个 HTTP 响应导致 `/api/desktop/events` SSE 永不推送；`StartBrowserLogin` 后台协程静默丢弃 `WaitAndExchange` 与 `finalizeLogin` 错误；`ResolveEffective` 在服务端未投影 `authSessionTtlSeconds` 时整块覆盖全部布尔策略；`OnboardingView` 预填 `https://` + `type="url"` 导致明文 HTTP/IP 地址无法提交。
+  - 全链路深度代码审计发现多处跨端一致性缺陷：后端未在 `/api/v1/site/config` 投影 `authSessionTtlSeconds`/`desktopTokenExpiryDays`/`planTtlMinutes`/`desktopDownloadUrl`，未强制校验 `desktopMinAppVersion`（426），`planPush` 误拒 0 字节文件（如 `.gitkeep`）且缺 S3 `fallbackGrant` 透传，桌面默认 scope 缺失 `files:preview` 导致资源管理器右键分享 403，客户端列表裸露账号/空间 UUID；桌面端存在实时 SSE 复用一次性票据、事件字段 `event`/`type` 失配、`TreeNode.UpdatedAt` RFC3339 解析失败、伪造分片 ETag、`AppVersion` 硬编码 `"0.1.0"` 及 `AlwaysOnTop: true` 遮挡浏览器等问题；Console `sync.clients` 35 项运行期配置缺少五语种本地化标签与枚举文案。
+  - 原交付物仅为裸 `.zip` 便携包，缺少嵌入式 PE 图标/版本/PerMonitorV2 DPI+LongPath 清单、默认零 UAC 每用户一键安装向导、自定义安装目录、Windows 注册表绑定（`kanri://` URI 协议、`App Paths`、`Uninstall`、资源管理器左侧导航栏固定、AUMID 原生 Toast 通知与干净卸载）。
+- **修复摘要**：
+  - **后端底座与动态策略升级**：在 `sync/desktop` 新增 `desktopDownloadUrl` 热配（共 35 项）、`installationId` 幂等设备去重、`golang.org/x/mod/semver` 426 `desktop.client_outdated` 最低版本强制拦截、`files:preview` 默认桌面授权 scope、`planPush` 支持 0 字节文件与 S3 `fallbackGrant` 透传，以及零 N+1 批量水合 `accountName`/`accountUsername`/`spaceNames`；在 `site/runtimeconfig` 补齐 4 项 `data.sync` 公开字段并同步 OpenAPI 与 `surface-lock.json`。
+  - **桌面端内核与 Windows 原生集成重构**：建立 `internal/winint/os_register*` 单真源注册模块（AUMID、GPO/安装器 `ServerUrl` 预配置、`kanri://` 协议、`App Paths`、Explorer 导航栏固定、COM AUMID 快捷方式、`--post-install`/`--pre-uninstall`/`--repair-integration`）；以 Wails v3 ES Module 原生事件总线（动态 `import('/wails/runtime.js')` `Events.On`，严禁在 WebView2 下退回阻塞 SSE，并对 `/api/desktop/*` 强制 `Cache-Control: no-store`）+ `pkg/services/notifications` 原生 Toast 替代阻塞 SSE；`RegisterClient` 实现向后兼容双自动降级（兼容旧版 `DisallowUnknownFields()` 剥离 `installationId`，并在残留已吊销 `clientId` 返回 401/403 时自动签发新设备 ID，后端 `store.RegisterClient` 亦同步防自锁）；`finalizeLogin` 使用隔离 `loginClient` 且 PAT/手动码登录前主动取消在途浏览器协程；修复 `ResolveEffective` 逐字段兜底、`FlexTimestamp`、`NormalizeServerURL`、实时 SSE 新票据与 `event` 映射、`putBytesWithGrant` JSON ETag 读取、CFAPI HRESULT 错误透出、多账号 Named Pipe IPC 路由（含 `/v1/uri` 与 `/v1/quit`）、`golang.org/x/mod/semver` 与安装器感知自动更新；升级前端主题切换、PAT 显示/隐藏与前缀校验、授权轮询/报错/复制链接/取消与 Windows 集成状态一键修复卡片（5 语种 100% 齐平）。
+  - **现代化一键安装包与 CI 发布流水线**：新增 `internal/winresgen`（基于 `github.com/tc-hib/winres` 生成多分辨率 `kanri.ico` 及含图标/版本/DPI/长路径清单的 `.syso`）；升级 `cmd/kanri-pack`、NSIS 3.x 安装器（默认 `%LOCALAPPDATA%\Programs\Kanri Desktop` 零 UAC、自定义目录、组件勾选、WebView2 校验、静默 `/S /D= /SERVER= /AUTORESTART` 与干净卸载）、WiX v4 企业 MSI 及 `.github/workflows/release.yml` 自动产出 `KanriDesktop-Setup-<ver>-amd64.exe` 与签名更新源。
+  - **Console 与 Web 齐平**：重新生成 `openapi.generated.json`、`site-config.generated.d.ts` 及双端 TS 类型；Console `/sync-clients` 渲染水合员工名/空间名与最低版本策略摘要，并补齐 `sync.clients` 全部 35 项热配的五语种标签/说明/枚举；Web 设置页展示挂载空间徽标并在配置 `desktopDownloadUrl` 时提供一键下载 Windows 安装包入口。
+- **验收标准**：
+  - [x] `backend`: `sync/desktop`、`site/runtimeconfig`、`tests/arch`、`surface-check`、`vet`、`doccheck` 全绿。
+  - [x] `desktop-win`: Go 全量单测（含新增 `api`/`config`/`realtime`/`transfer`/`updater`/`winresgen` 回归测试）与前端 `lint`、`test:i18n`（176 键×5 语种 100%）、Vitest、`build` 全绿。
+  - [x] `console` 与 `web`: `api:check`、`site-config:check`、`lint`、`test:i18n`（5 语种 100%）、`knip` 与 `build` 全绿。
+  - [x] 本地实编 `KanriDesktop-Setup-0.1.0-rc.19-amd64.exe` 并验证 PE 图标/版本资源、静默安装注册表绑定、实测线上 `http://198.13.52.209:5173` 联通与干净卸载。
+
+---
 
 ### ISS-037 部门/跨部门空间归属与开放范围耦合导致无主空间、超管建库缺部门选择、目录树 404 分裂及离职交接失配
 

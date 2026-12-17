@@ -25,6 +25,7 @@ export interface ServerPolicy {
   desktopMinAppVersion: string
   desktopUpdateChannel: 'stable' | 'preview' | 'disabled'
   desktopUpdateFeedUrl: string
+  desktopDownloadUrl?: string
   allowWindowsServiceMode: boolean
   allowExplorerIntegration: boolean
   allowOnDemandHydration: boolean
@@ -39,6 +40,7 @@ export interface EffectivePolicy extends ServerPolicy {
   effectiveUploadRateKbps: number
   effectiveDownloadRateKbps: number
   effectiveExplorerIntegration: boolean
+  effectiveNavPaneIntegration?: boolean
   effectiveServiceModeAllowed: boolean
   effectiveHydrationMode: 'full' | 'on_demand'
   effectiveMultiAccountAllowed: boolean
@@ -54,6 +56,7 @@ export interface UserPrefs {
   downloadRateKbps: number
   autoStart: boolean
   explorerIntegration: boolean
+  explorerNavPane?: boolean
   notifications: boolean
   autoCheckUpdates: boolean
 }
@@ -179,6 +182,35 @@ export interface HydrationActionResult {
   action: 'hydrate' | 'dehydrate'
   processed: number
   skipped: number
+  message?: string
+}
+
+export interface AuthFlowStatus {
+  state: 'idle' | 'waiting' | 'exchanging' | 'failed'
+  sessionId?: string
+  authorizeUrl?: string
+  expiresAt?: number
+  error?: string
+}
+
+export interface OutdatedClientNotice {
+  minVersion: string
+  currentVersion: string
+  downloadUrl?: string
+}
+
+export interface OSIntegrationStatus {
+  supported: boolean
+  installed: boolean
+  installDir?: string
+  installScope?: 'user' | 'machine' | 'portable'
+  executablePath?: string
+  protocolRegistered: boolean
+  appPathsRegistered: boolean
+  explorerMenuRegistered: boolean
+  navPaneRegistered: boolean
+  autoStartRegistered: boolean
+  preconfiguredServerUrl?: string
 }
 
 export interface ProfileSummary {
@@ -211,6 +243,9 @@ export interface StatusSnapshot {
   offlineCount: number
   recentEvents: SyncEventItem[]
   remoteWipe?: RemoteWipeNotice
+  authFlow?: AuthFlowStatus
+  outdatedClient?: OutdatedClientNotice
+  osIntegration?: OSIntegrationStatus
   hello?: HelloStatus
   appVersion: string
 }

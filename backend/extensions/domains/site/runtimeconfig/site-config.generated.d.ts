@@ -133,6 +133,8 @@ export interface components {
             sync: {
                 desktopSyncEnabled: boolean;
                 allowBrowserAuth: boolean;
+                authSessionTtlSeconds: number;
+                desktopTokenExpiryDays: number;
                 /** @enum {string} */
                 defaultSyncMode: "manual" | "auto";
                 allowAutoSync: boolean;
@@ -149,12 +151,14 @@ export interface components {
                 maxUploadRateKbps: number;
                 maxDownloadRateKbps: number;
                 maxOpsPerBatch: number;
+                planTtlMinutes: number;
                 /** @enum {string} */
                 remoteWipePolicy: "prompt" | "wipe_metadata_only" | "wipe_local_files";
                 desktopMinAppVersion?: string;
                 /** @enum {string} */
                 desktopUpdateChannel: "stable" | "preview" | "disabled";
                 desktopUpdateFeedUrl?: string;
+                desktopDownloadUrl?: string;
                 allowWindowsServiceMode: boolean;
                 allowExplorerIntegration: boolean;
                 allowOnDemandHydration?: boolean;

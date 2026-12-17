@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -51,6 +52,22 @@ func (e *APIError) IsClientRevoked() (revoked bool, remoteWipe bool, wipePolicy 
 	return true, remoteWipe, wipePolicy
 }
 
+func (e *APIError) IsClientOutdated() (outdated bool, minVersion, downloadURL string) {
+	if e == nil {
+		return false, "", ""
+	}
+	if e.Status != http.StatusUpgradeRequired && e.Code != "desktop.client_outdated" {
+		return false, "", ""
+	}
+	if v, ok := e.Params["minVersion"].(string); ok {
+		minVersion = v
+	}
+	if v, ok := e.Params["downloadUrl"].(string); ok {
+		downloadURL = v
+	}
+	return true, minVersion, downloadURL
+}
+
 func AsAPIError(err error) (*APIError, bool) {
 	var ae *APIError
 	if errors.As(err, &ae) {
@@ -63,6 +80,7 @@ type SiteConfig struct {
 	SiteName      string               `json:"siteName"`
 	LogoURL       string               `json:"logoUrl,omitempty"`
 	DefaultLocale string               `json:"defaultLocale,omitempty"`
+	PublicBaseURL string               `json:"publicBaseUrl,omitempty"`
 	Sync          *config.ServerPolicy `json:"sync,omitempty"`
 }
 
@@ -85,15 +103,62 @@ type Space struct {
 	Icon        string `json:"icon,omitempty"`
 }
 
+// FlexTimestamp accepts either Unix epoch integers (seconds or milliseconds)
+// or RFC3339 timestamps returned by tree endpoints.
+type FlexTimestamp int64
+
+func (ft *FlexTimestamp) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*ft = 0
+		return nil
+	}
+	if strings.HasPrefix(trimmed, `"`) {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			*ft = 0
+			return nil
+		}
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			*ft = FlexTimestamp(t.UnixMilli())
+			return nil
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			*ft = FlexTimestamp(t.UnixMilli())
+			return nil
+		}
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			*ft = FlexTimestamp(n)
+			return nil
+		}
+		return fmt.Errorf("api: invalid timestamp %q", s)
+	}
+	var n int64
+	if err := json.Unmarshal(data, &n); err == nil {
+		*ft = FlexTimestamp(n)
+		return nil
+	}
+	var f float64
+	if err := json.Unmarshal(data, &f); err != nil {
+		return err
+	}
+	*ft = FlexTimestamp(int64(f))
+	return nil
+}
+
 type TreeNode struct {
-	NodeID     string `json:"nodeId"`
-	ParentID   string `json:"parentId,omitempty"`
-	Name       string `json:"name"`
-	Kind       string `json:"kind"` // "folder" | "file"
-	SizeBytes  int64  `json:"sizeBytes,omitempty"`
-	HasKids    bool   `json:"hasChildren,omitempty"`
-	VersionNo  int64  `json:"versionNo,omitempty"`
-	UpdatedAt  int64  `json:"updatedAt,omitempty"`
+	NodeID    string        `json:"nodeId"`
+	ParentID  string        `json:"parentId,omitempty"`
+	Name      string        `json:"name"`
+	Kind      string        `json:"kind"` // "folder" | "file"
+	SizeBytes int64         `json:"sizeBytes,omitempty"`
+	HasKids   bool          `json:"hasChildren,omitempty"`
+	VersionNo int64         `json:"versionNo,omitempty"`
+	UpdatedAt FlexTimestamp `json:"updatedAt,omitempty"`
 }
 
 type DownloadSession struct {
@@ -205,6 +270,7 @@ type AuthExchanged struct {
 
 type RegisterClientRequest struct {
 	ClientID       string   `json:"clientId,omitempty"`
+	InstallationID string   `json:"installationId,omitempty"`
 	DeviceName     string   `json:"deviceName"`
 	DeviceKind     string   `json:"deviceKind,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
@@ -302,13 +368,14 @@ type SyncDenied struct {
 }
 
 type PlanUploadGrant struct {
-	SHA256    string            `json:"sha256"`
-	UploadID  string            `json:"uploadId"`
-	Mode      string            `json:"mode"`
-	URL       string            `json:"url,omitempty"`
-	Method    string            `json:"method,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	ExpiresAt int64             `json:"expiresAt"`
+	SHA256        string            `json:"sha256"`
+	UploadID      string            `json:"uploadId"`
+	Mode          string            `json:"mode"`
+	URL           string            `json:"url,omitempty"`
+	Method        string            `json:"method,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	ExpiresAt     int64             `json:"expiresAt"`
+	FallbackGrant *UploadGrant      `json:"fallbackGrant,omitempty"`
 }
 
 type PlanPushRequest struct {
@@ -393,17 +460,18 @@ type RealtimeTicket struct {
 
 // Client is a thread-safe Kanri HTTP API client for desktop sync operations.
 type Client struct {
-	mu       sync.RWMutex
-	baseURL  string
-	token    string
-	clientID string
-	locale   string
-	http     *http.Client
+	mu         sync.RWMutex
+	baseURL    string
+	token      string
+	clientID   string
+	locale     string
+	appVersion string
+	http       *http.Client
 }
 
 func NewClient(baseURL, token, clientID string) *Client {
 	return &Client{
-		baseURL:  normalizeBaseURL(baseURL),
+		baseURL:  NormalizeServerURL(baseURL),
 		token:    strings.TrimSpace(token),
 		clientID: strings.TrimSpace(clientID),
 		locale:   "en",
@@ -413,23 +481,49 @@ func NewClient(baseURL, token, clientID string) *Client {
 	}
 }
 
-func normalizeBaseURL(raw string) string {
+// NormalizeServerURL normalizes a user-supplied server URL.
+// Explicit http:// or https:// is preserved; bare IP addresses, localhost, or explicit non-443 ports
+// default to http:// while standard domain names default to https://.
+func NormalizeServerURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimRight(s, "/")
-	if s != "" && !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
-		s = "https://" + s
+	if s == "" {
+		return ""
 	}
-	return s
+	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
+		return s
+	}
+	hostPort := s
+	if slash := strings.IndexByte(hostPort, '/'); slash >= 0 {
+		hostPort = hostPort[:slash]
+	}
+	host := hostPort
+	port := ""
+	if h, p, err := net.SplitHostPort(hostPort); err == nil {
+		host = h
+		port = p
+	}
+	lowerHost := strings.ToLower(strings.Trim(host, "[]"))
+	if lowerHost == "localhost" || net.ParseIP(lowerHost) != nil || (port != "" && port != "443") {
+		return "http://" + s
+	}
+	return "https://" + s
 }
 
 func (c *Client) SetCredentials(baseURL, token, clientID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if baseURL != "" {
-		c.baseURL = normalizeBaseURL(baseURL)
+		c.baseURL = NormalizeServerURL(baseURL)
 	}
 	c.token = strings.TrimSpace(token)
 	c.clientID = strings.TrimSpace(clientID)
+}
+
+func (c *Client) SetAppVersion(version string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.appVersion = strings.TrimSpace(version)
 }
 
 func (c *Client) SetLocale(locale string) {
@@ -490,6 +584,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	tok := c.token
 	cid := c.clientID
 	loc := c.locale
+	appVer := c.appVersion
 	c.mu.RUnlock()
 
 	if base == "" {
@@ -525,6 +620,9 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	}
 	if cid != "" {
 		req.Header.Set("X-Kanri-Client-ID", cid)
+	}
+	if appVer != "" {
+		req.Header.Set("X-Kanri-App-Version", appVer)
 	}
 
 	resp, err := c.http.Do(req)
@@ -679,8 +777,29 @@ func (c *Client) ExchangeAuthSession(ctx context.Context, req ExchangeAuthReques
 
 func (c *Client) RegisterClient(ctx context.Context, req RegisterClientRequest) (SyncClient, error) {
 	var out SyncClient
-	err := c.doJSON(ctx, http.MethodPost, "/api/v1/sync/clients/register", nil, req, &out, true)
-	return out, err
+	cur := req
+	for attempt := 0; attempt < 3; attempt++ {
+		err := c.doJSON(ctx, http.MethodPost, "/api/v1/sync/clients/register", nil, cur, &out, true)
+		if err == nil {
+			return out, nil
+		}
+		ae, ok := AsAPIError(err)
+		if !ok {
+			return out, err
+		}
+		// 1. Backward compatibility with pre-ISS-038 servers enforcing DisallowUnknownFields().
+		if ae.Status == http.StatusBadRequest && strings.TrimSpace(cur.InstallationID) != "" {
+			cur.InstallationID = ""
+			continue
+		}
+		// 2. Self-heal stale/revoked cached clientId on fresh re-authentication by minting a new clientId.
+		if strings.TrimSpace(cur.ClientID) != "" && (ae.Status == http.StatusUnauthorized && ae.Code == "desktop.client_revoked" || ae.Status == http.StatusForbidden) {
+			cur.ClientID = ""
+			continue
+		}
+		return out, err
+	}
+	return out, errors.New("kanri api: register client exceeded compatibility retries")
 }
 
 func (c *Client) RevokeClient(ctx context.Context, clientID string) error {

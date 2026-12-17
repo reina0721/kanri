@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -50,6 +52,7 @@ type ServerPolicy struct {
 	DesktopMinAppVersion      string   `json:"desktopMinAppVersion"`
 	DesktopUpdateChannel      string   `json:"desktopUpdateChannel"`
 	DesktopUpdateFeedURL      string   `json:"desktopUpdateFeedUrl"`
+	DesktopDownloadURL        string   `json:"desktopDownloadUrl,omitempty"`
 	AllowWindowsServiceMode   bool     `json:"allowWindowsServiceMode"`
 	AllowExplorerIntegration  bool     `json:"allowExplorerIntegration"`
 	AllowOnDemandHydration    bool     `json:"allowOnDemandHydration"`
@@ -98,6 +101,7 @@ func DefaultServerPolicy() ServerPolicy {
 
 // UserPrefs stores non-secret local user preferences in %LOCALAPPDATA%\KanriDesktop\preferences.json.
 type UserPrefs struct {
+	InstallationID      string `json:"installationId,omitempty"`
 	Language            string `json:"language"`            // "", "en", "zh-Hans", "zh-Hant", "ja", "ko"
 	Theme               string `json:"theme"`               // "system", "light", "dark"
 	DefaultSyncMode     string `json:"defaultSyncMode"`     // "", "manual", "auto"
@@ -105,6 +109,7 @@ type UserPrefs struct {
 	DownloadRateKbps    int    `json:"downloadRateKbps"`    // 0 = unlimited (clamped by server cap)
 	AutoStart           bool   `json:"autoStart"`
 	ExplorerIntegration bool   `json:"explorerIntegration"`
+	ExplorerNavPane     bool   `json:"explorerNavPane"`
 	Notifications       bool   `json:"notifications"`
 	AutoCheckUpdates    bool   `json:"autoCheckUpdates"`
 	CustomDataDir       string `json:"customDataDir,omitempty"`
@@ -119,6 +124,7 @@ func DefaultUserPrefs() UserPrefs {
 		DownloadRateKbps:    0,
 		AutoStart:           true,
 		ExplorerIntegration: true,
+		ExplorerNavPane:     true,
 		Notifications:       true,
 		AutoCheckUpdates:    true,
 	}
@@ -132,6 +138,7 @@ type EffectivePolicy struct {
 	EffectiveUploadRateKbps      int    `json:"effectiveUploadRateKbps"`
 	EffectiveDownloadRateKbps    int    `json:"effectiveDownloadRateKbps"`
 	EffectiveExplorerIntegration bool   `json:"effectiveExplorerIntegration"`
+	EffectiveNavPaneIntegration  bool   `json:"effectiveNavPaneIntegration"`
 	EffectiveServiceModeAllowed  bool   `json:"effectiveServiceModeAllowed"`
 	EffectiveHydrationMode       string `json:"effectiveHydrationMode"`
 	EffectiveMultiAccountAllowed bool   `json:"effectiveMultiAccountAllowed"`
@@ -140,9 +147,53 @@ type EffectivePolicy struct {
 }
 
 func ResolveEffective(prefs UserPrefs, server ServerPolicy) EffectivePolicy {
+	def := DefaultServerPolicy()
 	if server.AuthSessionTTLSeconds <= 0 {
-		server = DefaultServerPolicy()
+		server.AuthSessionTTLSeconds = def.AuthSessionTTLSeconds
 	}
+	if server.DesktopTokenExpiryDays <= 0 {
+		server.DesktopTokenExpiryDays = def.DesktopTokenExpiryDays
+	}
+	if server.AutoSyncDebounceMs <= 0 {
+		server.AutoSyncDebounceMs = def.AutoSyncDebounceMs
+	}
+	if server.FullScanIntervalMinutes <= 0 {
+		server.FullScanIntervalMinutes = def.FullScanIntervalMinutes
+	}
+	if server.PollFallbackSeconds <= 0 {
+		server.PollFallbackSeconds = def.PollFallbackSeconds
+	}
+	if server.MultipartThresholdMB <= 0 {
+		server.MultipartThresholdMB = def.MultipartThresholdMB
+	}
+	if server.MultipartChunkSizeMB <= 0 {
+		server.MultipartChunkSizeMB = def.MultipartChunkSizeMB
+	}
+	if server.MaxConcurrentUploads <= 0 {
+		server.MaxConcurrentUploads = def.MaxConcurrentUploads
+	}
+	if server.MaxConcurrentDownloads <= 0 {
+		server.MaxConcurrentDownloads = def.MaxConcurrentDownloads
+	}
+	if server.MaxOpsPerBatch <= 0 {
+		server.MaxOpsPerBatch = def.MaxOpsPerBatch
+	}
+	if server.PlanTTLMinutes <= 0 {
+		server.PlanTTLMinutes = def.PlanTTLMinutes
+	}
+	if strings.TrimSpace(server.RemoteWipePolicy) == "" {
+		server.RemoteWipePolicy = def.RemoteWipePolicy
+	}
+	if strings.TrimSpace(server.DesktopUpdateChannel) == "" {
+		server.DesktopUpdateChannel = def.DesktopUpdateChannel
+	}
+	if strings.TrimSpace(server.DefaultSyncMode) == "" {
+		server.DefaultSyncMode = def.DefaultSyncMode
+	}
+	if strings.TrimSpace(server.DefaultHydrationMode) == "" {
+		server.DefaultHydrationMode = def.DefaultHydrationMode
+	}
+
 	mode := prefs.DefaultSyncMode
 	if mode != SyncModeManual && mode != SyncModeAuto {
 		mode = server.DefaultSyncMode
@@ -167,8 +218,8 @@ func ResolveEffective(prefs UserPrefs, server ServerPolicy) EffectivePolicy {
 	if helloCache <= 0 {
 		helloCache = 15
 	}
-	if helloCache > 120 {
-		helloCache = 120
+	if helloCache > 240 {
+		helloCache = 240
 	}
 
 	return EffectivePolicy{
@@ -177,6 +228,7 @@ func ResolveEffective(prefs UserPrefs, server ServerPolicy) EffectivePolicy {
 		EffectiveUploadRateKbps:      upRate,
 		EffectiveDownloadRateKbps:    downRate,
 		EffectiveExplorerIntegration: prefs.ExplorerIntegration && server.AllowExplorerIntegration,
+		EffectiveNavPaneIntegration:  prefs.ExplorerNavPane && server.AllowExplorerIntegration,
 		EffectiveServiceModeAllowed:  server.AllowWindowsServiceMode,
 		EffectiveHydrationMode:       hydMode,
 		EffectiveMultiAccountAllowed: server.AllowMultiAccount,
@@ -235,7 +287,27 @@ func NewManager(dataDir string) (*Manager, error) {
 	if raw, err := os.ReadFile(m.filePath); err == nil {
 		_ = json.Unmarshal(raw, &m.prefs)
 	}
+	if strings.TrimSpace(m.prefs.InstallationID) == "" {
+		m.prefs.InstallationID = uuid.NewString()
+		_ = m.persistLocked(m.prefs)
+	}
 	return m, nil
+}
+
+func (m *Manager) persistLocked(next UserPrefs) error {
+	raw, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := m.filePath + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, m.filePath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) Prefs() UserPrefs {
@@ -249,16 +321,10 @@ func (m *Manager) UpdatePrefs(fn func(*UserPrefs)) error {
 	defer m.mu.Unlock()
 	next := m.prefs
 	fn(&next)
-	raw, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return err
+	if strings.TrimSpace(next.InstallationID) == "" {
+		next.InstallationID = m.prefs.InstallationID
 	}
-	tmp := m.filePath + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, m.filePath); err != nil {
-		_ = os.Remove(tmp)
+	if err := m.persistLocked(next); err != nil {
 		return err
 	}
 	m.prefs = next

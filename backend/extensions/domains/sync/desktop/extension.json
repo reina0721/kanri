@@ -114,6 +114,13 @@
           "fallback": "empty"
         },
         {
+          "to": "in.SpaceLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
           "to": "in.Realtime",
           "name": "realtime.publisher",
           "range": "1.0",

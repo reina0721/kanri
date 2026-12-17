@@ -4,6 +4,7 @@ package winint
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -397,13 +398,16 @@ func (c *cfapiRegistrar) HydrateFile(localPath string) error {
 
 	proc := c.dll.NewProc("CfHydratePlaceholder")
 	// Offset = 0, Length = -1 (entire file)
-	_, _, _ = proc.Call(uintptr(h), 0, ^uintptr(0), cfHydrateFlagNone, 0)
+	hr, _, _ := proc.Call(uintptr(h), 0, ^uintptr(0), cfHydrateFlagNone, 0)
+	if int32(hr) < 0 {
+		return fmt.Errorf("cfapi hydrate failed (HRESULT 0x%08x)", uint32(hr))
+	}
 	return nil
 }
 
 func (c *cfapiRegistrar) DehydrateFile(localPath string) error {
 	if !c.SupportsOnDemand() {
-		return nil
+		return errors.New("cfapi on-demand unavailable")
 	}
 	pathPtr, err := windows.UTF16PtrFromString(localPath)
 	if err != nil {
@@ -425,6 +429,9 @@ func (c *cfapiRegistrar) DehydrateFile(localPath string) error {
 
 	proc := c.dll.NewProc("CfDehydratePlaceholder")
 	// Offset = 0, Length = -1 (entire file)
-	_, _, _ = proc.Call(uintptr(h), 0, ^uintptr(0), cfDehydrateFlagNone, 0)
+	hr, _, _ := proc.Call(uintptr(h), 0, ^uintptr(0), cfDehydrateFlagNone, 0)
+	if int32(hr) < 0 {
+		return fmt.Errorf("cfapi dehydrate failed (HRESULT 0x%08x)", uint32(hr))
+	}
 	return nil
 }

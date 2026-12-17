@@ -104,7 +104,8 @@
 
 - [x] **事件 Webhook 与开放集成 (`domains/integrations/webhooks`, `integrations.webhooks`)**：支持空间级与全局级订阅管理（含按 `scope=global|space|all` 与 `spaceId` 聚合检索）、通配符事件过滤（`node.*`, `space.*`, `approval.*`, `comment.*`, `share.*` 等）、全局与空间双端一致的密钥轮换 (`POST .../rotate-secret`)、连通性测试、按状态/事件筛选的投递日志与载荷查询 (`payloadJson`) 及失败重投 (`POST .../deliveries/{deliveryId}/redeliver`)；使用 `standard-webhooks` 规范签名（`webhook-id`, `webhook-timestamp`, `webhook-signature` + `X-Kanri-Signature-256`），强制经 `outboundhttp.safe-client@1` 防 SSRF 投递并支持失败重试与连续失败自动停用。
 - [x] **跨平台桌面同步与移动端离线加密缓存 (`domains/sync/desktop`, `sync.clients`)**：
-  - 支持 Windows / macOS / Linux / iOS / Android 客户端设备类型、系统版本、架构与文件系统能力登记、Unicode NFD→NFC 规范化、可配置忽略文件规则（`.DS_Store`, `Thumbs.db`, `._*` 等）、按目录子树的增量/选择性清单拉取 (`?rootNodeId=` / `?prefix=`)、移动操作完整逆向回滚 (`RollbackSyncRevision`) 以及 DLP 同步 IP 策略校验。
+  - 支持 Windows / macOS / Linux / iOS / Android 客户端设备类型、系统版本、架构与文件系统能力登记、稳定 `installationId` 幂等复用与已吊销 `clientId` 重登录自动签发新设备 ID、Unicode NFD→NFC 规范化、可配置忽略文件规则（`.DS_Store`, `Thumbs.db`, `._*` 等）、按目录子树的增量/选择性清单拉取 (`?rootNodeId=` / `?prefix=`)、0 字节文件推送与 S3 `fallbackGrant` 透传、移动操作完整逆向回滚 (`RollbackSyncRevision`)、默认桌面授权自动授予 `files:preview`、基于 `golang.org/x/mod/semver` 的 `desktopMinAppVersion` 最低版本强制校验（HTTP `426 Upgrade Required` + `desktop.client_outdated` 五语种文案）、设备列表零 N+1 水合 `accountName`/`accountUsername`/`spaceNames` 以及 DLP 同步 IP 策略校验。
+  - 公开站点配置投影（`GET /api/v1/site/config`）同步下发 `data.sync` 全部运行期策略字段（含 `authSessionTtlSeconds`、`desktopTokenExpiryDays`、`planTtlMinutes` 与 `desktopDownloadUrl`）；`sync.clients` 支持全量 35 项管理控制台热配。
   - 新增移动端离线加密缓存租约 (`/api/v1/sync/offline-sessions*`) 与管理员远程擦除指令 (`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`)；客户端心跳自动核验 `aclEpoch` 与远程擦除标记并返回 `wipeRequired: true`。
 
 ## 9. 站点运行时配置、异构多存储拓扑与工程门禁

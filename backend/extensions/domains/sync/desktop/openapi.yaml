@@ -56,9 +56,25 @@ paths:
     post:
       operationId: syncRegisterClient
       summary: Register or refresh a desktop sync client device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterSyncClientRequest'
       responses:
         '200':
           description: Registered desktop sync client
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SyncClient'
+        '426':
+          $ref: '#/components/responses/Error'
   /api/v1/sync/clients:
     get:
       operationId: syncListMyClients
@@ -66,6 +82,20 @@ paths:
       responses:
         '200':
           description: Desktop sync client list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SyncClient'
   /api/v1/sync/clients/{clientId}:
     delete:
       operationId: syncRevokeMyClient
@@ -137,6 +167,20 @@ paths:
       responses:
         '200':
           description: Paginated sync client list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SyncClient'
   /api/v1/admin/sync/clients/{clientId}:
     delete:
       operationId: syncAdminRevokeClient
@@ -285,3 +329,113 @@ paths:
       responses:
         '200':
           description: Batch rolled back
+
+components:
+  schemas:
+    SyncClientCursor:
+      type: object
+      required: [lastRevision, lastAclEpoch, updatedAt]
+      properties:
+        lastRevision:
+          type: integer
+          format: int64
+        lastAclEpoch:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+    SyncClient:
+      type: object
+      required: [clientId, accountId, deviceName, deviceKind, platform, appVersion, fsCapabilities, spaceIds, cursors, lastSeenAt, createdAt, remoteWipePending]
+      properties:
+        clientId:
+          type: string
+        accountId:
+          type: string
+        accountName:
+          type: string
+        accountUsername:
+          type: string
+        installationId:
+          type: string
+        deviceName:
+          type: string
+        deviceKind:
+          type: string
+          enum: [desktop, mobile]
+        platform:
+          type: string
+        osVersion:
+          type: string
+        arch:
+          type: string
+        appVersion:
+          type: string
+        rootPathHint:
+          type: string
+        fsCapabilities:
+          type: array
+          items:
+            type: string
+        spaceIds:
+          type: array
+          items:
+            type: string
+        spaceNames:
+          type: object
+          additionalProperties:
+            type: string
+        cursors:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/SyncClientCursor'
+        lastIp:
+          type: string
+        lastSeenAt:
+          type: integer
+          format: int64
+        createdAt:
+          type: integer
+          format: int64
+        revokedAt:
+          type: integer
+          format: int64
+          nullable: true
+        remoteWipePending:
+          type: boolean
+        remoteWipeRequestedAt:
+          type: integer
+          format: int64
+          nullable: true
+    RegisterSyncClientRequest:
+      type: object
+      required: [deviceName]
+      properties:
+        clientId:
+          type: string
+        installationId:
+          type: string
+        deviceName:
+          type: string
+        deviceKind:
+          type: string
+          enum: [desktop, mobile]
+        platform:
+          type: string
+        osVersion:
+          type: string
+        arch:
+          type: string
+        appVersion:
+          type: string
+        rootPathHint:
+          type: string
+        fsCapabilities:
+          type: array
+          items:
+            type: string
+        spaceIds:
+          type: array
+          items:
+            type: string

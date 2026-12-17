@@ -208,6 +208,7 @@ type SpaceCursor struct {
 type SyncClient struct {
 	ClientID              string
 	AccountID             string
+	InstallationID        string
 	DeviceName            string
 	DeviceKind            string // "desktop" | "mobile"
 	Platform              string // "windows" | "macos" | "linux" | "ios" | "android"
@@ -229,6 +230,7 @@ type SyncClient struct {
 type RegisterClientInput struct {
 	ClientID       string
 	AccountID      string
+	InstallationID string
 	DeviceName     string
 	DeviceKind     string
 	Platform       string
@@ -415,6 +417,12 @@ type ProfileCard = struct {
 
 type ProfileCards interface {
 	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
+}
+
+// SpaceLookup mirrors spaces.node-lookup@1 (narrow subset) so sync HTTP handlers can
+// type-assert BatchSpaceNames for zero-N+1 space name hydration without cross-leaf imports.
+type SpaceLookup interface {
+	LookupSpace(ctx context.Context, spaceID string) (exists bool, err error)
 }
 
 // OffboardWiper is exposed as sync.offboard-wiper@1 so identity/federation can revoke

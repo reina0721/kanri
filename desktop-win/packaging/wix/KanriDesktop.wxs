@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- WiX v4 Enterprise MSI Package for GPO / Intune silent deployment (msiexec /i KanriDesktop.msi /qn) -->
+<!-- WiX v4 Enterprise MSI Package for GPO / Intune silent deployment:
+     msiexec /i KanriDesktop.msi /qn [INSTALLFOLDER="C:\Kanri"] [SERVER_URL="https://docs.example.com"] -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package
     Name="Kanri Desktop"
@@ -14,8 +15,12 @@
 
     <MediaTemplate EmbedCab="yes" />
 
+    <Icon Id="KanriDesktopIcon" SourceFile="$(var.DistDir)\kanri.ico" />
+    <Property Id="ARPPRODUCTICON" Value="KanriDesktopIcon" />
+    <Property Id="SERVER_URL" Secure="yes" />
+
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="KanriDesktop" />
+      <Directory Id="INSTALLFOLDER" Name="Kanri Desktop" />
     </StandardDirectory>
 
     <StandardDirectory Id="ProgramMenuFolder">
@@ -30,8 +35,38 @@
             Directory="ApplicationProgramsFolder"
             Name="Kanri Desktop"
             WorkingDirectory="INSTALLFOLDER"
-            Advertise="yes" />
+            Icon="KanriDesktopIcon"
+            Advertise="yes">
+            <ShortcutProperty Key="System.AppUserModel.ID" Value="Kanri.Desktop" />
+          </Shortcut>
         </File>
+
+        <!-- Machine-wide App Paths and kanri:// protocol registration -->
+        <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\kanri-desktop.exe">
+          <RegistryValue Type="string" Value="[#kanri_desktop_exe]" />
+          <RegistryValue Name="Path" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes\kanri">
+          <RegistryValue Type="string" Value="URL:Kanri Desktop Protocol" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="&quot;[#kanri_desktop_exe]&quot;,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[#kanri_desktop_exe]&quot; --uri &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\KanriDesktop">
+          <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+          <RegistryValue Name="InstallScope" Type="string" Value="machine" />
+          <RegistryValue Name="Version" Type="string" Value="$(var.ProductVersion)" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="KanriEnterpriseServerPolicy" Guid="5A33C42E-1F92-4D5A-982C-A8B93D4E1122" Condition="SERVER_URL">
+        <RegistryKey Root="HKLM" Key="Software\Policies\KanriDesktop">
+          <RegistryValue Name="ServerUrl" Type="string" Value="[SERVER_URL]" KeyPath="yes" />
+        </RegistryKey>
       </Component>
 
       <Component Id="KanriSyncDaemonExe" Guid="7E55C192-4882-4A43-B390-6C9C1F2D8C77">

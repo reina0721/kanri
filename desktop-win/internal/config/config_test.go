@@ -43,7 +43,7 @@ func TestResolveEffectiveEnforcesHydrationMultiAccountAndHelloPolicy(t *testing.
 	server.DefaultHydrationMode = HydrationModeOnDemand
 	server.AllowMultiAccount = false
 	server.AllowWindowsHelloUnlock = false
-	server.WindowsHelloCacheMinutes = 999 // exceeds 120 max cap
+	server.WindowsHelloCacheMinutes = 999 // exceeds 240 max cap
 
 	eff := ResolveEffective(DefaultUserPrefs(), server)
 	if eff.EffectiveHydrationMode != HydrationModeFull {
@@ -55,8 +55,8 @@ func TestResolveEffectiveEnforcesHydrationMultiAccountAndHelloPolicy(t *testing.
 	if eff.EffectiveWindowsHelloAllowed {
 		t.Fatalf("expected Windows Hello disabled when AllowWindowsHelloUnlock=false")
 	}
-	if eff.EffectiveHelloCacheMinutes != 120 {
-		t.Fatalf("expected Hello cache clamped to 120, got %d", eff.EffectiveHelloCacheMinutes)
+	if eff.EffectiveHelloCacheMinutes != 240 {
+		t.Fatalf("expected Hello cache clamped to 240, got %d", eff.EffectiveHelloCacheMinutes)
 	}
 
 	server.AllowOnDemandHydration = true
@@ -90,5 +90,34 @@ func TestManagerPersistRoundTrip(t *testing.T) {
 	}
 	if reloaded.Prefs().Language != "ja" || reloaded.Prefs().UploadRateKbps != 1024 {
 		t.Fatalf("persisted prefs mismatch: %+v", reloaded.Prefs())
+	}
+	if reloaded.Prefs().InstallationID == "" || reloaded.Prefs().InstallationID != mgr.Prefs().InstallationID {
+		t.Fatalf("expected stable auto-generated InstallationID across reload, got %q vs %q", reloaded.Prefs().InstallationID, mgr.Prefs().InstallationID)
+	}
+}
+
+func TestResolveEffectivePreservesBooleansWhenTTLZero(t *testing.T) {
+	// Regression test for ISS-038: older or partial /api/v1/site/config responses that omit
+	// authSessionTtlSeconds must NOT wipe server boolean policies!
+	server := ServerPolicy{
+		DesktopSyncEnabled:       false,
+		AllowBrowserAuth:         false,
+		AllowAutoSync:            false,
+		AllowExplorerIntegration: false,
+		AllowOnDemandHydration:   false,
+		AllowMultiAccount:        false,
+		AllowWindowsHelloUnlock:  false,
+		AuthSessionTTLSeconds:    0,
+		DesktopDownloadURL:       "https://example.com/KanriDesktop-Setup.exe",
+	}
+	eff := ResolveEffective(DefaultUserPrefs(), server)
+	if eff.DesktopSyncEnabled || eff.AllowBrowserAuth || eff.AllowAutoSync || eff.EffectiveExplorerIntegration || eff.EffectiveNavPaneIntegration || eff.EffectiveMultiAccountAllowed || eff.EffectiveWindowsHelloAllowed {
+		t.Fatalf("expected false server booleans to be preserved even when AuthSessionTTLSeconds==0, got %+v", eff)
+	}
+	if eff.AuthSessionTTLSeconds != 300 || eff.PlanTTLMinutes != 60 {
+		t.Fatalf("expected missing numeric TTLs filled with safe defaults, got authTTL=%d planTTL=%d", eff.AuthSessionTTLSeconds, eff.PlanTTLMinutes)
+	}
+	if eff.DesktopDownloadURL != "https://example.com/KanriDesktop-Setup.exe" {
+		t.Fatalf("expected DesktopDownloadURL preserved, got %q", eff.DesktopDownloadURL)
 	}
 }

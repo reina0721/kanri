@@ -844,6 +844,7 @@
     "deviceRevokeConfirmTitle": "「{{name}}」の連携を解除しますか？",
     "deviceRevokeConfirmDesc": "解除後、この端末は再サインインするまで同期できなくなります。",
     "devicesHint": "Kanri Windows デスクトップクライアントをインストールすると、ローカルフォルダーを最新版と自動同期できます。",
+    "devicesDownloadBtn": "Windows インストーラーをダウンロード",
     "notificationsTab": "通知設定",
     "timezoneLabel": "タイムゾーン",
     "editorModeLabel": "既定のエディターレイアウト",

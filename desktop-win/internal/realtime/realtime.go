@@ -18,6 +18,7 @@ import (
 // Message represents a realtime event delivered from Kanri backend over WebSocket or SSE.
 type Message struct {
 	Type    string          `json:"type"`
+	Event   string          `json:"event,omitempty"`
 	Channel string          `json:"channel,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`
 	Data    json.RawMessage `json:"data,omitempty"`
@@ -128,14 +129,17 @@ func (s *Subscriber) runPartition(ctx context.Context, channels []string) {
 			continue
 		}
 
-		// 2. Secondary: SSE fallback
-		sseErr := s.connectSSE(ctx, ticket)
-		if ctx.Err() != nil {
-			return
-		}
-		if sseErr == nil {
-			backoffDelay = 1 * time.Second
-			continue
+		// 2. Secondary: SSE fallback (issue a fresh single-use realtime ticket because WS may have redeemed the first one)
+		sseTicket, sseTicketErr := s.apiClient.IssueRealtimeTicket(ctx, channels)
+		if sseTicketErr == nil {
+			sseErr := s.connectSSE(ctx, sseTicket)
+			if ctx.Err() != nil {
+				return
+			}
+			if sseErr == nil {
+				backoffDelay = 1 * time.Second
+				continue
+			}
 		}
 
 		// 3. Tertiary: Dynamic poll fallback before retry
@@ -236,7 +240,11 @@ func (s *Subscriber) dispatchRaw(raw []byte) {
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return
 	}
-	if msg.Type == "" || msg.Type == "ping" || msg.Type == "heartbeat" {
+	if msg.Type == "" {
+		msg.Type = msg.Event
+	}
+	switch msg.Type {
+	case "", "ping", "pong", "heartbeat", "connected":
 		return
 	}
 	if len(msg.Payload) == 0 && len(msg.Data) > 0 {

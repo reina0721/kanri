@@ -22,13 +22,16 @@ import (
 	"github.com/reina0721/kanri/desktop-win/internal/scanner"
 	"github.com/reina0721/kanri/desktop-win/internal/state"
 	"github.com/reina0721/kanri/desktop-win/internal/transfer"
+	"github.com/reina0721/kanri/desktop-win/internal/updater"
 	"github.com/reina0721/kanri/desktop-win/internal/watcher"
 	"github.com/reina0721/kanri/desktop-win/internal/winint"
 	"github.com/reina0721/kanri/desktop-win/internal/winpath"
 	"golang.org/x/sync/errgroup"
+	"net/url"
 )
 
-const AppVersion = "0.1.0"
+// AppVersion can be overridden at build time via -ldflags "-X github.com/reina0721/kanri/desktop-win/internal/engine.AppVersion=..."
+var AppVersion = "0.1.0-rc.19"
 
 // TrayState drives the 4-state Windows system tray icon and popover badge.
 type TrayState string
@@ -73,6 +76,22 @@ type RemoteWipeNotice struct {
 	LocalFolders []string `json:"localFolders"`
 }
 
+// AuthFlowStatus tracks the live state of an in-flight browser PKCE authorization flow.
+type AuthFlowStatus struct {
+	State        string `json:"state"` // "idle" | "waiting" | "exchanging" | "failed"
+	SessionID    string `json:"sessionId,omitempty"`
+	AuthorizeURL string `json:"authorizeUrl,omitempty"`
+	ExpiresAt    int64  `json:"expiresAt,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
+// OutdatedClientNotice is surfaced when the server enforces a minimum desktop version newer than AppVersion.
+type OutdatedClientNotice struct {
+	MinVersion     string `json:"minVersion"`
+	CurrentVersion string `json:"currentVersion"`
+	DownloadURL    string `json:"downloadUrl,omitempty"`
+}
+
 // StatusSnapshot is pushed to the React UI and returned over IPC for instant rendering.
 type StatusSnapshot struct {
 	TrayState       TrayState                       `json:"trayState"`
@@ -86,6 +105,9 @@ type StatusSnapshot struct {
 	OfflineCount    int                             `json:"offlineCount"`
 	RecentEvents    []state.SyncEvent               `json:"recentEvents"`
 	RemoteWipe      *RemoteWipeNotice               `json:"remoteWipe,omitempty"`
+	AuthFlow        *AuthFlowStatus                 `json:"authFlow,omitempty"`
+	OutdatedClient  *OutdatedClientNotice           `json:"outdatedClient,omitempty"`
+	OSIntegration   winint.OSIntegrationStatus      `json:"osIntegration"`
 	Hello           winint.HelloStatus              `json:"hello"`
 	AppVersion      string                          `json:"appVersion"`
 }
@@ -142,6 +164,10 @@ type Engine struct {
 	pendingBySpace map[string]*SpacePendingSummary
 	activeXfers    map[string]transfer.ProgressEvent
 	pendingAuth    *auth.PendingBrowserFlow
+	authFlow       *AuthFlowStatus
+	authFlowCancel context.CancelFunc
+	outdatedClient *OutdatedClientNotice
+	publicBaseURL  string
 	remoteWipe     *RemoteWipeNotice
 	listeners      []EventListener
 	wg             sync.WaitGroup
@@ -193,6 +219,7 @@ func New(opts Options) (*Engine, error) {
 		activeXfers:    make(map[string]transfer.ProgressEvent),
 	}
 
+	e.apiClient.SetAppVersion(AppVersion)
 	e.transfers = transfer.NewManager(e.apiClient, e.db, e.cfg.Effective, e.handleTransferProgress)
 	e.realtime = realtime.NewSubscriber(
 		e.apiClient,
@@ -292,8 +319,13 @@ func (e *Engine) Stop() error {
 	e.watchers = make(map[string]*watcher.SpaceWatcher)
 	pendingAuth := e.pendingAuth
 	e.pendingAuth = nil
+	authCancel := e.authFlowCancel
+	e.authFlowCancel = nil
 	e.mu.Unlock()
 
+	if authCancel != nil {
+		authCancel()
+	}
 	if pendingAuth != nil {
 		pendingAuth.Close()
 	}
@@ -580,10 +612,25 @@ func (e *Engine) handleDebouncedLocalChange(ctx context.Context, spaceID string)
 func (e *Engine) ProbeServer(ctx context.Context, serverURL string) (api.SiteConfig, error) {
 	probeClient := api.NewClient(serverURL, "", "")
 	probeClient.SetLocale(e.effectiveLocale())
+	probeClient.SetAppVersion(AppVersion)
 	siteCfg, err := probeClient.GetSiteConfig(ctx)
 	if err != nil {
 		return api.SiteConfig{}, err
 	}
+	e.mu.Lock()
+	if strings.TrimSpace(siteCfg.PublicBaseURL) != "" {
+		e.publicBaseURL = api.NormalizeServerURL(siteCfg.PublicBaseURL)
+	}
+	if siteCfg.Sync != nil && updater.IsVersionBelow(AppVersion, siteCfg.Sync.DesktopMinAppVersion) {
+		e.outdatedClient = &OutdatedClientNotice{
+			MinVersion:     siteCfg.Sync.DesktopMinAppVersion,
+			CurrentVersion: AppVersion,
+			DownloadURL:    siteCfg.Sync.DesktopDownloadURL,
+		}
+	} else {
+		e.outdatedClient = nil
+	}
+	e.mu.Unlock()
 	if siteCfg.Sync != nil {
 		e.cfg.SetServerPolicy(*siteCfg.Sync)
 	}
@@ -598,6 +645,20 @@ func (e *Engine) RefreshServerPolicy(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	e.mu.Lock()
+	if strings.TrimSpace(siteCfg.PublicBaseURL) != "" {
+		e.publicBaseURL = api.NormalizeServerURL(siteCfg.PublicBaseURL)
+	}
+	if siteCfg.Sync != nil && updater.IsVersionBelow(AppVersion, siteCfg.Sync.DesktopMinAppVersion) {
+		e.outdatedClient = &OutdatedClientNotice{
+			MinVersion:     siteCfg.Sync.DesktopMinAppVersion,
+			CurrentVersion: AppVersion,
+			DownloadURL:    siteCfg.Sync.DesktopDownloadURL,
+		}
+	} else {
+		e.outdatedClient = nil
+	}
+	e.mu.Unlock()
 	if siteCfg.Sync != nil {
 		e.cfg.SetServerPolicy(*siteCfg.Sync)
 		if acc, aErr := e.db.GetAccount(ctx); aErr == nil {
@@ -621,6 +682,7 @@ func (e *Engine) RefreshServerPolicy(ctx context.Context) error {
 }
 
 func (e *Engine) StartBrowserLogin(ctx context.Context, serverURL, deviceName string) (*auth.PendingBrowserFlow, error) {
+	serverURL = api.NormalizeServerURL(serverURL)
 	siteCfg, err := e.ProbeServer(ctx, serverURL)
 	if err != nil {
 		return nil, err
@@ -632,6 +694,10 @@ func (e *Engine) StartBrowserLogin(ctx context.Context, serverURL, deviceName st
 		if !siteCfg.Sync.AllowBrowserAuth {
 			return nil, errors.New("browser authorization is disabled by administrator; use a personal access token")
 		}
+		if updater.IsVersionBelow(AppVersion, siteCfg.Sync.DesktopMinAppVersion) {
+			e.emitSnapshot()
+			return nil, fmt.Errorf("desktop client version %s is below minimum required version %s", AppVersion, siteCfg.Sync.DesktopMinAppVersion)
+		}
 	}
 	if strings.TrimSpace(deviceName) == "" {
 		deviceName, _ = os.Hostname()
@@ -641,51 +707,212 @@ func (e *Engine) StartBrowserLogin(ctx context.Context, serverURL, deviceName st
 	}
 	authClient := api.NewClient(serverURL, "", "")
 	authClient.SetLocale(e.effectiveLocale())
+	authClient.SetAppVersion(AppVersion)
+
+	authorizeBase := serverURL
+	if strings.TrimSpace(siteCfg.PublicBaseURL) != "" {
+		authorizeBase = siteCfg.PublicBaseURL
+	}
 	flow, err := auth.StartBrowserFlow(ctx, authClient, auth.DeviceMeta{
-		DeviceName: deviceName,
-		OSVersion:  winint.OSVersionString(),
-		Arch:       runtime.GOARCH,
-		AppVersion: AppVersion,
+		DeviceName:       deviceName,
+		OSVersion:        winint.OSVersionString(),
+		Arch:             runtime.GOARCH,
+		AppVersion:       AppVersion,
+		AuthorizeBaseURL: authorizeBase,
 	}, nil)
 	if err != nil {
+		e.checkOutdatedError(err)
 		return nil, err
 	}
 
+	ttlSec := e.cfg.Effective().AuthSessionTTLSeconds
+	if ttlSec < 60 {
+		ttlSec = 300
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), time.Duration(ttlSec)*time.Second)
+
 	e.mu.Lock()
+	if e.authFlowCancel != nil {
+		e.authFlowCancel()
+	}
 	if e.pendingAuth != nil {
 		e.pendingAuth.Close()
 	}
 	e.pendingAuth = flow
+	e.authFlowCancel = cancel
+	e.authFlow = &AuthFlowStatus{
+		State:        "waiting",
+		SessionID:    flow.SessionID,
+		AuthorizeURL: flow.AuthorizeURL,
+		ExpiresAt:    flow.ExpiresAt,
+	}
 	e.mu.Unlock()
+	e.emitSnapshot()
 
-	// Wait asynchronously for the loopback callback so the UI immediately transitions once user clicks Approve.
+	// Wait asynchronously for the loopback/deep-link callback so the UI immediately transitions once user clicks Approve.
 	go func() {
-		ttlSec := e.cfg.Effective().AuthSessionTTLSeconds
-		if ttlSec < 60 {
-			ttlSec = 300
-		}
-		waitCtx, cancel := context.WithTimeout(context.Background(), time.Duration(ttlSec)*time.Second)
 		defer cancel()
 		exchanged, wErr := flow.WaitAndExchange(waitCtx, authClient)
 		if wErr != nil {
+			// Ignore if cancelled by user or superseded by manual code / newer flow.
+			e.mu.Lock()
+			stillSame := e.pendingAuth == flow
+			if stillSame {
+				e.pendingAuth = nil
+				e.authFlowCancel = nil
+				if !errors.Is(wErr, context.Canceled) {
+					errMsg := wErr.Error()
+					if errors.Is(wErr, context.DeadlineExceeded) {
+						errMsg = "authorization session timed out; please retry"
+					}
+					e.authFlow = &AuthFlowStatus{
+						State:        "failed",
+						SessionID:    flow.SessionID,
+						AuthorizeURL: flow.AuthorizeURL,
+						ExpiresAt:    flow.ExpiresAt,
+						Error:        errMsg,
+					}
+				} else {
+					e.authFlow = nil
+				}
+			}
+			e.mu.Unlock()
+			if stillSame && !errors.Is(wErr, context.Canceled) {
+				e.checkOutdatedError(wErr)
+				_ = e.db.AppendEvent(context.Background(), state.SyncEvent{
+					Level:   "error",
+					Code:    "auth.failed",
+					Message: wErr.Error(),
+				})
+				e.emit("auth:failed", map[string]any{"error": wErr.Error()})
+				e.emitSnapshot()
+			}
 			return
 		}
-		_, _ = e.finalizeLogin(context.Background(), serverURL, exchanged.Token, deviceName, siteCfg)
+
+		e.mu.Lock()
+		if e.authFlow != nil && e.authFlow.SessionID == flow.SessionID {
+			e.authFlow.State = "exchanging"
+		}
+		e.mu.Unlock()
+		e.emitSnapshot()
+
+		if _, fErr := e.finalizeLogin(context.Background(), serverURL, exchanged.Token, deviceName, siteCfg); fErr != nil {
+			e.checkOutdatedError(fErr)
+			e.mu.Lock()
+			e.pendingAuth = nil
+			e.authFlowCancel = nil
+			e.authFlow = &AuthFlowStatus{
+				State:        "failed",
+				SessionID:    flow.SessionID,
+				AuthorizeURL: flow.AuthorizeURL,
+				ExpiresAt:    flow.ExpiresAt,
+				Error:        fErr.Error(),
+			}
+			e.mu.Unlock()
+			_ = e.db.AppendEvent(context.Background(), state.SyncEvent{
+				Level:   "error",
+				Code:    "auth.failed",
+				Message: fErr.Error(),
+			})
+			e.emit("auth:failed", map[string]any{"error": fErr.Error()})
+			e.emitSnapshot()
+		}
 	}()
 
 	return flow, nil
 }
 
+func (e *Engine) CancelBrowserLogin() {
+	e.mu.Lock()
+	cancel := e.authFlowCancel
+	flow := e.pendingAuth
+	e.authFlowCancel = nil
+	e.pendingAuth = nil
+	e.authFlow = nil
+	e.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if flow != nil {
+		flow.Close()
+	}
+	e.emitSnapshot()
+}
+
+func (e *Engine) AuthFlowStatus() AuthFlowStatus {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.authFlow == nil {
+		return AuthFlowStatus{State: "idle"}
+	}
+	return *e.authFlow
+}
+
+// HandleDeepLinkURI dispatches a Windows kanri:// protocol invocation.
+func (e *Engine) HandleDeepLinkURI(ctx context.Context, rawURI string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURI))
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(u.Scheme, winint.URIProtocolScheme) {
+		return fmt.Errorf("unsupported URI scheme %q", u.Scheme)
+	}
+	host := strings.ToLower(u.Host)
+	path := strings.Trim(u.Path, "/")
+	if host == "auth" && (path == "callback" || path == "") {
+		q := u.Query()
+		e.mu.RLock()
+		flow := e.pendingAuth
+		e.mu.RUnlock()
+		if flow == nil {
+			return errors.New("no active authorization session for callback")
+		}
+		return flow.SubmitCallback(q.Get("code"), q.Get("state"))
+	}
+	if host == "open" || host == "space" {
+		spaceID := strings.TrimSpace(u.Query().Get("space"))
+		if spaceID == "" && host == "space" {
+			spaceID = path
+		}
+		if spaceID != "" {
+			if sp, sErr := e.db.GetMountedSpace(ctx, spaceID); sErr == nil {
+				return winint.OpenFolder(sp.LocalPath)
+			}
+		}
+		if root := winint.DefaultWorkspaceRoot(); root != "" {
+			return winint.OpenFolder(root)
+		}
+	}
+	return nil
+}
+
+func sanitizePAT(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.Trim(s, "\"'`")
+	return strings.TrimSpace(s)
+}
+
 func (e *Engine) CompleteManualAuthCode(ctx context.Context, serverURL, manualCode, deviceName string) (state.Account, error) {
+	serverURL = api.NormalizeServerURL(serverURL)
 	e.mu.Lock()
 	flow := e.pendingAuth
+	authCancel := e.authFlowCancel
+	e.pendingAuth = nil
+	e.authFlowCancel = nil
 	e.mu.Unlock()
+	if authCancel != nil {
+		authCancel()
+	}
 	if flow == nil {
 		return state.Account{}, errors.New("no active desktop authorization session")
 	}
 	authClient := api.NewClient(serverURL, "", "")
+	authClient.SetLocale(e.effectiveLocale())
+	authClient.SetAppVersion(AppVersion)
 	exchanged, err := flow.ExchangeCode(ctx, authClient, manualCode)
 	if err != nil {
+		e.checkOutdatedError(err)
 		return state.Account{}, err
 	}
 	siteCfg, _ := e.ProbeServer(ctx, serverURL)
@@ -693,30 +920,63 @@ func (e *Engine) CompleteManualAuthCode(ctx context.Context, serverURL, manualCo
 }
 
 func (e *Engine) LoginWithPAT(ctx context.Context, serverURL, rawPAT, deviceName string) (state.Account, error) {
+	e.CancelBrowserLogin()
+	serverURL = api.NormalizeServerURL(serverURL)
 	siteCfg, err := e.ProbeServer(ctx, serverURL)
 	if err != nil {
 		return state.Account{}, err
 	}
-	if siteCfg.Sync != nil && !siteCfg.Sync.DesktopSyncEnabled {
-		return state.Account{}, errors.New("desktop sync is disabled by administrator")
+	if siteCfg.Sync != nil {
+		if !siteCfg.Sync.DesktopSyncEnabled {
+			return state.Account{}, errors.New("desktop sync is disabled by administrator")
+		}
+		if updater.IsVersionBelow(AppVersion, siteCfg.Sync.DesktopMinAppVersion) {
+			e.emitSnapshot()
+			return state.Account{}, fmt.Errorf("desktop client version %s is below minimum required version %s", AppVersion, siteCfg.Sync.DesktopMinAppVersion)
+		}
 	}
-	return e.finalizeLogin(ctx, serverURL, strings.TrimSpace(rawPAT), deviceName, siteCfg)
+	return e.finalizeLogin(ctx, serverURL, sanitizePAT(rawPAT), deviceName, siteCfg)
 }
 
 func (e *Engine) finalizeLogin(ctx context.Context, serverURL, rawPAT, deviceName string, siteCfg api.SiteConfig) (state.Account, error) {
+	serverURL = api.NormalizeServerURL(serverURL)
+	rawPAT = sanitizePAT(rawPAT)
+	if rawPAT == "" {
+		return state.Account{}, errors.New("access token is required")
+	}
 	if strings.TrimSpace(deviceName) == "" {
 		deviceName, _ = os.Hostname()
 		if deviceName == "" {
 			deviceName = "Windows Desktop"
 		}
 	}
-	e.apiClient.SetCredentials(serverURL, rawPAT, "")
-	me, err := e.apiClient.GetMe(ctx)
+
+	// Use an isolated per-attempt HTTP client so concurrent auth flows can never clobber e.apiClient.
+	loginClient := api.NewClient(serverURL, rawPAT, "")
+	loginClient.SetLocale(e.effectiveLocale())
+	loginClient.SetAppVersion(AppVersion)
+
+	me, err := loginClient.GetMe(ctx)
 	if err != nil {
-		e.apiClient.SetCredentials(serverURL, "", "")
 		return state.Account{}, err
 	}
-	reg, err := e.apiClient.RegisterClient(ctx, api.RegisterClientRequest{
+
+	// Only reuse an existing clientId when already actively signed in to the same server & account;
+	// fresh logins from signed-out state intentionally pass empty clientId so a previously revoked
+	// device row in local SQLite can never poison re-authentication (installationId deduplicates on modern servers).
+	var existingClientID string
+	if e.apiClient.Token() != "" {
+		if prevAcc, pErr := e.db.GetAccount(ctx); pErr == nil &&
+			prevAcc.ClientID != "" &&
+			prevAcc.AccountID == me.Profile.AccountID &&
+			strings.EqualFold(prevAcc.ServerURL, serverURL) {
+			existingClientID = prevAcc.ClientID
+		}
+	}
+
+	reg, err := loginClient.RegisterClient(ctx, api.RegisterClientRequest{
+		ClientID:       existingClientID,
+		InstallationID: e.cfg.Prefs().InstallationID,
 		DeviceName:     deviceName,
 		DeviceKind:     "desktop",
 		Platform:       runtime.GOOS,
@@ -726,7 +986,7 @@ func (e *Engine) finalizeLogin(ctx context.Context, serverURL, rawPAT, deviceNam
 		FSCapabilities: []string{"longpath", "ntfs_fileindex", "cfapi", "nfc"},
 	})
 	if err != nil {
-		e.apiClient.SetCredentials(serverURL, "", "")
+		e.checkOutdatedError(err)
 		return state.Account{}, err
 	}
 
@@ -760,8 +1020,15 @@ func (e *Engine) finalizeLogin(ctx context.Context, serverURL, rawPAT, deviceNam
 	e.mu.Lock()
 	e.remoteWipe = nil
 	e.pendingAuth = nil
+	e.authFlow = nil
+	e.outdatedClient = nil
+	authCancel := e.authFlowCancel
+	e.authFlowCancel = nil
 	runCtx := e.runCtx
 	e.mu.Unlock()
+	if authCancel != nil {
+		authCancel()
+	}
 
 	_ = e.db.AppendEvent(ctx, state.SyncEvent{
 		Level:   "info",
@@ -771,6 +1038,7 @@ func (e *Engine) finalizeLogin(ctx context.Context, serverURL, rawPAT, deviceNam
 	if runCtx != nil {
 		e.refreshRealtimeSubscriptions(runCtx)
 	}
+	e.emit("auth:connected", acc)
 	e.emitSnapshot()
 	return acc, nil
 }
@@ -867,9 +1135,30 @@ func (e *Engine) ExecutePromptedLocalWipe(deleteFiles bool) error {
 }
 
 func (e *Engine) checkRevokedError(ctx context.Context, err error) bool {
+	e.checkOutdatedError(err)
 	if ae, ok := api.AsAPIError(err); ok {
 		if revoked, wipe, pol := ae.IsClientRevoked(); revoked {
 			e.HandleClientRevoked(ctx, wipe, pol)
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) checkOutdatedError(err error) bool {
+	if ae, ok := api.AsAPIError(err); ok {
+		if outdated, minVer, dlURL := ae.IsClientOutdated(); outdated {
+			if dlURL == "" {
+				dlURL = e.cfg.Effective().DesktopDownloadURL
+			}
+			e.mu.Lock()
+			e.outdatedClient = &OutdatedClientNotice{
+				MinVersion:     minVer,
+				CurrentVersion: AppVersion,
+				DownloadURL:    dlURL,
+			}
+			e.mu.Unlock()
+			e.emitSnapshot()
 			return true
 		}
 	}
@@ -961,15 +1250,16 @@ func (e *Engine) MountSpace(ctx context.Context, req MountSpaceRequest) (state.M
 			ids = append(ids, s.SpaceID)
 		}
 		_, _ = e.apiClient.RegisterClient(ctx, api.RegisterClientRequest{
-			ClientID:     acc.ClientID,
-			DeviceName:   acc.DeviceName,
-			DeviceKind:   "desktop",
-			Platform:     runtime.GOOS,
-			OSVersion:    winint.OSVersionString(),
-			Arch:         runtime.GOARCH,
-			AppVersion:   AppVersion,
-			RootPathHint: sp.LocalPath,
-			SpaceIDs:     ids,
+			ClientID:       acc.ClientID,
+			InstallationID: e.cfg.Prefs().InstallationID,
+			DeviceName:     acc.DeviceName,
+			DeviceKind:     "desktop",
+			Platform:       runtime.GOOS,
+			OSVersion:      winint.OSVersionString(),
+			Arch:           runtime.GOARCH,
+			AppVersion:     AppVersion,
+			RootPathHint:   sp.LocalPath,
+			SpaceIDs:       ids,
 		})
 	}
 
@@ -1833,7 +2123,7 @@ func (e *Engine) HandleShellAction(ctx context.Context, action, localPath string
 	if err != nil {
 		return ShellActionResult{OK: false, Action: action, Message: err.Error()}, err
 	}
-	baseURL := e.apiClient.BaseURL()
+	baseURL := e.webBaseURL()
 
 	switch action {
 	case "open-web":
@@ -1908,9 +2198,67 @@ func (e *Engine) UpdatePreferences(ctx context.Context, next config.UserPrefs) (
 		} else {
 			_ = winint.UninstallExplorerContextMenu()
 		}
+		if eff.EffectiveNavPaneIntegration {
+			_ = winint.RegisterExplorerNavPane(exePath, winint.DefaultWorkspaceRoot(), "Kanri")
+		} else {
+			_ = winint.UnregisterExplorerNavPane()
+		}
 	}
 	e.emitSnapshot()
 	return eff, nil
+}
+
+func (e *Engine) webBaseURL() string {
+	e.mu.RLock()
+	pub := e.publicBaseURL
+	e.mu.RUnlock()
+	if strings.TrimSpace(pub) != "" {
+		return pub
+	}
+	return e.apiClient.BaseURL()
+}
+
+// OSIntegrationStatus inspects live Windows registry/Explorer integration bindings.
+func (e *Engine) OSIntegrationStatus() winint.OSIntegrationStatus {
+	return winint.InspectOSIntegration("")
+}
+
+// RepairOSIntegration reconciles Windows URI protocol, App Paths, Explorer menu, Nav Pane, and AutoStart.
+func (e *Engine) RepairOSIntegration() (winint.OSIntegrationStatus, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return winint.InspectOSIntegration(""), err
+	}
+	eff := e.cfg.Effective()
+	prefs := e.cfg.Prefs()
+	cur := winint.InspectOSIntegration(exePath)
+	installDir := cur.InstallDir
+	if installDir == "" {
+		installDir = filepath.Dir(exePath)
+	}
+	scope := cur.InstallScope
+	if scope == "" || scope == "portable" {
+		scope = "user"
+	}
+	if err := winint.PostInstall(winint.PostInstallOptions{
+		ExePath:            exePath,
+		InstallDir:         installDir,
+		Version:            AppVersion,
+		InstallScope:       scope,
+		Locale:             e.effectiveLocale(),
+		WorkspaceRoot:      winint.DefaultWorkspaceRoot(),
+		EnableAutoStart:    prefs.AutoStart,
+		EnableExplorer:     eff.EffectiveExplorerIntegration,
+		EnableNavPane:      eff.EffectiveNavPaneIntegration,
+		CreateStartMenu:    cur.Installed,
+		CreateDesktopLnk:   false,
+		WriteUninstallMeta: cur.Installed,
+	}); err != nil {
+		return winint.InspectOSIntegration(exePath), err
+	}
+	st := winint.InspectOSIntegration(exePath)
+	e.emitSnapshot()
+	return st, nil
 }
 
 func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
@@ -1921,6 +2269,7 @@ func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 		Policy:         eff,
 		Prefs:          prefs,
 		PendingBySpace: make(map[string]*SpacePendingSummary),
+		OSIntegration:  winint.InspectOSIntegration(""),
 		Hello:          e.HelloStatus(),
 		AppVersion:     AppVersion,
 	}
@@ -1971,6 +2320,15 @@ func (e *Engine) Snapshot(ctx context.Context) StatusSnapshot {
 	if e.remoteWipe != nil && e.remoteWipe.Active {
 		cp := *e.remoteWipe
 		snap.RemoteWipe = &cp
+		hasAttention = true
+	}
+	if e.authFlow != nil {
+		cp := *e.authFlow
+		snap.AuthFlow = &cp
+	}
+	if e.outdatedClient != nil {
+		cp := *e.outdatedClient
+		snap.OutdatedClient = &cp
 		hasAttention = true
 	}
 	e.mu.RUnlock()

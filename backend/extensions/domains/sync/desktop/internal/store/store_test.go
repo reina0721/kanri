@@ -332,3 +332,68 @@ func TestStoreClientPlanBatchLifecycle(t *testing.T) {
 		t.Fatalf("expected ErrClientRevoked, got %v", err)
 	}
 }
+
+func TestRegisterClientIdempotentInstallationID(t *testing.T) {
+	st := New(staticHandle{st: newMemDS()})
+	now := int64(1700000000000)
+	first, err := st.RegisterClient(t.Context(), api.RegisterClientInput{
+		AccountID:      "acct-1",
+		InstallationID: "inst-abc-123",
+		DeviceName:     "Win11-Workstation",
+		Platform:       "windows",
+		AppVersion:     "0.1.0-rc.18",
+		SpaceIDs:       []string{"sp-1"},
+		Now:            now,
+	})
+	if err != nil || first.ClientID == "" {
+		t.Fatalf("first RegisterClient = %+v, %v", first, err)
+	}
+	second, err := st.RegisterClient(t.Context(), api.RegisterClientInput{
+		AccountID:      "acct-1",
+		InstallationID: "inst-abc-123",
+		DeviceName:     "Win11-Workstation-Renamed",
+		Platform:       "windows",
+		AppVersion:     "0.1.0-rc.19",
+		Now:            now + 5000,
+	})
+	if err != nil {
+		t.Fatalf("second RegisterClient err = %v", err)
+	}
+	if second.ClientID != first.ClientID {
+		t.Fatalf("expected idempotent reuse of clientId %q, got %q", first.ClientID, second.ClientID)
+	}
+	if !slices.Contains(second.SpaceIDs, "sp-1") {
+		t.Fatalf("expected existing spaceIds preserved when omitted on re-login, got %+v", second.SpaceIDs)
+	}
+	all, err := st.ListClientsForAccount(t.Context(), "acct-1", true)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("expected 1 client row, got %d (err=%v)", len(all), err)
+	}
+
+	// Revoking the device and re-registering with the stale clientId must mint a fresh clientId
+	// instead of locking out re-authentication, while the old revoked clientId remains rejected by VerifyActiveClient.
+	if err := st.RevokeClient(t.Context(), first.ClientID, "acct-1", false, now+10000); err != nil {
+		t.Fatalf("RevokeClient: %v", err)
+	}
+	rebound, err := st.RegisterClient(t.Context(), api.RegisterClientInput{
+		AccountID:      "acct-1",
+		ClientID:       first.ClientID,
+		InstallationID: "inst-abc-123",
+		DeviceName:     "Win11-Workstation-Rebound",
+		Platform:       "windows",
+		AppVersion:     "0.1.0-rc.19",
+		Now:            now + 15000,
+	})
+	if err != nil {
+		t.Fatalf("re-register after revoke failed: %v", err)
+	}
+	if rebound.ClientID == "" || rebound.ClientID == first.ClientID {
+		t.Fatalf("expected fresh clientId after revoke, got %q (old=%q)", rebound.ClientID, first.ClientID)
+	}
+	if err := st.VerifyActiveClient(t.Context(), first.ClientID, "acct-1", now+16000); !errors.Is(err, api.ErrClientRevoked) {
+		t.Fatalf("old revoked clientId must still fail VerifyActiveClient, got %v", err)
+	}
+	if err := st.VerifyActiveClient(t.Context(), rebound.ClientID, "acct-1", now+16000); err != nil {
+		t.Fatalf("new rebound clientId must pass VerifyActiveClient, got %v", err)
+	}
+}

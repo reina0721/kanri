@@ -1497,6 +1497,43 @@
           "protectLastTeamOwner": "最後の部門責任者を保護",
           "defaultMemberRole": "新規メンバーの既定役職",
           "clearLeadAndPromoteReportsOnRemoveAll": "退職時に承認長を解除し直属部下を昇格"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "デスクトップ同期クライアントを有効化",
+          "requireRegisteredClientId": "登録済みクライアント ID を必須にする",
+          "allowBrowserAuth": "ブラウザ PKCE 認証を許可",
+          "authSessionTtlSeconds": "認証セッション有効期間（秒）",
+          "desktopTokenExpiryDays": "デスクトップトークン有効日数（日）",
+          "defaultSyncMode": "既定の同期モード",
+          "allowAutoSync": "自動サイレント同期を許可",
+          "autoSyncDebounceMs": "自動同期デバウンス（ミリ秒）",
+          "fullScanIntervalMinutes": "完全整合スキャン間隔（分）",
+          "pollFallbackSeconds": "リアルタイム障害時のポーリング間隔（秒）",
+          "ignoredFilenamePatterns": "グローバル除外ファイル名パターン",
+          "maxOfflineSessionsPerUser": "ユーザーあたりの最大オフラインリース数",
+          "offlineSessionTtlDays": "オフラインリース有効日数（日）",
+          "allowMobileOfflineCache": "モバイルオフラインキャッシュを許可",
+          "allowSelectiveSubtreePull": "選択サブツリー同期を許可",
+          "multipartThresholdMb": "マルチパートアップロード閾値（MB）",
+          "multipartChunkSizeMb": "マルチパートチャンクサイズ（MB）",
+          "maxConcurrentUploads": "最大同時アップロード数",
+          "maxConcurrentDownloads": "最大同時ダウンロード数",
+          "maxUploadRateKbps": "アップロード帯域上限（KB/s、0 = 無制限）",
+          "maxDownloadRateKbps": "ダウンロード帯域上限（KB/s、0 = 無制限）",
+          "maxOpsPerBatch": "1 バッチあたりの最大操作数",
+          "planTtlMinutes": "プッシュ計画有効期間（分）",
+          "remoteWipePolicy": "リモートワイプポリシー",
+          "desktopMinAppVersion": "デスクトップ最小必須バージョン",
+          "desktopUpdateChannel": "デスクトップ更新チャネル",
+          "desktopUpdateFeedUrl": "デスクトップ更新フィード URL",
+          "desktopDownloadUrl": "デスクトップインストーラー配布 URL",
+          "allowWindowsServiceMode": "Windows バックグラウンドサービスを許可",
+          "allowExplorerIntegration": "エクスプローラーメニューとサイドバー統合を許可",
+          "allowOnDemandHydration": "ファイルオンデマンド (CFAPI) を許可",
+          "defaultHydrationMode": "既定のクラウドファイルモード",
+          "allowMultiAccount": "マルチアカウントプロファイルを許可",
+          "allowWindowsHelloUnlock": "Windows Hello 生体認証ロック解除を許可",
+          "windowsHelloCacheMinutes": "Windows Hello ロック解除キャッシュ（分）"
         }
       },
       "fieldDescs": {
@@ -1513,6 +1550,13 @@
         },
         "org_teams": {
           "clearLeadAndPromoteReportsOnRemoveAll": "退職時に承認長設定をクリアし、直属の部下を上位管理者へ自動引き継ぎします。"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "Windows デスクトップクライアントの認証・同期可否を制御するマスタースイッチです。",
+          "desktopMinAppVersion": "任意の最小 SemVer（例: 0.1.0-rc.19）。これより古いクライアントには HTTP 426 を返却します。",
+          "desktopUpdateFeedUrl": "署名済み自動更新用の desktop-update-feed-<channel>.json の公開 HTTPS URL。",
+          "desktopDownloadUrl": "Web 設定画面や更新通知に表示される KanriDesktop-Setup インストーラーの公開 URL。",
+          "remoteWipePolicy": "端末取り消し時に確認ダイアログ表示・メタデータのみ消去・ローカル同期フォルダ自動削除を選択します。"
         }
       },
       "enumOptions": {
@@ -1555,6 +1599,24 @@
           "member": "一般メンバー (member)",
           "manager": "部門管理者 (manager)",
           "owner": "部門責任者 (owner)"
+        },
+        "defaultSyncMode": {
+          "manual": "手動確認 (manual)",
+          "auto": "自動サイレント (auto)"
+        },
+        "remoteWipePolicy": {
+          "prompt": "削除前にユーザーへ確認 (prompt)",
+          "wipe_metadata_only": "資格情報とメタデータのみ消去 (wipe_metadata_only)",
+          "wipe_local_files": "ローカル同期ファイルを自動削除 (wipe_local_files)"
+        },
+        "desktopUpdateChannel": {
+          "stable": "安定版 (stable)",
+          "preview": "プレビュー / RC (preview)",
+          "disabled": "自動更新を無効化 (disabled)"
+        },
+        "defaultHydrationMode": {
+          "full": "常にローカル保持 (full)",
+          "on_demand": "Windows ファイルオンデマンド (on_demand)"
         }
       }
     },

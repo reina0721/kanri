@@ -1,6 +1,7 @@
 {
   "common": {
     "cancel": "取消",
+    "retry": "重试",
     "actionFailed": "操作失败"
   },
   "trayState": {
@@ -12,7 +13,9 @@
   },
   "header": {
     "syncAll": "立即同步全部空间",
-    "offlineQueue": "有 {{count}} 个离线同步批次等待网络恢复后自动重传"
+    "offlineQueue": "有 {{count}} 个离线同步批次等待网络恢复后自动重传",
+    "outdatedBanner": "当前客户端 v{{current}} 低于服务器最低要求 v{{min}}，请尽快升级。",
+    "downloadUpdateBtn": "下载更新"
   },
   "nav": {
     "spaces": "空间",
@@ -35,9 +38,16 @@
     "browserAuthHint": "自动唤起默认浏览器完成安全授权，无需手动复制密码或令牌。",
     "signInWithBrowser": "使用浏览器登录",
     "waitingCallback": "正在等待浏览器授权回调... 或在下方粘贴一次性授权码：",
+    "exchangingToken": "正在交换授权凭据...",
+    "reopenBrowserBtn": "重新打开浏览器",
+    "copyAuthLinkBtn": "复制授权链接",
+    "copiedUrlToast": "授权链接已复制到剪贴板",
     "manualCodePlaceholder": "粘贴一次性授权码",
     "verifyCodeBtn": "验证",
     "patLabel": "个人访问令牌 (PAT)",
+    "showPat": "显示令牌",
+    "hidePat": "隐藏令牌",
+    "patPrefixHint": "个人访问令牌应以 kr_pat_ 开头，请确认粘贴内容完整且不含多余字符。",
     "patSubmitBtn": "使用令牌登录",
     "loginSuccess": "桌面客户端关联成功",
     "authFailed": "身份验证失败",
@@ -68,6 +78,7 @@
     "syncModeLabel": "同步模式",
     "confirmMountBtn": "挂载并拉取",
     "loadFailed": "加载空间列表失败",
+    "folderLoadFailed": "加载目录树失败",
     "pickFolderFailed": "打开文件夹选择器失败",
     "mountedToast": "空间挂载成功并已完成初次拉取",
     "mountFailed": "挂载空间失败",
@@ -128,9 +139,23 @@
     "osHeading": "Windows 系统集成与语言",
     "autoStartLabel": "随 Windows 登录自动启动",
     "explorerLabel": "资源管理器右键菜单与同步角标",
+    "navPaneLabel": "在资源管理器左侧导航栏固定 Kanri 目录",
+    "notificationsLabel": "Windows 原生 Toast 通知提醒",
+    "themeLabel": "外观主题",
+    "themeSystem": "跟随系统",
+    "themeLight": "浅色",
+    "themeDark": "深色",
     "adminDisabled": "已被管理员禁用",
     "languageLabel": "界面语言",
     "languageAuto": "跟随 Windows 系统语言",
+    "osStatusHeading": "Windows 安装与注册表绑定状态",
+    "installModeInstalled": "已安装版",
+    "installModePortable": "便携版",
+    "badgeExplorer": "右键菜单",
+    "badgeNavPane": "侧边栏固定",
+    "badgeAutoStart": "开机自启",
+    "repairOsBtn": "一键修复 Windows 集成",
+    "osRepairedToast": "已修复 Windows 注册表与资源管理器集成绑定",
     "savedToast": "设置已保存",
     "serviceHeading": "Windows 后台同步服务 (kanri-syncd)",
     "installServiceBtn": "安装服务",

@@ -65,7 +65,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **个人中心、通知偏好、Web Push 与账号自助能力**
   - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属组织/部门/项目组列表查看（完整区分 `organization` / `department` / `group`）、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
   - 账号安全页支持验证器/邮箱两步验证登记与关闭、个人 DLP 与当前 IP 状态查看、活跃会话受信任设备标记与单条/全设备一键登出（可选保留当前会话）。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
-  - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑与移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
+  - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑、展示已挂载空间名称与同步修订号、在管理员配置 `desktopDownloadUrl` 时呈现「下载 Windows 安装包」一键按钮，并支持移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
 - [x] **文档评论、版本批注、CAS 附件与 `@提及`（`features/comments`）**
   - 受 `commentsEnabled` 动态控制；右侧评论抽屉支持按文档或指定历史版本发表批注、正文划词选区锚定、嵌套回复串、行内编辑/删除（Radix `AlertDialog`）、解决/重开状态筛选、`@` 联动员工目录自动补全（含中文/日文/韩文 IME `isComposing` 保护）及 `?commentId=` 通知深链高亮定位。
   - 评论主输入框与回复框均集成统一 `AttachmentDropComposer`，支持拖拽文件或 `Ctrl+V` 粘贴截图作为 CAS 附件（遵循后台 `portal.comments*` 策略），评论卡片通过 `SecureAttachmentGallery` 展示缩略图（点击打开全局 `ImagePreviewDialog` 灯箱）与权限感知下载按钮。

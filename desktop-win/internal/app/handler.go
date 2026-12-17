@@ -24,10 +24,15 @@ type APIHandler struct {
 	profiles     *profiles.Manager
 	updater      *updater.Updater
 	pickFolderFn func() (string, error)
+	onBroadcast  func(snap engine.StatusSnapshot)
 	mux          *http.ServeMux
 
 	subMu sync.Mutex
 	subs  map[chan []byte]struct{}
+}
+
+func (h *APIHandler) SetBroadcastHook(fn func(snap engine.StatusSnapshot)) {
+	h.onBroadcast = fn
 }
 
 func (h *APIHandler) activeEngine() *engine.Engine {
@@ -126,6 +131,13 @@ func (h *APIHandler) registerRoutes() {
 			return
 		}
 		writeJSON(w, http.StatusOK, flow)
+	})
+	h.mux.HandleFunc("/api/desktop/auth/browser/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, h.activeEngine().AuthFlowStatus())
+	})
+	h.mux.HandleFunc("/api/desktop/auth/browser/cancel", func(w http.ResponseWriter, r *http.Request) {
+		h.activeEngine().CancelBrowserLogin()
+		writeJSON(w, http.StatusOK, h.activeEngine().Snapshot(r.Context()))
 	})
 	h.mux.HandleFunc("/api/desktop/auth/browser/manual", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -434,6 +446,34 @@ func (h *APIHandler) registerRoutes() {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 
+	h.mux.HandleFunc("/api/desktop/shell/open-workspace", func(w http.ResponseWriter, r *http.Request) {
+		root := winint.DefaultWorkspaceRoot()
+		if spaces, err := h.activeEngine().DB().ListMountedSpaces(r.Context()); err == nil && len(spaces) > 0 {
+			if root == "" {
+				root = filepath.Dir(spaces[0].LocalPath)
+			}
+		}
+		if root != "" {
+			_ = os.MkdirAll(root, 0o755)
+			if err := winint.OpenFolder(root); err != nil {
+				writeErr(w, http.StatusBadRequest, err)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": root})
+	})
+	h.mux.HandleFunc("/api/desktop/os-integration/status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, h.activeEngine().OSIntegrationStatus())
+	})
+	h.mux.HandleFunc("/api/desktop/os-integration/repair", func(w http.ResponseWriter, _ *http.Request) {
+		st, err := h.activeEngine().RepairOSIntegration()
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, st)
+	})
+
 	h.mux.HandleFunc("/api/desktop/prefs/update", func(w http.ResponseWriter, r *http.Request) {
 		var req config.UserPrefs
 		if !decodeJSON(w, r, &req) {
@@ -510,13 +550,17 @@ func (h *APIHandler) registerRoutes() {
 			writeErr(w, http.StatusForbidden, err)
 			return
 		}
-		if raw, mErr := json.Marshal(h.activeEngine().Snapshot(r.Context())); mErr == nil {
+		snap := h.activeEngine().Snapshot(r.Context())
+		if raw, mErr := json.Marshal(snap); mErr == nil {
 			h.broadcastStatus(raw)
+		}
+		if h.onBroadcast != nil {
+			h.onBroadcast(snap)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"profile":  created,
 			"profiles": h.profiles.ListProfiles(r.Context()),
-			"snapshot": h.activeEngine().Snapshot(r.Context()),
+			"snapshot": snap,
 		})
 	})
 	h.mux.HandleFunc("/api/desktop/profiles/switch", func(w http.ResponseWriter, r *http.Request) {
@@ -537,6 +581,9 @@ func (h *APIHandler) registerRoutes() {
 		snap := h.activeEngine().Snapshot(r.Context())
 		if raw, mErr := json.Marshal(snap); mErr == nil {
 			h.broadcastStatus(raw)
+		}
+		if h.onBroadcast != nil {
+			h.onBroadcast(snap)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"profiles": h.profiles.ListProfiles(r.Context()),
@@ -561,6 +608,9 @@ func (h *APIHandler) registerRoutes() {
 		snap := h.activeEngine().Snapshot(r.Context())
 		if raw, mErr := json.Marshal(snap); mErr == nil {
 			h.broadcastStatus(raw)
+		}
+		if h.onBroadcast != nil {
+			h.onBroadcast(snap)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"profiles": h.profiles.ListProfiles(r.Context()),
@@ -606,7 +656,8 @@ func (h *APIHandler) registerRoutes() {
 
 	h.mux.HandleFunc("/api/desktop/updater/check", func(w http.ResponseWriter, r *http.Request) {
 		pol := h.activeEngine().Config().Effective()
-		res, err := h.updater.Check(r.Context(), pol.DesktopUpdateFeedURL, pol.DesktopUpdateChannel)
+		preferInst := h.activeEngine().OSIntegrationStatus().Installed
+		res, err := h.updater.CheckWithMode(r.Context(), pol.DesktopUpdateFeedURL, pol.DesktopUpdateChannel, preferInst)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
@@ -676,6 +727,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

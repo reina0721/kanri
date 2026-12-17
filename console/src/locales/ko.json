@@ -1497,6 +1497,43 @@
           "protectLastTeamOwner": "마지막 부서 책임자 보호",
           "defaultMemberRole": "신규 구성원 기본 직급",
           "clearLeadAndPromoteReportsOnRemoveAll": "퇴사 시 결재 책임자 해제 및 보고 라인 승격"
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "데스크톱 동기화 클라이언트 활성화",
+          "requireRegisteredClientId": "등록된 클라이언트 ID 필수 확인",
+          "allowBrowserAuth": "브라우저 PKCE 간편 인증 허용",
+          "authSessionTtlSeconds": "인증 세션 유효 시간 (초)",
+          "desktopTokenExpiryDays": "데스크톱 토큰 만료 기간 (일)",
+          "defaultSyncMode": "기본 동기화 모드",
+          "allowAutoSync": "자동 무음 동기화 허용",
+          "autoSyncDebounceMs": "자동 동기화 디바운스 (ms)",
+          "fullScanIntervalMinutes": "전체 정합성 스캔 주기 (분)",
+          "pollFallbackSeconds": "실시간 장애 시 폴링 주기 (초)",
+          "ignoredFilenamePatterns": "전역 무시 파일 이름 패턴",
+          "maxOfflineSessionsPerUser": "사용자당 최대 오프라인 리스 수",
+          "offlineSessionTtlDays": "오프라인 리스 유효 기간 (일)",
+          "allowMobileOfflineCache": "모바일 오프라인 캐시 허용",
+          "allowSelectiveSubtreePull": "선택적 하위 폴더 동기화 허용",
+          "multipartThresholdMb": "멀티파트 업로드 임계값 (MB)",
+          "multipartChunkSizeMb": "멀티파트 청크 크기 (MB)",
+          "maxConcurrentUploads": "최대 동시 업로드 수",
+          "maxConcurrentDownloads": "최대 동시 다운로드 수",
+          "maxUploadRateKbps": "전역 업로드 대역폭 상한 (KB/s, 0 = 무제한)",
+          "maxDownloadRateKbps": "전역 다운로드 대역폭 상한 (KB/s, 0 = 무제한)",
+          "maxOpsPerBatch": "배치당 최대 동기화 작업 수",
+          "planTtlMinutes": "푸시 계획 유효 기간 (분)",
+          "remoteWipePolicy": "원격 초기화 정책",
+          "desktopMinAppVersion": "최소 허용 데스크톱 버전",
+          "desktopUpdateChannel": "데스크톱 업데이트 채널",
+          "desktopUpdateFeedUrl": "데스크톱 업데이트 피드 URL",
+          "desktopDownloadUrl": "데스크톱 설치 프로그램 다운로드 URL",
+          "allowWindowsServiceMode": "Windows 백그라운드 서비스 허용",
+          "allowExplorerIntegration": "파일 탐색기 메뉴 및 사이드바 통합 허용",
+          "allowOnDemandHydration": "요청 시 파일 다운로드 (CFAPI) 허용",
+          "defaultHydrationMode": "기본 클라우드 파일 모드",
+          "allowMultiAccount": "다중 계정 프로필 허용",
+          "allowWindowsHelloUnlock": "Windows Hello 생체 인식 잠금 해제 허용",
+          "windowsHelloCacheMinutes": "Windows Hello 잠금 해제 캐시 시간 (분)"
         }
       },
       "fieldDescs": {
@@ -1513,6 +1550,13 @@
         },
         "org_teams": {
           "clearLeadAndPromoteReportsOnRemoveAll": "퇴사 처리 시 결재 책임자 필드를 비우고 직속 부하의 보고 라인을 상위 관리자로 자동 승격합니다."
+        },
+        "sync_clients": {
+          "desktopSyncEnabled": "Windows 데스크톱 클라이언트의 인증 및 동기화 허용 여부를 제어하는 마스터 스위치입니다.",
+          "desktopMinAppVersion": "선택적 최소 SemVer(예: 0.1.0-rc.19). 미만 버전 클라이언트에는 HTTP 426 응답을 반환합니다.",
+          "desktopUpdateFeedUrl": "서명된 원클릭 자동 업데이트용 desktop-update-feed-<channel>.json 공개 HTTPS URL입니다.",
+          "desktopDownloadUrl": "웹 설정 페이지 및 업그레이드 안내에 표시되는 KanriDesktop-Setup 설치 프로그램 공개 URL입니다.",
+          "remoteWipePolicy": "기기 폐기 시 사용자 확인, 자격 증명/메타데이터만 삭제, 로컬 동기화 폴더 자동 삭제 중 선택합니다."
         }
       },
       "enumOptions": {
@@ -1555,6 +1599,24 @@
           "member": "일반 구성원 (member)",
           "manager": "부서 관리자 (manager)",
           "owner": "부서 책임자 (owner)"
+        },
+        "defaultSyncMode": {
+          "manual": "수동 확인 (manual)",
+          "auto": "자동 무음 (auto)"
+        },
+        "remoteWipePolicy": {
+          "prompt": "파일 삭제 전 사용자 확인 (prompt)",
+          "wipe_metadata_only": "자격 증명 및 메타데이터만 삭제 (wipe_metadata_only)",
+          "wipe_local_files": "로컬 동기화 파일 자동 삭제 (wipe_local_files)"
+        },
+        "desktopUpdateChannel": {
+          "stable": "안정 버전 (stable)",
+          "preview": "프리뷰 / RC (preview)",
+          "disabled": "자동 업데이트 비활성화 (disabled)"
+        },
+        "defaultHydrationMode": {
+          "full": "항상 로컬 보관 (full)",
+          "on_demand": "Windows 요청 시 다운로드 (on_demand)"
         }
       }
     },

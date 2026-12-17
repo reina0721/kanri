@@ -4,6 +4,7 @@
   "desktop.auth_disabled": "데스크톱 브라우저 로그인은 사이트 정책에 의해 비활성화되어 있습니다.",
   "desktop.auth_session_expired": "이 데스크톱 인증 요청이 만료되었거나 이미 완료되었습니다. 데스크톱 클라이언트에서 다시 로그인해 주세요.",
   "desktop.blob_missing": "일부 변경된 파일의 업로드가 완료되지 않았습니다. 누락된 파일을 업로드한 뒤 동기화를 완료해 주세요.",
+  "desktop.client_outdated": "현재 데스크톱 클라이언트 버전({currentVersion})이 관리자 최소 요구 버전({minVersion})보다 낮습니다. Kanri 데스크톱을 업데이트해 주세요.",
   "desktop.client_required": "사이트 정책에 따라 등록된 동기화 클라이언트 식별자가 필요합니다.",
   "desktop.client_revoked": "이 데스크톱 동기화 기기의 연결이 해제되었거나 취소되었습니다. 다시 로그인해 주세요.",
   "desktop.conflict": "마지막 동기화 이후 다른 곳에서 변경된 파일이 있습니다. 충돌 해결 방식을 선택해 주세요.",

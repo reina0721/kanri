@@ -184,6 +184,16 @@ export function SyncClientsPage() {
                 <div className='mt-1 flex flex-wrap items-center gap-1.5 font-medium'>
                   <Badge variant='outline'>{syncPolicy.remoteWipePolicy}</Badge>
                   <Badge variant='secondary'>{syncPolicy.desktopUpdateChannel}</Badge>
+                  {syncPolicy.desktopMinAppVersion && (
+                    <Badge variant='outline' className='font-mono text-[10px]'>
+                      ≥ v{syncPolicy.desktopMinAppVersion}
+                    </Badge>
+                  )}
+                  {syncPolicy.allowOnDemandHydration && (
+                    <Badge variant='outline' className='text-[10px]'>
+                      On-Demand
+                    </Badge>
+                  )}
                 </div>
               </div>
             </CardContent>
@@ -281,7 +291,7 @@ export function SyncClientsPage() {
                 </TableRow>
               ) : (
                 items.map((c) => {
-                  const userLabel = userLabelsById[c.accountId]
+                  const userLabel = c.accountName || userLabelsById[c.accountId]
                   const spaceIds = c.spaceIds ?? []
                   return (
                     <TableRow key={c.clientId} data-testid={`sync-client-row-${c.clientId}`}>
@@ -306,11 +316,11 @@ export function SyncClientsPage() {
                         </div>
                       </TableCell>
                       <TableCell className='text-xs'>
-                        {userLabel ? (
+                        {userLabel || c.accountUsername ? (
                           <div>
-                            <div className='font-medium'>{userLabel}</div>
+                            <div className='font-medium'>{userLabel || `@${c.accountUsername}`}</div>
                             <div className='font-mono text-[10px] text-muted-foreground'>
-                              {c.accountId}
+                              {c.accountUsername ? `@${c.accountUsername}` : c.accountId}
                             </div>
                           </div>
                         ) : (
@@ -332,10 +342,11 @@ export function SyncClientsPage() {
                           <div className='flex flex-col gap-1'>
                             {spaceIds.map((sid) => {
                               const cursor = c.cursors?.[sid]
+                              const spaceLabel = c.spaceNames?.[sid] || sid
                               return (
                                 <div key={sid} className='flex flex-wrap items-center gap-1'>
-                                  <Badge variant='secondary' className='font-mono text-[10px]'>
-                                    {sid}
+                                  <Badge variant='secondary' className='text-[10px]' title={sid}>
+                                    {spaceLabel}
                                   </Badge>
                                   {cursor && (
                                     <span className='font-mono text-[10px] text-muted-foreground'>

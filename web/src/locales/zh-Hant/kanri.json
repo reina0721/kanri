@@ -844,6 +844,7 @@
     "deviceRevokeConfirmTitle": "確認解除連結「{{name}}」？",
     "deviceRevokeConfirmDesc": "解除後此裝置將立即停止同步，須重新登入驗證後方可恢復。",
     "devicesHint": "在 Windows 電腦安裝 Kanri 桌面同步用戶端後，本機資料夾變更將自動同步至最新版資料庫。",
+    "devicesDownloadBtn": "下載 Windows 安裝程式",
     "notificationsTab": "通知設定",
     "timezoneLabel": "時區",
     "editorModeLabel": "預設編輯器版面",

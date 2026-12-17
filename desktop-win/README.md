@@ -9,8 +9,8 @@
 
 ```mermaid
 flowchart LR
-    UI["frontend/\nReact 19 + Tailwind v4 + i18next"] --> App["internal/app\nWails v3 Tray + /api/desktop/* + SSE"]
-    Explorer["Windows Explorer\nHKCU Context Menu + CFAPI Badges"] --> IPC["internal/ipc\nNamed Pipe (SDDL ACL)"]
+    UI["frontend/\nReact 19 + Tailwind v4 + i18next"] --> App["internal/app\nWails v3 Tray + Event Bus + Toast + /api/desktop/*"]
+    Explorer["Windows Explorer & Shell\nHKCU Menu + Nav Pane + kanri:// + CFAPI"] --> IPC["internal/ipc\nNamed Pipe (SDDL ACL)"]
     App --> Profiles["internal/profiles\nMulti-Account Concurrent Coordinator"]
     Profiles --> Engine["internal/engine\nBidirectional Sync + On-Demand Hydration"]
     IPC --> Profiles
@@ -24,9 +24,9 @@ flowchart LR
 
 ## Directory Layout
 
-- `cmd/kanri-desktop/`: Wails v3 desktop entry point and `<20ms` `--shell-action` IPC fast path.
+- `cmd/kanri-desktop/`: Wails v3 desktop entry point, `<20ms` `--shell-action` / `--uri` / `--quit` IPC fast paths, and `--post-install` / `--pre-uninstall` / `--repair-integration` OS lifecycle commands.
 - `cmd/kanri-syncd/`: Headless Windows Service daemon (`--install`, `--uninstall`, `--start`, `--stop`, `--status`, `--service`).
-- `cmd/kanri-pack/`: Pure-Go cross-platform build, Authenticode signing, NSIS/WiX packaging, checksum, and `desktop-win-feed.json` generator.
+- `cmd/kanri-pack/`: Pure-Go build, PE icon/version/manifest stamping (`internal/winresgen`), optional Authenticode signing, NSIS Setup `.exe` / WiX MSI / portable ZIP packaging, checksum, and `desktop-update-feed-<channel>.json` generator.
 - `internal/api/`: Typed Kanri HTTP client (`site/config`, `sync/*`, `storage/uploads*`, `download-session`, `shares`, `realtime/tickets`).
 - `internal/auth/`: RFC 8252 loopback PKCE browser login (`127.0.0.1:<port>/callback`) and manual code fallback.
 - `internal/config/`: Local `preferences.json` persistence merged with dynamic Admin Console `sync.clients` caps.
@@ -41,7 +41,8 @@ flowchart LR
 - `internal/transfer/`: Bounded concurrent resumable downloader/uploader with S3 `fallbackGrant` relay and token-bucket rate limiting.
 - `internal/updater/`: Signed Ed25519 update feed checker and atomic self-updater.
 - `internal/watcher/`: Recursive `ReadDirectoryChangesW` watcher with self-write echo suppression.
-- `internal/winint/`: Win32 integrations (`GetFileInformationByHandle`, `cldapi.dll` Cloud Files On-Demand `CfConnectSyncRoot`/`FETCH_DATA`/hydrate/dehydrate/badges, `credui.dll` Windows Hello biometric/PIN verification, HKCU Explorer cascading menu, HKCU Run autostart, SCM service manager, locale detection).
+- `internal/winint/`: Win32 integrations (`GetFileInformationByHandle`, `cldapi.dll` Cloud Files On-Demand `CfConnectSyncRoot`/`FETCH_DATA`/hydrate/dehydrate/badges, `credui.dll` Windows Hello biometric/PIN verification, `kanri://` URI protocol, `App Paths`, Explorer Navigation Pane sidebar, HKCU Explorer cascading menu, HKCU Run autostart, AUMID Start Menu/Desktop shortcuts, SCM service manager, locale detection).
+- `internal/winresgen/`: Pure-Go Windows PE resource compiler (`github.com/tc-hib/winres`) generating multi-size `kanri.ico` and `.syso` (`RT_GROUP_ICON`, `VERSIONINFO`, `PerMonitorV2` DPI + `longPathAware` + `asInvoker` manifest).
 - `internal/winpath/`: Unicode NFC normalization, cross-platform filename pre-check, and `\\?\` extended-length path conversion.
 - `frontend/`: React 19 + TypeScript + Tailwind CSS v4 + Zustand + 5-locale (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`) floating tray UI.
 - `packaging/`: NSIS (`nsis/installer.nsi`), WiX v4 Enterprise MSI (`wix/KanriDesktop.wxs`), and MSIX Sparse Package (`msix/AppxManifest.xml`).
@@ -53,7 +54,7 @@ Client behavior is governed dynamically by the `sync.clients` runtime configurat
 - Authentication and access: `desktopSyncEnabled`, `allowBrowserAuth`, `authSessionTtlSeconds`, `desktopTokenExpiryDays`, `requireRegisteredClientId`.
 - Sync scheduling and modes: `defaultSyncMode`, `allowAutoSync`, `autoSyncDebounceMs`, `fullScanIntervalMinutes`, `pollFallbackSeconds`, `ignoredFilenamePatterns`, `allowSelectiveSubtreePull`.
 - Transfer and batching: `multipartThresholdMb`, `multipartChunkSizeMb`, `maxConcurrentUploads`, `maxConcurrentDownloads`, `maxUploadRateKbps`, `maxDownloadRateKbps`, `maxOpsPerBatch`, `planTtlMinutes`.
-- Security and OS integration: `remoteWipePolicy` (`prompt` | `wipe_metadata_only` | `wipe_local_files`), `desktopMinAppVersion`, `desktopUpdateChannel`, `desktopUpdateFeedUrl`, `allowWindowsServiceMode`, `allowExplorerIntegration`, `allowOnDemandHydration`, `defaultHydrationMode` (`full` | `on_demand`), `allowMultiAccount`, `allowWindowsHelloUnlock`, `windowsHelloCacheMinutes`.
+- Security and OS integration: `remoteWipePolicy` (`prompt` | `wipe_metadata_only` | `wipe_local_files`), `desktopMinAppVersion`, `desktopUpdateChannel`, `desktopUpdateFeedUrl`, `desktopDownloadUrl`, `allowWindowsServiceMode`, `allowExplorerIntegration`, `allowOnDemandHydration`, `defaultHydrationMode` (`full` | `on_demand`), `allowMultiAccount`, `allowWindowsHelloUnlock`, `windowsHelloCacheMinutes`.
 
 ## Development and Verification
 
@@ -78,9 +79,9 @@ CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/kanri-syncd.exe ./cmd/
 
 ## Packaging and Signing
 
-Run the pure-Go packager inside `desktop-win/` to compile binaries, optionally Authenticode-sign via `signtool.exe` (`KANRI_WIN_CERT_PFX` / `KANRI_WIN_CERT_THUMBPRINT`), build NSIS/MSI packages when `makensis` or `wix` are available, and emit `SHA256SUMS` plus `desktop-win-feed.json`:
+Run the pure-Go packager inside `desktop-win/` to compile binaries with embedded PE icon/version/manifest resources, optionally Authenticode-sign via `signtool.exe` (`KANRI_WIN_CERT_PFX` / `KANRI_WIN_CERT_THUMBPRINT`), build the zero-UAC one-click NSIS installer (`KanriDesktop-Setup-<version>-<arch>.exe`) and optional WiX v4 MSI when `makensis` or `wix` are available, plus portable ZIP, `SHA256SUMS`, and `desktop-update-feed-<channel>.json`:
 
 ```sh
 cd desktop-win
-go run ./cmd/kanri-pack -version 0.2.0 -out dist
+go run ./cmd/kanri-pack -version 0.1.0-rc.19 -channel preview -arch amd64 -out dist
 ```

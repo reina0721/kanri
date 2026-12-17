@@ -101,6 +101,7 @@ type HTTPInputs struct {
 	Blobs         api.BlobUploader
 	PATIssuer     api.PATIssuer
 	ProfileCards  api.ProfileCards
+	SpaceLookup   api.SpaceLookup
 	Realtime      realtime.Publisher
 	Guard         httpapi.Guard
 	Responder     transport.Responder
@@ -123,6 +124,7 @@ func RegisterHTTP(in HTTPInputs) error {
 		Blobs:         in.Blobs,
 		PATIssuer:     in.PATIssuer,
 		ProfileCards:  in.ProfileCards,
+		SpaceLookup:   in.SpaceLookup,
 		Realtime:      in.Realtime,
 		Guard:         in.Guard,
 		Responder:     in.Responder,

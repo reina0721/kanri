@@ -27,6 +27,61 @@ func TestIsNewerVersion(t *testing.T) {
 	if IsNewerVersion("2.0.0", "1.9.9") {
 		t.Fatal("older version should not be newer")
 	}
+	if !IsNewerVersion("0.1.0-rc.16", "0.1.0-rc.19") {
+		t.Fatal("expected 0.1.0-rc.19 > 0.1.0-rc.16")
+	}
+	if !IsNewerVersion("0.1.0-rc.19", "0.1.0") {
+		t.Fatal("expected 0.1.0 > 0.1.0-rc.19")
+	}
+	if !IsVersionBelow("0.1.0-rc.16", "0.1.0-rc.19") {
+		t.Fatal("expected 0.1.0-rc.16 < 0.1.0-rc.19")
+	}
+	if IsVersionBelow("0.1.0-rc.19", "0.1.0-rc.19") {
+		t.Fatal("equal version should not be below min")
+	}
+}
+
+func TestCheckWithModePrefersInstallerAndRejectsZipSelfUpdate(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/feed.json":
+			_ = json.NewEncoder(w).Encode(ReleaseManifest{
+				Channel: "preview",
+				Version: "0.1.0-rc.20",
+				Artifacts: []ArtifactRef{
+					{
+						OS:   runtime.GOOS,
+						Arch: runtime.GOARCH,
+						Kind: "binary",
+						URL:  srv.URL + "/kanri-desktop.exe",
+					},
+					{
+						OS:   runtime.GOOS,
+						Arch: runtime.GOARCH,
+						Kind: "installer",
+						URL:  srv.URL + "/KanriDesktop-Setup-0.1.0-rc.20-amd64.exe",
+					},
+				},
+			})
+		case "/archive.zip":
+			_, _ = w.Write([]byte("PK\x03\x04fakezip"))
+		}
+	}))
+	defer srv.Close()
+
+	u := New("0.1.0-rc.19", "")
+	instCheck, err := u.CheckWithMode(context.Background(), srv.URL+"/feed.json", "preview", true)
+	if err != nil || !instCheck.Available || instCheck.Artifact == nil || instCheck.Artifact.Kind != "installer" {
+		t.Fatalf("expected installer artifact when preferInstaller=true, got %+v err=%v", instCheck, err)
+	}
+	binCheck, err := u.CheckWithMode(context.Background(), srv.URL+"/feed.json", "preview", false)
+	if err != nil || !binCheck.Available || binCheck.Artifact == nil || binCheck.Artifact.Kind != "binary" {
+		t.Fatalf("expected binary artifact when preferInstaller=false, got %+v err=%v", binCheck, err)
+	}
+	if err := u.Apply(context.Background(), ArtifactRef{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: srv.URL + "/archive.zip"}); err == nil {
+		t.Fatal("expected Apply to reject .zip archive for binary selfupdate")
+	}
 }
 
 func TestCheckAndVerifySignatureFailureNegativeControl(t *testing.T) {

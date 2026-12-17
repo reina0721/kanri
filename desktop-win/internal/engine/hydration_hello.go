@@ -22,6 +22,7 @@ type HydrationActionResult struct {
 	Action    string `json:"action"` // "hydrate" | "dehydrate"
 	Processed int    `json:"processed"`
 	Skipped   int    `json:"skipped"`
+	Message   string `json:"message,omitempty"`
 }
 
 func (e *Engine) onDemandRegistrar() (winint.OnDemandRegistrar, bool) {
@@ -186,6 +187,10 @@ func (e *Engine) DehydrateSpace(ctx context.Context, spaceID string) (HydrationA
 	}
 	reg, hasOnDemand := e.onDemandRegistrar()
 	res := HydrationActionResult{SpaceID: spaceID, Action: "dehydrate"}
+	if !hasOnDemand {
+		res.Message = "Windows Cloud Files On-Demand is not active for this folder"
+	}
+	var firstErr string
 	for _, n := range nodes {
 		if n.Kind != "file" {
 			continue
@@ -197,12 +202,19 @@ func (e *Engine) DehydrateSpace(ctx context.Context, spaceID string) (HydrationA
 		}
 		e.suppressor.Suppress(spaceID, n.RelPath, 5*time.Second)
 		if hasOnDemand {
-			if dErr := reg.DehydrateFile(osPath); dErr == nil {
+			dErr := reg.DehydrateFile(osPath)
+			if dErr == nil {
 				res.Processed++
 				continue
 			}
+			if firstErr == "" {
+				firstErr = dErr.Error()
+			}
 		}
 		res.Skipped++
+	}
+	if res.Processed == 0 && firstErr != "" {
+		res.Message = firstErr
 	}
 	e.emitSnapshot()
 	return res, nil

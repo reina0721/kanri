@@ -1,10 +1,12 @@
 import type {
+  AuthFlowStatus,
   AvailableSpace,
   BrowserAuthStartResult,
   EffectivePolicy,
   FolderTreeNode,
   HelloStatus,
   HydrationActionResult,
+  OSIntegrationStatus,
   ProfileMutationResponse,
   ProfileSummary,
   PushOp,
@@ -17,10 +19,40 @@ import type {
   UserPrefs,
 } from '../types'
 
+interface WailsRuntimeEvent {
+  data?: unknown
+}
+
+interface WailsRuntimeModule {
+  Events?: {
+    On: (eventName: string, callback: (ev: WailsRuntimeEvent | StatusSnapshot) => void) => () => void
+  }
+}
+
+function isWailsWebviewHost(): boolean {
+  if (typeof window === 'undefined') return false
+  const host = window.location.hostname.toLowerCase()
+  return host === 'wails.localhost' || host.endsWith('.wails.localhost') || window.location.protocol === 'wails:'
+}
+
+function extractSnapshotPayload(ev: unknown): StatusSnapshot | null {
+  const candidate =
+    ev && typeof ev === 'object' && 'data' in ev
+      ? Array.isArray((ev as WailsRuntimeEvent).data)
+        ? ((ev as WailsRuntimeEvent).data as unknown[])[0]
+        : (ev as WailsRuntimeEvent).data
+      : ev
+  if (candidate && typeof candidate === 'object' && 'trayState' in candidate) {
+    return candidate as StatusSnapshot
+  }
+  return null
+}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api/desktop/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    headers: body === undefined ? { 'Cache-Control': 'no-cache' } : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await res.text()
@@ -46,6 +78,8 @@ export const desktopBridge = {
   probeServer: (serverUrl: string) => call<SiteProbeResult>('probe-server', { serverUrl }),
   startBrowserLogin: (serverUrl: string, deviceName: string) =>
     call<BrowserAuthStartResult>('auth/browser/start', { serverUrl, deviceName }),
+  getBrowserAuthStatus: () => call<AuthFlowStatus>('auth/browser/status'),
+  cancelBrowserLogin: () => call<StatusSnapshot>('auth/browser/cancel', {}),
   completeManualCode: (serverUrl: string, code: string, deviceName: string) =>
     call<StatusSnapshot>('auth/browser/manual', { serverUrl, code, deviceName }),
   loginWithPAT: (serverUrl: string, token: string, deviceName: string) =>
@@ -102,7 +136,11 @@ export const desktopBridge = {
     call<StatusSnapshot>('spaces/rollback', { spaceId, batchId }),
 
   openFolder: (localPath: string) => call<{ ok: boolean }>('shell/open-folder', { localPath }),
+  openWorkspace: () => call<{ ok: boolean; path?: string }>('shell/open-workspace', {}),
   openUrl: (url: string) => call<{ ok: boolean }>('shell/open-url', { url }),
+
+  getOSIntegration: () => call<OSIntegrationStatus>('os-integration/status'),
+  repairOSIntegration: () => call<OSIntegrationStatus>('os-integration/repair', {}),
 
   updatePrefs: (prefs: UserPrefs) => call<EffectivePolicy>('prefs/update', prefs),
   getHelloStatus: () => call<HelloStatus>('security/hello/status'),
@@ -126,6 +164,41 @@ export const desktopBridge = {
     call<{ ok: boolean }>('updater/apply', { artifact }),
 
   subscribeEvents: (onStatus: (snap: StatusSnapshot) => void) => {
+    let disposed = false
+    let cleanup: (() => void) | null = null
+
+    if (isWailsWebviewHost()) {
+      // Wails v3 serves /wails/runtime.js as an ES module exporting Events.On.
+      // Never fall back to EventSource('/api/desktop/events') inside Wails WebView2
+      // because the Windows AssetServer buffers streaming HTTP responses.
+      const runtimeUrl = '/wails/runtime.js'
+      void (import(/* @vite-ignore */ runtimeUrl) as Promise<WailsRuntimeModule>)
+        .then((mod) => {
+          if (disposed) return
+          if (mod?.Events?.On) {
+            cleanup = mod.Events.On('status:updated', (ev) => {
+              const snap = extractSnapshotPayload(ev)
+              if (snap) onStatus(snap)
+            })
+          }
+        })
+        .catch(() => {
+          // Fallback periodic sync if runtime module is unavailable
+          if (disposed) return
+          const timer = window.setInterval(() => {
+            void desktopBridge
+              .getSnapshot()
+              .then(onStatus)
+              .catch(() => {})
+          }, 3000)
+          cleanup = () => window.clearInterval(timer)
+        })
+      return () => {
+        disposed = true
+        cleanup?.()
+      }
+    }
+
     if (typeof EventSource === 'undefined') return () => {}
     const es = new EventSource('/api/desktop/events')
     es.addEventListener('status:updated', (ev) => {

@@ -1,13 +1,16 @@
 import {
   ArrowUpCircle,
+  CheckCircle2,
   Fingerprint,
   Loader2,
   Lock,
   LogOut,
   Plus,
   Server,
+  ShieldCheck,
   Trash2,
   Users,
+  Wrench,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,6 +42,7 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
   const [svcBusy, setSvcBusy] = useState(false)
   const [helloBusy, setHelloBusy] = useState(false)
   const [profileBusy, setProfileBusy] = useState(false)
+  const [repairBusy, setRepairBusy] = useState(false)
 
   useEffect(() => {
     void refreshServiceStatus()
@@ -169,6 +173,20 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
     }
   }
 
+  const handleRepairOSIntegration = async () => {
+    setRepairBusy(true)
+    try {
+      await desktopBridge.repairOSIntegration()
+      const fresh = await desktopBridge.getSnapshot()
+      setSnapshot(fresh)
+      toast.success(t('settings.osRepairedToast'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('common.actionFailed'))
+    } finally {
+      setRepairBusy(false)
+    }
+  }
+
   const handleDeleteProfile = async (profileId: string) => {
     setProfileBusy(true)
     try {
@@ -278,6 +296,53 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
           />
         </label>
 
+        <label className="flex items-center justify-between">
+          <span>
+            {t('settings.navPaneLabel')}
+            {!pol.allowExplorerIntegration && (
+              <span className="ml-1 text-[10px] text-amber-600">
+                ({t('settings.adminDisabled')})
+              </span>
+            )}
+          </span>
+          <input
+            type="checkbox"
+            checked={Boolean(pol.effectiveNavPaneIntegration ?? (prefs.explorerNavPane ?? true))}
+            disabled={saving || !pol.allowExplorerIntegration}
+            onChange={(e) => void savePrefs({ ...prefs, explorerNavPane: e.target.checked })}
+            className="size-4 accent-blue-600"
+          />
+        </label>
+        <label className="flex items-center justify-between">
+          <span>{t('settings.notificationsLabel')}</span>
+          <input
+            type="checkbox"
+            checked={prefs.notifications}
+            disabled={saving}
+            onChange={(e) => void savePrefs({ ...prefs, notifications: e.target.checked })}
+            className="size-4 accent-blue-600"
+          />
+        </label>
+
+        <div className="flex items-center justify-between pt-1">
+          <label>{t('settings.themeLabel')}</label>
+          <select
+            value={prefs.theme || 'system'}
+            onChange={(e) =>
+              void savePrefs({
+                ...prefs,
+                theme: e.target.value as 'system' | 'light' | 'dark',
+              })
+            }
+            data-testid="settings-theme-select"
+            className="rounded-lg border border-slate-200 bg-transparent px-2 py-1 text-xs dark:border-slate-700"
+          >
+            <option value="system">{t('settings.themeSystem')}</option>
+            <option value="light">{t('settings.themeLight')}</option>
+            <option value="dark">{t('settings.themeDark')}</option>
+          </select>
+        </div>
+
         <div className="flex items-center justify-between pt-1">
           <label>{t('settings.languageLabel')}</label>
           <select
@@ -294,6 +359,61 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
           </select>
         </div>
       </section>
+
+      {snapshot.osIntegration?.supported && (
+        <section
+          className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"
+          data-testid="settings-os-integration-card"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <ShieldCheck className="size-3.5 text-blue-600" />
+              <span>{t('settings.osStatusHeading')}</span>
+            </div>
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium dark:bg-slate-800">
+              {snapshot.osIntegration.installed
+                ? t('settings.installModeInstalled')
+                : t('settings.installModePortable')}
+            </span>
+          </div>
+          {snapshot.osIntegration.installDir && (
+            <p className="truncate font-mono text-[10px] text-slate-500">
+              {snapshot.osIntegration.installDir}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-1.5 text-[10px]">
+            {[
+              { ok: snapshot.osIntegration.protocolRegistered, label: 'kanri://' },
+              { ok: snapshot.osIntegration.appPathsRegistered, label: 'App Paths' },
+              { ok: snapshot.osIntegration.explorerMenuRegistered, label: t('settings.badgeExplorer') },
+              { ok: snapshot.osIntegration.navPaneRegistered, label: t('settings.badgeNavPane') },
+              { ok: snapshot.osIntegration.autoStartRegistered, label: t('settings.badgeAutoStart') },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${
+                  item.ok
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {item.ok && <CheckCircle2 className="size-2.5" />}
+                {item.label}
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            disabled={repairBusy}
+            onClick={() => void handleRepairOSIntegration()}
+            data-testid="settings-repair-os-btn"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            {repairBusy ? <Loader2 className="size-3 animate-spin" /> : <Wrench className="size-3" />}
+            {t('settings.repairOsBtn')}
+          </button>
+        </section>
+      )}
 
       <section
         className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"

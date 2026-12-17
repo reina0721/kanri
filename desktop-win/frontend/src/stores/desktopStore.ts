@@ -25,6 +25,17 @@ interface DesktopStoreState {
   checkForUpdates: () => Promise<UpdateCheckResult | null>
 }
 
+export function applyDesktopTheme(theme: 'system' | 'light' | 'dark' | undefined) {
+  if (typeof document === 'undefined') return
+  const pref = theme || 'system'
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  const isDark = pref === 'dark' || (pref === 'system' && prefersDark)
+  document.documentElement.classList.toggle('dark', isDark)
+}
+
 export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
   snapshot: null,
   profiles: [],
@@ -49,6 +60,7 @@ export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
       const target = mapLocaleTag(snap.prefs.language)
       if (i18next.language !== target) void i18next.changeLanguage(target)
     }
+    applyDesktopTheme(snap.prefs.theme)
     set({ snapshot: snap, loading: false, error: null, selectedSpaceId: nextSelected })
   },
 

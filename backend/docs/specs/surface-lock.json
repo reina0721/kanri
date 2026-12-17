@@ -2957,7 +2957,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "5843ca9ff63b694d4a22217a889c652200016a9ed522937d3109ff4cf9e13389"
+      "sha256": "b86a8b0221316627fd5187a89a506e29b52875ae073dddf8d13d958ab0667eff"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2981,7 +2981,7 @@
     },
     {
       "leaf": "extensions/domains/sync/desktop",
-      "sha256": "e6efba0d79f13ad4b83f83b47230c4e6db2d561f1d09a57d0dddcabe193077ce"
+      "sha256": "f905427e74ea4e37f39b235762d37fc8407acefee30230d8fc2cc42589b42f2f"
     }
   ],
   "configUnits": [
@@ -5949,6 +5949,7 @@
         "deviceKind",
         "deviceName",
         "fsCapabilities",
+        "installationId",
         "lastIp",
         "lastSeenAt",
         "osVersion",

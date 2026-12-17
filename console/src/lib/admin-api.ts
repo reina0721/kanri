@@ -462,7 +462,10 @@ export interface SyncClientCursor {
 
 export interface SyncClient {
   clientId: string
+  installationId?: string
   accountId: string
+  accountName?: string
+  accountUsername?: string
   deviceName: string
   deviceKind?: string
   platform: string
@@ -472,6 +475,7 @@ export interface SyncClient {
   rootPathHint?: string
   fsCapabilities?: string[]
   spaceIds: string[]
+  spaceNames?: Record<string, string>
   cursors?: Record<string, SyncClientCursor>
   lastIp?: string
   lastSeenAt: number

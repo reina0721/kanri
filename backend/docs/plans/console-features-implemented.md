@@ -47,7 +47,7 @@
 - [x] **员工跨空间权限审计视图（`/acl` Audit 标签页）**
   - 选择任意员工查看其可访问空间与全公司直授 ACL 规则，支持单条即时撤销或经确认后一键清空全部直授规则。
 - [x] **桌面同步终端管控台（`/sync-clients`）**
-  - 支持按员工、平台与是否包含已吊销设备筛选，展示所属员工、设备形态/OS/架构/客户端版本、挂载空间与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记。
+  - 支持按员工、平台与是否包含已吊销设备筛选，展示水合后的所属员工姓名/用户名（`accountName`/`accountUsername`）、设备形态/OS/架构/客户端版本、挂载空间名称徽标（`spaceNames`）与每空间同步游标进度（`Rev #cursor / #head` 及落后计数）、最近 IP 与远程擦除待执行标记；顶部策略摘要卡实时展示最低客户端版本、On-Demand 模式与直达 `/system?namespace=sync.clients` 的入口，且五语种完整覆盖 `sync.clients` 全部 35 项运行期热配字段（含 `desktopDownloadUrl`）。
   - 支持经二次确认执行远程吊销（`DELETE /api/v1/admin/sync/clients/{clientId}`）与远程擦除（`POST /api/v1/admin/sync/clients/{clientId}/remote-wipe`）。
 - [x] **统一后台与工作区 RBAC 分权管理、团队绑定矩阵与权限诊断（`/rbac`）**
   - URL 查询参数持久化（`tab`、`explainUid`、`explainPerm`），在开启 `security.rbac.requireElevatedBearerForRbacMutations` 时自动浮现 `ElevatedBearerBar` 提权保护条；拆分为四标签页：**角色管理**（后端托管模板一键套用、父角色 DAG 继承勾选、直授+继承权限计数、已分配用户数/绑定团队数统计、可搜索的权限绑定弹窗含父角色只读继承徽标、滑出式角色归属反查抽屉 `RoleAssignmentsSheet` 含直授员工/团队绑定/关联空间 ACL 三页签及删前跨领域影响预警）、**团队角色绑定**（全组织筛选与增删改绑定矩阵，支持子部门传递、团队职级过滤、四类委派作用域与过期时间）、**权限目录** 与 **权限诊断 (Explain)**（按员工与可选权限码透视允许/拒绝结论、直接/团队/继承来源链、Org SCP 拦截、已过期授权与 SoD 互斥冲突）；`/teams` Org SCP 编辑器提供 `acl:download`/`acl:share`/`acl:delete`/`acl:*`/`admin.*` 快捷红线芯片，`/system` 将 `access.acl` 纳入安全配置分组。

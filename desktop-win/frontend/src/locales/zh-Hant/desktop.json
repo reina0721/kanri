@@ -1,6 +1,7 @@
 {
   "common": {
     "cancel": "取消",
+    "retry": "重試",
     "actionFailed": "操作失敗"
   },
   "trayState": {
@@ -12,7 +13,9 @@
   },
   "header": {
     "syncAll": "立即同步全部空間",
-    "offlineQueue": "有 {{count}} 個離線同步批次等待網路恢復後自動重傳"
+    "offlineQueue": "有 {{count}} 個離線同步批次等待網路恢復後自動重傳",
+    "outdatedBanner": "目前用戶端 v{{current}} 低於伺服器最低要求 v{{min}}，請升級。",
+    "downloadUpdateBtn": "下載更新"
   },
   "nav": {
     "spaces": "空間",
@@ -35,9 +38,16 @@
     "browserAuthHint": "自動開啟預設瀏覽器完成安全授權，無需手動複製密碼或權杖。",
     "signInWithBrowser": "使用瀏覽器登入",
     "waitingCallback": "正在等待瀏覽器授權回呼... 或於下方貼上一次性授權碼：",
+    "exchangingToken": "正在交換授權權杖...",
+    "reopenBrowserBtn": "重新開啟瀏覽器",
+    "copyAuthLinkBtn": "複製授權連結",
+    "copiedUrlToast": "授權連結已複製至剪貼簿",
     "manualCodePlaceholder": "貼上一次性授權碼",
     "verifyCodeBtn": "驗證",
     "patLabel": "個人存取權杖 (PAT)",
+    "showPat": "顯示權杖",
+    "hidePat": "隱藏權杖",
+    "patPrefixHint": "個人存取權杖應以 kr_pat_ 開頭，請確認貼上內容完整且無多餘字元。",
     "patSubmitBtn": "使用權杖登入",
     "loginSuccess": "桌面用戶端關聯成功",
     "authFailed": "身分驗證失敗",
@@ -68,6 +78,7 @@
     "syncModeLabel": "同步模式",
     "confirmMountBtn": "掛載並拉取",
     "loadFailed": "載入空間清單失敗",
+    "folderLoadFailed": "載入資料夾樹失敗",
     "pickFolderFailed": "開啟資料夾選擇器失敗",
     "mountedToast": "空間掛載成功並已完成初次拉取",
     "mountFailed": "掛載空間失敗",
@@ -128,9 +139,23 @@
     "osHeading": "Windows 系統整合與語言",
     "autoStartLabel": "隨 Windows 登入自動啟動",
     "explorerLabel": "檔案總管右鍵選單與同步狀態圖示",
+    "navPaneLabel": "在檔案總管左側導覽窗格釘選 Kanri 資料夾",
+    "notificationsLabel": "Windows 原生 Toast 通知",
+    "themeLabel": "外觀主題",
+    "themeSystem": "跟隨系統",
+    "themeLight": "淺色",
+    "themeDark": "深色",
     "adminDisabled": "已由管理員停用",
     "languageLabel": "顯示語言",
     "languageAuto": "跟隨 Windows 系統語言",
+    "osStatusHeading": "Windows 安裝與登錄檔綁定狀態",
+    "installModeInstalled": "已安裝版",
+    "installModePortable": "可攜版",
+    "badgeExplorer": "右鍵選單",
+    "badgeNavPane": "導覽窗格",
+    "badgeAutoStart": "開機啟動",
+    "repairOsBtn": "修復 Windows 系統整合",
+    "osRepairedToast": "已修復 Windows 登錄檔與檔案總管整合",
     "savedToast": "偏好設定已儲存",
     "serviceHeading": "Windows 背景同步服務 (kanri-syncd)",
     "installServiceBtn": "安裝服務",

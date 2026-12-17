@@ -38,22 +38,34 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
     snapshot.policy.effectiveHydrationMode,
   )
   const [folders, setFolders] = useState<FolderTreeNode[]>([])
+  const [folderError, setFolderError] = useState<string | null>(null)
   const [rootNodeId, setRootNodeId] = useState('')
   const [prefix, setPrefix] = useState('')
   const [mounting, setMounting] = useState(false)
   const [hydrationBusySpace, setHydrationBusySpace] = useState('')
 
+  const loadFoldersForSpace = async (spId: string) => {
+    setFolderError(null)
+    try {
+      const fList = await desktopBridge.listSpaceFolders(spId)
+      setFolders(fList)
+    } catch (err) {
+      setFolders([])
+      setFolderError(err instanceof Error ? err.message : t('spaces.folderLoadFailed'))
+    }
+  }
+
   const openMountModal = async () => {
     setMountOpen(true)
     setLoadingAvail(true)
+    setFolderError(null)
     try {
       const list = await desktopBridge.listAvailableSpaces()
       setAvailable(list)
       if (list[0]) {
         setChosenSpaceId(list[0].spaceId)
         if (snapshot.policy.allowSelectiveSubtreePull) {
-          const fList = await desktopBridge.listSpaceFolders(list[0].spaceId).catch(() => [])
-          setFolders(fList)
+          await loadFoldersForSpace(list[0].spaceId)
         }
       }
     } catch (err) {
@@ -68,8 +80,7 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
     setRootNodeId('')
     setPrefix('')
     if (snapshot.policy.allowSelectiveSubtreePull && spId) {
-      const fList = await desktopBridge.listSpaceFolders(spId).catch(() => [])
-      setFolders(fList)
+      await loadFoldersForSpace(spId)
     }
   }
 
@@ -174,7 +185,11 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
       const res = await desktopBridge.dehydrateSpace(spaceId)
       const fresh = await desktopBridge.getSnapshot()
       setSnapshot(fresh)
-      toast.success(t('spaces.dehydratedToast', { count: res.processed }))
+      if (res.processed === 0 && res.message) {
+        toast.warning(res.message)
+      } else {
+        toast.success(t('spaces.dehydratedToast', { count: res.processed }))
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('common.actionFailed'))
     } finally {
@@ -417,6 +432,19 @@ export function SpacesDashboard({ snapshot }: SpacesDashboardProps) {
                     ))}
                   </select>
                 </div>
+
+                {snapshot.policy.allowSelectiveSubtreePull && folderError && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
+                    <span className="truncate">{folderError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadFoldersForSpace(chosenSpaceId)}
+                      className="shrink-0 font-medium underline"
+                    >
+                      {t('common.retry')}
+                    </button>
+                  </div>
+                )}
 
                 {snapshot.policy.allowSelectiveSubtreePull && folders.length > 0 && (
                   <div className="space-y-1">

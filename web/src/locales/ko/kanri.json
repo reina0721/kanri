@@ -844,6 +844,7 @@
     "deviceRevokeConfirmTitle": "'{{name}}' 연결을 해제할까요?",
     "deviceRevokeConfirmDesc": "해제 즉시 이 기기의 동기화가 중단되며 다시 로그인해야 연결됩니다.",
     "devicesHint": "Kanri Windows 데스크톱 클라이언트를 설치하면 로컬 폴더가 최신 스페이스와 자동으로 동기화됩니다.",
+    "devicesDownloadBtn": "Windows 설치 프로그램 다운로드",
     "notificationsTab": "알림 설정",
     "timezoneLabel": "시간대",
     "editorModeLabel": "기본 편집기 레이아웃",

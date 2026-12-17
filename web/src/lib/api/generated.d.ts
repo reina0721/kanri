@@ -8582,6 +8582,20 @@ export interface components {
         RealtimeTicketRequest: {
             channels?: string[];
         };
+        RegisterSyncClientRequest: {
+            clientId?: string;
+            installationId?: string;
+            deviceName: string;
+            /** @enum {string} */
+            deviceKind?: "desktop" | "mobile";
+            platform?: string;
+            osVersion?: string;
+            arch?: string;
+            appVersion?: string;
+            rootPathHint?: string;
+            fsCapabilities?: string[];
+            spaceIds?: string[];
+        };
         RollbackRuntimeConfigRequest: {
             /** Format: int64 */
             targetVersion: number;
@@ -8770,6 +8784,8 @@ export interface components {
             sync: {
                 desktopSyncEnabled: boolean;
                 allowBrowserAuth: boolean;
+                authSessionTtlSeconds: number;
+                desktopTokenExpiryDays: number;
                 /** @enum {string} */
                 defaultSyncMode: "manual" | "auto";
                 allowAutoSync: boolean;
@@ -8786,12 +8802,14 @@ export interface components {
                 maxUploadRateKbps: number;
                 maxDownloadRateKbps: number;
                 maxOpsPerBatch: number;
+                planTtlMinutes: number;
                 /** @enum {string} */
                 remoteWipePolicy: "prompt" | "wipe_metadata_only" | "wipe_local_files";
                 desktopMinAppVersion?: string;
                 /** @enum {string} */
                 desktopUpdateChannel: "stable" | "preview" | "disabled";
                 desktopUpdateFeedUrl?: string;
+                desktopDownloadUrl?: string;
                 allowWindowsServiceMode: boolean;
                 allowExplorerIntegration: boolean;
                 allowOnDemandHydration?: boolean;
@@ -8833,6 +8851,47 @@ export interface components {
                 webPushConfigured?: boolean;
                 mobileOfflineCacheEnabled?: boolean;
             };
+        };
+        SyncClient: {
+            clientId: string;
+            accountId: string;
+            accountName?: string;
+            accountUsername?: string;
+            installationId?: string;
+            deviceName: string;
+            /** @enum {string} */
+            deviceKind: "desktop" | "mobile";
+            platform: string;
+            osVersion?: string;
+            arch?: string;
+            appVersion: string;
+            rootPathHint?: string;
+            fsCapabilities: string[];
+            spaceIds: string[];
+            spaceNames?: {
+                [key: string]: string;
+            };
+            cursors: {
+                [key: string]: components["schemas"]["SyncClientCursor"];
+            };
+            lastIp?: string;
+            /** Format: int64 */
+            lastSeenAt: number;
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            revokedAt?: number | null;
+            remoteWipePending: boolean;
+            /** Format: int64 */
+            remoteWipeRequestedAt?: number | null;
+        };
+        SyncClientCursor: {
+            /** Format: int64 */
+            lastRevision: number;
+            /** Format: int64 */
+            lastAclEpoch: number;
+            /** Format: int64 */
+            updatedAt: number;
         };
         SystemUpdateCandidate: {
             version: string;
@@ -13878,7 +13937,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["SyncClient"][];
+                        };
+                    };
+                };
             };
         };
     };
@@ -21655,7 +21720,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["SyncClient"][];
+                        };
+                    };
+                };
             };
         };
     };
@@ -21666,15 +21737,24 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterSyncClientRequest"];
+            };
+        };
         responses: {
             /** @description Registered desktop sync client */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SyncClient"];
+                    };
+                };
             };
+            426: components["responses"]["Error"];
         };
     };
     syncRevokeMyClient: {

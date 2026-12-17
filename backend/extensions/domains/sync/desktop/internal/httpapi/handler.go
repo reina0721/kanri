@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -77,6 +79,7 @@ type Handlers struct {
 	Blobs         api.BlobUploader
 	PATIssuer     api.PATIssuer
 	ProfileCards  api.ProfileCards
+	SpaceLookup   api.SpaceLookup
 	Realtime      realtime.Publisher
 	Guard         Guard
 	Responder     transport.Responder
@@ -228,6 +231,53 @@ func (h Handlers) enforceDesktopSyncEnabled(w http.ResponseWriter, r *http.Reque
 	return cfg, true
 }
 
+func normalizeSemverTag(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if !strings.HasPrefix(s, "v") {
+		s = "v" + s
+	}
+	return s
+}
+
+// isVersionBelow reports whether current < minRequired using canonical SemVer (including prereleases).
+func isVersionBelow(current, minRequired string) bool {
+	minTag := normalizeSemverTag(minRequired)
+	if minTag == "" || !semver.IsValid(minTag) {
+		return false
+	}
+	curTag := normalizeSemverTag(current)
+	if curTag == "" || !semver.IsValid(curTag) {
+		return true
+	}
+	return semver.Compare(curTag, minTag) < 0
+}
+
+func (h Handlers) enforceMinAppVersion(w http.ResponseWriter, r *http.Request, cfg cfgpkg.Settings, candidate string) bool {
+	minVer := strings.TrimSpace(cfg.DesktopMinAppVersion)
+	if minVer == "" {
+		return true
+	}
+	curVer := strings.TrimSpace(candidate)
+	if curVer == "" {
+		curVer = strings.TrimSpace(r.Header.Get("X-Kanri-App-Version"))
+	}
+	if !isVersionBelow(curVer, minVer) {
+		return true
+	}
+	params := map[string]any{
+		"minVersion":     minVer,
+		"currentVersion": curVer,
+	}
+	if cfg.DesktopDownloadURL != "" {
+		params["downloadUrl"] = cfg.DesktopDownloadURL
+	}
+	h.writeErr(w, r, http.StatusUpgradeRequired, "desktop.client_outdated", params)
+	return false
+}
+
 func (h Handlers) mapEngineErr(w http.ResponseWriter, r *http.Request, err error, params map[string]any) {
 	msg := strings.ToLower(err.Error())
 	switch {
@@ -301,6 +351,9 @@ type cursorDTO struct {
 type clientDTO struct {
 	ClientID              string               `json:"clientId"`
 	AccountID             string               `json:"accountId"`
+	AccountName           string               `json:"accountName,omitempty"`
+	AccountUsername       string               `json:"accountUsername,omitempty"`
+	InstallationID        string               `json:"installationId,omitempty"`
 	DeviceName            string               `json:"deviceName"`
 	DeviceKind            string               `json:"deviceKind"`
 	Platform              string               `json:"platform"`
@@ -310,6 +363,7 @@ type clientDTO struct {
 	RootPathHint          string               `json:"rootPathHint,omitempty"`
 	FSCapabilities        []string             `json:"fsCapabilities"`
 	SpaceIDs              []string             `json:"spaceIds"`
+	SpaceNames            map[string]string    `json:"spaceNames,omitempty"`
 	Cursors               map[string]cursorDTO `json:"cursors"`
 	LastIP                string               `json:"lastIp,omitempty"`
 	LastSeenAt            int64                `json:"lastSeenAt"`
@@ -343,6 +397,7 @@ func toClientDTO(c api.SyncClient) clientDTO {
 	return clientDTO{
 		ClientID:              c.ClientID,
 		AccountID:             c.AccountID,
+		InstallationID:        c.InstallationID,
 		DeviceName:            c.DeviceName,
 		DeviceKind:            deviceKind,
 		Platform:              c.Platform,
@@ -360,6 +415,83 @@ func toClientDTO(c api.SyncClient) clientDTO {
 		RemoteWipePending:     c.RemoteWipePending,
 		RemoteWipeRequestedAt: c.RemoteWipeRequestedAt,
 	}
+}
+
+type spaceBatchNameLookup interface {
+	BatchSpaceNames(ctx context.Context, spaceIDs []string) (map[string]string, error)
+}
+
+func (h Handlers) hydrateClientDTOs(ctx context.Context, clients []api.SyncClient) []clientDTO {
+	items := make([]clientDTO, len(clients))
+	for i, c := range clients {
+		items[i] = toClientDTO(c)
+	}
+	if len(items) == 0 {
+		return items
+	}
+	if h.ProfileCards != nil {
+		accIDs := make([]string, 0, len(items))
+		seenAcc := make(map[string]struct{}, len(items))
+		for _, it := range items {
+			if it.AccountID == "" {
+				continue
+			}
+			if _, ok := seenAcc[it.AccountID]; !ok {
+				seenAcc[it.AccountID] = struct{}{}
+				accIDs = append(accIDs, it.AccountID)
+			}
+		}
+		if len(accIDs) > 0 {
+			if cards, err := h.ProfileCards.BatchByAccountIDs(ctx, accIDs); err == nil {
+				for i := range items {
+					if card, ok := cards[items[i].AccountID]; ok {
+						items[i].AccountUsername = strings.TrimSpace(card.Username)
+						if n := strings.TrimSpace(card.Nickname); n != "" {
+							items[i].AccountName = n
+						} else if u := strings.TrimSpace(card.Username); u != "" {
+							items[i].AccountName = u
+						}
+					}
+				}
+			}
+		}
+	}
+	if h.SpaceLookup != nil {
+		if batchLookup, ok := h.SpaceLookup.(spaceBatchNameLookup); ok {
+			spIDs := make([]string, 0)
+			seenSp := make(map[string]struct{})
+			for _, it := range items {
+				for _, sid := range it.SpaceIDs {
+					if sid == "" {
+						continue
+					}
+					if _, exists := seenSp[sid]; !exists {
+						seenSp[sid] = struct{}{}
+						spIDs = append(spIDs, sid)
+					}
+				}
+			}
+			if len(spIDs) > 0 {
+				if names, err := batchLookup.BatchSpaceNames(ctx, spIDs); err == nil && len(names) > 0 {
+					for i := range items {
+						if len(items[i].SpaceIDs) == 0 {
+							continue
+						}
+						m := make(map[string]string, len(items[i].SpaceIDs))
+						for _, sid := range items[i].SpaceIDs {
+							if name := strings.TrimSpace(names[sid]); name != "" {
+								m[sid] = name
+							}
+						}
+						if len(m) > 0 {
+							items[i].SpaceNames = m
+						}
+					}
+				}
+			}
+		}
+	}
+	return items
 }
 
 type batchDTO struct {
@@ -404,6 +536,7 @@ func toBatchDTO(b api.SyncBatchRecord) batchDTO {
 
 type registerClientReq struct {
 	ClientID       string   `json:"clientId,omitempty"`
+	InstallationID string   `json:"installationId,omitempty"`
 	DeviceName     string   `json:"deviceName"`
 	DeviceKind     string   `json:"deviceKind,omitempty"`
 	Platform       string   `json:"platform,omitempty"`
@@ -420,7 +553,8 @@ func (h Handlers) registerClient(w http.ResponseWriter, r *http.Request, p acces
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
-	if _, ok := h.enforceDesktopSyncEnabled(w, r); !ok {
+	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
+	if !syncOK {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -435,9 +569,13 @@ func (h Handlers) registerClient(w http.ResponseWriter, r *http.Request, p acces
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	if !h.enforceMinAppVersion(w, r, cfg, req.AppVersion) {
+		return
+	}
 	client, err := h.Store.RegisterClient(r.Context(), api.RegisterClientInput{
 		ClientID:       req.ClientID,
 		AccountID:      p.AccountID,
+		InstallationID: req.InstallationID,
 		DeviceName:     req.DeviceName,
 		DeviceKind:     req.DeviceKind,
 		Platform:       req.Platform,
@@ -470,10 +608,7 @@ func (h Handlers) listMyClients(w http.ResponseWriter, r *http.Request, p access
 		h.mapStoreErr(w, r, err)
 		return
 	}
-	items := make([]clientDTO, len(clients))
-	for i, c := range clients {
-		items[i] = toClientDTO(c)
-	}
+	items := h.hydrateClientDTOs(r.Context(), clients)
 	h.Responder.OK(w, r, map[string]any{"items": items})
 }
 
@@ -550,10 +685,7 @@ func (h Handlers) adminListClients(w http.ResponseWriter, r *http.Request, _ acc
 		h.mapStoreErr(w, r, err)
 		return
 	}
-	items := make([]clientDTO, len(clients))
-	for i, c := range clients {
-		items[i] = toClientDTO(c)
-	}
+	items := h.hydrateClientDTOs(r.Context(), clients)
 	h.Responder.OK(w, r, map[string]any{"items": items}, &transport.Meta{
 		Page: &transport.PageMeta{
 			Page:     pg.Page,
@@ -606,6 +738,9 @@ func (h Handlers) getManifest(w http.ResponseWriter, r *http.Request, p access.P
 	}
 	cfg, ok := h.enforceDesktopSyncEnabled(w, r)
 	if !ok {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, "") {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -698,7 +833,11 @@ func (h Handlers) getChanges(w http.ResponseWriter, r *http.Request, p access.Pr
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
-	if _, ok := h.enforceDesktopSyncEnabled(w, r); !ok {
+	cfg, ok := h.enforceDesktopSyncEnabled(w, r)
+	if !ok {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, "") {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -865,14 +1004,32 @@ func toDeniedDTOs(in []api.SyncDenied) []deniedDTO {
 	return out
 }
 
-type uploadGrantDTO struct {
-	SHA256    string            `json:"sha256"`
-	UploadID  string            `json:"uploadId"`
-	Mode      string            `json:"mode"`
-	URL       string            `json:"url,omitempty"`
-	Method    string            `json:"method,omitempty"`
+type fallbackGrantDTO struct {
+	URL       string            `json:"url"`
+	Method    string            `json:"method"`
 	Headers   map[string]string `json:"headers,omitempty"`
 	ExpiresAt int64             `json:"expiresAt"`
+}
+
+type uploadGrantDTO struct {
+	SHA256        string            `json:"sha256"`
+	UploadID      string            `json:"uploadId"`
+	Mode          string            `json:"mode"`
+	URL           string            `json:"url,omitempty"`
+	Method        string            `json:"method,omitempty"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	ExpiresAt     int64             `json:"expiresAt"`
+	FallbackGrant *fallbackGrantDTO `json:"fallbackGrant,omitempty"`
+}
+
+type relayFallbackIssuer interface {
+	EffectiveUploadTransportMode(ctx context.Context) string
+	IssueRelayUploadGrant(ctx context.Context, accountID, uploadID string, partNumber int32, now int64) (api.PresignedGrant, error)
+}
+
+func isExternalGrantURL(raw string) bool {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
 }
 
 type planPushReq struct {
@@ -888,6 +1045,9 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 	}
 	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
 	if !syncOK {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, "") {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {
@@ -946,9 +1106,10 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 	multipartThresholdBytes := int64(cfg.MultipartThresholdMB) << 20
 	grants := make([]uploadGrantDTO, 0, len(planRes.MissingHashes))
 	if h.Blobs != nil {
+		relayIssuer, hasRelay := h.Blobs.(relayFallbackIssuer)
 		for _, hash := range planRes.MissingHashes {
 			meta := opMetaByHash[hash]
-			if meta.SizeBytes <= 0 {
+			if meta.SizeBytes < 0 {
 				continue
 			}
 			multipart := meta.SizeBytes > multipartThresholdBytes
@@ -973,6 +1134,16 @@ func (h Handlers) planPush(w http.ResponseWriter, r *http.Request, p access.Prin
 				g.URL = sess.UploadGrant.URL
 				g.Method = sess.UploadGrant.Method
 				g.Headers = sess.UploadGrant.Headers
+				if hasRelay && isExternalGrantURL(sess.UploadGrant.URL) && relayIssuer.EffectiveUploadTransportMode(r.Context()) == "auto" {
+					if fg, fgErr := relayIssuer.IssueRelayUploadGrant(r.Context(), p.AccountID, sess.UploadID, 0, now); fgErr == nil {
+						g.FallbackGrant = &fallbackGrantDTO{
+							URL:       fg.URL,
+							Method:    fg.Method,
+							Headers:   fg.Headers,
+							ExpiresAt: fg.ExpiresAt,
+						}
+					}
+				}
 			}
 			grants = append(grants, g)
 		}
@@ -1024,6 +1195,9 @@ func (h Handlers) commitPush(w http.ResponseWriter, r *http.Request, p access.Pr
 	}
 	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
 	if !syncOK {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, "") {
 		return
 	}
 	if !h.enforceSyncIP(w, r) {

@@ -34,6 +34,7 @@ var defaultDesktopAuthScopes = []string{
 	"sync:pull",
 	"sync:push",
 	"spaces:read",
+	"files:preview",
 	"files:download",
 	"history:restore",
 	"profile:read",
@@ -173,6 +174,9 @@ func (h Handlers) createAuthSession(w http.ResponseWriter, r *http.Request) {
 
 	var req createAuthSessionReq
 	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, req.AppVersion) {
 		return
 	}
 	deviceName := strings.TrimSpace(req.DeviceName)

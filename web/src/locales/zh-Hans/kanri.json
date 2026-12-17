@@ -844,6 +844,7 @@
     "deviceRevokeConfirmTitle": "确认远程解绑「{{name}}」？",
     "deviceRevokeConfirmDesc": "解绑后该设备将立即停止同步并退出登录，需重新验证后才能恢复连接。",
     "devicesHint": "在 Windows 电脑安装 Kanri 桌面同步客户端并登录后，本地文件夹改动可自动增量同步到最新资料库。",
+    "devicesDownloadBtn": "下载 Windows 安装包",
     "notificationsTab": "通知设置",
     "timezoneLabel": "时区",
     "editorModeLabel": "默认编辑器布局",
