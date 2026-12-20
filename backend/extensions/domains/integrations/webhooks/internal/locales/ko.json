@@ -5,5 +5,6 @@
   "webhooks.disabled": "사이트 정책에 의해 이벤트 Webhook이 현재 비활성화되어 있습니다.",
   "webhooks.limit_reached": "Webhook 구독 한도에 도달했습니다.",
   "webhooks.unavailable": "Webhook 서비스를 일시적으로 사용할 수 없습니다.",
-  "webhooks.rate_limited": "Webhook 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+  "webhooks.rate_limited": "Webhook 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+  "webhooks.cfg_delivery_retention_days": "Webhook 전송 기록 보관 기간(일, 만료 후 TTL 자동 삭제, 1–365일)."
 }

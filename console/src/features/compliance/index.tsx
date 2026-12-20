@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { isValidCidrOrIp, parseCidrListValue } from '@/lib/cidr'
@@ -1498,9 +1499,10 @@ export function CompliancePage() {
                         size='sm'
                         variant='outline'
                         className='h-7 gap-1 text-xs'
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(lastExport.sha256)
-                          toast.success(t('common.success'))
+                        onClick={async () => {
+                          const ok = await copyTextToClipboard(lastExport.sha256)
+                          if (ok) toast.success(t('common.copied'))
+                          else toast.error(t('common.error'))
                         }}
                       >
                         <Copy className='size-3' />

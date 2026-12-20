@@ -117,11 +117,19 @@ func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
 	if err := writeTextFrame(r.Context(), conn, `{"type":"synced"}`); err != nil {
 		return
 	}
+	heartbeat := 25 * time.Second
+	if prov, ok := h.Store.(interface{ CollabHeartbeatSeconds(context.Context) int }); ok {
+		if sec := prov.CollabHeartbeatSeconds(r.Context()); sec > 0 {
+			heartbeat = time.Duration(sec) * time.Second
+		}
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
 		defer cancel()
+		pingTicker := time.NewTicker(heartbeat)
+		defer pingTicker.Stop()
 		updates := peer.Updates()
 		for {
 			select {
@@ -129,6 +137,13 @@ func (h Handlers) serveCollabWS(w http.ResponseWriter, r *http.Request) {
 				return
 			case frame, ok := <-updates:
 				if !ok || writeFrame(ctx, conn, frame) != nil {
+					return
+				}
+			case <-pingTicker.C:
+				pingCtx, cancelPing := context.WithTimeout(ctx, 10*time.Second)
+				err := conn.Ping(pingCtx)
+				cancelPing()
+				if err != nil {
 					return
 				}
 			}

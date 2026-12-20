@@ -168,10 +168,10 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className='flex w-full flex-col overflow-hidden sm:max-w-2xl'
+        className='flex w-full flex-col overflow-hidden px-6 pb-6 sm:max-w-2xl'
         data-testid='store-telemetry-drawer'
       >
-        <SheetHeader className='border-b pb-4'>
+        <SheetHeader className='border-b px-0 pb-4'>
           <div className='flex items-center justify-between gap-2 pr-6'>
             <SheetTitle className='flex items-center gap-2 font-mono text-base'>
               <Activity className='size-4 text-primary' />
@@ -365,7 +365,14 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
                             <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                             <XAxis dataKey='name' tick={{ fontSize: 10 }} />
                             <YAxis tick={{ fontSize: 10 }} unit=' MB' />
-                            <Tooltip />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: 'var(--popover)',
+                                borderColor: 'var(--border)',
+                                color: 'var(--popover-foreground)',
+                                borderRadius: '0.5rem',
+                              }}
+                            />
                             <Bar dataKey='mb' radius={[4, 4, 0, 0]}>
                               {compositionData.map((entry) => (
                                 <Cell key={entry.name} fill={entry.color} />

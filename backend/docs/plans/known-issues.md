@@ -59,6 +59,7 @@
 | [ISS-041](#iss-041-web-阅读模式滚动反复重刷内嵌图片为正在加载及多处渲染风暴与交互失配) | `P0` | `bug` / `perf` / `ux` | `web`, `backend` | `fixed` | Web 端阅读长 Markdown 文档时滚动即反复将内嵌 `kanri-node://` 图片刷回「正在加载…」（`DocumentView` scrollspy 引发整树重渲染 + `MarkdownPreview` 渲染器闭包每帧重建致组件反复卸载重挂载 + `assetSrc` 拼接 `?v=Date.now()` 击穿缓存）；并伴随外链图片误带 `crossOrigin="use-credentials"` 裂图、评论/审批/PDF 预览请求与重绘风暴、`/s/:spaceId/settings` 侧栏空间失步、`SearchSnippet` 裸露实体与多处 IME 输入法回车误触 |
 | [ISS-042](#iss-042-后端图片预览关闭水印误报-503内嵌图污染热点统计硬编码有效期及流式并发与内存隐患) | `P1` | `architecture` / `bug` / `reliability` | `backend` | `fixed` | 关闭 `imageWatermarkEnabled` 时 `Render()` 落入 `ErrUnsupported` 误返 503；内嵌图片复用预览会话污染热门文档浏览计数；分享附件解析不支持单段 `kanri-node://<nodeId>`；多处预览/上传有效期与内联上限硬编码；流式路由缺统一清除写超时；存在事务内对象存储 I/O、分片上传并发覆盖、OIDC `safe==nil` 降级与迁移/备份大对象全量读入内存风险 |
 | [ISS-043](#iss-043-console-多处-404-契约失配运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷) | `P1` | `contract` / `i18n` / `ux` | `console` | `fixed` | Console 汇报线与孤儿清理 5 处接口路径 404、`feedback` 未分配筛选参数错位、`MutationCache` 缺 401 统一处理；专属配置页与通用配置页加载失败仍可误点保存覆盖、`TypeJSON`/多行 PEM 密钥与 `float` 输入受限、仅覆盖 4/38 个命名空间翻译；实测存在顶栏快捷键未本地化、`/users` 裸露 UUID 与原始角色键、`/sync-clients` 操作列裁切与 OS 前缀重复、无路由级权限守卫及残留模板死代码 |
+| [ISS-044](#iss-044-双人在线卡顿分享弹窗变形复制失败与-403-及全栈跨端契约与可靠性加固) | `P0` | `perf` / `bug` / `security` / `ux` | `backend`, `web`, `console`, `deploy` | `fixed` | 多人并发登录严重卡顿（SQLite 单池读写阻塞、热点查询缺缓存与 `json_each` 全表扫描、Yjs 逐帧落盘、SSE 缺省事件名丢帧、远端 CAS 缺读穿缓存及水印流无 ETag 协商）；分享弹窗三列错位、非 HTTPS 复制失败、明文 HTTP 分享访客 Cookie 被拒致 403 且右上角误显 5 分钟流过期而非链接有效期；同步闭环全栈多处安全、契约、隔离会话与 UI 缺陷 |
 
 ---
 
@@ -69,6 +70,26 @@
 ---
 
 ## 已完成清单
+
+### ISS-044 双人在线卡顿、分享弹窗变形/复制失败与 403 及全栈跨端契约与可靠性加固
+
+- **状态**：`fixed`（2026-12-19）
+- **级别**：`P0`（多人并发性能雪崩、明文 HTTP 分享预览 403 阻断及全栈一致性缺陷）
+- **影响端**：`backend`、`web`、`console`、`deploy`
+- **发现日期**：2026-12-19
+- **复现现象**：
+  - 双人同时在线时操作明显卡顿（单超管使用不明显）：嵌入式 SQLite WAL 共用单连接读写互锁；`auditstore` 空闲每秒全表扫未封链记录；非超管高频触发 `teams` 组织上下文、`acl` `ArrayContains` 全扫与 `spaces` 节点计数未缓存；`runtimeconfig.SharePolicy` 绕过缓存；远端对象存储缺受限读穿缓存且已登录水印流无 ETag/304；Yjs 协同逐帧同步写库且缺 WS Ping 心跳；SSE 命名事件导致前端 `onmessage` 丢帧且单次失败永久降级。
+  - 分享弹窗表单三列高度错位、内容溢出无滚轴；在明文 HTTP（如内网 IP）下直接调用 `navigator.clipboard.writeText` 抛出未捕获异常；分享落地页因 `kanri_share_visitor` 硬编码 `Secure` 被浏览器拒收导致 `/storage/preview/{token}` 403，且顶栏错误展示 5 分钟流令牌过期时间而非 7 天链接有效期，分享文件夹 ZIP 打包未走完整 `withShareView` 校验；`MySharesView` 在无明文 token 时伪造无效 `/s/...` 链接。
+  - 全栈复查同步发现：Console 与 Web 共享 `kanri_session` 互踢、`users` 批量限制误传 `durationSeconds` 且角色按钮检查旧权限码 `admin.rbac.assign`、SAML 缺 `samlMetadataUrl` 输入、2FA 绑定缺二维码与恢复码下载、注册策略页拉取失败未禁用保存、AI 搜索未实时复核存活/祖先与预览权、审批提交未快照空间管理员、评论编辑漏鉴权与 `@提及` 重算、Webhook 更新误返密文且投递日志无 TTL、`sync/desktop` 回滚漏守卫且游标缺 `headRevision`、OIDC/SAML 回调易受 `X-Forwarded-Host` 污染。
+- **修复摘要**：
+  - **并发底座与实时链路**：SQLite WAL 拆分为单连接写池（`_txlock=immediate`）与并发只读池（`query_only=ON`）；`auditstore` 引入原子脏标记消除空闲全扫；`blobs` 新增基于 `otter/v2` 的有界远端 CAS 读穿缓存（热配 `casReadCacheMaxMb`/`casReadCacheMaxObjectKb`）及已登录水印流 ETag/304（热配 `preview.renderer.watermarkedCacheMaxAgeSeconds`，分享流保持 `no-store`）；`teams`/`acl`/`spaces`/`runtimeconfig`/`sync/desktop` 消除热路径全扫并补齐缓存与 30s 合并写；`locks` 实现 Yjs CRDT 异步批量压缩刷盘（`collabFlushIntervalMs`）与 WS Ping 心跳（`collabHeartbeatSeconds`）；`gateway` SSE 支持 `?envelope=message`，Web `RealtimeClient` 动态订阅当前空间、60s 冷却恢复 WS 并对自动刷新 300ms 防抖；同步修复编辑器协作草稿冲突、`ResizeObserver` 抖动、peer 列表抖动与 rAF 节流。
+  - **受控分享与明文 HTTP/会话隔离**：`PlainHTTPCookiePolicy` 将 `AUTH_SESSION_COOKIE_SECURE=false`（仅 `proxy` 模式非 HTTPS）贯通至访客 Cookie `kanri_share_visitor_local`；`sessionguard` 通过 `X-Kanri-Surface: console` 严格隔离 `kanri_console_session`；`deploygen` 补齐 `Host $http_host` 与 `--trusted-proxies=auto`；`spaces` 区分 `expiresAt`（链接有效期）与 `streamExpiresAt`（流令牌有效期），以 `secrets.envelope` 加密保存分享令牌并按 `site.portal.allowTokenRevealAfterCreate`（默认 `true`）授权列表复现复制，加固分享 ZIP 归档与派生签名密钥；Web/Console 统一替换全部裸 `navigator.clipboard` 为 `copy-to-clipboard` 降级封装，加固 Dialog 滚动与 `ShareModal` 排版并移除 `MySharesView` 伪链接。
+  - **全栈跨模块一致性与 Console/Web 修复**：`ai/assistant` 批量复核实时节点并按 `preview` 裁剪片段、`DeleteNodeChunks` 级联清理子树；`acl.ListSpaceManagers` 纳入团队与共治管理者、`approvals` 快照默认审批人并修复 `DepartmentOwner` 回退；`accounts` 交互登录与引导统一走 `SessionTTL()`；`comments.Update` 补齐 `preview` 校验与 `@提及` 重算；`webhooks` 更新解密密钥并新增 `deliveryRetentionDays` TTL；`sync/desktop` 回滚补全守卫并批量水合 `headRevision`；`federation` 优先采用 `site.branding.publicBaseUrl` 并校验转发头；Console 修复 `/users` 权限码与 `expiresAt` 契约、`enroll-factor` 二维码/下载、`providers-tab` SAML 元数据 URL、`registration-tab` 失败禁存、活跃用户移交筛选、DLP 实时状态条、暗色图表提示与弹窗/抽屉排版，Web 修复侧栏/差异对齐、Passkey 环境门禁与登出清缓存。
+- **验收标准**：
+  - [x] 后端 `devgo --task test-l1`、`surface-check`、全部 21 个受影响模块 `go vet` + `go test -count=1`、全 6 Profile `extcatalog check` 及 5 个可执行命令编译全绿（L3 外部 MongoDB 副本集测试未在本地执行）。
+  - [x] Web `api:generate`/`site-config:generate`/`test:i18n`（1451/1451）/ESLint（0 错）/Vitest 44 文件 180 用例/`vite build` 与 Console `api:generate`/`test:i18n`（2628/2628）/ESLint（0 错）/Chromium 33 文件 97 用例/`vite build` 全绿。
+
+---
 
 ### ISS-043 Console 多处 404 契约失配、运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷
 

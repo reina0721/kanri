@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/org/teams/internal/teams"
 )
@@ -444,6 +446,40 @@ func (s *Store) ResolveActorTeamAuthority(ctx context.Context, teamID, actorAcco
 	return directRole, highestAncestorRole, t, nil
 }
 
+func cloneAccountOrgContext(in api.AccountOrgContext) api.AccountOrgContext {
+	direct := make([]api.TeamMembershipEntry, len(in.DirectTeams))
+	for i, dt := range in.DirectTeams {
+		dt.AncestorTeamIDs = slices.Clone(dt.AncestorTeamIDs)
+		direct[i] = dt
+	}
+	ceils := make([]api.OrgCeilingEntry, len(in.OrgCeilings))
+	for i, c := range in.OrgCeilings {
+		c.DeniedPermissions = slices.Clone(c.DeniedPermissions)
+		ceils[i] = c
+	}
+	return api.AccountOrgContext{
+		DirectTeams:      direct,
+		EffectiveTeamIDs: slices.Clone(in.EffectiveTeamIDs),
+		ManagedTeamIDs:   slices.Clone(in.ManagedTeamIDs),
+		OrgCeilings:      ceils,
+		ManagerAccountID: in.ManagerAccountID,
+		AncestorManagers: slices.Clone(in.AncestorManagers),
+		PrimaryTeamID:    in.PrimaryTeamID,
+	}
+}
+
+func cloneTeamOwnerRefs(in []api.TeamOwnerRef) []api.TeamOwnerRef {
+	if in == nil {
+		return nil
+	}
+	out := make([]api.TeamOwnerRef, len(in))
+	for i, ref := range in {
+		ref.OwnerAccountIDs = slices.Clone(ref.OwnerAccountIDs)
+		out[i] = ref
+	}
+	return out
+}
+
 // ResolveDescendantTeamIDs returns rootTeamIDs unioned with all descendant team IDs.
 func (s *Store) ResolveDescendantTeamIDs(ctx context.Context, rootTeamIDs []string) ([]string, error) {
 	roots := make([]string, 0, len(rootTeamIDs))
@@ -456,6 +492,23 @@ func (s *Store) ResolveDescendantTeamIDs(ctx context.Context, rootTeamIDs []stri
 	if len(roots) == 0 {
 		return nil, nil
 	}
+	slices.Sort(roots)
+	if s.cache != nil {
+		if ep, err := s.MembershipEpoch(ctx); err == nil {
+			key := fmt.Sprintf("desc:%d:%s", ep, strings.Join(roots, ","))
+			cached, lErr := hotcache.GetOrLoad(ctx, s.cache, key, func(loadCtx context.Context) ([]string, error) {
+				return s.loadDescendantTeamIDs(loadCtx, roots)
+			})
+			if lErr == nil {
+				return slices.Clone(cached), nil
+			}
+			return nil, lErr
+		}
+	}
+	return s.loadDescendantTeamIDs(ctx, roots)
+}
+
+func (s *Store) loadDescendantTeamIDs(ctx context.Context, roots []string) ([]string, error) {
 	st, err := s.store()
 	if err != nil {
 		return nil, err
@@ -497,6 +550,19 @@ func (s *Store) ResolveAccountOrgContext(ctx context.Context, accountID string) 
 	if accountID == "" {
 		return api.AccountOrgContext{}, nil
 	}
+	if s.cache != nil {
+		cached, err := hotcache.GetOrLoad(ctx, s.cache, "orgctx:"+accountID, func(loadCtx context.Context) (api.AccountOrgContext, error) {
+			return s.loadAccountOrgContext(loadCtx, accountID)
+		})
+		if err != nil {
+			return api.AccountOrgContext{}, err
+		}
+		return cloneAccountOrgContext(cached), nil
+	}
+	return s.loadAccountOrgContext(ctx, accountID)
+}
+
+func (s *Store) loadAccountOrgContext(ctx context.Context, accountID string) (api.AccountOrgContext, error) {
 	st, err := s.store()
 	if err != nil {
 		return api.AccountOrgContext{}, err
@@ -652,6 +718,22 @@ func (s *Store) ResolveTeamStewards(ctx context.Context, teamID string, includeA
 	if teamID == "" {
 		return nil, nil
 	}
+	if s.cache != nil {
+		if ep, err := s.MembershipEpoch(ctx); err == nil {
+			key := fmt.Sprintf("stewards:%d:%s:%t:%t", ep, teamID, includeAncestors, includeManagers)
+			cached, lErr := hotcache.GetOrLoad(ctx, s.cache, key, func(loadCtx context.Context) ([]api.TeamOwnerRef, error) {
+				return s.loadTeamStewards(loadCtx, teamID, includeAncestors, includeManagers)
+			})
+			if lErr == nil {
+				return cloneTeamOwnerRefs(cached), nil
+			}
+			return nil, lErr
+		}
+	}
+	return s.loadTeamStewards(ctx, teamID, includeAncestors, includeManagers)
+}
+
+func (s *Store) loadTeamStewards(ctx context.Context, teamID string, includeAncestors, includeManagers bool) ([]api.TeamOwnerRef, error) {
 	t, err := s.GetTeam(ctx, teamID)
 	if err != nil {
 		return nil, err

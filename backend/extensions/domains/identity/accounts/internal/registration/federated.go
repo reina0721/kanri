@@ -141,7 +141,11 @@ func (s *Accounts) IssueInteractiveSession(ctx context.Context, accountID, userA
 	if c.UID != nil {
 		uid = *c.UID
 	}
-	expiresAt := now + defaultSessionTTL.Milliseconds()
+	sessionTTL := defaultSessionTTL
+	if s.RuntimeCfg != nil {
+		sessionTTL = credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
+	}
+	expiresAt := now + sessionTTL.Milliseconds()
 	sid, err := s.Store.CreateSession(ctx, c.UUID, uid, rawToken, userAgent, now, expiresAt)
 	if err != nil {
 		return api.FederatedSession{}, err

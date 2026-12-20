@@ -21,6 +21,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 
 export interface SpreadsheetPreviewViewerProps {
   title: string
@@ -261,12 +262,8 @@ export function SpreadsheetPreviewViewer({
 
   const handleCopyCell = async () => {
     if (!selectedCell || !canDownload) return
-    try {
-      await navigator.clipboard.writeText(selectedCell.cell.formula || selectedCell.cell.value)
-      toast.success(t('viewer.cellCopied'))
-    } catch {
-      // ignore clipboard denial
-    }
+    const ok = await copyTextToClipboard(selectedCell.cell.formula || selectedCell.cell.value)
+    if (ok) toast.success(t('viewer.cellCopied'))
   }
 
   if (metaLoading) {

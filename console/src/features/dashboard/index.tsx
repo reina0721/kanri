@@ -565,7 +565,14 @@ export function Dashboard() {
                           <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                           <XAxis dataKey='date' tick={{ fontSize: 10 }} />
                           <YAxis tick={{ fontSize: 10 }} unit=' MB' />
-                          <Tooltip />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: 'var(--popover)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--popover-foreground)',
+                              borderRadius: '0.5rem',
+                            }}
+                          />
                           <Legend wrapperStyle={{ fontSize: 11 }} />
                           <Area
                             type='monotone'
@@ -629,7 +636,14 @@ export function Dashboard() {
                           <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                           <XAxis dataKey='date' tick={{ fontSize: 10 }} />
                           <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                          <Tooltip />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: 'var(--popover)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--popover-foreground)',
+                              borderRadius: '0.5rem',
+                            }}
+                          />
                           <Legend wrapperStyle={{ fontSize: 11 }} />
                           <Line
                             type='monotone'
@@ -694,7 +708,14 @@ export function Dashboard() {
                           <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                           <XAxis dataKey='date' tick={{ fontSize: 10 }} />
                           <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                          <Tooltip />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: 'var(--popover)',
+                              borderColor: 'var(--border)',
+                              color: 'var(--popover-foreground)',
+                              borderRadius: '0.5rem',
+                            }}
+                          />
                           <Legend wrapperStyle={{ fontSize: 11 }} />
                           <Bar
                             dataKey='failures'

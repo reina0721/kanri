@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { sendStepUpEmailCode, verifyStepUpChallenge } from '@/lib/api/dlp'
 import { mapApiError } from '@/lib/api/errors'
-import { verifyStepUpWithPasskey } from '@/lib/api/passkeys'
+import { isPasskeySupported, verifyStepUpWithPasskey } from '@/lib/api/passkeys'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useStepUpStore } from '@/stores/stepUp'
 import { Fingerprint, KeyRound, Loader2, Mail, ShieldCheck } from 'lucide-react'
@@ -24,7 +24,9 @@ export function StepUpDialogHost() {
   const { t } = useTranslation('kanri')
   const pending = useStepUpStore((s) => s.pending)
   const close = useStepUpStore((s) => s.close)
-  const passkeysEnabled = useSiteConfigStore((s) => Boolean(s.config.auth.passkeysEnabled))
+  const passkeysEnabled = useSiteConfigStore(
+    (s) => Boolean(s.config.auth.passkeysEnabled) && isPasskeySupported(),
+  )
 
   const [method, setMethod] = useState<'totp' | 'email' | 'passkey'>('totp')
   const [code, setCode] = useState('')

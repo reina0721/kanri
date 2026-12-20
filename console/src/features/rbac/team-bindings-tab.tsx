@@ -103,7 +103,13 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
     setScopeKind(b.scopeKind)
     setScopeTeamId(b.scopeTeamId || '')
     setScopeTeamLabel(b.scopeTeamId || '')
-    setExpiresAt(b.expiresAt ? new Date(b.expiresAt).toISOString().slice(0, 16) : '')
+    const toLocalDateTimeInput = (iso: string): string => {
+      const d = new Date(iso)
+      if (Number.isNaN(d.getTime())) return ''
+      const pad = (n: number) => String(n).padStart(2, '0')
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+    }
+    setExpiresAt(b.expiresAt ? toLocalDateTimeInput(b.expiresAt) : '')
     setClearExpiry(false)
     setNote(b.note || '')
     setDialogOpen(true)

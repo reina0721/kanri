@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
@@ -117,9 +118,10 @@ export function InvitationsPanel() {
     }
   }
 
-  const copyText = (text: string) => {
-    void navigator.clipboard.writeText(text)
-    toast.success(t('common.success'))
+  const copyText = async (text: string) => {
+    const ok = await copyTextToClipboard(text)
+    if (ok) toast.success(t('common.copied'))
+    else toast.error(t('common.error'))
   }
 
   const items = listQ.data?.items ?? []

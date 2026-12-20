@@ -9,5 +9,7 @@
   "locks.unavailable": "签出锁与协同编辑服务暂时不可用。",
   "locks.rate_limited": "签出锁或协同请求过于频繁，请稍后重试。",
   "locks.approval_required": "当前目录已启用发布审批，不允许直接通过协同编辑修改文件。",
-  "locks.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。"
+  "locks.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。",
+  "locks.cfg_collab_flush_interval_ms": "实时协同编辑 CRDT 更新异步批量刷盘间隔（毫秒，50–5000）。",
+  "locks.cfg_collab_heartbeat_seconds": "实时协同编辑房间 WebSocket Ping 心跳保活周期（秒，5–120）。"
 }

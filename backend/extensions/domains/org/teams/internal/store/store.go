@@ -198,6 +198,7 @@ func (s *Store) Unit(id string) host.Unit {
 					return
 				}
 				s.cache.Delete("m:" + msg.AccountID)
+				s.cache.Delete("orgctx:" + msg.AccountID)
 				s.cache.Delete("epoch")
 			})
 			if err != nil {
@@ -259,6 +260,7 @@ func (s *Store) invalidateCache(accountID string) {
 			s.cache.Purge()
 		} else {
 			s.cache.Delete("m:" + accountID)
+			s.cache.Delete("orgctx:" + accountID)
 			s.cache.Delete("epoch")
 		}
 	}

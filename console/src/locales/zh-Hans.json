@@ -95,7 +95,8 @@
     "all": "全部",
     "loadError": "数据加载失败",
     "unknown": "未知",
-    "unreachable": "不可达"
+    "unreachable": "不可达",
+    "download": "下载"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -1677,7 +1678,8 @@
           "maxRetries": "推送失败最大重试次数",
           "autoDisableAfterFailures": "连续失败自动禁用阈值",
           "allowedInternalCidrs": "允许回调的内网 CIDR",
-          "allowHttpForAllowedCidrs": "允许对放行 CIDR 使用明文 HTTP"
+          "allowHttpForAllowedCidrs": "允许对放行 CIDR 使用明文 HTTP",
+          "deliveryRetentionDays": "Webhook 投递日志保留天数"
         },
         "library_approvals": {
           "enabled": "启用文档审批流",
@@ -1701,7 +1703,9 @@
           "archiveIntervalSeconds": "协同编辑快照归档间隔（秒）",
           "maxRoomParticipants": "单文档最多同时协同编辑人数",
           "maxUpdateHistoryEntries": "协同增量日志最大保留条数",
-          "allowedOrigins": "允许连接的协同 WebSocket 来源"
+          "allowedOrigins": "允许连接的协同 WebSocket 来源",
+          "collabFlushIntervalMs": "协同 CRDT 更新批量刷盘间隔（毫秒）",
+          "collabHeartbeatSeconds": "协同房间 WebSocket 心跳间隔（秒）"
         },
         "mail_delivery": {
           "enabled": "启用邮件发送（SMTP）",
@@ -1807,7 +1811,8 @@
           "enabledFormats": "可选的在线预览扩展名白名单（逗号分隔，留空表示允许全部受支持格式）。",
           "disabledFormats": "明确禁止在线预览的文件扩展名黑名单（逗号分隔）。",
           "emailBlockRemoteImages": "浏览 EML/MSG 邮件归档时默认拦截外链追踪图片。",
-          "cacheMaxAgeSeconds": "预览流与缩略图的浏览器私有缓存时长（Cache-Control max-age，单位秒；设为 0 则禁用缓存）。"
+          "cacheMaxAgeSeconds": "预览流与缩略图的浏览器私有缓存时长（Cache-Control max-age，单位秒；设为 0 则禁用缓存）。",
+          "watermarkedCacheMaxAgeSeconds": "已登录用户服务端水印预览流的浏览器私有缓存时长（配合 ETag 304 协商，单位秒；设为 0 则禁用缓存）。"
         },
         "push_delivery": {
           "vapidPublicKey": "Web Push VAPID 公钥",
@@ -1957,6 +1962,7 @@
           "directoryShowEmail": "在成员目录中显示邮箱",
           "allowPublicShares": "允许创建公开外链分享",
           "allowShareAttachments": "允许外链分享解析文档内嵌附件",
+          "allowTokenRevealAfterCreate": "允许分享创建者在列表中再次复制完整链接",
           "shareViewTtlMinutes": "外链访问会话有效期（分钟）",
           "shareDefaultExpiryDays": "外链默认有效天数",
           "realtimeEnabled": "启用前端实时事件推送",
@@ -1993,7 +1999,9 @@
           "uploadTimeoutSeconds": "文件上传超时时间（秒）",
           "streamGrantTtlSeconds": "流式预览/下载签名票据有效期（秒）",
           "uploadSessionTtlSeconds": "分片上传会话有效期（秒）",
-          "partUrlTtlSeconds": "直传分片预签名 URL 有效期（秒）"
+          "partUrlTtlSeconds": "直传分片预签名 URL 有效期（秒）",
+          "casReadCacheMaxMb": "远端对象存储读穿缓存上限（MB）",
+          "casReadCacheMaxObjectKb": "远端对象存储读穿缓存单文件上限（KB）"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "单存储节点默认软预算（字节）",

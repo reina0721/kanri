@@ -19,7 +19,7 @@ func toShareLinkViewDTO(v api.ShareLinkView) map[string]any {
 	if attIDs == nil {
 		attIDs = []string{}
 	}
-	return map[string]any{
+	dto := map[string]any{
 		"shareId":           v.ShareID,
 		"spaceId":           v.SpaceID,
 		"spaceName":         v.SpaceName,
@@ -39,6 +39,10 @@ func toShareLinkViewDTO(v api.ShareLinkView) map[string]any {
 		"createdAt":         fmtTime(v.CreatedAt),
 		"revokedAt":         fmtOptTime(v.RevokedAt),
 	}
+	if v.Token != "" {
+		dto["token"] = v.Token
+	}
+	return dto
 }
 
 func toImportJobDTO(j api.ImportJob) map[string]any {

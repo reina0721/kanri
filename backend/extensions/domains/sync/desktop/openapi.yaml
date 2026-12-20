@@ -342,6 +342,9 @@ components:
         lastAclEpoch:
           type: integer
           format: int64
+        headRevision:
+          type: integer
+          format: int64
         updatedAt:
           type: integer
           format: int64

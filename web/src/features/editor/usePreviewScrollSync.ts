@@ -112,7 +112,7 @@ export function usePreviewScrollSync({
   const onCursorLineChange = useCallback(
     (line: number) => {
       currentCursorLineRef.current = line
-      scrollPreviewToLine(line, 'smooth')
+      scrollPreviewToLine(line, 'auto')
     },
     [scrollPreviewToLine],
   )
@@ -150,7 +150,7 @@ export function usePreviewScrollSync({
     return () => {
       observer.disconnect()
     }
-  }, [previewContent, scrollPreviewToLine, showPreview])
+  }, [scrollPreviewToLine, showPreview])
 
   return { setPreviewRef, onCursorLineChange }
 }

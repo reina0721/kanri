@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, KeyRound, Loader2, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { publicSiteConfigQuery } from '@/lib/site-config'
@@ -104,12 +105,9 @@ export function DirectorySyncTab({
       : '/api/v1/scim/v2'
 
   const copyText = async (val: string) => {
-    try {
-      await navigator.clipboard.writeText(val)
-      toast.success(t('identity.copied'))
-    } catch {
-      toast.error(t('identity.copyFailed'))
-    }
+    const ok = await copyTextToClipboard(val)
+    if (ok) toast.success(t('identity.copied'))
+    else toast.error(t('identity.copyFailed'))
   }
 
   return (

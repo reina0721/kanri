@@ -755,7 +755,6 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 	now := clock.Now(s.clock).UnixMilli()
 	filter := datastore.And(
 		datastore.Eq("effect", api.EffectAllow),
-		datastore.ArrayContains("capabilities", api.CapBrowse),
 		datastore.Or(principalClauses...),
 		datastore.Or(
 			datastore.Exists("expiresAt", false),
@@ -764,12 +763,13 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 		),
 	)
 	rows, err := datastore.FindAll[struct {
-		SpaceID string `json:"spaceId"`
+		SpaceID      string   `json:"spaceId"`
+		Capabilities []string `json:"capabilities"`
 	}](
 		ctx,
 		st.Collection(colRules),
 		filter,
-		datastore.WithProjection("spaceId"),
+		datastore.WithProjection("spaceId", "capabilities"),
 		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
@@ -777,7 +777,7 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 	}
 	seen := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
-		if row.SpaceID != "" {
+		if row.SpaceID != "" && slices.Contains(row.Capabilities, api.CapBrowse) {
 			seen[row.SpaceID] = struct{}{}
 		}
 	}
@@ -1917,8 +1917,8 @@ func (s *Store) ListRulesForTeam(ctx context.Context, teamID string) ([]api.Rule
 	return direct, inherited, nil
 }
 
-// ListSpaceManagers returns deduplicated account IDs explicitly granted manage_acl
-// on the space via active user-scoped allow rules.
+// ListSpaceManagers returns deduplicated account IDs holding manage_acl on the space
+// via active user-scoped rules, team-scoped rules, or owning/co-owning department stewards.
 func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string, error) {
 	if s == nil || strings.TrimSpace(spaceID) == "" {
 		return nil, nil
@@ -1930,8 +1930,23 @@ func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string
 	now := clock.Now(s.clock).UnixMilli()
 	seen := make(map[string]struct{})
 	out := make([]string, 0)
+	addAccount := func(raw string) {
+		uid := strings.TrimSpace(raw)
+		if uid == "" {
+			return
+		}
+		if _, dup := seen[uid]; dup {
+			return
+		}
+		seen[uid] = struct{}{}
+		out = append(out, uid)
+	}
+	type teamMembersLister interface {
+		ListTeamMemberAccountIDsByRoles(ctx context.Context, teamID string, includeDescendants bool, memberRoles []string) ([]string, error)
+	}
+	memberLister, hasMemberLister := s.teams.(teamMembersLister)
 	for _, r := range snap.Rules {
-		if r.Effect != api.EffectAllow || r.TargetKind != api.TargetSpace || r.PrincipalKind != api.PrincipalUser {
+		if r.Effect != api.EffectAllow || r.TargetKind != api.TargetSpace {
 			continue
 		}
 		if r.ExpiresAt != nil && *r.ExpiresAt > 0 && *r.ExpiresAt <= now {
@@ -1940,15 +1955,59 @@ func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string
 		if !slices.Contains(r.Capabilities, api.CapManageACL) {
 			continue
 		}
-		uid := strings.TrimSpace(r.PrincipalID)
-		if uid == "" {
-			continue
+		switch r.PrincipalKind {
+		case api.PrincipalUser:
+			addAccount(r.PrincipalID)
+		case api.PrincipalTeam:
+			if hasMemberLister && strings.TrimSpace(r.PrincipalID) != "" {
+				var roles []string
+				if r.TeamRoleScope == api.TeamRoleScopeOwnerOnly {
+					roles = []string{"owner"}
+				} else if r.TeamRoleScope == api.TeamRoleScopeManagerAndAbove {
+					roles = []string{"owner", "manager"}
+				}
+				if members, mErr := memberLister.ListTeamMemberAccountIDsByRoles(ctx, r.PrincipalID, r.IncludeSubteams, roles); mErr == nil {
+					for _, uid := range members {
+						addAccount(uid)
+					}
+				}
+			}
 		}
-		if _, dup := seen[uid]; dup {
-			continue
+	}
+	pol := cfgpkg.Load(ctx, s.runtimeCfg)
+	if pol.OwnerTeamManagerImplicitManage && s.spaceLookup != nil && s.teams != nil {
+		var stewardTeamIDs []string
+		if sl, ok := s.spaceLookup.(SpaceStewardLookup); ok {
+			if ids, sErr := sl.LookupSpaceStewardTeamIDs(ctx, spaceID); sErr == nil {
+				stewardTeamIDs = ids
+			}
 		}
-		seen[uid] = struct{}{}
-		out = append(out, uid)
+		if len(stewardTeamIDs) == 0 {
+			if ml, ok := s.spaceLookup.(SpaceMetaLookup); ok {
+				if meta, mErr := ml.LookupSpaceMeta(ctx, spaceID); mErr == nil && meta.Exists && meta.OwnerTeamID != "" {
+					stewardTeamIDs = []string{meta.OwnerTeamID}
+				}
+			}
+		}
+		includeManagers := pol.OwnerTeamImplicitRoleScope == cfgpkg.ImplicitRoleManagerAndAbove
+		for _, tid := range stewardTeamIDs {
+			var refs []TeamOwnerRef
+			var rErr error
+			if sr, ok2 := s.teams.(teamsStewardResolver); ok2 {
+				refs, rErr = sr.ResolveTeamStewards(ctx, tid, true, includeManagers)
+			} else if ownerRes, ok2 := s.teams.(teamsOwnerResolver); ok2 {
+				refs, rErr = ownerRes.ResolveTeamOwners(ctx, tid, true)
+			}
+			if rErr != nil {
+				continue
+			}
+			for _, ref := range refs {
+				addAccount(ref.LeadAccountID)
+				for _, oid := range ref.OwnerAccountIDs {
+					addAccount(oid)
+				}
+			}
+		}
 	}
 	return out, nil
 }

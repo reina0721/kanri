@@ -24,6 +24,8 @@ const (
 	DefaultStreamGrantTTLSeconds       = 300
 	DefaultUploadSessionTTLSeconds     = 7200
 	DefaultPartURLTTLSeconds           = 1800
+	DefaultCASReadCacheMaxMB           = 64
+	DefaultCASReadCacheMaxObjectKB     = 8192
 )
 
 type QuotaSettings struct {
@@ -40,6 +42,8 @@ type QuotaSettings struct {
 	StreamGrantTTLSeconds       int
 	UploadSessionTTLSeconds     int
 	PartURLTTLSeconds           int
+	CASReadCacheMaxMB           int
+	CASReadCacheMaxObjectKB     int
 }
 
 type rawQuotaSettings struct {
@@ -56,6 +60,8 @@ type rawQuotaSettings struct {
 	StreamGrantTTLSeconds       int    `json:"streamGrantTtlSeconds"`
 	UploadSessionTTLSeconds     int    `json:"uploadSessionTtlSeconds"`
 	PartURLTTLSeconds           int    `json:"partUrlTtlSeconds"`
+	CASReadCacheMaxMB           int    `json:"casReadCacheMaxMb"`
+	CASReadCacheMaxObjectKB     int    `json:"casReadCacheMaxObjectKb"`
 }
 
 func NormalizeUploadTransportMode(raw string) string {
@@ -84,6 +90,9 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 	maxUploadTTL := 86400.0
 	minPartTTL := 60.0
 	maxPartTTL := 7200.0
+	maxCacheMB := 1024.0
+	minCacheObjKB := 64.0
+	maxCacheObjKB := 65536.0
 	return runtimecfg.SchemaSpec{
 		Namespace: StorageQuotasNamespace,
 		Owner:     "domains.blobs",
@@ -101,6 +110,8 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 			{Key: "streamGrantTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultStreamGrantTTLSeconds, Min: &minStreamTTL, Max: &maxStreamTTL, HotReload: true},
 			{Key: "uploadSessionTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultUploadSessionTTLSeconds, Min: &minUploadTTL, Max: &maxUploadTTL, HotReload: true},
 			{Key: "partUrlTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultPartURLTTLSeconds, Min: &minPartTTL, Max: &maxPartTTL, HotReload: true},
+			{Key: "casReadCacheMaxMb", Type: runtimecfg.TypeInt, Default: DefaultCASReadCacheMaxMB, Min: &minZero, Max: &maxCacheMB, HotReload: true},
+			{Key: "casReadCacheMaxObjectKb", Type: runtimecfg.TypeInt, Default: DefaultCASReadCacheMaxObjectKB, Min: &minCacheObjKB, Max: &maxCacheObjKB, HotReload: true},
 		},
 	}
 }
@@ -122,6 +133,8 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		StreamGrantTTLSeconds:       DefaultStreamGrantTTLSeconds,
 		UploadSessionTTLSeconds:     DefaultUploadSessionTTLSeconds,
 		PartURLTTLSeconds:           DefaultPartURLTTLSeconds,
+		CASReadCacheMaxMB:           DefaultCASReadCacheMaxMB,
+		CASReadCacheMaxObjectKB:     DefaultCASReadCacheMaxObjectKB,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, StorageQuotasNamespace, defaults)
 	out := QuotaSettings{
@@ -138,6 +151,14 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		StreamGrantTTLSeconds:       loaded.StreamGrantTTLSeconds,
 		UploadSessionTTLSeconds:     loaded.UploadSessionTTLSeconds,
 		PartURLTTLSeconds:           loaded.PartURLTTLSeconds,
+		CASReadCacheMaxMB:           loaded.CASReadCacheMaxMB,
+		CASReadCacheMaxObjectKB:     loaded.CASReadCacheMaxObjectKB,
+	}
+	if out.CASReadCacheMaxMB < 0 || out.CASReadCacheMaxMB > 1024 {
+		out.CASReadCacheMaxMB = DefaultCASReadCacheMaxMB
+	}
+	if out.CASReadCacheMaxObjectKB < 64 || out.CASReadCacheMaxObjectKB > 65536 {
+		out.CASReadCacheMaxObjectKB = DefaultCASReadCacheMaxObjectKB
 	}
 	if out.UploadTimeoutSeconds < 30 || out.UploadTimeoutSeconds > 3600 {
 		out.UploadTimeoutSeconds = DefaultUploadTimeoutSeconds

@@ -370,6 +370,11 @@ func (s *Store) ListMyShares(ctx context.Context, actor api.Actor, status string
 	if err != nil {
 		return nil, 0, err
 	}
+	if s.allowTokenRevealAfterCreate(ctx) {
+		for i, d := range docs[start:end] {
+			hydrated[i].Token = s.openShareToken(d.ShareID, d.TokenCiphertext)
+		}
+	}
 	return hydrated, total, nil
 }
 

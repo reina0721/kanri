@@ -218,9 +218,16 @@ func (reader uncachedReader) GetRaw(ctx context.Context, namespace string) ([]by
 	return raw, rec.Version, true, nil
 }
 
-// SharePolicy reads committed settings for each external access decision.
+// SharePolicy reads cached settings when cross-node invalidation broker is active,
+// falling back to primary datastore reads when running without a broker.
 func (s *Service) SharePolicy(ctx context.Context) (api.SharePolicy, error) {
-	cfg, _, err := api.LoadSitePortal(ctx, uncachedReader{s.backend})
+	var reader interface {
+		GetRaw(context.Context, string) ([]byte, int64, bool, error)
+	} = uncachedReader{s.backend}
+	if s.broker != nil {
+		reader = s
+	}
+	cfg, _, err := api.LoadSitePortal(ctx, reader)
 	if err != nil {
 		return api.SharePolicy{}, err
 	}

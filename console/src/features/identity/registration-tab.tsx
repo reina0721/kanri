@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BookOpenCheck, Loader2, Plus, Save, Trash2 } from 'lucide-react'
+import { AlertCircle, BookOpenCheck, Loader2, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
@@ -104,6 +104,18 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
           <CardDescription className='text-xs'>{t('identity.regPolicyDesc')}</CardDescription>
         </CardHeader>
         <CardContent className='space-y-3'>
+          {policyQ.isError && (
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+              <div className='flex items-center gap-2'>
+                <AlertCircle className='size-4 shrink-0' />
+                <span>{parseAdminError(policyQ.error).message}</span>
+              </div>
+              <Button type='button' size='sm' variant='outline' onClick={() => void policyQ.refetch()}>
+                <RefreshCw className='mr-1.5 size-3.5' />
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
           <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
             {(
               [
@@ -132,7 +144,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
               <button
                 key={mode}
                 type='button'
-                disabled={!canWrite}
+                disabled={!canWrite || policyQ.isLoading || policyQ.isError || !policyQ.data}
                 onClick={() => setModeDraft(mode)}
                 className={`rounded-lg border p-3 text-left transition-colors ${
                   currentMode === mode
@@ -152,7 +164,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
               <Button
                 type='button'
                 size='sm'
-                disabled={savePolicyMut.isPending}
+                disabled={savePolicyMut.isPending || policyQ.isLoading || policyQ.isError || !policyQ.data}
                 onClick={() => savePolicyMut.mutate()}
                 data-testid='identity-save-reg-policy-btn'
               >
@@ -178,13 +190,31 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
             <CardDescription className='text-xs'>{t('identity.quizDesc')}</CardDescription>
           </div>
           {canWrite && (
-            <Button type='button' size='sm' variant='outline' onClick={addQuestion}>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              disabled={quizQ.isLoading || quizQ.isError || !quizQ.data}
+              onClick={addQuestion}
+            >
               <Plus className='mr-1.5 size-3.5' />
               {t('identity.addQuestionBtn')}
             </Button>
           )}
         </CardHeader>
         <CardContent className='space-y-4'>
+          {quizQ.isError && (
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive'>
+              <div className='flex items-center gap-2'>
+                <AlertCircle className='size-4 shrink-0' />
+                <span>{parseAdminError(quizQ.error).message}</span>
+              </div>
+              <Button type='button' size='sm' variant='outline' onClick={() => void quizQ.refetch()}>
+                <RefreshCw className='mr-1.5 size-3.5' />
+                {t('common.retry')}
+              </Button>
+            </div>
+          )}
           {effectiveQuiz.length === 0 ? (
             <p className='py-6 text-center text-xs text-muted-foreground'>
               {t('identity.quizEmpty')}
@@ -199,7 +229,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
                   <div className='flex items-center gap-3'>
                     <label className='flex items-center gap-1.5 text-xs'>
                       <Switch
-                        disabled={!canWrite}
+                        disabled={!canWrite || quizQ.isLoading || quizQ.isError || !quizQ.data}
                         checked={q.active}
                         onCheckedChange={(v) => updateQuestion(idx, { active: v })}
                       />
@@ -221,7 +251,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
                 <div className='space-y-1'>
                   <Label className='text-xs'>{t('identity.questionPrompt')}</Label>
                   <Input
-                    disabled={!canWrite}
+                    disabled={!canWrite || quizQ.isLoading || quizQ.isError || !quizQ.data}
                     value={q.prompt}
                     onChange={(e) => updateQuestion(idx, { prompt: e.target.value })}
                     placeholder={t('identity.questionPromptPlaceholder')}
@@ -233,13 +263,13 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
                       <input
                         type='radio'
                         name={`correct-${q.questionId}`}
-                        disabled={!canWrite}
+                        disabled={!canWrite || quizQ.isLoading || quizQ.isError || !quizQ.data}
                         checked={q.correctIndex === oi}
                         onChange={() => updateQuestion(idx, { correctIndex: oi })}
                         aria-label={`Option ${oi + 1}`}
                       />
                       <Input
-                        disabled={!canWrite}
+                        disabled={!canWrite || quizQ.isLoading || quizQ.isError || !quizQ.data}
                         value={opt}
                         onChange={(e) => {
                           const nextOpts = [...q.options]
@@ -261,7 +291,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
               <Button
                 type='button'
                 size='sm'
-                disabled={saveQuizMut.isPending}
+                disabled={saveQuizMut.isPending || quizQ.isLoading || quizQ.isError || !quizQ.data}
                 onClick={() => saveQuizMut.mutate()}
                 data-testid='identity-save-quiz-btn'
               >

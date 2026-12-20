@@ -200,6 +200,7 @@ deploy() {
     docker network create "$network" >/dev/null || docker network inspect "$network" >/dev/null
   fi
 
+
   # Reserve the replacement before disturbing a live service. Never remove a container by name.
   candidate=$(docker create --name "$name.kanri-next" --platform "$platform" --network "$network" --network-alias "$name" \
     --label "$label=$owner" --stop-timeout 35 --restart "${opt[restart]}" \

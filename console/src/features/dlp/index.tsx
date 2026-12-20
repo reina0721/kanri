@@ -230,6 +230,12 @@ export function DlpCenterPage() {
     queryFn: () => adminAPI.getRuntimeConfigNamespace('security.dlp'),
   })
 
+  const dlpStatusQ = useQuery({
+    queryKey: ['admin-dlp-status'],
+    queryFn: () => adminAPI.getDLPStatus(),
+    retry: false,
+  })
+
   const protectedNodesQ = useQuery({
     queryKey: ['admin-dlp-protected-nodes', nodesSpaceId, nodesFilter, nodesPage],
     queryFn: () =>
@@ -358,6 +364,57 @@ export function DlpCenterPage() {
             </Badge>
           )}
         </div>
+
+        {dlpStatusQ.data && (
+          <div
+            className='flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3.5 py-2 text-xs'
+            data-testid='dlp-live-status-strip'
+          >
+            <span className='font-mono text-muted-foreground'>
+              {dlpStatusQ.data.clientIp || '-'}
+            </span>
+            <Badge
+              variant={dlpStatusQ.data.downloadIpAllowed ? 'secondary' : 'destructive'}
+              className='gap-1 text-[11px]'
+            >
+              {dlpStatusQ.data.downloadIpAllowed ? (
+                <CheckCircle2 className='size-3' />
+              ) : (
+                <XCircle className='size-3' />
+              )}
+              <span>
+                {t('dlp.scopeDownload')}:{' '}
+                {dlpStatusQ.data.downloadIpAllowed
+                  ? t('dlp.verdictAllowed')
+                  : t('dlp.verdictDenied')}
+              </span>
+            </Badge>
+            <Badge
+              variant={dlpStatusQ.data.syncIpAllowed ? 'secondary' : 'destructive'}
+              className='gap-1 text-[11px]'
+            >
+              {dlpStatusQ.data.syncIpAllowed ? (
+                <CheckCircle2 className='size-3' />
+              ) : (
+                <XCircle className='size-3' />
+              )}
+              <span>
+                {t('dlp.scopeSync')}:{' '}
+                {dlpStatusQ.data.syncIpAllowed
+                  ? t('dlp.verdictAllowed')
+                  : t('dlp.verdictDenied')}
+              </span>
+            </Badge>
+            {(dlpStatusQ.data.activeGrants?.length ?? 0) > 0 && (
+              <Badge variant='outline' className='gap-1 text-[11px]'>
+                <ShieldCheck className='size-3 text-primary' />
+                <span>
+                  {t('dlp.badgeStepUp')} ({dlpStatusQ.data.activeGrants.length})
+                </span>
+              </Badge>
+            )}
+          </div>
+        )}
 
         <Tabs defaultValue='policy' className='space-y-4'>
           <TabsList className='flex-wrap'>

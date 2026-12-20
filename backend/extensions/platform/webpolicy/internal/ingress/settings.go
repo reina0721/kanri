@@ -45,10 +45,11 @@ func (b Budget) effectiveAccountQuota() (float64, int) {
 }
 
 type Settings struct {
-	budgets map[admission.Class]Budget
-	proxies []netip.Prefix
-	origins map[string]bool
-	enforce map[admission.Class]bool
+	budgets           map[admission.Class]Budget
+	proxies           []netip.Prefix
+	origins           map[string]bool
+	enforce           map[admission.Class]bool
+	allowInsecureHTTP bool
 }
 
 func validRatePair(ratePerSec float64, burst int) bool {
@@ -146,6 +147,21 @@ func Load(ctx context.Context, section config.Section) (Settings, error) {
 		return true
 	}); err != nil {
 		return s, err
+	}
+	if raw, _ := section.Lookup("AUTH_SESSION_COOKIE_SECURE"); strings.TrimSpace(raw) != "" {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "true":
+			s.allowInsecureHTTP = false
+		case "false":
+			s.allowInsecureHTTP = true
+		default:
+			return s, &config.FieldError{Field: "AUTH_SESSION_COOKIE_SECURE"}
+		}
+	}
+	if s.allowInsecureHTTP {
+		if tlsMode, _ := section.Lookup("SERVER_TLS_MODE"); strings.EqualFold(strings.TrimSpace(tlsMode), "direct") {
+			return s, &config.FieldError{Field: "AUTH_SESSION_COOKIE_SECURE"}
+		}
 	}
 	return s, nil
 }

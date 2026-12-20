@@ -17,6 +17,7 @@ import {
 import pLimit from 'p-limit'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { uploadConsoleBlob } from '@/lib/blob-upload'
@@ -306,11 +307,11 @@ export function FeedbackDetailSheet({
     updateMut.mutate({ tags })
   }
 
-  const handleCopyContext = () => {
+  const handleCopyContext = async () => {
     if (!item?.clientContext) return
-    void navigator.clipboard
-      .writeText(JSON.stringify(item.clientContext, null, 2))
-      .then(() => toast.success(t('common.copied')))
+    const ok = await copyTextToClipboard(JSON.stringify(item.clientContext, null, 2))
+    if (ok) toast.success(t('common.copied'))
+    else toast.error(t('common.error'))
   }
 
   const reporterLabel =

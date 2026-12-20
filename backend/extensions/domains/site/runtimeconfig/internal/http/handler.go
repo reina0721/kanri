@@ -140,9 +140,10 @@ type sitePortalDTO struct {
 	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
 	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
-	AllowPublicShares          bool     `json:"allowPublicShares"`
-	AllowShareAttachments      bool     `json:"allowShareAttachments"`
-	ShareViewTTLMinutes        int      `json:"shareViewTtlMinutes"`
+	AllowPublicShares           bool     `json:"allowPublicShares"`
+	AllowShareAttachments       bool     `json:"allowShareAttachments"`
+	AllowTokenRevealAfterCreate bool     `json:"allowTokenRevealAfterCreate"`
+	ShareViewTTLMinutes         int      `json:"shareViewTtlMinutes"`
 	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
 	RealtimeEnabled            bool     `json:"realtimeEnabled"`
 	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
@@ -1155,9 +1156,10 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			AvatarAllowedMIMETypes:     portal.AvatarAllowedMIMETypes,
 			DirectorySearchEnabled:     portal.DirectorySearchEnabled,
 			DirectoryShowEmail:         portal.DirectoryShowEmail,
-			AllowPublicShares:          portal.AllowPublicShares,
-			AllowShareAttachments:      portal.AllowShareAttachments,
-			ShareViewTTLMinutes:        portal.ShareViewTTLMinutes,
+			AllowPublicShares:           portal.AllowPublicShares,
+			AllowShareAttachments:       portal.AllowShareAttachments,
+			AllowTokenRevealAfterCreate: portal.AllowTokenRevealAfterCreate,
+			ShareViewTTLMinutes:         portal.ShareViewTTLMinutes,
 			ShareDefaultExpiryDays:     portal.ShareDefaultExpiryDays,
 			RealtimeEnabled:            portal.RealtimeEnabled,
 			RealtimeAutoRefresh:        portal.RealtimeAutoRefresh,

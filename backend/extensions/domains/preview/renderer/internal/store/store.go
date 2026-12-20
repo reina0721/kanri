@@ -421,6 +421,14 @@ func (s *Service) CacheMaxAgeSeconds(ctx context.Context) int {
 	return cfgpkg.Load(ctx, s.runtimeCfg).CacheMaxAgeSeconds
 }
 
+// WatermarkedCacheMaxAgeSeconds returns the configured browser private cache TTL (seconds) for watermarked media.
+func (s *Service) WatermarkedCacheMaxAgeSeconds(ctx context.Context) int {
+	if s == nil {
+		return cfgpkg.Defaults().WatermarkedCacheMaxAgeSeconds
+	}
+	return cfgpkg.Load(ctx, s.runtimeCfg).WatermarkedCacheMaxAgeSeconds
+}
+
 // Render implements docpreview.Converter for inline preview and controlled download watermarking
 // in domains/storage/blobs.
 func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpreview.RenderOutput, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -30,7 +31,7 @@ type document struct {
 	Confirmed   time.Time `json:"confirmedAt"`
 	Expires     time.Time `json:"expiresAt"`
 	ChainStream string    `json:"chainStream,omitempty"`
-	ChainSeq    int64     `json:"chainSeq,omitempty"`
+	ChainSeq    int64     `json:"chainSeq"`
 	PrevHash    string    `json:"prevHash,omitempty"`
 	EntryHash   string    `json:"entryHash,omitempty"`
 	HashVersion int       `json:"hashVersion,omitempty"`
@@ -125,10 +126,12 @@ func Descriptor() storage.DomainDescriptor {
 }
 
 type primary struct {
-	handle  datastore.Handle
-	days    int
-	clock   clock.Source
-	chainMu sync.Mutex
+	handle             datastore.Handle
+	days               int
+	clock              clock.Source
+	chainMu            sync.Mutex
+	hasUnsealed        atomic.Bool
+	legacySweepPending atomic.Bool
 }
 
 func setupDatastore(ctx context.Context, handle datastore.Handle, cfg Settings, source clock.Source) (*primary, error) {
@@ -142,7 +145,11 @@ func setupDatastore(ctx context.Context, handle datastore.Handle, cfg Settings, 
 	if err := datastore.EnsureSchemas(ctx, ds, Schemas()); err != nil {
 		return nil, errors.New("audit retention or read indexes unavailable")
 	}
-	return &primary{handle: handle, days: cfg.Days, clock: source}, nil
+	p := &primary{handle: handle, days: cfg.Days, clock: source}
+	// Run one startup seal pass to cover legacy/crash-recovered unsealed rows.
+	p.hasUnsealed.Store(true)
+	p.legacySweepPending.Store(true)
+	return p, nil
 }
 
 func (p *primary) existing(ctx context.Context, col datastore.Collection, doc document) error {
@@ -177,7 +184,11 @@ func (p *primary) put(ctx context.Context, f audit.Fact) error {
 		if err := p.existing(ctx, col, doc); !errors.Is(err, datastore.ErrNotFound) {
 			return err
 		}
-		return col.Insert(ctx, doc)
+		if err := col.Insert(ctx, doc); err != nil {
+			return err
+		}
+		p.hasUnsealed.Store(true)
+		return nil
 	}
 
 	// Detached write path: atomically seal into the primary hash chain.

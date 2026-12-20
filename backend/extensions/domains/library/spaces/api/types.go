@@ -453,6 +453,7 @@ type ShareLink struct {
 	Mode              string
 	AccessScope       string
 	HasPassword       bool
+	Token             string
 	ExpiresAt         *int64
 	MaxViews          int64
 	ViewCount         int64
@@ -476,6 +477,7 @@ type ShareAccessResult struct {
 	PreviewURL       string
 	DownloadURL      string
 	ExpiresAt        int64
+	StreamExpiresAt  int64
 	WatermarkEnabled bool
 	WatermarkText    string
 }
@@ -489,6 +491,9 @@ type ShareInfo struct {
 	Expired          bool
 	Kind             string
 	Name             string
+	ExpiresAt        *int64
+	MaxViews         int64
+	ViewCount        int64
 }
 
 type ShareNodeItem struct {

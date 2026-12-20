@@ -20,17 +20,27 @@ func (s *Store) EngineStats(ctx context.Context) (datastore.EngineStats, error) 
 	s.mu.RLock()
 	closed := s.closed
 	db := s.db
+	readDB := s.readDB
 	dbPath := s.path
 	s.mu.RUnlock()
 	if closed || db == nil {
 		return datastore.EngineStats{}, datastore.ErrUnavailable
 	}
 	poolStats := db.Stats()
+	activeConns := poolStats.InUse
+	idleConns := poolStats.Idle
+	maxConns := poolStats.MaxOpenConnections
+	if readDB != nil && readDB != db {
+		rs := readDB.Stats()
+		activeConns += rs.InUse
+		idleConns += rs.Idle
+		maxConns += rs.MaxOpenConnections
+	}
 	out := datastore.EngineStats{
 		Driver:      DriverName,
-		ActiveConns: poolStats.InUse,
-		IdleConns:   poolStats.Idle,
-		MaxConns:    poolStats.MaxOpenConnections,
+		ActiveConns: activeConns,
+		IdleConns:   idleConns,
+		MaxConns:    maxConns,
 		Supported:   true,
 	}
 	var pageCount, pageSize int64

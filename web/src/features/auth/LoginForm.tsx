@@ -401,7 +401,7 @@ export default function LoginForm() {
                     </a>
                   </Button>
                 ))}
-                {passkeysEnabled && (
+                {passkeysEnabled && passkeysAPI.isPasskeySupported() && (
                   <Button
                     type="button"
                     variant="outline"

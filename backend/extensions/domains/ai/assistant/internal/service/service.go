@@ -350,19 +350,52 @@ func (s *Service) HybridSearch(ctx context.Context, accountID string, superAdmin
 		chunkByID[c.ChunkID] = c
 	}
 
-	// Group candidate nodes by spaceID for real-time batch ACL verification.
+	// Refresh live existence and ancestor chains from metadata reader so soft-deleted
+	// subtrees and nodes moved under stricter folders never leak stale chunks.
 	targetsBySpace := map[string]map[string]api.ACLNodeTarget{}
+	nodeIDsBySpace := map[string][]string{}
 	for _, c := range chunkByID {
 		if targetsBySpace[c.SpaceID] == nil {
 			targetsBySpace[c.SpaceID] = map[string]api.ACLNodeTarget{}
 		}
-		targetsBySpace[c.SpaceID][c.NodeID] = api.ACLNodeTarget{
-			NodeID:      c.NodeID,
-			AncestorIDs: c.AncestorIDs,
+		if _, exists := targetsBySpace[c.SpaceID][c.NodeID]; !exists {
+			targetsBySpace[c.SpaceID][c.NodeID] = api.ACLNodeTarget{
+				NodeID:      c.NodeID,
+				AncestorIDs: c.AncestorIDs,
+			}
+			nodeIDsBySpace[c.SpaceID] = append(nodeIDsBySpace[c.SpaceID], c.NodeID)
+		}
+	}
+	if s.Metadata != nil {
+		if batchMeta, ok := s.Metadata.(interface {
+			BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]api.NodeDetail, error)
+		}); ok {
+			for sid, nids := range nodeIDsBySpace {
+				details, dErr := batchMeta.BatchNodeDetails(ctx, sid, nids)
+				if dErr != nil {
+					delete(targetsBySpace, sid)
+					continue
+				}
+				for _, nid := range nids {
+					det, exists := details[nid]
+					if !exists || !det.Exists {
+						delete(targetsBySpace[sid], nid)
+						continue
+					}
+					targetsBySpace[sid][nid] = api.ACLNodeTarget{
+						NodeID:      nid,
+						AncestorIDs: det.AncestorIDs,
+					}
+				}
+			}
 		}
 	}
 	allowedNodes := map[string]bool{}
+	previewNodes := map[string]bool{}
 	for sid, nodeMap := range targetsBySpace {
+		if len(nodeMap) == 0 {
+			continue
+		}
 		targets := make([]api.ACLNodeTarget, 0, len(nodeMap))
 		for _, t := range nodeMap {
 			targets = append(targets, t)
@@ -373,8 +406,16 @@ func (s *Service) HybridSearch(ctx context.Context, accountID string, superAdmin
 			continue
 		}
 		for nid, dec := range decisions {
-			if !dec.TraverseOnly && (slices.Contains(dec.Capabilities, "preview") || slices.Contains(dec.Capabilities, "browse")) {
+			if dec.TraverseOnly {
+				continue
+			}
+			hasPreview := slices.Contains(dec.Capabilities, "preview")
+			hasBrowse := slices.Contains(dec.Capabilities, "browse")
+			if hasPreview || hasBrowse {
 				allowedNodes[sid+":"+nid] = true
+				if hasPreview {
+					previewNodes[sid+":"+nid] = true
+				}
 			}
 		}
 	}
@@ -391,9 +432,12 @@ func (s *Service) HybridSearch(ctx context.Context, accountID string, superAdmin
 			continue
 		}
 		seenNode[key] = true
-		snippet := c.Content
-		if len([]rune(snippet)) > 320 {
-			snippet = string([]rune(snippet)[:320]) + "..."
+		snippet := ""
+		if previewNodes[key] {
+			snippet = c.Content
+			if len([]rune(snippet)) > 320 {
+				snippet = string([]rune(snippet)[:320]) + "..."
+			}
 		}
 		hits = append(hits, api.SearchHit{
 			SpaceID:      c.SpaceID,
@@ -439,7 +483,7 @@ func (s *Service) AskRAG(ctx context.Context, accountID string, superAdmin bool,
 		return api.AskResult{}, err
 	}
 
-	// Strictly retrieve ONLY live-ACL-authorized chunks.
+	// Strictly retrieve ONLY live-ACL-authorized chunks whose viewer holds preview capability.
 	hits, err := s.HybridSearch(ctx, accountID, superAdmin, question, spaceID, cfg.MaxContextChunks)
 	if err != nil {
 		return api.AskResult{}, err
@@ -447,8 +491,11 @@ func (s *Service) AskRAG(ctx context.Context, accountID string, superAdmin bool,
 
 	var ctxBuilder strings.Builder
 	citations := make([]api.Citation, 0, len(hits))
-	for i, hit := range hits {
-		idx := i + 1
+	for _, hit := range hits {
+		if strings.TrimSpace(hit.Snippet) == "" {
+			continue
+		}
+		idx := len(citations) + 1
 		snippet := hit.Snippet
 		if cfg.RedactPIIBeforeLLM {
 			snippet = pii.Redact(snippet)

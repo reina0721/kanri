@@ -31,7 +31,7 @@ The process bootstrap topology lives in `<dataDir>/topology.json` (Schema `versi
 }
 ```
 
-- **Default Isolation**: Control-plane configuration (`config.db`), business state (`data.db`), and append-only audit facts (`audit.db`) start in three separate embedded SQLite files with WAL mode enabled.
+- **Default Isolation**: Control-plane configuration (`config.db`), business state (`data.db`), and append-only audit facts (`audit.db`) start in three separate embedded SQLite files with WAL mode enabled. Each file-backed SQLite store splits a single-connection serialized writer pool (`_txlock=immediate`, `MaxOpenConns=1`) from a concurrent read-only pool (`query_only=ON`, `MaxOpenConns=clamp(2*CPU, 4, 32)`) so concurrent reads never block behind active writes.
 - **Store Identifier Rules**: Named store IDs (`stores.<id>`) must be 1–48 ASCII characters matching `^[a-z0-9][a-z0-9_-]{0,47}$`.
 - **Referential Validation**: `TopologyDocument.Validate` rejects unknown store IDs or mismatched `StoreKind` values across all required roles and domain bindings before persistence or activation.
 

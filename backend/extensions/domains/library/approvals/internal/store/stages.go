@@ -244,52 +244,63 @@ func normalizeApproverMode(raw string) (string, bool) {
 	}
 }
 
-func (s *Store) resolveOrgStageReviewers(ctx context.Context, submitterID, mode string, allowSelf bool) []string {
-	if s == nil || s.teams == nil || submitterID == "" || mode == api.ApproverModeExplicit {
-		return nil
-	}
-	reader, ok := s.teams.(orgContextReader)
-	if !ok {
-		return nil
-	}
-	orgCtx, err := reader.ResolveAccountOrgContext(ctx, submitterID)
-	if err != nil {
+func (s *Store) resolveOrgStageReviewers(ctx context.Context, spaceID, submitterID, mode string, allowSelf bool) []string {
+	if s == nil || submitterID == "" || mode == api.ApproverModeExplicit {
 		return nil
 	}
 	var candidates []string
-	switch mode {
-	case api.ApproverModeDirectManager:
-		if orgCtx.ManagerAccountID != "" && (allowSelf || orgCtx.ManagerAccountID != submitterID) {
-			candidates = append(candidates, orgCtx.ManagerAccountID)
-		} else {
-			for _, anc := range orgCtx.AncestorManagers {
-				if anc != "" && (allowSelf || anc != submitterID) {
-					candidates = append(candidates, anc)
-					break
+	if s.teams != nil {
+		if reader, ok := s.teams.(orgContextReader); ok {
+			if orgCtx, err := reader.ResolveAccountOrgContext(ctx, submitterID); err == nil {
+				switch mode {
+				case api.ApproverModeDirectManager:
+					if orgCtx.ManagerAccountID != "" && (allowSelf || orgCtx.ManagerAccountID != submitterID) {
+						candidates = append(candidates, orgCtx.ManagerAccountID)
+					} else {
+						for _, anc := range orgCtx.AncestorManagers {
+							if anc != "" && (allowSelf || anc != submitterID) {
+								candidates = append(candidates, anc)
+								break
+							}
+						}
+					}
+				case api.ApproverModeDepartmentOwner:
+					teamID := orgCtx.PrimaryTeamID
+					if teamID == "" && len(orgCtx.DirectTeams) > 0 {
+						teamID = orgCtx.DirectTeams[0].TeamID
+					}
+					if teamID != "" {
+						if refs, rErr := reader.ResolveTeamOwners(ctx, teamID, true); rErr == nil {
+							// Walk from primary team up ancestors until at least one eligible non-self owner/lead is found.
+							for _, ref := range refs {
+								var tier []string
+								if ref.LeadAccountID != "" && (allowSelf || ref.LeadAccountID != submitterID) {
+									tier = append(tier, ref.LeadAccountID)
+								}
+								for _, oid := range ref.OwnerAccountIDs {
+									if oid != "" && (allowSelf || oid != submitterID) && !slices.Contains(tier, oid) {
+										tier = append(tier, oid)
+									}
+								}
+								if len(tier) > 0 {
+									candidates = append(candidates, tier...)
+									break
+								}
+							}
+						}
+					}
 				}
 			}
 		}
-	case api.ApproverModeDepartmentOwner:
-		teamID := orgCtx.PrimaryTeamID
-		if teamID == "" && len(orgCtx.DirectTeams) > 0 {
-			teamID = orgCtx.DirectTeams[0].TeamID
-		}
-		if teamID != "" {
-			if refs, rErr := reader.ResolveTeamOwners(ctx, teamID, true); rErr == nil {
-				// Walk from primary team up ancestors until at least one eligible non-self owner/lead is found.
-				for _, ref := range refs {
-					var tier []string
-					if ref.LeadAccountID != "" && (allowSelf || ref.LeadAccountID != submitterID) {
-						tier = append(tier, ref.LeadAccountID)
-					}
-					for _, oid := range ref.OwnerAccountIDs {
-						if oid != "" && (allowSelf || oid != submitterID) && !slices.Contains(tier, oid) {
-							tier = append(tier, oid)
-						}
-					}
-					if len(tier) > 0 {
-						candidates = append(candidates, tier...)
-						break
+	}
+	// Fall back to target space managers / department stewards when org lookup yields no eligible owners.
+	if len(candidates) == 0 && mode == api.ApproverModeDepartmentOwner && s.acl != nil && strings.TrimSpace(spaceID) != "" {
+		if finder, ok := s.acl.(spaceManagersFinder); ok {
+			if mgrs, mErr := finder.ListSpaceManagers(ctx, spaceID); mErr == nil {
+				for _, mgr := range mgrs {
+					uid := strings.TrimSpace(mgr)
+					if uid != "" && (allowSelf || uid != submitterID) {
+						candidates = append(candidates, uid)
 					}
 				}
 			}
@@ -308,12 +319,27 @@ func (s *Store) buildSubmitStagesForActor(ctx context.Context, in api.SubmitInpu
 			}
 			sp.ApproverMode = mode
 			if mode != api.ApproverModeExplicit {
-				orgRevs := s.resolveOrgStageReviewers(ctx, in.Actor.AccountID, mode, cfg.AllowSelfApproval)
+				orgRevs := s.resolveOrgStageReviewers(ctx, in.SpaceID, in.Actor.AccountID, mode, cfg.AllowSelfApproval)
 				sp.ReviewerAccountIDs = dedupeIDs(append(orgRevs, sp.ReviewerAccountIDs...))
 			}
 			resolved[i] = sp
 		}
 		in.Stages = resolved
+	} else if len(dedupeIDs(in.ReviewerAccountIDs)) == 0 && s.acl != nil && strings.TrimSpace(in.SpaceID) != "" {
+		if finder, ok := s.acl.(spaceManagersFinder); ok {
+			if mgrs, mErr := finder.ListSpaceManagers(ctx, in.SpaceID); mErr == nil {
+				var snap []string
+				for _, mgr := range mgrs {
+					uid := strings.TrimSpace(mgr)
+					if uid != "" && (cfg.AllowSelfApproval || uid != in.Actor.AccountID) {
+						snap = append(snap, uid)
+					}
+				}
+				if len(snap) > 0 {
+					in.ReviewerAccountIDs = dedupeIDs(snap)
+				}
+			}
+		}
 	}
 	return buildSubmitStages(in, cfg)
 }

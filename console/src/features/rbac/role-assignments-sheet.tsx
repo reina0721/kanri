@@ -69,8 +69,8 @@ export function RoleAssignmentsSheet({ role, open, onOpenChange }: RoleAssignmen
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className='sm:max-w-lg'>
-        <SheetHeader>
+      <SheetContent className='overflow-y-auto px-6 pb-6 sm:max-w-lg'>
+        <SheetHeader className='px-0'>
           <SheetTitle className='flex items-center gap-2'>
             <Shield className='size-4 text-primary' />
             <span>{t('rbac.assignmentsTitle', { role: role?.name ?? '' })}</span>

@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 )
 
 // Structural cross-leaf ports (unnamed struct aliases, zero cross-leaf Go imports).
@@ -352,6 +353,7 @@ type Extensions struct {
 	DocEngine        docpreview.Engine
 	Notifications    NotificationsDispatcher
 	Enqueuer         jobs.Enqueuer
+	Cipher           secrets.EnvelopeCipher
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
@@ -377,6 +379,7 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.docEngine = ext.DocEngine
 	s.notifications = ext.Notifications
 	s.enqueuer = ext.Enqueuer
+	s.cipher = ext.Cipher
 	if ext.Cache != nil && s.spaceCache == nil {
 		if ns, err := ext.Cache.Namespace(hotcache.Spec{
 			Name:       "spaces-meta",

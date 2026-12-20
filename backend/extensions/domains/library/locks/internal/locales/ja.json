@@ -9,5 +9,7 @@
   "locks.unavailable": "ロックおよび共同編集サービスは一時的に利用できません。",
   "locks.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "locks.approval_required": "このディレクトリは公開承認が必要なため、共同編集で直接変更できません。",
-  "locks.origin_denied": "この WebSocket オリジンは共同編集への接続が許可されていません。"
+  "locks.origin_denied": "この WebSocket オリジンは共同編集への接続が許可されていません。",
+  "locks.cfg_collab_flush_interval_ms": "共同編集 CRDT 更新の非同期バッチフラッシュ間隔（ミリ秒、50〜5000）。",
+  "locks.cfg_collab_heartbeat_seconds": "共同編集ルームの WebSocket Ping ハートビート間隔（秒、5〜120）。"
 }

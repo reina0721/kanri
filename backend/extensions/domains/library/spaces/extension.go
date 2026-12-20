@@ -25,6 +25,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -114,6 +115,7 @@ type StoreInputs struct {
 	DocEngine        docpreview.Engine
 	Notifications    store.NotificationsDispatcher
 	Enqueuer         jobs.Enqueuer
+	Cipher           secrets.EnvelopeCipher
 	Compliance       compliance.SectionContributorSink
 }
 
@@ -148,6 +150,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		DocEngine:        in.DocEngine,
 		Notifications:    in.Notifications,
 		Enqueuer:         in.Enqueuer,
+		Cipher:           in.Cipher,
 	})
 	in.Router.For(store.OwnerID).OnSwitch(st.PurgeCaches)
 	if in.Compliance != nil {

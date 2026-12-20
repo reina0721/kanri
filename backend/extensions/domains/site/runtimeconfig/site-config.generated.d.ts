@@ -47,6 +47,7 @@ export interface components {
                 directoryShowEmail: boolean;
                 allowPublicShares: boolean;
                 allowShareAttachments: boolean;
+                allowTokenRevealAfterCreate: boolean;
                 shareViewTtlMinutes: number;
                 shareDefaultExpiryDays: number;
                 realtimeEnabled: boolean;

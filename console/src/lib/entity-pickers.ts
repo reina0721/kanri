@@ -40,13 +40,16 @@ export async function fetchAdminUserOptions({
   q,
   page,
   pageSize,
+  status,
 }: {
   q: string
   page: number
   pageSize: number
+  status?: adminAPI.AdminUserStatusFilter
 }): Promise<RemotePageResult> {
   const res = await adminAPI.listAdminUsers({
     q: q || undefined,
+    status,
     page,
     pageSize,
   })
@@ -60,6 +63,14 @@ export async function fetchAdminUserOptions({
     res.page?.hasMore ?? (res.page ? res.page.page * res.page.pageSize < res.page.total : false),
   )
   return { items, hasMore, total: res.page?.total }
+}
+
+export async function fetchActiveAdminUserOptions(params: {
+  q: string
+  page: number
+  pageSize: number
+}): Promise<RemotePageResult> {
+  return fetchAdminUserOptions({ ...params, status: 'active' })
 }
 
 export async function fetchAdminTeamOptions({

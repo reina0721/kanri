@@ -880,12 +880,25 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1 sm:col-span-2'>
+                  <Label className='text-xs'>IdP Metadata URL</Label>
+                  <Input
+                    value={form.samlMetadataUrl}
+                    onChange={(e) => setForm({ ...form, samlMetadataUrl: e.target.value })}
+                    placeholder='https://idp.example.com/metadata.xml'
+                    className='font-mono text-xs'
+                  />
+                </div>
+                <div className='space-y-1 sm:col-span-2'>
                   <Label className='text-xs'>IdP Signing Certificate (PEM)</Label>
                   <textarea
                     rows={4}
                     value={form.samlIdpCertPem}
                     onChange={(e) => setForm({ ...form, samlIdpCertPem: e.target.value })}
-                    placeholder='-----BEGIN CERTIFICATE-----'
+                    placeholder={
+                      form.providerId
+                        ? '(unchanged — paste PEM to replace)'
+                        : '-----BEGIN CERTIFICATE-----'
+                    }
                     className='w-full rounded-md border border-input bg-background p-2 font-mono text-xs'
                   />
                 </div>

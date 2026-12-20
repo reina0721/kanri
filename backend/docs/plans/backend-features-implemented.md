@@ -13,7 +13,7 @@
   - 管理员软删除将账号转入 `soft_deleted` 回收站（`sessionguard` 立即拒绝并返回 `403 auth.account_deleted`，阻断改密/改邮箱/重置因子/提权令牌，经 `accounts:session-revoked` 实时断开 WebSocket/SSE 流，按 `softDeleteRevokeUserShares`/`softDeleteRevokeSyncClients`/`softDeleteRemoteWipeSyncClients` 撤销外链与吊销/擦除同步终端，并支持单条与批量 `restore` 一键还原、回收站摘要 `recycle-bin/summary`、一键清空已到期 `purge-expired` 与可选定时自动清除 `softDeleteRetentionDays`/`softDeleteAutoPurgeEnabled`）。
   - 删前影响评估（`delete-impact`）经 `accounts.cleanup@1.InspectImpact` 聚合名下仓库/文档/外链、组织、PAT、同步终端、签出锁、活跃会话、法务保全与最后超管风险；单条与批量物理硬删除（`purge` / `bulk-purge`，批量上限由 `adminBatchPurgeMaxUsers` 热配且需输入 `PURGE <N>`）强制 `RequireBearerOnly` 提权、`admin.users.purge` 权限、`retention.guard@1` 法定保留拦截（`423 accounts.legal_hold_active`）与精确确认词核验，联动 `accounts.cleanup@1` 三阶段钩子跨全量领域叶彻底清理。
   - 单条与批量限制均护栏自身、非超管不得封禁超管及冻结态账号；单条与批量角色分配统一走 `SetUserRolesGuarded` 阻断非超管提权、自我降级与移除最后一名超管；支持统一 16 列防公式注入 UTF-8 CSV 导出（带 `X-Export-SHA256` 摘要及全量筛选条件）。
-- [x] **账号登录/登出/会话管理与动态登录安全策略 (`security.login`)**：Argon2id 密码哈希、单 Cookie (`kanri_session`, `HttpOnly`, `Secure`, `SameSite=Lax`)、写请求 CSRF Origin 校验、可热配置密码复杂度/失败锁定阈值/会话有效期、多设备会话管理与账号清理生命周期。
+- [x] **账号登录/登出/会话管理与动态登录安全策略 (`security.login`)**：Argon2id 密码哈希、严格隔离的浏览器会话 Cookie（Web 端 `kanri_session` / 管理台 `X-Kanri-Surface: console` 专用 `kanri_console_session`，显式 `AUTH_SESSION_COOKIE_SECURE=false` 下仅非 TLS 签发隔离 `*_http` 及分享访客 `kanri_share_visitor_local`）、写请求 CSRF Origin 校验、可热配置密码复杂度/失败锁定阈值/会话有效期（含交互登录与首次引导统一遵循 `SessionTTL()`）、多设备会话管理与账号清理生命周期。
 - [x] **二次验证与邀请体系 (`verification`, `invitations`, `identity.invitations`)**：TOTP（带时间步 `LastUsedStep` 重放防护）/ 邮箱验证码 / 受 `security.login.allowMagicLinkLogin` 与 `site.branding.publicBaseUrl` 控制的 Magic Link / 敏感操作二次验证 (`step-up`) 流程；支持邀请码分页检索、状态筛选、带备注批量生成（上限受 `identity.invitations.adminBatchMaxCount` 动态控制）、全生命周期详情检视与作废。
   - 邮箱两步验证经密码复核、投递和一次性验证码确认生效；超级管理员可以审计重置员工因子。强制验证的账号通过限用途凭证重新登记。 [验证接口](../../extensions/domains/identity/verification/openapi.yaml)
 - [x] **细粒度作用域个人访问令牌 (`pats`)**：签发 `kr_pat_` 前缀 PAT，支持 10 项最小权限作用域与运行时作用域白名单交集校验，提供管理员按员工列举、单条及全量吊销接口 (`/api/v1/admin/users/{accountId}/tokens*`)，强制联动账号封禁/禁言状态，PAT 永不继承平台超管 ACL 豁免权。
@@ -35,7 +35,7 @@
 
 ## 3. 内容寻址存储、配额硬限制与隔离流媒体闸口 (`domains/storage/blobs`)
 
-- [x] **SHA-256 内容寻址存储 (CAS)**：对象键 `blobs/<h[:2]>/<h[2:4]>/<h>`，跨空间、跨版本、跨桌面同步天然去重秒传。
+- [x] **SHA-256 内容寻址存储 (CAS)**：对象键 `blobs/<h[:2]>/<h[2:4]>/<h>`，跨空间、跨版本、跨桌面同步天然去重秒传；远端对象存储读路径接入基于 `otter/v2` 的有界读穿缓存（热配 `storage.quotas.casReadCacheMaxMb` / `casReadCacheMaxObjectKb`）。
 - [x] **批量去重预检 (`POST /api/v1/storage/blobs/check`) 与单文件/分片直传及断点续传 (`/api/v1/storage/uploads*`)**：强制校验真实字节 SHA-256、物理对象 `HeadObject` 核验（自愈幽灵秒传）与动态 `storage.quotas` 全局单文件上限及热配 `uploadTimeoutSeconds`（默认 600s）、`streamGrantTtlSeconds`（默认 300s）、`uploadSessionTtlSeconds`（默认 7200s）与 `partUrlTtlSeconds`（默认 1800s）；`AckUploadPart` 使用事务行锁、`CompleteUploadSession` 使用 `"open"→"completing"` 原子 CAS 防并发提交、`StatBlobs` 信号量前置有界并发；集群模式启动强校验 `STORAGE_SIGNING_SECRET`；支持驱动无关同源流式中继（`relay1.`）、`objectstore.Mover` 本地 O(1) 原子提交、`objectstore.StorageError` 上游存储策略/容量/权限/超时精确错误映射与结构化 `slog` 诊断日志（4xx 策略拒收不触发熔断器），以及上传会话查询 (`GET /api/v1/storage/uploads/{uploadId}`) 与分片完成确认 (`POST /api/v1/storage/uploads/{uploadId}/parts/{partNumber}/ack`)。
 - [x] **物理隔离的在线预览闸口 (`GET /api/v1/storage/preview/{token}`) 与下载闸口 (`GET /api/v1/storage/download/{token}`)**:
   - 预览 Token 与下载 Token 携带独立 HMAC-SHA256 `action` 声明，跨路由重放直接返回 `403 Forbidden`。

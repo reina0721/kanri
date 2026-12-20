@@ -100,7 +100,9 @@
         "ADMISSION_OPENAPI_POLICY",
         "ADMISSION_TRUSTED_PROXIES",
         "ADMISSION_ALLOWED_ORIGINS",
-        "ADMISSION_ENFORCE_ORIGIN"
+        "ADMISSION_ENFORCE_ORIGIN",
+        "SERVER_TLS_MODE",
+        "AUTH_SESSION_COOKIE_SECURE"
       ],
       "requires": [
         {

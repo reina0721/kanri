@@ -736,7 +736,7 @@ components:
           type: string
         portal:
           type: object
-          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, allowShareAttachments, shareViewTtlMinutes, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
+          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, allowShareAttachments, allowTokenRevealAfterCreate, shareViewTtlMinutes, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
           properties:
             consoleUrl:
               type: string
@@ -759,6 +759,8 @@ components:
             allowPublicShares:
               type: boolean
             allowShareAttachments:
+              type: boolean
+            allowTokenRevealAfterCreate:
               type: boolean
             shareViewTtlMinutes:
               type: integer

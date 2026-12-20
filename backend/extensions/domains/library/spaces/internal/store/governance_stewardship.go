@@ -564,10 +564,12 @@ func (s *Store) AdminListSpacesByFilter(ctx context.Context, filter api.AdminSpa
 		s.enrichSpacesGovernance(ctx, pageItems)
 	}
 	pageIDs := make([]string, 0, len(pageItems))
+	pageDocs := make([]spaceDoc, 0, len(pageItems))
 	for _, sp := range pageItems {
 		pageIDs = append(pageIDs, sp.SpaceID)
+		pageDocs = append(pageDocs, spaceDoc{SpaceID: sp.SpaceID, HeadRevision: sp.HeadRevision})
 	}
-	counts := s.spaceNodeCounts(ctx, st, pageIDs)
+	counts := s.spaceNodeCounts(ctx, st, pageDocs)
 	epochs := s.batchACLEpochs(ctx, pageIDs)
 	for i := range pageItems {
 		if c, ok := counts[pageItems[i].SpaceID]; ok {

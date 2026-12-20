@@ -26,6 +26,7 @@
       "directoryShowEmail": true,
       "allowPublicShares": false,
       "allowShareAttachments": true,
+      "allowTokenRevealAfterCreate": true,
       "shareViewTtlMinutes": 30,
       "shareDefaultExpiryDays": 7,
       "realtimeEnabled": true,

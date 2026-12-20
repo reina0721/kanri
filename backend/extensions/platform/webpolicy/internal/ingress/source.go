@@ -46,6 +46,34 @@ func (p *Policy) trusted(a netip.Addr) bool {
 	return false
 }
 
+// AllowPlainHTTPCookie permits non-Secure visitor cookies on plain-HTTP requests when
+// AUTH_SESSION_COOKIE_SECURE=false is explicitly enabled under proxy TLS mode.
+// HTTPS requests (direct TLS or forwarded proto=https) always require Secure cookies.
+func (p *Policy) AllowPlainHTTPCookie(r *http.Request) bool {
+	if !p.cfg.allowInsecureHTTP || r == nil || r.TLS != nil {
+		return false
+	}
+	for _, raw := range r.Header.Values("X-Forwarded-Proto") {
+		for part := range strings.SplitSeq(raw, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "https") {
+				return false
+			}
+		}
+	}
+	for _, raw := range r.Header.Values("Forwarded") {
+		for entry := range strings.SplitSeq(raw, ",") {
+			for param := range strings.SplitSeq(entry, ";") {
+				k, v, ok := strings.Cut(strings.TrimSpace(param), "=")
+				if ok && strings.EqualFold(strings.TrimSpace(k), "proto") &&
+					strings.EqualFold(strings.Trim(strings.TrimSpace(v), `"`), "https") {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // LocalPlainHTTP permits anonymous HTTP cookies only for a local peer and local destination.
 func (p *Policy) LocalPlainHTTP(r *http.Request) bool {
 	if r == nil || r.TLS != nil {

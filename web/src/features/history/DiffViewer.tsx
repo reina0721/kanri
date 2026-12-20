@@ -106,58 +106,48 @@ export function DiffViewer({ diff, onClose }: DiffViewerProps) {
         <p className="py-6 text-center text-xs text-muted-foreground">{t('history.noDiff')}</p>
       ) : layout === 'side-by-side' ? (
         <div className="max-h-80 overflow-auto rounded-lg border bg-background font-mono text-xs custom-scrollbar">
-          <div className="grid grid-cols-2 divide-x">
-            <div>
-              {paired.map((row, idx) => {
-                const isDel = row.left && (row.left.op === 'delete' || row.left.op === '-')
-                return (
-                  <div
-                    key={idx}
-                    className={`flex gap-2 px-2 py-0.5 min-h-[1.25rem] ${
-                      isDel
-                        ? 'bg-red-500/15 text-red-900 dark:text-red-200'
-                        : !row.left
-                          ? 'bg-muted/30'
-                          : 'text-muted-foreground'
-                    }`}
-                  >
-                    <span className="w-7 shrink-0 select-none text-right opacity-50">
-                      {row.left?.oldLine ?? ''}
-                    </span>
-                    <span className="w-3 shrink-0 select-none font-bold">
-                      {isDel ? '-' : ' '}
-                    </span>
-                    <span className="whitespace-pre-wrap break-all">{row.left?.text ?? ''}</span>
-                  </div>
-                )
-              })}
-            </div>
-            <div>
-              {paired.map((row, idx) => {
-                const isIns = row.right && (row.right.op === 'insert' || row.right.op === '+')
-                return (
-                  <div
-                    key={idx}
-                    className={`flex gap-2 px-2 py-0.5 min-h-[1.25rem] ${
-                      isIns
-                        ? 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
-                        : !row.right
-                          ? 'bg-muted/30'
-                          : 'text-muted-foreground'
-                    }`}
-                  >
-                    <span className="w-7 shrink-0 select-none text-right opacity-50">
-                      {row.right?.newLine ?? ''}
-                    </span>
-                    <span className="w-3 shrink-0 select-none font-bold">
-                      {isIns ? '+' : ' '}
-                    </span>
-                    <span className="whitespace-pre-wrap break-all">{row.right?.text ?? ''}</span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          {paired.map((row, idx) => {
+            const isDel = row.left && (row.left.op === 'delete' || row.left.op === '-')
+            const isIns = row.right && (row.right.op === 'insert' || row.right.op === '+')
+            return (
+              <div key={idx} className="grid grid-cols-2 divide-x">
+                <div
+                  className={`flex min-w-0 gap-2 px-2 py-0.5 min-h-[1.25rem] ${
+                    isDel
+                      ? 'bg-red-500/15 text-red-900 dark:text-red-200'
+                      : !row.left
+                        ? 'bg-muted/30'
+                        : 'text-muted-foreground'
+                  }`}
+                >
+                  <span className="w-7 shrink-0 select-none text-right opacity-50">
+                    {row.left?.oldLine ?? ''}
+                  </span>
+                  <span className="w-3 shrink-0 select-none font-bold">
+                    {isDel ? '-' : ' '}
+                  </span>
+                  <span className="min-w-0 whitespace-pre-wrap break-all">{row.left?.text ?? ''}</span>
+                </div>
+                <div
+                  className={`flex min-w-0 gap-2 px-2 py-0.5 min-h-[1.25rem] ${
+                    isIns
+                      ? 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
+                      : !row.right
+                        ? 'bg-muted/30'
+                        : 'text-muted-foreground'
+                  }`}
+                >
+                  <span className="w-7 shrink-0 select-none text-right opacity-50">
+                    {row.right?.newLine ?? ''}
+                  </span>
+                  <span className="w-3 shrink-0 select-none font-bold">
+                    {isIns ? '+' : ' '}
+                  </span>
+                  <span className="min-w-0 whitespace-pre-wrap break-all">{row.right?.text ?? ''}</span>
+                </div>
+              </div>
+            )
+          })}
         </div>
       ) : (
         <div className="max-h-80 overflow-auto rounded-lg border bg-background font-mono text-xs custom-scrollbar">

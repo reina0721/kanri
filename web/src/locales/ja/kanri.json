@@ -35,7 +35,8 @@
     "loadMore": "さらに読み込む",
     "clear": "クリア",
     "remove": "削除",
-    "download": "ダウンロード"
+    "download": "ダウンロード",
+    "open": "開く"
   },
   "errors": {
     "nodeLocked": "このファイルは別のメンバーが編集中のためロックされています。",

@@ -107,7 +107,7 @@ func (s *Store) GroupCount(ctx context.Context, spec datastore.GroupCountSpec) (
 	if len(groupParts) > 0 {
 		groupSQL = " GROUP BY " + strings.Join(groupParts, ", ")
 	}
-	ex, err := s.execer(ctx)
+	ex, err := s.readExecer(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (s *Store) ExecuteReadBatch(ctx context.Context, ops []datastore.ReadOp) er
 		if err != nil {
 			return err
 		}
-		ex, err := s.execer(ctx)
+		ex, err := s.readExecer(ctx)
 		if err != nil {
 			return err
 		}

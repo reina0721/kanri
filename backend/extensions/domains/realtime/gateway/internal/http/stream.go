@@ -454,7 +454,15 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	if err := writeSSEEvent(w, flusher, "connected", makeConnectedFrame(sess)); err != nil {
+	defaultEnvelope := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("envelope")), "message")
+	writeFrame := func(event string, payload any) error {
+		if defaultEnvelope {
+			return writeSSEDefaultMessage(w, flusher, payload)
+		}
+		return writeSSEEvent(w, flusher, event, payload)
+	}
+
+	if err := writeFrame("connected", makeConnectedFrame(sess)); err != nil {
 		return
 	}
 
@@ -469,14 +477,24 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 				retryMs = eng.JitterRetryMillis()
 			}
 			// Emit reconnect advisory before closing SSE response stream cleanly.
-			_ = writeSSEEvent(w, flusher, "reconnect", reconnectPayload{
-				Reason:       "server_draining",
-				RetryAfterMs: retryMs,
-			})
+			if defaultEnvelope {
+				raw, _ := json.Marshal(reconnectPayload{Reason: "server_draining", RetryAfterMs: retryMs})
+				_ = writeSSEDefaultMessage(w, flusher, wireFrameDTO{
+					Channel:   "system",
+					Event:     "reconnect",
+					Payload:   raw,
+					Timestamp: time.Now().UTC().UnixMilli(),
+				})
+			} else {
+				_ = writeSSEEvent(w, flusher, "reconnect", reconnectPayload{
+					Reason:       "server_draining",
+					RetryAfterMs: retryMs,
+				})
+			}
 			return
 		case frame := <-sess.Send():
 			eventName := sanitizeSSEEvent(frame.Event)
-			if err := writeSSEEvent(w, flusher, eventName, projectFrame(frame)); err != nil {
+			if err := writeFrame(eventName, projectFrame(frame)); err != nil {
 				return
 			}
 		case <-hbTicker.C:
@@ -515,6 +533,18 @@ func makeConnectedFrame(sess api.Session) wireFrameDTO {
 		Payload:   raw,
 		Timestamp: time.Now().UTC().UnixMilli(),
 	}
+}
+
+func writeSSEDefaultMessage(w http.ResponseWriter, flusher http.Flusher, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", raw); err != nil {
+		return err
+	}
+	flusher.Flush()
+	return nil
 }
 
 func writeSSEEvent(w http.ResponseWriter, flusher http.Flusher, event string, payload any) error {

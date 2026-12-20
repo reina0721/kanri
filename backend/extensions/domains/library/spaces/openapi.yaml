@@ -548,7 +548,30 @@ paths:
       summary: Inspect non-sensitive share link status (auth/password/expiry requirements) without incrementing views
       parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
       responses:
-        "200": { description: Share link requirement metadata }
+        "200":
+          description: Share link requirement metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [shareId, accessScope, mode, requiresAuth, requiresPassword, hasPassword, expired, kind, name, maxViews, viewCount]
+                    properties:
+                      shareId: { type: string }
+                      accessScope: { type: string, enum: [internal, public] }
+                      mode: { type: string, enum: [preview_only, preview_and_download] }
+                      requiresAuth: { type: boolean }
+                      requiresPassword: { type: boolean }
+                      hasPassword: { type: boolean }
+                      expired: { type: boolean }
+                      kind: { type: string, enum: [folder, file] }
+                      name: { type: string }
+                      expiresAt: { type: string, format: date-time, nullable: true }
+                      maxViews: { type: integer }
+                      viewCount: { type: integer }
   /api/v1/shares/{token}/access:
     post:
       operationId: accessShareLink
@@ -1338,7 +1361,8 @@ components:
         sizeBytes: { type: integer }
         previewUrl: { type: string }
         downloadUrl: { type: string }
-        expiresAt: { type: string, description: Stream expiry, example: "2026-12-09T13:05:00Z" }
+        expiresAt: { type: string, format: date-time, nullable: true, description: Share link expiry (null if unlimited), example: "2026-12-24T13:05:00Z" }
+        streamExpiresAt: { type: string, format: date-time, description: Stream grant expiry, example: "2026-12-09T13:05:00Z" }
         watermarkEnabled: { type: boolean }
         watermarkText: { type: string }
         viewToken: { type: string, description: Opaque token for this visit }

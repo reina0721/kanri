@@ -471,3 +471,34 @@ func TestAnonymousCookiesRequireALocalHTTPEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowPlainHTTPCookieFollowsExplicitSettingAndRejectsHTTPS(t *testing.T) {
+	strict := configured(t, nil, nil)
+	r := httptest.NewRequest("GET", "http://198.51.100.20:5173/api/v1/shares/tok/access", nil)
+	r.RemoteAddr = "198.51.100.9:40000"
+	if strict.AllowPlainHTTPCookie(r) {
+		t.Fatal("default policy must not allow plain HTTP cookies on public IP")
+	}
+
+	compat := configured(t, section{"AUTH_SESSION_COOKIE_SECURE": "false"}, nil)
+	if !compat.AllowPlainHTTPCookie(r) {
+		t.Fatal("explicit AUTH_SESSION_COOKIE_SECURE=false must allow plain HTTP cookies")
+	}
+	httpsReq := httptest.NewRequest("GET", "https://example.test/api/v1/shares/tok/access", nil)
+	if compat.AllowPlainHTTPCookie(httpsReq) {
+		t.Fatal("HTTPS request must never allow plain HTTP cookies")
+	}
+	proxyHTTPS := httptest.NewRequest("GET", "http://kanri-backend:30000/api/v1/shares/tok/access", nil)
+	proxyHTTPS.Header.Set("X-Forwarded-Proto", "https")
+	if compat.AllowPlainHTTPCookie(proxyHTTPS) {
+		t.Fatal("X-Forwarded-Proto=https must reject plain HTTP cookies")
+	}
+	forwardedHTTPS := httptest.NewRequest("GET", "http://kanri-backend:30000/api/v1/shares/tok/access", nil)
+	forwardedHTTPS.Header.Set("Forwarded", "for=198.51.100.9;proto=https")
+	if compat.AllowPlainHTTPCookie(forwardedHTTPS) {
+		t.Fatal("Forwarded proto=https must reject plain HTTP cookies")
+	}
+	if _, err := Load(t.Context(), section{"SERVER_TLS_MODE": "direct", "AUTH_SESSION_COOKIE_SECURE": "false"}); err == nil {
+		t.Fatal("direct TLS with AUTH_SESSION_COOKIE_SECURE=false must fail validation")
+	}
+}

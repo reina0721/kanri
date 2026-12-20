@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
@@ -262,6 +264,7 @@ type shareDoc struct {
 	Attachments         []shareAttachment `ds:"attachments,omitempty"`
 	ShareID             string            `ds:"shareId"`
 	TokenHash           string            `ds:"tokenHash"`
+	TokenCiphertext     string            `ds:"tokenCiphertext,omitempty"`
 	SpaceID             string            `ds:"spaceId"`
 	NodeID              string            `ds:"nodeId"`
 	Mode                string            `ds:"mode"`
@@ -545,6 +548,49 @@ func (l *NodeLookupStore) BatchSpaceNames(ctx context.Context, spaceIDs []string
 	return out, nil
 }
 
+func (l *NodeLookupStore) BatchSpaceHeadRevisions(ctx context.Context, spaceIDs []string) (map[string]int64, error) {
+	out := make(map[string]int64, len(spaceIDs))
+	uniq := make([]string, 0, len(spaceIDs))
+	seen := make(map[string]struct{}, len(spaceIDs))
+	for _, id := range spaceIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	st, err := l.store()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := datastore.FindAll[struct {
+		SpaceID      string `ds:"spaceId"`
+		HeadRevision int64  `ds:"headRevision"`
+	}](
+		ctx,
+		st.Collection(colSpaces),
+		datastore.In("spaceId", uniq...),
+		datastore.WithPrimaryRead(),
+		datastore.WithProjection("spaceId", "headRevision"),
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.SpaceID != "" {
+			out[r.SpaceID] = r.HeadRevision
+		}
+	}
+	return out, nil
+}
+
 func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string) (api.NodeMeta, error) {
 	st, err := l.store()
 	if err != nil {
@@ -607,6 +653,7 @@ type Store struct {
 	docEngine        docpreview.Engine
 	notifications    NotificationsDispatcher
 	enqueuer         jobs.Enqueuer
+	cipher           secrets.EnvelopeCipher
 	spaceCache       hotcache.Namespace
 	broker           realtime.Broker
 	metricsBuf       *metricsBuffer
@@ -1046,15 +1093,34 @@ func (s *Store) buildNodePath(ctx context.Context, spaceID string, n nodeDoc) st
 	return strings.Join(parts, "/")
 }
 
-func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, spaceIDs []string) map[string][2]int64 {
-	counts := make(map[string][2]int64, len(spaceIDs))
-	if len(spaceIDs) == 0 {
+func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, docs []spaceDoc) map[string][2]int64 {
+	counts := make(map[string][2]int64, len(docs))
+	if len(docs) == 0 {
+		return counts
+	}
+	missing := make([]string, 0, len(docs))
+	revBySpace := make(map[string]int64, len(docs))
+	cacheEpoch := hotcache.Epoch(s.spaceCache)
+	for _, d := range docs {
+		revBySpace[d.SpaceID] = d.HeadRevision
+		if s.spaceCache != nil {
+			key := fmt.Sprintf("cnt:%s:%d", d.SpaceID, d.HeadRevision)
+			if raw, ok := s.spaceCache.Get(ctx, key); ok {
+				if c, ok2 := raw.([2]int64); ok2 {
+					counts[d.SpaceID] = c
+					continue
+				}
+			}
+		}
+		missing = append(missing, d.SpaceID)
+	}
+	if len(missing) == 0 {
 		return counts
 	}
 	buckets, err := datastore.GroupCount(ctx, st, datastore.GroupCountSpec{
 		Collection: colNodes,
 		Filter: datastore.And(
-			datastore.In("spaceId", spaceIDs...),
+			datastore.In("spaceId", missing...),
 			datastore.Eq("active", true),
 			datastore.Exists("deletedAt", false),
 		),
@@ -1062,6 +1128,9 @@ func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, spaceID
 	})
 	if err != nil {
 		return counts
+	}
+	for _, id := range missing {
+		counts[id] = [2]int64{0, 0}
 	}
 	for _, b := range buckets {
 		sid := b.Keys["spaceId"]
@@ -1072,6 +1141,12 @@ func (s *Store) spaceNodeCounts(ctx context.Context, st datastore.Store, spaceID
 			c[0] += b.Count
 		}
 		counts[sid] = c
+	}
+	if s.spaceCache != nil {
+		for _, id := range missing {
+			key := fmt.Sprintf("cnt:%s:%d", id, revBySpace[id])
+			hotcache.SetIfEpoch(ctx, s.spaceCache, key, hotcache.Entry{Value: counts[id], TTL: 120 * time.Second}, cacheEpoch)
+		}
 	}
 	return counts
 }
@@ -1153,7 +1228,7 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 			hotcache.SetIfEpoch(ctx, s.spaceCache, d.SpaceID, hotcache.Entry{Value: d}, cacheEpoch)
 		}
 	}
-	counts := s.spaceNodeCounts(ctx, st, spaceIDs)
+	counts := s.spaceNodeCounts(ctx, st, docs)
 	epochs := s.batchACLEpochs(ctx, spaceIDs)
 	out := make([]api.Space, 0, len(docs))
 	for _, d := range docs {
@@ -1388,7 +1463,7 @@ func (s *Store) GetSpace(ctx context.Context, spaceID string, actor api.Actor) (
 	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
 	sp := toSpace(doc, ep, dec.Capabilities)
 	if st, stErr := s.store(); stErr == nil {
-		if c, ok := s.spaceNodeCounts(ctx, st, []string{spaceID})[spaceID]; ok {
+		if c, ok := s.spaceNodeCounts(ctx, st, []spaceDoc{doc})[spaceID]; ok {
 			sp.FileCount = c[0]
 			sp.FolderCount = c[1]
 		}
@@ -1607,7 +1682,7 @@ func (s *Store) UnarchiveSpace(ctx context.Context, spaceID string, actor api.Ac
 	ep, _ := s.acl.SpaceACLEpoch(ctx, spaceID)
 	dec, _ := s.evalNode(ctx, spaceID, "", nil, actor)
 	sp := toSpace(updated, ep, dec.Capabilities)
-	if c, ok := s.spaceNodeCounts(ctx, st, []string{spaceID})[spaceID]; ok {
+	if c, ok := s.spaceNodeCounts(ctx, st, []spaceDoc{updated})[spaceID]; ok {
 		sp.FileCount = c[0]
 		sp.FolderCount = c[1]
 	}
@@ -2036,7 +2111,7 @@ func (s *Store) CreateDownloadSession(ctx context.Context, spaceID, nodeID strin
 		MIMEType:      mime,
 		AccountID:     actor.AccountID,
 		WatermarkText: dlWatermark,
-		TTL:           defaultStreamGrantTTL,
+		TTL:           s.streamGrantTTL(ctx),
 	}
 	allowedCIDRs := intersectAllowedCIDRs(effPolicy.AllowedCIDRs, sensPol.AllowedCidrs)
 	var grant PresignedGrant

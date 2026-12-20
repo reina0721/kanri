@@ -16,6 +16,8 @@ type Settings struct {
 	ArchiveIntervalSeconds  int
 	MaxRoomParticipants     int
 	MaxUpdateHistoryEntries int
+	CollabFlushIntervalMs   int
+	CollabHeartbeatSeconds  int
 	AllowedOrigins          []string
 }
 
@@ -27,6 +29,8 @@ type rawSettings struct {
 	ArchiveIntervalSeconds  int      `json:"archiveIntervalSeconds"`
 	MaxRoomParticipants     int      `json:"maxRoomParticipants"`
 	MaxUpdateHistoryEntries int      `json:"maxUpdateHistoryEntries"`
+	CollabFlushIntervalMs   int      `json:"collabFlushIntervalMs"`
+	CollabHeartbeatSeconds  int      `json:"collabHeartbeatSeconds"`
 	AllowedOrigins          []string `json:"allowedOrigins"`
 }
 
@@ -39,6 +43,8 @@ func Defaults() Settings {
 		ArchiveIntervalSeconds:  300,
 		MaxRoomParticipants:     32,
 		MaxUpdateHistoryEntries: 2000,
+		CollabFlushIntervalMs:   400,
+		CollabHeartbeatSeconds:  25,
 	}
 }
 
@@ -52,6 +58,8 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ArchiveIntervalSeconds:  d.ArchiveIntervalSeconds,
 		MaxRoomParticipants:     d.MaxRoomParticipants,
 		MaxUpdateHistoryEntries: d.MaxUpdateHistoryEntries,
+		CollabFlushIntervalMs:   d.CollabFlushIntervalMs,
+		CollabHeartbeatSeconds:  d.CollabHeartbeatSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
@@ -62,6 +70,8 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		ArchiveIntervalSeconds:  loaded.ArchiveIntervalSeconds,
 		MaxRoomParticipants:     loaded.MaxRoomParticipants,
 		MaxUpdateHistoryEntries: loaded.MaxUpdateHistoryEntries,
+		CollabFlushIntervalMs:   loaded.CollabFlushIntervalMs,
+		CollabHeartbeatSeconds:  loaded.CollabHeartbeatSeconds,
 		AllowedOrigins:          loaded.AllowedOrigins,
 	}
 	if out.DefaultLockTTLMinutes < 1 || out.DefaultLockTTLMinutes > 1440 {
@@ -79,6 +89,12 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	if out.MaxUpdateHistoryEntries < 100 || out.MaxUpdateHistoryEntries > 20000 {
 		out.MaxUpdateHistoryEntries = d.MaxUpdateHistoryEntries
 	}
+	if out.CollabFlushIntervalMs < 50 || out.CollabFlushIntervalMs > 5000 {
+		out.CollabFlushIntervalMs = d.CollabFlushIntervalMs
+	}
+	if out.CollabHeartbeatSeconds < 5 || out.CollabHeartbeatSeconds > 120 {
+		out.CollabHeartbeatSeconds = d.CollabHeartbeatSeconds
+	}
 	return out
 }
 
@@ -92,6 +108,10 @@ func Schema() runtimecfg.SchemaSpec {
 	maxPart := 200.0
 	minHist := 100.0
 	maxHist := 20000.0
+	minFlushMs := 50.0
+	maxFlushMs := 5000.0
+	minHeartbeat := 5.0
+	maxHeartbeat := 120.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.locks",
@@ -103,6 +123,8 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "archiveIntervalSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: &minArch, Max: &maxArch, HotReload: true},
 			{Key: "maxRoomParticipants", Type: runtimecfg.TypeInt, Default: 32, Min: &minPart, Max: &maxPart, HotReload: true},
 			{Key: "maxUpdateHistoryEntries", Type: runtimecfg.TypeInt, Default: 2000, Min: &minHist, Max: &maxHist, HotReload: true},
+			{Key: "collabFlushIntervalMs", Type: runtimecfg.TypeInt, Default: 400, Min: &minFlushMs, Max: &maxFlushMs, HotReload: true, DescriptionKey: "locks.cfg_collab_flush_interval_ms"},
+			{Key: "collabHeartbeatSeconds", Type: runtimecfg.TypeInt, Default: 25, Min: &minHeartbeat, Max: &maxHeartbeat, HotReload: true, DescriptionKey: "locks.cfg_collab_heartbeat_seconds"},
 			{Key: "allowedOrigins", Type: runtimecfg.TypeStringList, Default: []string{}, HotReload: true},
 		},
 	}

@@ -77,7 +77,7 @@ func (s *Store) CreatePDFExportSession(ctx context.Context, spaceID, nodeID stri
 		MIMEType:      mime,
 		AccountID:     actor.AccountID,
 		WatermarkText: dlWatermark,
-		TTL:           defaultStreamGrantTTL,
+		TTL:           s.streamGrantTTL(ctx),
 	}
 	allowedCIDRs := intersectAllowedCIDRs(effPolicy.AllowedCIDRs, sensPol.AllowedCidrs)
 

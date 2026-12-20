@@ -19,6 +19,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
+	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
@@ -747,6 +748,12 @@ type zipTokenWire struct {
 
 func (s *Store) ensureZipKey() []byte {
 	s.zipKeyOnce.Do(func() {
+		if deriver, ok := s.blobGrants.(interface{ DeriveSigningKey(string) ([]byte, bool) }); ok {
+			if derived, valid := deriver.DeriveSigningKey("spaces:zip-archive-token:v1"); valid && len(derived) >= 16 {
+				s.zipHMACKey = derived
+				return
+			}
+		}
 		key := make([]byte, 32)
 		if _, err := io.ReadFull(rand.Reader, key); err != nil {
 			sum := sha256.Sum256([]byte("kanri-zip-ephemeral-fallback"))
@@ -1018,7 +1025,7 @@ func (s *Store) CreateZipArchiveSession(ctx context.Context, in api.CreateZipSes
 	if !strings.HasSuffix(strings.ToLower(archiveName), ".zip") {
 		archiveName += ".zip"
 	}
-	expiresAt := in.Now + int64(defaultStreamGrantTTL/time.Millisecond)
+	expiresAt := in.Now + int64(s.streamGrantTTL(ctx)/time.Millisecond)
 	wm := ""
 	if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || plan.forceWatermark {
 		wm = s.watermarkText(sp, archiveName, in.Actor, plan.forceWatermark)
@@ -1193,131 +1200,106 @@ func (s *Store) StreamZipArchive(ctx context.Context, spaceID, token, clientIP s
 
 func (s *Store) StreamShareZipArchive(ctx context.Context, rawToken, password, clientIP string, actor api.Actor, w io.Writer, onHeaders func(filename string, skipped int)) error {
 	now := clock.Now(s.clock).UnixMilli()
-	sh, root, sp, err := s.resolveShareForArchive(ctx, rawToken, password, actor, now)
-	if err != nil {
-		return err
-	}
-	rootSens, err := s.resolveNodeSensitivity(ctx, sp, root)
-	if err != nil {
-		return err
-	}
-	if err := checkSensitivityShare(rootSens, sh.AccessScope, sh.Mode); err != nil {
-		return err
-	}
-	if sh.Mode != api.ShareModePreviewAndDL {
-		return api.ErrForbidden
-	}
-	if s.dlp != nil {
-		res := s.dlp.CheckDownloadIP(ctx, clientIP, rootSens.AllowedCidrs)
-		if !res.Allowed {
-			return api.ErrDownloadIPDenied
+	ctx = hotcache.WithFreshReads(ctx)
+	runArchive := func(sh shareDoc, root nodeDoc, sp spaceDoc, issuer api.Actor) error {
+		if sh.Mode != api.ShareModePreviewAndDL {
+			return api.ErrForbidden
 		}
-	} else if len(rootSens.AllowedCidrs) > 0 && !ipAllowedByCIDRs(clientIP, rootSens.AllowedCidrs) {
-		return api.ErrDownloadIPDenied
-	}
-	st, err := s.store()
-	if err != nil {
-		return err
-	}
-	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
-	var nodes []nodeDoc
-	if root.Kind == api.NodeKindFile {
-		nodes = []nodeDoc{root}
-	} else {
-		nodes, err = datastore.FindAll[nodeDoc](ctx, st.Collection(colNodes),
-			datastore.And(datastore.Eq("spaceId", sh.SpaceID), datastore.ArrayContains("ancestorIds", root.NodeID), datastore.Exists("deletedAt", false)),
-			datastore.WithLimit(int64(cfg.ZipMaxFiles*2)),
-		)
+		if _, err := s.canDelegate(ctx, root, issuer, true); err != nil {
+			return err
+		}
+		rootSens, err := s.resolveNodeSensitivity(ctx, sp, root)
 		if err != nil {
 			return err
 		}
-		nodes = append([]nodeDoc{root}, nodes...)
-	}
-	nameByID := make(map[string]string, len(nodes))
-	fileNodes := make([]nodeDoc, 0, len(nodes))
-	for _, n := range nodes {
-		nameByID[n.NodeID] = n.Name
-		if n.Kind == api.NodeKindFile {
-			fileNodes = append(fileNodes, n)
+		if err := checkSensitivityShare(rootSens, sh.AccessScope, sh.Mode); err != nil {
+			return err
 		}
-	}
-	sensMap, err := s.resolveNodesSensitivityBatch(ctx, sp, fileNodes)
-	if err != nil {
-		return err
-	}
-	seenPaths := make(map[string]int, len(nodes))
-	plan := zipPlan{forceWatermark: rootSens.ForceWatermark}
-	for _, n := range fileNodes {
-		var parts []string
-		startIdx := slices.Index(n.AncestorIDs, root.NodeID)
-		if startIdx >= 0 {
-			for i := startIdx; i < len(n.AncestorIDs); i++ {
-				if nm := nameByID[n.AncestorIDs[i]]; nm != "" {
-					parts = append(parts, nm)
-				}
+		if s.dlp != nil {
+			res := s.dlp.CheckDownloadIP(ctx, clientIP, rootSens.AllowedCidrs)
+			if !res.Allowed {
+				return api.ErrDownloadIPDenied
+			}
+		} else if len(rootSens.AllowedCidrs) > 0 && !ipAllowedByCIDRs(clientIP, rootSens.AllowedCidrs) {
+			return api.ErrDownloadIPDenied
+		}
+		st, err := s.store()
+		if err != nil {
+			return err
+		}
+		cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+		var nodes []nodeDoc
+		if root.Kind == api.NodeKindFile {
+			nodes = []nodeDoc{root}
+		} else {
+			nodes, err = datastore.FindAll[nodeDoc](ctx, st.Collection(colNodes),
+				datastore.And(datastore.Eq("spaceId", sh.SpaceID), datastore.ArrayContains("ancestorIds", root.NodeID), datastore.Exists("deletedAt", false)),
+				datastore.WithLimit(int64(cfg.ZipMaxFiles*2)),
+			)
+			if err != nil {
+				return err
+			}
+			nodes = append([]nodeDoc{root}, nodes...)
+		}
+		nameByID := make(map[string]string, len(nodes))
+		fileNodes := make([]nodeDoc, 0, len(nodes))
+		for _, n := range nodes {
+			nameByID[n.NodeID] = n.Name
+			if n.Kind == api.NodeKindFile {
+				fileNodes = append(fileNodes, n)
 			}
 		}
-		parts = append(parts, n.Name)
-		relPath := dedupeZipPath(seenPaths, sanitizeZipRelPath(strings.Join(parts, "/")))
-		sensPol := sensMap[n.NodeID]
-		if sensPol.ForbidAnyShare || (sh.AccessScope == api.ShareScopePublic && sensPol.ForbidPublicShare) || sensPol.DisableDownload {
-			plan.disabledBySensitivity++
-			plan.skipped = append(plan.skipped, relPath+" (blocked by sensitivity label)")
-			continue
+		sensMap, err := s.resolveNodesSensitivityBatch(ctx, sp, fileNodes)
+		if err != nil {
+			return err
 		}
-		if sensPol.ForceWatermark {
-			plan.forceWatermark = true
+		seenPaths := make(map[string]int, len(nodes))
+		plan := zipPlan{forceWatermark: rootSens.ForceWatermark}
+		for _, n := range fileNodes {
+			var parts []string
+			startIdx := slices.Index(n.AncestorIDs, root.NodeID)
+			if startIdx >= 0 {
+				for i := startIdx; i < len(n.AncestorIDs); i++ {
+					if nm := nameByID[n.AncestorIDs[i]]; nm != "" {
+						parts = append(parts, nm)
+					}
+				}
+			}
+			parts = append(parts, n.Name)
+			relPath := dedupeZipPath(seenPaths, sanitizeZipRelPath(strings.Join(parts, "/")))
+			if _, dErr := s.canDelegate(ctx, n, issuer, true); dErr != nil {
+				plan.skipped = append(plan.skipped, relPath+" (skipped: insufficient issuer permission)")
+				continue
+			}
+			sensPol := sensMap[n.NodeID]
+			if sensPol.ForbidAnyShare || (sh.AccessScope == api.ShareScopePublic && sensPol.ForbidPublicShare) || sensPol.DisableDownload {
+				plan.disabledBySensitivity++
+				plan.skipped = append(plan.skipped, relPath+" (blocked by sensitivity label)")
+				continue
+			}
+			if sensPol.ForceWatermark {
+				plan.forceWatermark = true
+			}
+			if len(plan.files) >= cfg.ZipMaxFiles || (cfg.ZipMaxBytes > 0 && plan.totalBytes+n.SizeBytes > cfg.ZipMaxBytes) {
+				return api.ErrZipLimitExceeded
+			}
+			plan.files = append(plan.files, zipFileEntry{node: n, relPath: relPath})
+			plan.totalBytes += max(n.SizeBytes, 0)
 		}
-		if len(plan.files) >= cfg.ZipMaxFiles || (cfg.ZipMaxBytes > 0 && plan.totalBytes+n.SizeBytes > cfg.ZipMaxBytes) {
-			return api.ErrZipLimitExceeded
+		if len(plan.files) == 0 && plan.disabledBySensitivity > 0 {
+			return api.ErrSensitivityDownloadDisabled
 		}
-		plan.files = append(plan.files, zipFileEntry{node: n, relPath: relPath})
-		plan.totalBytes += max(n.SizeBytes, 0)
-	}
-	if len(plan.files) == 0 && plan.disabledBySensitivity > 0 {
-		return api.ErrSensitivityDownloadDisabled
-	}
-	wm := ""
-	if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || plan.forceWatermark {
-		wm = s.watermarkText(sp, root.Name, actor, true)
-	}
-	if onHeaders != nil {
-		onHeaders(root.Name+".zip", len(plan.skipped))
-	}
-	return s.streamZipEntries(ctx, sp, plan, wm, w)
-}
-
-func (s *Store) resolveShareForArchive(ctx context.Context, rawToken, password string, actor api.Actor, now int64) (shareDoc, nodeDoc, spaceDoc, error) {
-	st, err := s.store()
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	var sh shareDoc
-	found, err := st.Collection(colShares).FindOne(ctx, datastore.Eq("tokenHash", hashShareToken(rawToken)), &sh, datastore.WithOnePrimaryRead())
-	if err != nil || !found {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrNotFound
-	}
-	if sh.RevokedAt != nil || (sh.ExpiresAt != nil && *sh.ExpiresAt <= now) || (sh.MaxViews > 0 && sh.ViewCount >= sh.MaxViews) {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareExpired
-	}
-	if sh.AccessScope == api.ShareScopeInternal && actor.AccountID == "" {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareUnauthorized
-	}
-	if sh.PasswordHash != "" {
-		if password == "" {
-			return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareUnauthorized
+		wm := ""
+		if (sp.WatermarkEnabled && sp.WatermarkOnDownload) || plan.forceWatermark {
+			wm = s.watermarkText(sp, root.Name, actor, true)
 		}
-		if err := compareSharePassword(sh.PasswordHash, password); err != nil {
-			return shareDoc{}, nodeDoc{}, spaceDoc{}, api.ErrShareUnauthorized
+		if onHeaders != nil {
+			onHeaders(root.Name+".zip", len(plan.skipped))
 		}
+		return s.streamZipEntries(ctx, sp, plan, wm, w)
 	}
-	sp, err := s.loadActiveSpace(ctx, sh.SpaceID)
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	root, err := s.loadActiveNode(ctx, sh.SpaceID, sh.NodeID)
-	if err != nil {
-		return shareDoc{}, nodeDoc{}, spaceDoc{}, err
-	}
-	return sh, root, sp, nil
+	_, err := s.withShareView(ctx, rawToken, password, actor, now, func(d shareAccess, root nodeDoc, sp spaceDoc, issuer api.Actor, _ shareView) error {
+		return runArchive(d.shareDoc, root, sp, issuer)
+	})
+	return err
 }

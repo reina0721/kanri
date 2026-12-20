@@ -23,6 +23,7 @@ import Papa from 'papaparse'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 
 interface StructuredTextPreviewProps {
   name: string
@@ -190,12 +191,12 @@ export function StructuredTextPreview({
 
   const handleCopy = async () => {
     if (disableDownload) return
-    try {
-      await navigator.clipboard.writeText(content)
+    const ok = await copyTextToClipboard(content)
+    if (ok) {
       setCopied(true)
       toast.success(t('common.copied'))
       window.setTimeout(() => setCopied(false), 1800)
-    } catch {
+    } else {
       toast.error(t('common.unknownError'))
     }
   }

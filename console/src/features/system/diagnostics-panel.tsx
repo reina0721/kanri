@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminSpaceOptions } from '@/lib/entity-pickers'
@@ -441,11 +442,11 @@ export function DiagnosticsPanel({
   }
 
   const copyVapidKey = async (field: 'public' | 'private', value: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
+    const ok = await copyTextToClipboard(value)
+    if (ok) {
       setCopiedKeyField(field)
       toast.success(t('webhooks.secretCopied'))
-    } catch {
+    } else {
       toast.error(t('webhooks.copyFailed'))
     }
   }

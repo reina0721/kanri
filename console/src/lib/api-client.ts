@@ -48,6 +48,7 @@ export const http = axios.create({
 
 http.interceptors.request.use((config) => {
   config.headers['Accept-Language'] = getConsoleLocale()
+  config.headers['X-Kanri-Surface'] = 'console'
   return config
 })
 

@@ -122,10 +122,10 @@ export function ConflictMergeModal({
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto space-y-4 pr-1 custom-scrollbar">
-          {/* Side-by-side visual diff */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 rounded-lg border bg-muted/20 p-2 font-mono text-xs">
-            <div className="min-w-0">
-              <div className="mb-1.5 flex items-center justify-between px-2 py-1 rounded bg-background border">
+          {/* Side-by-side visual diff (paired row grid prevents wrap drift) */}
+          <div className="space-y-1.5 rounded-lg border bg-muted/20 p-2 font-mono text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="flex items-center justify-between px-2 py-1 rounded bg-background border">
                 <span className="font-sans font-medium text-foreground">
                   {t('viewer.conflictTheirs')} (v{serverVersionNo})
                 </span>
@@ -139,26 +139,7 @@ export function ConflictMergeModal({
                   {t('viewer.conflictUseTheirs')}
                 </Button>
               </div>
-              <div className="max-h-56 overflow-auto rounded border bg-background custom-scrollbar">
-                {diffRows.left.map((row, idx) => (
-                  <div
-                    key={idx}
-                    className={`px-2 py-0.5 whitespace-pre-wrap break-all min-h-[1.25rem] ${
-                      row.type === 'del'
-                        ? 'bg-red-500/15 text-red-900 dark:text-red-200'
-                        : row.type === 'pad'
-                          ? 'bg-muted/30'
-                          : ''
-                    }`}
-                  >
-                    {row.type === 'del' ? `- ${row.text}` : row.text || ' '}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="min-w-0">
-              <div className="mb-1.5 flex items-center justify-between px-2 py-1 rounded bg-background border">
+              <div className="flex items-center justify-between px-2 py-1 rounded bg-background border">
                 <span className="font-sans font-medium text-foreground">
                   {t('viewer.conflictMine')}
                 </span>
@@ -172,22 +153,37 @@ export function ConflictMergeModal({
                   {t('viewer.conflictUseMine')}
                 </Button>
               </div>
-              <div className="max-h-56 overflow-auto rounded border bg-background custom-scrollbar">
-                {diffRows.right.map((row, idx) => (
-                  <div
-                    key={idx}
-                    className={`px-2 py-0.5 whitespace-pre-wrap break-all min-h-[1.25rem] ${
-                      row.type === 'ins'
-                        ? 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
-                        : row.type === 'pad'
-                          ? 'bg-muted/30'
-                          : ''
-                    }`}
-                  >
-                    {row.type === 'ins' ? `+ ${row.text}` : row.text || ' '}
+            </div>
+            <div className="max-h-56 overflow-y-auto overflow-x-hidden rounded border bg-background custom-scrollbar">
+              {diffRows.left.map((leftRow, idx) => {
+                const rightRow = diffRows.right[idx] ?? { type: 'pad' as const, text: '' }
+                return (
+                  <div key={idx} className="grid grid-cols-1 md:grid-cols-2 md:divide-x border-b border-border/40 last:border-b-0">
+                    <div
+                      className={`min-w-0 px-2 py-0.5 whitespace-pre-wrap break-all min-h-[1.25rem] ${
+                        leftRow.type === 'del'
+                          ? 'bg-red-500/15 text-red-900 dark:text-red-200'
+                          : leftRow.type === 'pad'
+                            ? 'bg-muted/30'
+                            : ''
+                      }`}
+                    >
+                      {leftRow.type === 'del' ? `- ${leftRow.text}` : leftRow.text || ' '}
+                    </div>
+                    <div
+                      className={`min-w-0 px-2 py-0.5 whitespace-pre-wrap break-all min-h-[1.25rem] ${
+                        rightRow.type === 'ins'
+                          ? 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200'
+                          : rightRow.type === 'pad'
+                            ? 'bg-muted/30'
+                            : ''
+                      }`}
+                    >
+                      {rightRow.type === 'ins' ? `+ ${rightRow.text}` : rightRow.text || ' '}
+                    </div>
                   </div>
-                ))}
-              </div>
+                )
+              })}
             </div>
           </div>
 

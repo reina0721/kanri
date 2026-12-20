@@ -105,7 +105,13 @@ func (s *Store) DeleteNodeChunks(ctx context.Context, spaceID, nodeID string) ([
 		return nil, err
 	}
 	col := st.Collection(ColChunks)
-	filter := datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID))
+	filter := datastore.And(
+		datastore.Eq("spaceId", spaceID),
+		datastore.Or(
+			datastore.Eq("nodeId", nodeID),
+			datastore.ArrayContains("ancestorIds", nodeID),
+		),
+	)
 	rows, _ := datastore.FindAll[chunkDoc](ctx, col, filter)
 	ids := make([]string, 0, len(rows))
 	for _, r := range rows {

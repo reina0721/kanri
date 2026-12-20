@@ -35,7 +35,8 @@
     "loadMore": "載入更多",
     "clear": "清除",
     "remove": "移除",
-    "download": "下載"
+    "download": "下載",
+    "open": "開啟"
   },
   "errors": {
     "nodeLocked": "此檔案目前正被其他同事鎖定編輯，請稍後再試。",

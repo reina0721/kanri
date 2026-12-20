@@ -44,7 +44,11 @@ func toOfflineSession(d offlineSessionDoc) api.OfflineSession {
 }
 
 func (s *Store) RecordClientLastIP(ctx context.Context, clientID, clientIP string, now int64) {
-	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(clientIP) == "" {
+	ip := strings.TrimSpace(clientIP)
+	if strings.TrimSpace(clientID) == "" || ip == "" {
+		return
+	}
+	if !s.shouldFlushSeen(clientID, ip, now) {
 		return
 	}
 	st, err := s.store()
@@ -54,7 +58,7 @@ func (s *Store) RecordClientLastIP(ctx context.Context, clientID, clientIP strin
 	_, _ = st.Collection(ClientsCollection).UpdateOne(
 		ctx,
 		datastore.Eq("clientId", clientID),
-		datastore.NewUpdate().Set("lastIp", strings.TrimSpace(clientIP)).Set("lastSeenAt", now),
+		datastore.NewUpdate().Set("lastIp", ip).Set("lastSeenAt", now),
 	)
 }
 

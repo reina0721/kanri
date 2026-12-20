@@ -5,5 +5,6 @@
   "webhooks.disabled": "站點原則目前已停用事件 Webhook。",
   "webhooks.limit_reached": "Webhook 訂閱數量已達上限。",
   "webhooks.unavailable": "Webhook 服務暫時無法使用。",
-  "webhooks.rate_limited": "Webhook 管理請求過於頻繁，請稍後重試。"
+  "webhooks.rate_limited": "Webhook 管理請求過於頻繁，請稍後重試。",
+  "webhooks.cfg_delivery_retention_days": "Webhook 投遞日誌的自動保留天數，到期後由 TTL 索引清理（1–365 天）。"
 }

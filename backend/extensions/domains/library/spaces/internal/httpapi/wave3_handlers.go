@@ -322,14 +322,14 @@ func (h Handlers) streamShareZipArchive(w http.ResponseWriter, r *http.Request, 
 	if password == "" {
 		password = strings.TrimSpace(r.Header.Get("X-Kanri-Share-Password"))
 	}
-	var actor api.Actor
-	if p != nil {
-		actor = h.actorForWatermarkReq(r.Context(), r, *p)
-	} else {
-		actor = api.Actor{ClientIP: h.clientIP(r)}
+	viewToken := strings.TrimSpace(r.URL.Query().Get("viewToken"))
+	actor, err := h.viewer(w, r, p, viewToken, "", true, true)
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
 	}
 	headersSent := false
-	err := adv.StreamShareZipArchive(r.Context(), token, password, h.clientIP(r), actor, w, func(filename string, skipped int) {
+	err = adv.StreamShareZipArchive(r.Context(), token, password, h.clientIP(r), actor, w, func(filename string, skipped int) {
 		headersSent = true
 		w.Header().Set("Content-Type", "application/zip")
 		w.Header().Set("Content-Disposition", formatZipDisposition(filename))

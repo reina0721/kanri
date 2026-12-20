@@ -9,11 +9,24 @@ import (
 )
 
 const (
-	// SessionCookieName is the default opaque HttpOnly, Secure session cookie.
+	// SessionCookieName is the default opaque HttpOnly, Secure session cookie for the Web workspace.
 	SessionCookieName = "kanri_session"
 	// InsecureSessionCookieName isolates plain-HTTP compatibility sessions from Secure HTTPS cookies.
 	InsecureSessionCookieName = "kanri_session_http"
+	// ConsoleSessionCookieName isolates Admin Console sessions from Web workspace sessions on the same host across ports.
+	ConsoleSessionCookieName = "kanri_console_session"
+	// InsecureConsoleSessionCookieName isolates plain-HTTP Admin Console sessions from HTTPS cookies.
+	InsecureConsoleSessionCookieName = "kanri_console_session_http"
+	// SurfaceHeader identifies the caller surface ("console" vs default web/api).
+	SurfaceHeader = "X-Kanri-Surface"
 )
+
+func sessionCookieNames(r *http.Request) (secureName, httpName string) {
+	if r != nil && strings.EqualFold(strings.TrimSpace(r.Header.Get(SurfaceHeader)), "console") {
+		return ConsoleSessionCookieName, InsecureConsoleSessionCookieName
+	}
+	return SessionCookieName, InsecureSessionCookieName
+}
 
 // SetSession issues the Secure session cookie without inspecting a request.
 func (p CookiePolicy) SetSession(w http.ResponseWriter, rawToken string, ttl time.Duration) {
@@ -21,16 +34,19 @@ func (p CookiePolicy) SetSession(w http.ResponseWriter, rawToken string, ttl tim
 }
 
 // SetSessionForRequest issues a session cookie honoring the configured transport policy.
-// Secure requests and default policies always issue kanri_session with Secure=true.
-// Only plain-HTTP requests under explicit AUTH_SESSION_COOKIE_SECURE=false issue kanri_session_http.
+// Secure requests and default policies always issue a Secure cookie.
+// Only plain-HTTP requests under explicit AUTH_SESSION_COOKIE_SECURE=false issue the *_http cookie.
+// Requests carrying X-Kanri-Surface: console use an isolated cookie name so Web and Console
+// do not overwrite each other when accessed on the same host/IP across different ports.
 func (p CookiePolicy) SetSessionForRequest(w http.ResponseWriter, r *http.Request, rawToken string, ttl time.Duration) {
 	if ttl <= 0 {
 		ttl = cookieAge
 	}
+	secureName, httpName := sessionCookieNames(r)
 	expires := clock.Now(p.clock).UTC().Add(ttl)
 	if !p.allowInsecureHTTP || isSecureRequest(r) {
 		http.SetCookie(w, &http.Cookie{
-			Name:     SessionCookieName,
+			Name:     secureName,
 			Value:    rawToken,
 			Domain:   p.domain,
 			Path:     "/",
@@ -41,12 +57,12 @@ func (p CookiePolicy) SetSessionForRequest(w http.ResponseWriter, r *http.Reques
 			Expires:  expires,
 		})
 		if p.allowInsecureHTTP {
-			p.clearCookie(w, InsecureSessionCookieName, false)
+			p.clearCookie(w, httpName, false)
 		}
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name:     InsecureSessionCookieName,
+		Name:     httpName,
 		Value:    rawToken,
 		Domain:   p.domain,
 		Path:     "/",
@@ -64,10 +80,11 @@ func (p CookiePolicy) ClearSession(w http.ResponseWriter) {
 }
 
 // ClearSessionForRequest expires the active session cookie(s) immediately.
-func (p CookiePolicy) ClearSessionForRequest(w http.ResponseWriter, _ *http.Request) {
-	p.clearCookie(w, SessionCookieName, true)
+func (p CookiePolicy) ClearSessionForRequest(w http.ResponseWriter, r *http.Request) {
+	secureName, httpName := sessionCookieNames(r)
+	p.clearCookie(w, secureName, true)
 	if p.allowInsecureHTTP {
-		p.clearCookie(w, InsecureSessionCookieName, false)
+		p.clearCookie(w, httpName, false)
 	}
 }
 
@@ -91,13 +108,14 @@ func ReadSession(r *http.Request) string {
 }
 
 // ReadSession extracts the raw opaque session token according to the configured policy.
-// HTTPS requests never accept kanri_session_http even when plain-HTTP compatibility is enabled.
+// HTTPS requests never accept *_http cookies even when plain-HTTP compatibility is enabled.
 func (p CookiePolicy) ReadSession(r *http.Request) string {
-	if tok := ReadSession(r); tok != "" {
+	secureName, httpName := sessionCookieNames(r)
+	if tok := strings.TrimSpace(CookieValue(r, secureName)); tok != "" {
 		return tok
 	}
 	if p.allowInsecureHTTP && !isSecureRequest(r) {
-		return strings.TrimSpace(CookieValue(r, InsecureSessionCookieName))
+		return strings.TrimSpace(CookieValue(r, httpName))
 	}
 	return ""
 }

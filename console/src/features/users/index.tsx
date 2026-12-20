@@ -34,6 +34,7 @@ import {
 import Papa from 'papaparse'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminRoleOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
@@ -172,7 +173,9 @@ export function UsersPage({
   const canWriteUsers = useAuthStore((s) => s.hasPermission('admin.users.write'))
   const canDeleteUsers = useAuthStore((s) => s.hasPermission('admin.users.delete'))
   const canPurgeUsers = useAuthStore((s) => s.hasPermission('admin.users.purge'))
-  const canAssignRoles = useAuthStore((s) => s.hasPermission('admin.rbac.assign'))
+  const canAssignRoles = useAuthStore(
+    (s) => s.hasPermission('admin.rbac.users.write') || s.hasPermission('admin.rbac.write'),
+  )
   const canModerateAccounts = useAuthStore((s) => s.hasPermission('admin.accounts.moderate'))
   const canManageTeams = useAuthStore((s) => s.hasPermission('admin.teams.write'))
 
@@ -486,7 +489,7 @@ export function UsersPage({
         action: kind,
         reason: bulkReason.trim() || undefined,
         ...((kind === 'ban' || kind === 'mute') && Number(bulkDuration) > 0
-          ? { durationSeconds: Number(bulkDuration) }
+          ? { expiresAt: new Date(Date.now() + Number(bulkDuration) * 1000).toISOString() }
           : {}),
       })
     },
@@ -960,9 +963,10 @@ export function UsersPage({
               <Button
                 size='sm'
                 variant='outline'
-                onClick={() => {
-                  void navigator.clipboard.writeText(lastExport.sha256)
-                  toast.success(t('common.success'))
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(lastExport.sha256)
+                  if (ok) toast.success(t('common.copied'))
+                  else toast.error(t('common.error'))
                 }}
               >
                 <Copy className='mr-1.5 size-3.5' />
@@ -2170,9 +2174,10 @@ export function UsersPage({
                           size='sm'
                           variant='ghost'
                           className='h-5 px-1.5 text-[11px]'
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(password)
-                            toast.success(t('common.copied'))
+                          onClick={async () => {
+                            const ok = await copyTextToClipboard(password)
+                            if (ok) toast.success(t('common.copied'))
+                            else toast.error(t('common.error'))
                           }}
                         >
                           <Copy className='size-3' />

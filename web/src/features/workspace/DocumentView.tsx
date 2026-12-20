@@ -479,12 +479,14 @@ export function DocumentView({
 
   // Autosave dirty draft locally to IndexedDB (with localStorage fallback)
   useEffect(() => {
-    if (!isEditing || !doc || draft === doc.content) return
+    if (!isEditing || collabMode || !doc || draft === doc.content) return
     const timer = window.setTimeout(() => {
       void saveLocalDraft(space.spaceId, node.nodeId, doc.versionNo, draft)
     }, 1000)
     return () => window.clearTimeout(timer)
-  }, [isEditing, doc, draft, space.spaceId, node.nodeId])
+  }, [isEditing, collabMode, doc, draft, space.spaceId, node.nodeId])
+
+  const ignoreCollabDraftChange = useCallback(() => {}, [])
 
   const restoreRecoveredDraft = () => {
     if (!recoverableDraft) return
@@ -1009,7 +1011,7 @@ export function DocumentView({
                 ref={editorRef}
                 key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
                 initialValue={collabMode && collabProvider ? collabProvider.getText() : doc.content}
-                onChange={setDraft}
+                onChange={collabMode ? ignoreCollabDraftChange : setDraft}
                 spaceId={space.spaceId}
                 nodeId={node.nodeId}
                 parentId={node.parentId}

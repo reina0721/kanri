@@ -276,7 +276,7 @@ func (s *Store) shareDownload(ctx context.Context, sp spaceDoc, root, node nodeD
 
 func canStreamPreview(n nodeDoc) bool {
 	switch n.PreviewKind {
-	case "image", "pdf", "markdown", "text", "code", "audio", "video", "office":
+	case "image", "pdf", "markdown", "text", "code", "audio", "video", "office", "archive", "email", "ebook":
 		return true
 	}
 	return false
@@ -295,14 +295,18 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 		wm = true
 		text = s.watermarkText(sp, node.Name, viewer, true)
 	}
-	out := api.ShareAccessResult{ShareID: d.ShareID, SpaceID: d.SpaceID, NodeID: node.NodeID, Name: node.Name, Kind: node.Kind, Mode: d.Mode, MIMEType: node.MIMEType, PreviewKind: node.PreviewKind, SizeBytes: node.SizeBytes, WatermarkEnabled: wm, WatermarkText: text, ViewExpiresAt: v.ExpiresAt}
+	var linkExpiresAt int64
+	if d.ExpiresAt != nil && *d.ExpiresAt > 0 {
+		linkExpiresAt = *d.ExpiresAt
+	}
+	out := api.ShareAccessResult{ShareID: d.ShareID, SpaceID: d.SpaceID, NodeID: node.NodeID, Name: node.Name, Kind: node.Kind, Mode: d.Mode, MIMEType: node.MIMEType, PreviewKind: node.PreviewKind, SizeBytes: node.SizeBytes, ExpiresAt: linkExpiresAt, WatermarkEnabled: wm, WatermarkText: text, ViewExpiresAt: v.ExpiresAt}
 	if node.Kind != api.NodeKindFile {
 		return out, nil
 	}
 	if s.shareGrants == nil {
 		return out, datastore.ErrUnavailable
 	}
-	in := ShareStreamInput{ShareRevision: d.Revision, ShareID: d.ShareID, ViewID: v.ViewID, NodeID: node.NodeID, VersionNo: node.CurrentVersionNo, SHA256: node.BlobHash, Filename: node.Name, MIMEType: node.MIMEType, AccountID: viewer.AccountID, WatermarkText: text, TTL: min(defaultStreamGrantTTL, time.Duration(v.ExpiresAt-now)*time.Millisecond)}
+	in := ShareStreamInput{ShareRevision: d.Revision, ShareID: d.ShareID, ViewID: v.ViewID, NodeID: node.NodeID, VersionNo: node.CurrentVersionNo, SHA256: node.BlobHash, Filename: node.Name, MIMEType: node.MIMEType, AccountID: viewer.AccountID, WatermarkText: text, TTL: min(s.streamGrantTTL(ctx), time.Duration(v.ExpiresAt-now)*time.Millisecond)}
 	if canStreamPreview(node) {
 		in.Action = "preview"
 		in.RequireConversion = node.PreviewKind == "office"
@@ -311,7 +315,7 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 			return out, err
 		}
 		out.PreviewURL = g.URL
-		out.ExpiresAt = g.ExpiresAt
+		out.StreamExpiresAt = g.ExpiresAt
 	}
 	if d.Mode == api.ShareModePreviewAndDL {
 		err := s.shareDownload(ctx, sp, root, node, issuer, viewer)
@@ -331,7 +335,7 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 			return out, err
 		}
 		out.DownloadURL = g.URL
-		out.ExpiresAt = g.ExpiresAt
+		out.StreamExpiresAt = g.ExpiresAt
 	}
 	return out, nil
 }

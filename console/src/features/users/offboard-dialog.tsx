@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { CheckCircle2, Circle, Loader2, RefreshCw, ShieldAlert, Trash2, UserMinus, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
-import { fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { fetchActiveAdminUserOptions } from '@/lib/entity-pickers'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { Button } from '@/components/ui/button'
 import {
@@ -101,7 +102,7 @@ export function OffboardDialog({
 
   const fetchTargetUsers = useCallback(
     async (params: { q: string; page: number; pageSize: number }) => {
-      const res = await fetchAdminUserOptions(params)
+      const res = await fetchActiveAdminUserOptions(params)
       if (!user) return res
       return {
         ...res,
@@ -426,9 +427,13 @@ export function OffboardDialog({
                 })}
               </span>
               <Button asChild size='sm' variant='outline' className='h-7 text-xs'>
-                <a href='/spaces?health=needs_attention'>
+                <Link
+                  to='/spaces'
+                  search={{ health: 'needs_attention' } as Record<string, string>}
+                  onClick={() => onOpenChange(false)}
+                >
                   {t('users.offboardWizard.openNeedsAttentionSpaces')}
-                </a>
+                </Link>
               </Button>
             </div>
           )}

@@ -95,7 +95,8 @@
     "all": "すべて",
     "loadError": "データの読み込みに失敗しました",
     "unknown": "不明",
-    "unreachable": "到達不能"
+    "unreachable": "到達不能",
+    "download": "ダウンロード"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -1677,7 +1678,8 @@
           "maxRetries": "最大配信リトライ回数",
           "autoDisableAfterFailures": "連続失敗による自動無効化回数",
           "allowedInternalCidrs": "許可する内部 Webhook CIDR",
-          "allowHttpForAllowedCidrs": "許可 CIDR に対する HTTP を許可"
+          "allowHttpForAllowedCidrs": "許可 CIDR に対する HTTP を許可",
+          "deliveryRetentionDays": "Webhook 配信履歴保持日数"
         },
         "library_approvals": {
           "enabled": "ドキュメント承認フローを有効化",
@@ -1701,7 +1703,9 @@
           "archiveIntervalSeconds": "共同編集スナップショット保存間隔（秒）",
           "maxRoomParticipants": "同時共同編集最大参加人数",
           "maxUpdateHistoryEntries": "CRDT 更新履歴最大保持数",
-          "allowedOrigins": "許可する共同編集 WebSocket オリジン"
+          "allowedOrigins": "許可する共同編集 WebSocket オリジン",
+          "collabFlushIntervalMs": "CRDT 更新フラッシュ間隔（ミリ秒）",
+          "collabHeartbeatSeconds": "共同編集 WebSocket ハートビート間隔（秒）"
         },
         "mail_delivery": {
           "enabled": "メール送信 (SMTP) を有効化",
@@ -1807,7 +1811,8 @@
           "enabledFormats": "オンラインプレビューを許可する拡張子ホワイトリスト（空の場合は全対応形式を許可）。",
           "disabledFormats": "オンラインプレビューを明示的に禁止する拡張子リスト（カンマ区切り）。",
           "emailBlockRemoteImages": "EML/MSG メールアーカイブ閲覧時に外部トラッキング画像を既定でブロックします。",
-          "cacheMaxAgeSeconds": "プレビューストリームおよびサムネイルのブラウザ専用キャッシュ保持秒数（Cache-Control max-age、0 で無効化）。"
+          "cacheMaxAgeSeconds": "プレビューストリームおよびサムネイルのブラウザ専用キャッシュ保持秒数（Cache-Control max-age、0 で無効化）。",
+          "watermarkedCacheMaxAgeSeconds": "ログイン済みユーザーのサーバー側透かしプレビュー用ブラウザ専用キャッシュ秒数（ETag 再検証付き、0 で無効化）。"
         },
         "push_delivery": {
           "vapidPublicKey": "Web Push VAPID 公開鍵",
@@ -1957,6 +1962,7 @@
           "directoryShowEmail": "ディレクトリにメールアドレスを表示",
           "allowPublicShares": "公開共有リンクを許可",
           "allowShareAttachments": "公開共有での添付ファイル表示を許可",
+          "allowTokenRevealAfterCreate": "作成後の共有リンク再コピーを許可",
           "shareViewTtlMinutes": "共有閲覧セッション有効期間（分）",
           "shareDefaultExpiryDays": "共有リンクデフォルト有効日数",
           "realtimeEnabled": "Web リアルタイムイベントを有効化",
@@ -1993,7 +1999,9 @@
           "uploadTimeoutSeconds": "アップロードタイムアウト（秒）",
           "streamGrantTtlSeconds": "署名付きストリーム許可有効期間（秒）",
           "uploadSessionTtlSeconds": "マルチパートアップロードセッション有効期間（秒）",
-          "partUrlTtlSeconds": "署名付きパート URL 有効期間（秒）"
+          "partUrlTtlSeconds": "署名付きパート URL 有効期間（秒）",
+          "casReadCacheMaxMb": "リモート CAS リードスルーキャッシュ上限（MB）",
+          "casReadCacheMaxObjectKb": "リモート CAS キャッシュ最大単一オブジェクト（KB）"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "ストレージデフォルトソフト上限（バイト）",

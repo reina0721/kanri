@@ -405,7 +405,7 @@ export function SystemOpsPage({ onTabChange }: SystemOpsPageProps = {}) {
           onValueChange={setActiveTab}
           className='space-y-4'
         >
-          <TabsList className='inline-flex h-auto max-w-full flex-wrap justify-start gap-1 p-1'>
+          <TabsList className='inline-flex h-auto max-w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1'>
             <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
               {t('system.runtimeTab')}
             </TabsTrigger>

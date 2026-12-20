@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -870,6 +873,33 @@ func (h Handlers) previewCacheControl(ctx context.Context) string {
 	return "private, max-age=" + strconv.Itoa(maxAge) + ", must-revalidate"
 }
 
+func (h Handlers) watermarkedCacheControl(ctx context.Context) (cacheControl string, cacheable bool) {
+	maxAge := 120
+	if h.PreviewConverter != nil {
+		if prov, ok := h.PreviewConverter.(interface{ WatermarkedCacheMaxAgeSeconds(context.Context) int }); ok {
+			maxAge = prov.WatermarkedCacheMaxAgeSeconds(ctx)
+		}
+	}
+	if maxAge <= 0 {
+		return "private, no-store", false
+	}
+	return "private, max-age=" + strconv.Itoa(maxAge) + ", must-revalidate", true
+}
+
+func watermarkedETag(sha, wmText, mimeType string, requireConv bool) string {
+	sum := sha256.New()
+	_, _ = sum.Write([]byte("wm1\x00"))
+	_, _ = sum.Write([]byte(sha))
+	_, _ = sum.Write([]byte("\x00"))
+	_, _ = sum.Write([]byte(wmText))
+	_, _ = sum.Write([]byte("\x00"))
+	_, _ = sum.Write([]byte(mimeType))
+	if requireConv {
+		_, _ = sum.Write([]byte("\x00conv"))
+	}
+	return `"wm-` + hex.EncodeToString(sum.Sum(nil)[:16]) + `"`
+}
+
 func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request, claims api.StreamClaims, storeID string, shared, requireConversion, rawSource, allowClientWM bool) {
 	if isGenericMIME(claims.MIMEType) {
 		if inferred := inferPreviewMIMEType(claims.Filename); inferred != "" {
@@ -894,6 +924,24 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 	hasWatermark := strings.TrimSpace(claims.WatermarkText) != ""
 	scopedMedia := (nativePDF || nativeImage) && hasWatermark
 	needsRendered := requireConversion || scopedMedia || needsImageTranscode
+
+	wmCacheCtrl := "private, no-store"
+	wmCacheable := false
+	wmETag := ""
+	if scopedMedia && !shared && !allowClientWM {
+		wmCacheCtrl, wmCacheable = h.watermarkedCacheControl(r.Context())
+		if wmCacheable {
+			wmETag = watermarkedETag(claims.SHA256, claims.WatermarkText, claims.MIMEType, requireConversion)
+			if r.Header.Get("Range") == "" && ifNoneMatchMatches(r.Header.Get("If-None-Match"), wmETag) {
+				w.Header().Set("ETag", wmETag)
+				w.Header().Set("Cache-Control", wmCacheCtrl)
+				w.Header().Set("X-Kanri-Watermarked", "true")
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+	}
+
 	originalAllowed := !needsRendered
 	var renderErr error
 	if h.PreviewConverter != nil && (scopedMedia || needsImageTranscode || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
@@ -945,7 +993,12 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 			}
 			w.Header().Set("Content-Type", ct)
 			w.Header().Set("Content-Disposition", disp)
-			w.Header().Set("Cache-Control", "private, no-store")
+			if out.Watermarked && wmCacheable && wmETag != "" {
+				w.Header().Set("Cache-Control", wmCacheCtrl)
+				w.Header().Set("ETag", wmETag)
+			} else {
+				w.Header().Set("Cache-Control", "private, no-store")
+			}
 			if out.Watermarked {
 				w.Header().Set("X-Kanri-Watermarked", "true")
 			}
@@ -1181,10 +1234,19 @@ func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request
 	storeID = strings.TrimSpace(storeID)
 	if storeID != "" && h.BlobRouter != nil {
 		if hinted, ok := h.BlobRouter.StoreByID(storeID); ok && hinted != nil {
-			// Zero extra DB RTTs: attempt direct open on the hinted store, falling back to
+			// Zero extra DB RTTs: attempt direct cache/store open on the hinted store, falling back to
 			// the active owner router only if the object was migrated off that pool.
-			var startPtr, endPtr *int64
-			startPtr, endPtr = parseByteRange(r.Header.Get("Range"))
+			startPtr, endPtr := parseByteRange(r.Header.Get("Range"))
+			if startPtr == nil && endPtr == nil {
+				if cached, hit, cErr := h.tryGetCachedObject(r.Context(), hinted, key); cErr == nil && hit {
+					h.writeObjectStreamOutput(w, r, objectstore.GetOutput{
+						Body:          io.NopCloser(bytes.NewReader(cached.Data)),
+						Info:          objectstore.ObjectInfo{Key: key, Size: int64(len(cached.Data)), ContentType: cached.ContentType, ETag: cached.ETag},
+						ContentLength: int64(len(cached.Data)),
+					}, contentType, disposition, etag, cacheControl)
+					return
+				}
+			}
 			out, err := hinted.GetObject(r.Context(), objectstore.GetInput{Key: key, Start: startPtr, End: endPtr})
 			if err == nil {
 				h.writeObjectStreamOutput(w, r, out, contentType, disposition, etag, cacheControl)
@@ -1229,12 +1291,40 @@ func (h Handlers) serveObjectStream(w http.ResponseWriter, r *http.Request, key,
 	h.serveObjectStreamWith(w, r, objects, key, contentType, disposition, etag, cacheControl)
 }
 
+func (h Handlers) tryGetCachedObject(ctx context.Context, objects objectstore.Store, key string) (blobs.CachedObject, bool, error) {
+	cacher, ok := h.Store.(interface {
+		GetCachedObject(context.Context, objectstore.Store, string) (blobs.CachedObject, bool, error)
+	})
+	if !ok || cacher == nil {
+		return blobs.CachedObject{}, false, nil
+	}
+	return cacher.GetCachedObject(ctx, objects, key)
+}
+
 func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, objects objectstore.Store, key, contentType, disposition, etag, cacheControl string) {
 	if objects == nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
 	startPtr, endPtr := parseByteRange(r.Header.Get("Range"))
+	if startPtr == nil && endPtr == nil {
+		if cached, hit, cErr := h.tryGetCachedObject(r.Context(), objects, key); cErr == nil && hit {
+			h.writeObjectStreamOutput(w, r, objectstore.GetOutput{
+				Body:          io.NopCloser(bytes.NewReader(cached.Data)),
+				Info:          objectstore.ObjectInfo{Key: key, Size: int64(len(cached.Data)), ContentType: cached.ContentType, ETag: cached.ETag},
+				ContentLength: int64(len(cached.Data)),
+			}, contentType, disposition, etag, cacheControl)
+			return
+		} else if cErr != nil {
+			if errors.Is(cErr, objectstore.ErrNotFound) {
+				h.logFailure(r, "serveObjectStream.notFound", cErr, "key", key)
+				h.writeErr(w, r, http.StatusNotFound, "blobs.not_found")
+				return
+			}
+			h.mapErr(w, r, cErr)
+			return
+		}
+	}
 	out, err := objects.GetObject(r.Context(), objectstore.GetInput{
 		Key:   key,
 		Start: startPtr,

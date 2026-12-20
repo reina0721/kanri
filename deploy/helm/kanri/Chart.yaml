@@ -2,8 +2,8 @@ apiVersion: v2
 name: kanri
 description: Kanri enterprise knowledge base and multi-end sync platform
 type: application
-version: 0.1.0-rc.21
-appVersion: "0.1.0-rc.21"
+version: 0.1.0-rc.22
+appVersion: "0.1.0-rc.22"
 keywords:
   - knowledge-base
   - wiki

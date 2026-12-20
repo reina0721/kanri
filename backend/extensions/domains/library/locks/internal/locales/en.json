@@ -9,5 +9,7 @@
   "locks.unavailable": "Lock and collaboration service is temporarily unavailable.",
   "locks.rate_limited": "Too many lock or collaboration requests; please retry shortly.",
   "locks.approval_required": "This directory requires publish approval before modifying files.",
-  "locks.origin_denied": "WebSocket origin is not permitted for collaborative editing."
+  "locks.origin_denied": "WebSocket origin is not permitted for collaborative editing.",
+  "locks.cfg_collab_flush_interval_ms": "Async CRDT Yjs update batching flush interval in milliseconds (50-5000).",
+  "locks.cfg_collab_heartbeat_seconds": "WebSocket Ping keepalive heartbeat interval in seconds for collaborative editing rooms (5-120)."
 }

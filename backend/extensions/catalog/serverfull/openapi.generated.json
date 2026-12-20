@@ -894,7 +894,14 @@ components:
           type: string
         expiresAt:
           type: string
-          description: Stream expiry
+          format: date-time
+          nullable: true
+          description: Share link expiry (null if unlimited)
+          example: "2026-12-24T13:05:00Z"
+        streamExpiresAt:
+          type: string
+          format: date-time
+          description: Stream grant expiry
           example: "2026-12-09T13:05:00Z"
         watermarkEnabled:
           type: boolean
@@ -932,7 +939,7 @@ components:
           type: string
         portal:
           type: object
-          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, allowShareAttachments, shareViewTtlMinutes, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
+          required: [uploadMultipartThresholdMb, uploadChunkSizeMb, uploadConcurrency, avatarMaxSizeMb, avatarAllowedMimeTypes, directorySearchEnabled, directoryShowEmail, allowPublicShares, allowShareAttachments, allowTokenRevealAfterCreate, shareViewTtlMinutes, shareDefaultExpiryDays, realtimeEnabled, realtimeAutoRefresh, defaultPageSize, searchDebounceMs]
           properties:
             consoleUrl:
               type: string
@@ -955,6 +962,8 @@ components:
             allowPublicShares:
               type: boolean
             allowShareAttachments:
+              type: boolean
+            allowTokenRevealAfterCreate:
               type: boolean
             shareViewTtlMinutes:
               type: integer
@@ -1343,6 +1352,9 @@ components:
           type: integer
           format: int64
         lastAclEpoch:
+          type: integer
+          format: int64
+        headRevision:
           type: integer
           format: int64
         updatedAt:
@@ -9493,6 +9505,12 @@ paths:
           in: query
           schema:
             type: string
+        - name: envelope
+          in: query
+          description: Optional wire framing mode; "message" emits default unnamed SSE message events carrying the full JSON frame.
+          schema:
+            type: string
+            enum: [message]
       responses:
         "200":
           description: Server-Sent Events stream
@@ -9847,6 +9865,45 @@ paths:
       responses:
         "200":
           description: Share link requirement metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [shareId, accessScope, mode, requiresAuth, requiresPassword, hasPassword, expired, kind, name, maxViews, viewCount]
+                    properties:
+                      shareId:
+                        type: string
+                      accessScope:
+                        type: string
+                        enum: [internal, public]
+                      mode:
+                        type: string
+                        enum: [preview_only, preview_and_download]
+                      requiresAuth:
+                        type: boolean
+                      requiresPassword:
+                        type: boolean
+                      hasPassword:
+                        type: boolean
+                      expired:
+                        type: boolean
+                      kind:
+                        type: string
+                        enum: [folder, file]
+                      name:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      maxViews:
+                        type: integer
+                      viewCount:
+                        type: integer
   /api/v1/shares/{token}/access:
     post:
       operationId: accessShareLink

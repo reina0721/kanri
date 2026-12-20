@@ -8668,10 +8668,17 @@ export interface components {
             previewUrl?: string;
             downloadUrl?: string;
             /**
-             * @description Stream expiry
+             * Format: date-time
+             * @description Share link expiry (null if unlimited)
+             * @example 2026-12-24T13:05:00Z
+             */
+            expiresAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Stream grant expiry
              * @example 2026-12-09T13:05:00Z
              */
-            expiresAt?: string;
+            streamExpiresAt?: string;
             watermarkEnabled?: boolean;
             watermarkText?: string;
             /** @description Opaque token for this visit */
@@ -8701,6 +8708,7 @@ export interface components {
                 directoryShowEmail: boolean;
                 allowPublicShares: boolean;
                 allowShareAttachments: boolean;
+                allowTokenRevealAfterCreate: boolean;
                 shareViewTtlMinutes: number;
                 shareDefaultExpiryDays: number;
                 realtimeEnabled: boolean;
@@ -8896,6 +8904,8 @@ export interface components {
             lastRevision: number;
             /** Format: int64 */
             lastAclEpoch: number;
+            /** Format: int64 */
+            headRevision?: number;
             /** Format: int64 */
             updatedAt: number;
         };
@@ -17991,6 +18001,8 @@ export interface operations {
             query?: {
                 ticket?: string;
                 channel?: string;
+                /** @description Optional wire framing mode; "message" emits default unnamed SSE message events carrying the full JSON frame. */
+                envelope?: "message";
             };
             header?: never;
             path?: never;
@@ -18458,7 +18470,28 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            shareId: string;
+                            /** @enum {string} */
+                            accessScope: "internal" | "public";
+                            /** @enum {string} */
+                            mode: "preview_only" | "preview_and_download";
+                            requiresAuth: boolean;
+                            requiresPassword: boolean;
+                            hasPassword: boolean;
+                            expired: boolean;
+                            /** @enum {string} */
+                            kind: "folder" | "file";
+                            name: string;
+                            /** Format: date-time */
+                            expiresAt?: string | null;
+                            maxViews: number;
+                            viewCount: number;
+                        };
+                    };
+                };
             };
         };
     };

@@ -467,18 +467,18 @@ func TestShareViewOutlivesStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if open.ViewExpiresAt != c.now.Add(policy.ViewTTL).UnixMilli() || open.ExpiresAt != c.now.Add(defaultStreamGrantTTL).UnixMilli() {
-		t.Fatal("incorrect initial deadlines")
+	if open.ViewExpiresAt != c.now.Add(policy.ViewTTL).UnixMilli() || open.StreamExpiresAt != c.now.Add(defaultStreamGrantTTL).UnixMilli() || open.ExpiresAt != 0 {
+		t.Fatalf("incorrect initial deadlines: %+v", open)
 	}
 	viewer.ShareAdmission.ViewToken = open.ViewToken
-	c.now = time.UnixMilli(open.ExpiresAt).Add(time.Millisecond)
+	c.now = time.UnixMilli(open.StreamExpiresAt).Add(time.Millisecond)
 	retry, err := f.AccessShareNode(ctx, token, "", "image", viewer, c.now.UnixMilli())
-	if err != nil || retry.ExpiresAt <= open.ExpiresAt || retry.ViewToken != open.ViewToken {
+	if err != nil || retry.StreamExpiresAt <= open.StreamExpiresAt || retry.ViewToken != open.ViewToken {
 		t.Fatalf("renewal after stream expiry: %+v %v", retry, err)
 	}
 	c.now = time.UnixMilli(open.ViewExpiresAt).Add(-time.Second)
 	last, err := f.AccessShareNode(ctx, token, "", "doc", viewer, c.now.UnixMilli())
-	if err != nil || last.ExpiresAt != open.ViewExpiresAt {
+	if err != nil || last.StreamExpiresAt != open.ViewExpiresAt {
 		t.Fatalf("stream exceeds view: %+v %v", last, err)
 	}
 	c.now = time.UnixMilli(open.ViewExpiresAt)

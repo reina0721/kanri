@@ -67,7 +67,7 @@
   - 提供多标签治理界面：SSO / IdP 提供商配置向导（支持飞书、钉钉、企业微信、Okta、Entra ID、Keycloak、Google Workspace 一键预设，涵盖 OIDC、SAML 2.0、LDAP/AD 表单、强制 SSO 策略、JIT 自动建号、角色/部门映射及连通性测试）、LDAP/SCIM 2.0 目录同步与令牌/同步日志管理、受控外部访客账号管理、OAuth 2.0 客户端凭证服务账号管理（含一次性密钥生成展示与吊销）。
   - 集成自助注册策略配置（`open` / `invite` / `quiz` / `closed`）与入站测验题库管理界面（对接 `GET/PUT /api/v1/admin/auth/registration-policy` 与 `/api/v1/admin/auth/entrance-quiz`）。
 - [x] **专属 DLP 安全策略、内容扫描与防病毒隔离中心（`/dlp`）**
-  - 升级为五标签治理页：IP 访问策略、受保护目录清单、实时 IP 策略测试器、内容级 DLP 正文扫描（动态开关、检测规则、处置动作与扫描命中事件分页表）以及上传防病毒与隔离区治理（ClamAV/ICAP 探活、隔离对象清单及二次确认后的放行或彻底清除操作）。
+  - 升级为五标签治理页，并在页头实时展示当前会话客户端 IP、下载/同步 IP 放行判定与活跃 Step-Up 授权状态（`GET /api/v1/security/dlp/status`）：IP 访问策略、受保护目录清单、实时 IP 策略测试器、内容级 DLP 正文扫描（动态开关、检测规则、处置动作与扫描命中事件分页表）以及上传防病毒与隔离区治理（ClamAV/ICAP 探活、隔离对象清单及二次确认后的放行或彻底清除操作）。
 - [x] **AI 知识引擎管理台（`/ai`）**
   - 展示 AI 知识引擎运行状态、向量索引统计与配额配置，提供 OpenAI / Ollama / vLLM 端点与 Qdrant 外部向量库热配置、连通性探活测试、按空间启用白名单、发送前 PII 脱敏开关与全库/指定空间重建索引触发入口。
 - [x] **跨空间审批监管与文档锁管控台（`/governance`）**

@@ -547,12 +547,90 @@ func (p *collabPeer) closeSend() {
 }
 
 type collabRoom struct {
-	key         string
-	spaceID     string
-	nodeID      string
-	mu          sync.Mutex
-	peers       map[string]*collabPeer
-	unsubscribe func()
+	key            string
+	spaceID        string
+	nodeID         string
+	store          *Store
+	mu             sync.Mutex
+	peers          map[string]*collabPeer
+	unsubscribe    func()
+	flushMu        sync.Mutex
+	pendingFrames  [][]byte
+	pendingActorID string
+	pendingMaxHist int
+	flushTimer     *time.Timer
+}
+
+const maxBufferedCollabFrames = 64
+
+func (r *collabRoom) enqueueUpdate(actorID string, frame []byte, maxHist int, flushInterval time.Duration) {
+	if r == nil || r.store == nil || len(frame) == 0 {
+		return
+	}
+	copied := slices.Clone(frame)
+	var flushNow bool
+	r.flushMu.Lock()
+	r.pendingFrames = append(r.pendingFrames, copied)
+	r.pendingActorID = actorID
+	if maxHist > r.pendingMaxHist {
+		r.pendingMaxHist = maxHist
+	}
+	if len(r.pendingFrames) >= maxBufferedCollabFrames {
+		if r.flushTimer != nil {
+			r.flushTimer.Stop()
+			r.flushTimer = nil
+		}
+		flushNow = true
+	} else if r.flushTimer == nil {
+		if flushInterval <= 0 {
+			flushInterval = 400 * time.Millisecond
+		}
+		r.flushTimer = time.AfterFunc(flushInterval, func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			r.flushPending(flushCtx)
+		})
+	}
+	r.flushMu.Unlock()
+	if flushNow {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		r.flushPending(flushCtx)
+	}
+}
+
+func (r *collabRoom) flushPending(ctx context.Context) {
+	if r == nil || r.store == nil {
+		return
+	}
+	r.flushMu.Lock()
+	if r.flushTimer != nil {
+		r.flushTimer.Stop()
+		r.flushTimer = nil
+	}
+	if len(r.pendingFrames) == 0 {
+		r.flushMu.Unlock()
+		return
+	}
+	frames := r.pendingFrames
+	actorID := r.pendingActorID
+	maxHist := r.pendingMaxHist
+	r.pendingFrames = nil
+	r.flushMu.Unlock()
+
+	if len(frames) == 1 {
+		r.store.appendUpdate(ctx, r.spaceID, r.nodeID, actorID, frames[0], maxHist)
+		return
+	}
+	if merged, ok := compactYjsUpdates(nil, frames); ok {
+		if wrapped := wrapYjsUpdateFrame(merged); len(wrapped) > 0 {
+			r.store.appendUpdate(ctx, r.spaceID, r.nodeID, actorID, wrapped, maxHist)
+			return
+		}
+	}
+	for _, f := range frames {
+		r.store.appendUpdate(ctx, r.spaceID, r.nodeID, actorID, f, maxHist)
+	}
 }
 
 type brokerEnvelope struct {
@@ -1425,6 +1503,14 @@ func (s *Store) ArchiveDirtyCollabDocs(ctx context.Context) (int, error) {
 	return archived, nil
 }
 
+// CollabHeartbeatSeconds returns the configured WebSocket ping heartbeat interval for collaboration rooms.
+func (s *Store) CollabHeartbeatSeconds(ctx context.Context) int {
+	if s == nil {
+		return cfgpkg.Defaults().CollabHeartbeatSeconds
+	}
+	return cfgpkg.Load(ctx, s.runtimeCfg).CollabHeartbeatSeconds
+}
+
 // AllowedOrigins returns normalized cross-origin WebSocket origins configured for collaboration.
 func (s *Store) AllowedOrigins(ctx context.Context) []string {
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
@@ -1471,6 +1557,9 @@ func (p *collabPeer) Leave() {
 func (p *collabPeer) Updates() <-chan []byte { return p.send }
 
 func (p *collabPeer) History(ctx context.Context) ([][]byte, error) {
+	if p.room != nil {
+		p.room.flushPending(ctx)
+	}
 	updates, err := p.store.loadPersistedUpdates(ctx, p.room.spaceID, p.room.nodeID, p.maxHistory)
 	if err != nil || len(updates) > 0 {
 		return updates, err
@@ -1488,14 +1577,11 @@ func (p *collabPeer) ApplyFrame(ctx context.Context, data []byte) {
 	if len(data) == 0 {
 		return
 	}
-	// SyncStep2 and SyncUpdate carry document mutations. Other frames include
-	// awareness and state-vector requests, which read-only peers may send.
-	if len(data) >= 2 && data[0] == yjsMsgSync && (data[1] == yjsSyncUpdate || data[1] == yjsSyncStep2) {
-		if p.readOnly {
-			return
-		}
-		p.store.appendUpdate(ctx, p.room.spaceID, p.room.nodeID, p.accountID, data, p.maxHistory)
+	isMutation := len(data) >= 2 && data[0] == yjsMsgSync && (data[1] == yjsSyncUpdate || data[1] == yjsSyncStep2)
+	if isMutation && p.readOnly {
+		return
 	}
+	// Broadcast in memory immediately for low-latency typing, then coalesce Yjs persistence asynchronously.
 	p.room.broadcastLocal(p.id, data)
 	if p.store.broker != nil {
 		env, _ := json.Marshal(brokerEnvelope{
@@ -1503,6 +1589,10 @@ func (p *collabPeer) ApplyFrame(ctx context.Context, data []byte) {
 			DataB64:  base64.StdEncoding.EncodeToString(data),
 		})
 		_ = p.store.broker.Publish(ctx, "collab:"+p.room.key, env)
+	}
+	if isMutation {
+		flushMs := cfgpkg.Load(ctx, p.store.runtimeCfg).CollabFlushIntervalMs
+		p.room.enqueueUpdate(p.accountID, data, p.maxHistory, time.Duration(flushMs)*time.Millisecond)
 	}
 }
 
@@ -1517,6 +1607,9 @@ func (s *Store) Drain(_ context.Context, _ time.Duration) error {
 	s.roomMu.Unlock()
 
 	for _, r := range rooms {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		r.flushPending(flushCtx)
+		cancel()
 		r.mu.Lock()
 		for id, p := range r.peers {
 			p.closeSend()
@@ -1635,6 +1728,7 @@ func (s *Store) joinRoom(ctx context.Context, spaceID, nodeID string, peer *coll
 			key:     key,
 			spaceID: spaceID,
 			nodeID:  nodeID,
+			store:   s,
 			peers:   make(map[string]*collabPeer),
 		}
 		s.rooms[key] = room
@@ -1696,7 +1790,8 @@ func (s *Store) leaveRoom(room *collabRoom, peerID string) {
 		delete(room.peers, peerID)
 	}
 	var unsub func()
-	if len(room.peers) == 0 {
+	isEmpty := len(room.peers) == 0
+	if isEmpty {
 		unsub = room.unsubscribe
 		room.unsubscribe = nil
 		if s.rooms[room.key] == room {
@@ -1707,6 +1802,11 @@ func (s *Store) leaveRoom(room *collabRoom, peerID string) {
 	s.roomMu.Unlock()
 	if unsub != nil {
 		unsub()
+	}
+	if isEmpty {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		room.flushPending(flushCtx)
+		cancel()
 	}
 }
 

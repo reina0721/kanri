@@ -90,6 +90,9 @@ func (p *primary) sealPending(ctx context.Context, maxBatch int) (int64, error) 
 	if p == nil || p.handle == nil {
 		return 0, errReaderUnavailable
 	}
+	if !p.hasUnsealed.Load() && !p.legacySweepPending.Load() {
+		return 0, nil
+	}
 	if maxBatch <= 0 || maxBatch > 500 {
 		maxBatch = 128
 	}
@@ -100,15 +103,35 @@ func (p *primary) sealPending(ctx context.Context, maxBatch int) (int64, error) 
 	p.chainMu.Lock()
 	defer p.chainMu.Unlock()
 
+	includeLegacy := p.legacySweepPending.Load()
+	// Clear before querying so concurrent tx-staged inserts re-arm the flag for the next pass.
+	p.hasUnsealed.Store(false)
+
+	unsealedFilter := datastore.Eq("chainSeq", int64(0))
+	if includeLegacy {
+		unsealedFilter = datastore.Or(datastore.Exists("chainSeq", false), datastore.Eq("chainSeq", int64(0)))
+	}
 	col := ds.Collection(factsCollection)
 	unsealed, err := datastore.FindAll[document](ctx, col,
-		datastore.Or(datastore.Exists("chainSeq", false), datastore.Eq("chainSeq", int64(0))),
+		unsealedFilter,
 		datastore.WithSort(datastore.Asc("occurredAt"), datastore.Asc("_id")),
 		datastore.WithLimit(int64(maxBatch)),
 		datastore.WithPrimaryRead(),
 	)
-	if err != nil || len(unsealed) == 0 {
+	if err != nil {
+		p.hasUnsealed.Store(true)
 		return 0, err
+	}
+	if len(unsealed) == 0 {
+		if includeLegacy {
+			p.legacySweepPending.Store(false)
+		}
+		return 0, nil
+	}
+	if len(unsealed) == maxBatch {
+		p.hasUnsealed.Store(true)
+	} else if includeLegacy {
+		p.legacySweepPending.Store(false)
 	}
 
 	var sealedCount int64
@@ -118,16 +141,16 @@ func (p *primary) sealPending(ctx context.Context, maxBatch int) (int64, error) 
 		if err != nil {
 			return err
 		}
-		var lastFactID string
 		for i := range unsealed {
 			doc := unsealed[i]
 			seq++
 			sealDocument(&doc, audit.DefaultChainStream, seq, prevHash)
+			cond := datastore.Eq("chainSeq", int64(0))
+			if includeLegacy {
+				cond = datastore.Or(datastore.Exists("chainSeq", false), datastore.Eq("chainSeq", int64(0)))
+			}
 			matched, uErr := col.UpdateOne(txCtx,
-				datastore.And(
-					datastore.Eq("_id", doc.ID),
-					datastore.Or(datastore.Exists("chainSeq", false), datastore.Eq("chainSeq", int64(0))),
-				),
+				datastore.And(datastore.Eq("_id", doc.ID), cond),
 				datastore.NewUpdate().
 					Set("chainStream", doc.ChainStream).
 					Set("chainSeq", doc.ChainSeq).
@@ -143,7 +166,6 @@ func (p *primary) sealPending(ctx context.Context, maxBatch int) (int64, error) 
 				continue
 			}
 			prevHash = doc.EntryHash
-			lastFactID = doc.ID
 			sealedCount++
 			if seq == 1 || seq%defaultCheckpointInterval == 0 {
 				if cpErr := p.saveCheckpoint(txCtx, ds, audit.DefaultChainStream, seq, prevHash, doc.ID, now); cpErr != nil {
@@ -155,10 +177,12 @@ func (p *primary) sealPending(ctx context.Context, maxBatch int) (int64, error) 
 			if err := p.saveHead(txCtx, ds, audit.DefaultChainStream, seq, prevHash, now); err != nil {
 				return err
 			}
-			_ = lastFactID
 		}
 		return nil
 	})
+	if err != nil {
+		p.hasUnsealed.Store(true)
+	}
 	return sealedCount, err
 }
 

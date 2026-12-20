@@ -78,6 +78,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
+import { queryClient } from '@/lib/queryClient'
 
 const COMMON_TIMEZONES = [
   'UTC',
@@ -368,6 +370,7 @@ export function SettingsPage() {
       await authAPI.logoutAll(logoutAllKeepCurrent)
       setLogoutAllOpen(false)
       if (!logoutAllKeepCurrent) {
+        queryClient.clear()
         setProfile(null)
       } else {
         toast.success(t('settings.logoutAllSuccess'))
@@ -677,14 +680,13 @@ export function SettingsPage() {
             <div className="space-y-1.5">
               <Label>{t('settings.editorModeLabel')}</Label>
               <select
-                value={editorMode}
+                value={editorMode === 'wysiwyg' ? 'split' : editorMode}
                 onChange={(e) => setEditorMode(e.target.value as EditorMode, true)}
                 data-testid="settings-editor-mode-select"
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="split">{t('settings.editorModeSplit')}</option>
                 <option value="markdown">{t('settings.editorModeMarkdown')}</option>
-                <option value="wysiwyg">{t('settings.editorModeWysiwyg')}</option>
               </select>
             </div>
 
@@ -1189,11 +1191,10 @@ export function SettingsPage() {
                       size="sm"
                       variant="outline"
                       className="h-8 gap-1"
-                      onClick={() => {
-                        void navigator.clipboard
-                          .writeText(createdToken)
-                          .then(() => toast.success(t('common.copied')))
-                          .catch(() => toast.error(t('common.unknownError')))
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(createdToken)
+                        if (ok) toast.success(t('common.copied'))
+                        else toast.error(t('common.unknownError'))
                       }}
                     >
                       <Copy className="size-3.5" />

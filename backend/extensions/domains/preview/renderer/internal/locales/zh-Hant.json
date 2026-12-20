@@ -5,6 +5,7 @@
   "renderer.cfg_default_spreadsheet_view": "試算表檔案的預設唯讀閱讀檢視（grid 或 pdf）。",
   "renderer.cfg_disabled_formats": "明確停用線上預覽的副檔名黑名單（以逗號分隔）。",
   "renderer.cfg_cache_max_age_seconds": "預覽串流與縮圖的瀏覽器私有快取時長（Cache-Control max-age，單位秒；設為 0 則停用快取）。",
+  "renderer.cfg_watermarked_cache_max_age_seconds": "已登入使用者伺服器端浮水印預覽串流的瀏覽器私有快取時長（搭配 ETag 304 驗證，單位秒；設為 0 則停用快取）。",
   "renderer.cfg_email_block_remote_images": "檢視 EML/MSG 郵件封存時預設阻擋遠端追蹤圖片。",
   "renderer.cfg_enabled_formats": "選用的線上預覽副檔名白名單（以逗號分隔，留空代表允許所有支援格式）。",
   "renderer.cfg_failover_to_builtin": "外部或本機 CLI 轉換器失敗時自動回退至內建純 Go 排版引擎。",

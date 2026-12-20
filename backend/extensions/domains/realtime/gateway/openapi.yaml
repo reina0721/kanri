@@ -67,6 +67,12 @@ paths:
           in: query
           schema:
             type: string
+        - name: envelope
+          in: query
+          description: Optional wire framing mode; "message" emits default unnamed SSE message events carrying the full JSON frame.
+          schema:
+            type: string
+            enum: [message]
       responses:
         "200":
           description: Server-Sent Events stream

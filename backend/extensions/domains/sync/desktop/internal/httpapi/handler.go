@@ -345,6 +345,7 @@ func (h Handlers) verifyOptionalClient(ctx context.Context, r *http.Request, cli
 type cursorDTO struct {
 	LastRevision int64 `json:"lastRevision"`
 	LastACLEpoch int64 `json:"lastAclEpoch"`
+	HeadRevision int64 `json:"headRevision,omitempty"`
 	UpdatedAt    int64 `json:"updatedAt"`
 }
 
@@ -421,6 +422,10 @@ type spaceBatchNameLookup interface {
 	BatchSpaceNames(ctx context.Context, spaceIDs []string) (map[string]string, error)
 }
 
+type spaceBatchHeadRevisionLookup interface {
+	BatchSpaceHeadRevisions(ctx context.Context, spaceIDs []string) (map[string]int64, error)
+}
+
 func (h Handlers) hydrateClientDTOs(ctx context.Context, clients []api.SyncClient) []clientDTO {
 	items := make([]clientDTO, len(clients))
 	for i, c := range clients {
@@ -457,21 +462,27 @@ func (h Handlers) hydrateClientDTOs(ctx context.Context, clients []api.SyncClien
 		}
 	}
 	if h.SpaceLookup != nil {
-		if batchLookup, ok := h.SpaceLookup.(spaceBatchNameLookup); ok {
-			spIDs := make([]string, 0)
-			seenSp := make(map[string]struct{})
-			for _, it := range items {
-				for _, sid := range it.SpaceIDs {
-					if sid == "" {
-						continue
-					}
-					if _, exists := seenSp[sid]; !exists {
-						seenSp[sid] = struct{}{}
-						spIDs = append(spIDs, sid)
-					}
-				}
+		spIDs := make([]string, 0)
+		seenSp := make(map[string]struct{})
+		addSpaceID := func(sid string) {
+			if sid == "" {
+				return
 			}
-			if len(spIDs) > 0 {
+			if _, exists := seenSp[sid]; !exists {
+				seenSp[sid] = struct{}{}
+				spIDs = append(spIDs, sid)
+			}
+		}
+		for _, it := range items {
+			for _, sid := range it.SpaceIDs {
+				addSpaceID(sid)
+			}
+			for sid := range it.Cursors {
+				addSpaceID(sid)
+			}
+		}
+		if len(spIDs) > 0 {
+			if batchLookup, ok := h.SpaceLookup.(spaceBatchNameLookup); ok {
 				if names, err := batchLookup.BatchSpaceNames(ctx, spIDs); err == nil && len(names) > 0 {
 					for i := range items {
 						if len(items[i].SpaceIDs) == 0 {
@@ -485,6 +496,18 @@ func (h Handlers) hydrateClientDTOs(ctx context.Context, clients []api.SyncClien
 						}
 						if len(m) > 0 {
 							items[i].SpaceNames = m
+						}
+					}
+				}
+			}
+			if revLookup, ok := h.SpaceLookup.(spaceBatchHeadRevisionLookup); ok {
+				if revs, err := revLookup.BatchSpaceHeadRevisions(ctx, spIDs); err == nil && len(revs) > 0 {
+					for i := range items {
+						for sid, cur := range items[i].Cursors {
+							if head, ok := revs[sid]; ok && head > 0 {
+								cur.HeadRevision = head
+								items[i].Cursors[sid] = cur
+							}
 						}
 					}
 				}
@@ -1387,6 +1410,31 @@ func (h Handlers) rollbackBatch(w http.ResponseWriter, r *http.Request, p access
 	if !p.HasScope("sync:push") || !p.HasScope("history:restore") {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
+	}
+	cfg, syncOK := h.enforceDesktopSyncEnabled(w, r)
+	if !syncOK {
+		return
+	}
+	if !h.enforceMinAppVersion(w, r, cfg, "") {
+		return
+	}
+	if !h.enforceSyncIP(w, r) {
+		return
+	}
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	if clientID := strings.TrimSpace(r.Header.Get("X-Kanri-Client-ID")); clientID != "" {
+		if err := h.verifyOptionalClient(r.Context(), r, clientID, p.AccountID); err != nil {
+			if errors.Is(err, api.ErrClientRevoked) {
+				h.writeClientRevokedErr(w, r, clientID)
+				return
+			}
+			h.mapStoreErr(w, r, err)
+			return
+		}
 	}
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
 	batchID := strings.TrimSpace(r.PathValue("batchId"))

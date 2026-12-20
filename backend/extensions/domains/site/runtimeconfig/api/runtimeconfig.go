@@ -265,9 +265,10 @@ type SitePortalPolicy struct {
 	AvatarAllowedMIMETypes     []string
 	DirectorySearchEnabled     bool
 	DirectoryShowEmail         bool
-	AllowPublicShares          bool
-	AllowShareAttachments      bool
-	ShareViewTTLMinutes        int
+	AllowPublicShares           bool
+	AllowShareAttachments       bool
+	AllowTokenRevealAfterCreate bool
+	ShareViewTTLMinutes         int
 	ShareDefaultExpiryDays     int
 	RealtimeEnabled            bool
 	RealtimeAutoRefresh        bool
@@ -290,9 +291,10 @@ type sitePortalJSON struct {
 	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
 	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
-	AllowPublicShares          bool     `json:"allowPublicShares"`
-	AllowShareAttachments      bool     `json:"allowShareAttachments"`
-	ShareViewTTLMinutes        int      `json:"shareViewTtlMinutes"`
+	AllowPublicShares           bool     `json:"allowPublicShares"`
+	AllowShareAttachments       bool     `json:"allowShareAttachments"`
+	AllowTokenRevealAfterCreate bool     `json:"allowTokenRevealAfterCreate"`
+	ShareViewTTLMinutes         int      `json:"shareViewTtlMinutes"`
 	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
 	RealtimeEnabled            bool     `json:"realtimeEnabled"`
 	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
@@ -317,9 +319,10 @@ func DefaultSitePortalPolicy() SitePortalPolicy {
 		AvatarAllowedMIMETypes:     []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
 		DirectorySearchEnabled:     true,
 		DirectoryShowEmail:         true,
-		AllowPublicShares:          true,
-		AllowShareAttachments:      true,
-		ShareViewTTLMinutes:        30,
+		AllowPublicShares:           true,
+		AllowShareAttachments:       true,
+		AllowTokenRevealAfterCreate: true,
+		ShareViewTTLMinutes:         30,
 		ShareDefaultExpiryDays:     7,
 		RealtimeEnabled:            true,
 		RealtimeAutoRefresh:        false,
@@ -357,9 +360,10 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		AvatarAllowedMIMETypes:     append([]string(nil), def.AvatarAllowedMIMETypes...),
 		DirectorySearchEnabled:     def.DirectorySearchEnabled,
 		DirectoryShowEmail:         def.DirectoryShowEmail,
-		AllowPublicShares:          def.AllowPublicShares,
-		AllowShareAttachments:      def.AllowShareAttachments,
-		ShareViewTTLMinutes:        def.ShareViewTTLMinutes,
+		AllowPublicShares:           def.AllowPublicShares,
+		AllowShareAttachments:       def.AllowShareAttachments,
+		AllowTokenRevealAfterCreate: def.AllowTokenRevealAfterCreate,
+		ShareViewTTLMinutes:         def.ShareViewTTLMinutes,
 		ShareDefaultExpiryDays:     def.ShareDefaultExpiryDays,
 		RealtimeEnabled:            def.RealtimeEnabled,
 		RealtimeAutoRefresh:        def.RealtimeAutoRefresh,
@@ -396,9 +400,10 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		AvatarAllowedMIMETypes:     mimes,
 		DirectorySearchEnabled:     loaded.DirectorySearchEnabled,
 		DirectoryShowEmail:         loaded.DirectoryShowEmail,
-		AllowPublicShares:          loaded.AllowPublicShares,
-		AllowShareAttachments:      loaded.AllowShareAttachments,
-		ShareViewTTLMinutes:        loaded.ShareViewTTLMinutes,
+		AllowPublicShares:           loaded.AllowPublicShares,
+		AllowShareAttachments:       loaded.AllowShareAttachments,
+		AllowTokenRevealAfterCreate: loaded.AllowTokenRevealAfterCreate,
+		ShareViewTTLMinutes:         loaded.ShareViewTTLMinutes,
 		ShareDefaultExpiryDays:     loaded.ShareDefaultExpiryDays,
 		RealtimeEnabled:            loaded.RealtimeEnabled,
 		RealtimeAutoRefresh:        loaded.RealtimeAutoRefresh,

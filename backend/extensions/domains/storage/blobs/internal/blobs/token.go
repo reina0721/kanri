@@ -34,6 +34,17 @@ func NewTokenSigner(secret string, random io.Reader) (*TokenSigner, error) {
 	return &TokenSigner{secret: key}, nil
 }
 
+// DeriveKey returns a domain-separated 32-byte HMAC key derived from the signer secret
+// so sibling modules (e.g. spaces ZIP archive tokens) remain valid across replicas and restarts.
+func (t *TokenSigner) DeriveKey(purpose string) []byte {
+	if t == nil || len(t.secret) == 0 {
+		return nil
+	}
+	mac := hmac.New(sha256.New, t.secret)
+	_, _ = mac.Write([]byte("kanri-subkey:" + purpose)) // hash.Hash.Write never fails.
+	return mac.Sum(nil)
+}
+
 type wireClaims struct {
 	A                 string   `json:"a"`           // action: preview | download
 	H                 string   `json:"h"`           // sha256

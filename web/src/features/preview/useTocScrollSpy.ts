@@ -34,9 +34,21 @@ export function useTocScrollSpy(entries: TocEntry[]): string | null {
       setActiveId(active)
     }
 
+    let rafId: number | null = null
+    const scheduleUpdate = () => {
+      if (rafId !== null) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null
+        updateActive()
+      })
+    }
+
     updateActive()
-    scrollContainer.addEventListener('scroll', updateActive, { passive: true })
-    return () => scrollContainer.removeEventListener('scroll', updateActive)
+    scrollContainer.addEventListener('scroll', scheduleUpdate, { passive: true })
+    return () => {
+      scrollContainer.removeEventListener('scroll', scheduleUpdate)
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
   }, [entries])
 
   return activeId

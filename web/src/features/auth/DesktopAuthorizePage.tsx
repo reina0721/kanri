@@ -24,6 +24,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 
 type PagePhase = 'loading' | 'ready' | 'approved' | 'denied' | 'error'
 
@@ -143,12 +144,12 @@ export default function DesktopAuthorizePage() {
 
   const handleCopyManualCode = async () => {
     if (!approvedResult?.manualCode) return
-    try {
-      await navigator.clipboard.writeText(approvedResult.manualCode)
+    const ok = await copyTextToClipboard(approvedResult.manualCode)
+    if (ok) {
       setCopied(true)
       toast.success(t('desktopAuth.codeCopied'))
       window.setTimeout(() => setCopied(false), 2000)
-    } catch {
+    } else {
       toast.error(t('desktopAuth.copyFailed'))
     }
   }

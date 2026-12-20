@@ -14,6 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"golang.org/x/crypto/bcrypt"
@@ -1684,11 +1685,16 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 	if err != nil {
 		return api.ShareLink{}, "", err
 	}
+	var tokenCiphertext string
+	if s.allowTokenRevealAfterCreate(ctx) {
+		tokenCiphertext = s.sealShareToken(shareID, rawToken)
+	}
 	sd := shareDoc{
 		Revision: 1, RootEpoch: doc.ShareEpoch, CreatedWithOverride: in.Actor.SuperAdmin,
-		ShareID:      shareID,
-		TokenHash:    hashShareToken(rawToken),
-		SpaceID:      in.SpaceID,
+		ShareID:         shareID,
+		TokenHash:       hashShareToken(rawToken),
+		TokenCiphertext: tokenCiphertext,
+		SpaceID:         in.SpaceID,
 		NodeID:       in.NodeID,
 		Mode:         mode,
 		AccessScope:  scope,
@@ -1720,6 +1726,41 @@ func (s *Store) CreateShare(ctx context.Context, in api.CreateShareInput) (api.S
 		return api.ShareLink{}, "", err
 	}
 	return toShareLink(sd), rawToken, nil
+}
+
+func (s *Store) allowTokenRevealAfterCreate(ctx context.Context) bool {
+	if s == nil || s.runtimeCfg == nil {
+		return true
+	}
+	cfg, _, err := runtimecfg.Load(ctx, s.runtimeCfg, "site.portal", struct {
+		AllowTokenRevealAfterCreate bool `json:"allowTokenRevealAfterCreate"`
+	}{AllowTokenRevealAfterCreate: true})
+	if err != nil {
+		return true
+	}
+	return cfg.AllowTokenRevealAfterCreate
+}
+
+func (s *Store) sealShareToken(shareID, rawToken string) string {
+	if s == nil || s.cipher == nil || !s.cipher.Enabled() || rawToken == "" {
+		return ""
+	}
+	sealed, err := s.cipher.Encrypt([]byte(rawToken), []byte("share:"+shareID))
+	if err != nil {
+		return ""
+	}
+	return sealed
+}
+
+func (s *Store) openShareToken(shareID, ciphertext string) string {
+	if s == nil || s.cipher == nil || !s.cipher.Enabled() || ciphertext == "" {
+		return ""
+	}
+	plain, err := s.cipher.Decrypt(ciphertext, []byte("share:"+shareID))
+	if err != nil {
+		return ""
+	}
+	return string(plain)
 }
 
 func toShareLink(d shareDoc) api.ShareLink {
@@ -1790,10 +1831,15 @@ func (s *Store) ListNodeShares(ctx context.Context, spaceID, nodeID string, acto
 	if err != nil {
 		return nil, 0, err
 	}
+	reveal := s.allowTokenRevealAfterCreate(ctx)
 	out := make([]api.ShareLink, 0, len(docs))
 	for _, d := range docs {
 		d.Attachments = currentAttachments(d, epochs)
-		out = append(out, toShareLink(d))
+		link := toShareLink(d)
+		if reveal && (d.CreatedBy == actor.AccountID || hasCap(dec, capManageACL)) {
+			link.Token = s.openShareToken(d.ShareID, d.TokenCiphertext)
+		}
+		out = append(out, link)
 	}
 	return out, total, nil
 }
@@ -1885,6 +1931,9 @@ func (s *Store) PeekShare(ctx context.Context, rawToken, authenticatedAccountID 
 		RequiresAuth:     requiresAuth,
 		RequiresPassword: requiresPassword,
 		Expired:          expired,
+		ExpiresAt:        d.ExpiresAt,
+		MaxViews:         d.MaxViews,
+		ViewCount:        d.ViewCount,
 	}
 	if !expired && !requiresAuth && !requiresPassword {
 		sp, err := s.loadActiveSpace(ctx, d.SpaceID)

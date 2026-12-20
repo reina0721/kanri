@@ -101,6 +101,7 @@ export class KanriYjsProvider {
 
   private readonly statusListeners = new Set<(snap: CollabStatusSnapshot) => void>()
   private readonly peerListeners = new Set<(peers: CollabPeerState[]) => void>()
+  private lastPeersSignature = ''
 
   constructor(options: KanriYjsProviderOptions) {
     this.spaceId = options.spaceId
@@ -237,6 +238,12 @@ export class KanriYjsProvider {
 
   private emitPeers() {
     const peers = this.getPeers()
+    const signature = peers
+      .map((p) => `${p.clientId}:${p.accountId ?? ''}:${p.name}:${p.color}:${p.avatar ?? ''}`)
+      .sort()
+      .join('|')
+    if (signature === this.lastPeersSignature) return
+    this.lastPeersSignature = signature
     for (const listener of Array.from(this.peerListeners)) {
       try {
         listener(peers)

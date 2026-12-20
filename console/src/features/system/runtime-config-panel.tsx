@@ -40,6 +40,34 @@ import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import type { DiagnosticsSection } from './diagnostics-panel'
 import { OfficePreviewPolicyCard } from './office-preview-policy-card'
 
+const OFFICE_PREVIEW_CARD_FIELDS = new Set([
+  'disabledFormats',
+  'conversionStrategy',
+  'gotenbergApiVersion',
+  'maxSourceSizeMb',
+  'maxConcurrentConversions',
+  'gotenbergImageMaxDpi',
+  'gotenbergImageQuality',
+  'libreofficeBinPath',
+  'failoverToBuiltin',
+  'gotenbergLandscapeSpreadsheets',
+  'gotenbergSinglePageSheets',
+  'gotenbergNativeBookmarks',
+  'officeClientViewerMode',
+  'officeClientMaxFileMb',
+  'watermarkDeliveryMode',
+  'rasterizerDriver',
+  'secureRasterMode',
+  'secureRasterFallbackPolicy',
+  'emailBlockRemoteImages',
+  'defaultSpreadsheetView',
+  'defaultPresentationView',
+  'spreadsheetMaxRowsPerSheet',
+  'spreadsheetPageSize',
+  'hideHiddenSheetsOnPreviewOnly',
+  'hideFormulasOnPreviewOnly',
+])
+
 const NS_GROUP_ORDER = [
   'site',
   'security',
@@ -797,9 +825,15 @@ export function RuntimeConfigPanel({
                       />
                     )}
                     <div className='space-y-3'>
-                      {activeSchema.fields.map((field) => (
-                        <div key={field.key}>{renderFieldControl(field)}</div>
-                      ))}
+                      {activeSchema.fields
+                        .filter(
+                          (field) =>
+                            selectedNs !== 'preview.renderer' ||
+                            !OFFICE_PREVIEW_CARD_FIELDS.has(field.key),
+                        )
+                        .map((field) => (
+                          <div key={field.key}>{renderFieldControl(field)}</div>
+                        ))}
                     </div>
                   </div>
                 ) : (

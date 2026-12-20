@@ -87,7 +87,7 @@ deploy() {
     [tls-mode]=proxy [tls-cert]='' [tls-key]='' [health-timeout]=<%if .Backend%>330<%else%>60<%end%>
 <%if .Backend%>    [data-dir]=/opt/kanri/data [container-data-dir]=/data
     [server-env]=prod [root-domain]='' [console-url]=http://localhost:5174 [web-url]=http://localhost:5173
-    [allowed-origins]=auto [trusted-proxies]='' [setup-require-token]=true [session-cookie-secure]=true
+    [allowed-origins]=auto [trusted-proxies]=auto [setup-require-token]=true [session-cookie-secure]=true
     [log-level]=info [max-file-bytes]=536870912 [general-worker]=true [heavy-worker]=true
 <%else%>    [api-target]=http://kanri-backend:30000 [public-url]=http://localhost:<%.Port%>
     [<%.Peer%>-url]=http://localhost:<%if eq .Name "web"%>5174<%else%>5173<%end%>
@@ -197,7 +197,6 @@ deploy() {
     --env "SERVER_ROOT_URL=${opt[root-domain]}" --env "KANRI_WEB_URL=${opt[web-url]}"
     --env "KANRI_CONSOLE_URL=${opt[console-url]}/setup"
     --env "CORS_ALLOWED_ORIGINS=${opt[allowed-origins]}" --env "ADMISSION_ALLOWED_ORIGINS=${opt[allowed-origins]}"
-    --env "ADMISSION_TRUSTED_PROXIES=${opt[trusted-proxies]}"
     --env "KANRI_SETUP_REQUIRE_TOKEN=${opt[setup-require-token]}"
     --env "AUTH_SESSION_COOKIE_SECURE=${opt[session-cookie-secure]}"
     --env "LOG_LEVEL=${opt[log-level]}"
@@ -268,6 +267,14 @@ deploy() {
   if ! docker network inspect "$network" >/dev/null 2>&1; then
     docker network create "$network" >/dev/null || docker network inspect "$network" >/dev/null
   fi
+<%if .Backend%>  if [[ ${opt[trusted-proxies]} == auto ]]; then
+    local subnets
+    subnets=$(docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}},{{end}}' "$network" 2>/dev/null || true)
+    subnets=${subnets%,}
+    opt[trusted-proxies]=$subnets
+  fi
+  extra+=(--env "ADMISSION_TRUSTED_PROXIES=${opt[trusted-proxies]}")
+<%end%>
 
   # Reserve the replacement before disturbing a live service. Never remove a container by name.
   candidate=$(docker create --name "$name.kanri-next" --platform "$platform" --network "$network" --network-alias "$name" \

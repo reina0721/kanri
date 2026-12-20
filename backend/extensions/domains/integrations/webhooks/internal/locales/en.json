@@ -5,5 +5,6 @@
   "webhooks.disabled": "Event webhooks are currently disabled by site policy.",
   "webhooks.limit_reached": "Maximum webhook subscription limit has been reached.",
   "webhooks.unavailable": "Webhook service is temporarily unavailable.",
-  "webhooks.rate_limited": "Too many webhook management requests; please retry shortly."
+  "webhooks.rate_limited": "Too many webhook management requests; please retry shortly.",
+  "webhooks.cfg_delivery_retention_days": "Number of days to retain webhook delivery logs before automatic TTL expiration (1-365)."
 }

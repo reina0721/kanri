@@ -71,6 +71,7 @@ type Settings struct {
 	DisabledFormats                []string
 	EmailBlockRemoteImages         bool
 	CacheMaxAgeSeconds             int
+	WatermarkedCacheMaxAgeSeconds  int
 }
 
 type rawSettings struct {
@@ -132,6 +133,7 @@ type rawSettings struct {
 	DisabledFormats                string  `json:"disabledFormats"`
 	EmailBlockRemoteImages         bool    `json:"emailBlockRemoteImages"`
 	CacheMaxAgeSeconds             int     `json:"cacheMaxAgeSeconds"`
+	WatermarkedCacheMaxAgeSeconds  int     `json:"watermarkedCacheMaxAgeSeconds"`
 }
 
 func Defaults() Settings {
@@ -183,6 +185,7 @@ func Defaults() Settings {
 		HideFormulasOnPreviewOnly:      true,
 		EmailBlockRemoteImages:         true,
 		CacheMaxAgeSeconds:             300,
+		WatermarkedCacheMaxAgeSeconds:  120,
 	}
 }
 
@@ -285,6 +288,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		HideFormulasOnPreviewOnly:      d.HideFormulasOnPreviewOnly,
 		EmailBlockRemoteImages:         d.EmailBlockRemoteImages,
 		CacheMaxAgeSeconds:             d.CacheMaxAgeSeconds,
+		WatermarkedCacheMaxAgeSeconds:  d.WatermarkedCacheMaxAgeSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
@@ -346,6 +350,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		DisabledFormats:                splitFormats(loaded.DisabledFormats),
 		EmailBlockRemoteImages:         loaded.EmailBlockRemoteImages,
 		CacheMaxAgeSeconds:             loaded.CacheMaxAgeSeconds,
+		WatermarkedCacheMaxAgeSeconds:  loaded.WatermarkedCacheMaxAgeSeconds,
 	}
 	if out.WatermarkOpacity <= 0 || out.WatermarkOpacity > 1 {
 		out.WatermarkOpacity = d.WatermarkOpacity
@@ -462,6 +467,9 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	}
 	if out.CacheMaxAgeSeconds < 0 || out.CacheMaxAgeSeconds > 86400 {
 		out.CacheMaxAgeSeconds = d.CacheMaxAgeSeconds
+	}
+	if out.WatermarkedCacheMaxAgeSeconds < 0 || out.WatermarkedCacheMaxAgeSeconds > 3600 {
+		out.WatermarkedCacheMaxAgeSeconds = d.WatermarkedCacheMaxAgeSeconds
 	}
 	return out
 }
@@ -635,6 +643,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "disabledFormats", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "renderer.cfg_disabled_formats"},
 			{Key: "emailBlockRemoteImages", Type: runtimecfg.TypeBool, Default: true, HotReload: true, DescriptionKey: "renderer.cfg_email_block_remote_images"},
 			{Key: "cacheMaxAgeSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: ptr(0), Max: ptr(86400), HotReload: true, DescriptionKey: "renderer.cfg_cache_max_age_seconds"},
+			{Key: "watermarkedCacheMaxAgeSeconds", Type: runtimecfg.TypeInt, Default: 120, Min: ptr(0), Max: ptr(3600), HotReload: true, DescriptionKey: "renderer.cfg_watermarked_cache_max_age_seconds"},
 		},
 	}
 }

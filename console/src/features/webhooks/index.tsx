@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminSpaceOptions } from '@/lib/entity-pickers'
@@ -343,11 +344,11 @@ export function WebhooksPage() {
 
   const handleCopySecret = async () => {
     if (!revealedSecret?.secret) return
-    try {
-      await navigator.clipboard.writeText(revealedSecret.secret)
+    const ok = await copyTextToClipboard(revealedSecret.secret)
+    if (ok) {
       setCopiedSecret(true)
       toast.success(t('webhooks.secretCopied'))
-    } catch {
+    } else {
       toast.error(t('webhooks.copyFailed'))
     }
   }
@@ -763,10 +764,10 @@ export function WebhooksPage() {
           onOpenChange={(open) => !open && setDeliveriesTarget(null)}
         >
           <SheetContent
-            className='flex w-full flex-col sm:max-w-2xl'
+            className='flex w-full flex-col overflow-y-auto px-6 pb-6 sm:max-w-2xl'
             data-testid='webhook-deliveries-sheet'
           >
-            <SheetHeader>
+            <SheetHeader className='px-0'>
               <SheetTitle>
                 {t('webhooks.deliveriesTitle', { name: deliveriesTarget?.name ?? '' })}
               </SheetTitle>

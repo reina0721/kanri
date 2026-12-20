@@ -326,6 +326,7 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 			{Key: "directoryShowEmail", Type: runtimecfg.TypeBool, Default: def.DirectoryShowEmail, HotReload: true, DescriptionKey: "site.portal.directory_show_email"},
 			{Key: "allowPublicShares", Type: runtimecfg.TypeBool, Default: def.AllowPublicShares, HotReload: true, DescriptionKey: "site.portal.allow_public_shares"},
 			{Key: "allowShareAttachments", Type: runtimecfg.TypeBool, Default: def.AllowShareAttachments, HotReload: true, DescriptionKey: "site.portal.allow_share_attachments"},
+			{Key: "allowTokenRevealAfterCreate", Type: runtimecfg.TypeBool, Default: def.AllowTokenRevealAfterCreate, HotReload: true, DescriptionKey: "site.portal.allow_token_reveal_after_create"},
 			{Key: "shareViewTtlMinutes", Type: runtimecfg.TypeInt, Default: def.ShareViewTTLMinutes, Min: &minView, Max: &maxView, HotReload: true, DescriptionKey: "site.portal.share_view_ttl_minutes"},
 			{Key: "shareDefaultExpiryDays", Type: runtimecfg.TypeInt, Default: def.ShareDefaultExpiryDays, Min: &minShareExp, Max: &maxShareExp, HotReload: true, DescriptionKey: "site.portal.share_default_expiry_days"},
 			{Key: "realtimeEnabled", Type: runtimecfg.TypeBool, Default: def.RealtimeEnabled, HotReload: true, DescriptionKey: "site.portal.realtime_enabled"},

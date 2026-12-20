@@ -29,14 +29,15 @@ export function ShareAttachmentPicker({
     })),
   ]
   return (
-    <fieldset className="space-y-1 text-xs">
+    <fieldset className="min-w-0 space-y-1 text-xs">
       <legend className="mb-1 font-medium">{t('share.attachments')}</legend>
       {choices.map((item) => {
         const checked = selected.includes(item.nodeId)
         return (
-          <label key={item.nodeId} className="flex items-center gap-2">
+          <label key={item.nodeId} className="flex min-w-0 items-center gap-2">
             <input
               type="checkbox"
+              className="shrink-0"
               checked={checked}
               disabled={
                 !checked &&
@@ -50,7 +51,9 @@ export function ShareAttachmentPicker({
                 )
               }
             />
-            {item.name}
+            <span className="min-w-0 truncate" title={item.name}>
+              {item.name}
+            </span>
           </label>
         )
       })}

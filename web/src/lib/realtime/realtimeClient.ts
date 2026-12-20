@@ -32,7 +32,10 @@ interface RealtimeEnvelope {
 
 function buildRealtimeEndpoint(kind: 'ws' | 'sse', ticket: string, baseOverride?: string): string {
   const path = kind === 'ws' ? '/api/v1/realtime/ws' : '/api/v1/realtime/sse'
-  const qs = `ticket=${encodeURIComponent(ticket)}`
+  const qs =
+    kind === 'sse'
+      ? `ticket=${encodeURIComponent(ticket)}&envelope=message`
+      : `ticket=${encodeURIComponent(ticket)}`
   const trimmed = baseOverride?.trim().replace(/\/+$/, '')
   if (trimmed) {
     if (kind === 'ws') {
@@ -68,22 +71,83 @@ export class RealtimeClient {
   private ws: WebSocket | null = null
   private es: EventSource | null = null
   private reconnectTimer: number | null = null
+  private refreshTimer: number | null = null
+  private pendingAclRefresh = false
   private backoffMs = 1500
-  private preferSSE = false
+  private sseFallbackUntil = 0
+  private subscribedSpaceId: string | null = null
+  private spaceUnsub: (() => void) | null = null
 
   start() {
     this.stopped = false
+    if (!this.spaceUnsub) {
+      let prevSpaceId = useSpacesStore.getState().activeSpaceId
+      this.spaceUnsub = useSpacesStore.subscribe((state) => {
+        if (state.activeSpaceId !== prevSpaceId) {
+          prevSpaceId = state.activeSpaceId
+          this.syncSpaceSubscription(state.activeSpaceId)
+        }
+      })
+    }
     void this.connect()
   }
 
   stop() {
     this.stopped = true
+    if (this.spaceUnsub) {
+      this.spaceUnsub()
+      this.spaceUnsub = null
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+    if (this.refreshTimer !== null) {
+      window.clearTimeout(this.refreshTimer)
+      this.refreshTimer = null
+    }
+    this.pendingAclRefresh = false
+    this.subscribedSpaceId = null
     this.cleanupTransports()
     useRealtimeStore.getState().setStatus('idle')
+  }
+
+  private syncSpaceSubscription(nextSpaceId: string | null) {
+    const prev = this.subscribedSpaceId
+    if (prev === nextSpaceId) return
+    this.subscribedSpaceId = nextSpaceId
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      if (prev) {
+        this.ws.send(JSON.stringify({ type: 'unsubscribe', channel: `space:${prev}` }))
+      }
+      if (nextSpaceId) {
+        this.ws.send(JSON.stringify({ type: 'subscribe', channel: `space:${nextSpaceId}` }))
+      }
+      return
+    }
+    if (this.es && !this.stopped) {
+      void this.connect()
+    }
+  }
+
+  private scheduleWorkspaceRefresh(includeAcl: boolean) {
+    if (includeAcl) {
+      this.pendingAclRefresh = true
+    }
+    if (this.refreshTimer !== null) return
+    this.refreshTimer = window.setTimeout(() => {
+      this.refreshTimer = null
+      const reloadAcl = this.pendingAclRefresh
+      this.pendingAclRefresh = false
+      const activeSpaceId = useSpacesStore.getState().activeSpaceId
+      if (activeSpaceId) {
+        void useTreeStore.getState().reloadAllLoaded(activeSpaceId)
+      }
+      if (reloadAcl) {
+        void useSpacesStore.getState().loadSpaces()
+      }
+      useRealtimeStore.getState().requestWorkspaceRefresh()
+    }, 300)
   }
 
   private cleanupTransports() {
@@ -217,13 +281,7 @@ export class RealtimeClient {
     const autoRefresh = useSiteConfigStore.getState().config.portal.realtimeAutoRefresh
 
     if (autoRefresh && !isEditing) {
-      if (activeSpaceId) {
-        void useTreeStore.getState().reloadAllLoaded(activeSpaceId)
-      }
-      if (isAcl) {
-        void useSpacesStore.getState().loadSpaces()
-      }
-      useRealtimeStore.getState().requestWorkspaceRefresh()
+      this.scheduleWorkspaceRefresh(isAcl)
       return
     }
 
@@ -246,9 +304,11 @@ export class RealtimeClient {
     this.cleanupTransports()
     useRealtimeStore.getState().setStatus('connecting')
 
+    const activeSpaceId = useSpacesStore.getState().activeSpaceId
+    const channels = activeSpaceId ? [`space:${activeSpaceId}`] : undefined
     let ticket: string
     try {
-      const grant = await issueRealtimeTicket()
+      const grant = await issueRealtimeTicket(channels)
       ticket = grant.ticket
     } catch {
       this.scheduleReconnect()
@@ -257,7 +317,8 @@ export class RealtimeClient {
     if (this.stopped) return
 
     const baseOverride = cfg.portal.realtimeBaseUrl
-    if (!this.preferSSE && typeof WebSocket !== 'undefined') {
+    const tryWS = Date.now() >= this.sseFallbackUntil && typeof WebSocket !== 'undefined'
+    if (tryWS) {
       const url = buildRealtimeEndpoint('ws', ticket, baseOverride)
       let opened = false
       const ws = new WebSocket(url)
@@ -266,6 +327,12 @@ export class RealtimeClient {
       ws.onopen = () => {
         opened = true
         this.backoffMs = 1500
+        this.sseFallbackUntil = 0
+        this.subscribedSpaceId = activeSpaceId
+        const latestSpaceId = useSpacesStore.getState().activeSpaceId
+        if (latestSpaceId && latestSpaceId !== activeSpaceId) {
+          this.syncSpaceSubscription(latestSpaceId)
+        }
         useRealtimeStore.getState().setStatus('ws')
       }
       ws.onmessage = (ev) => {
@@ -275,13 +342,13 @@ export class RealtimeClient {
       }
       ws.onerror = () => {
         if (!opened) {
-          this.preferSSE = true
+          this.sseFallbackUntil = Date.now() + 60_000
         }
       }
       ws.onclose = () => {
         if (this.stopped) return
         if (!opened) {
-          this.preferSSE = true
+          this.sseFallbackUntil = Date.now() + 60_000
           void this.connect()
           return
         }
@@ -296,6 +363,7 @@ export class RealtimeClient {
       this.es = es
       es.onopen = () => {
         this.backoffMs = 1500
+        this.subscribedSpaceId = activeSpaceId
         useRealtimeStore.getState().setStatus('sse')
       }
       es.onmessage = (ev) => {

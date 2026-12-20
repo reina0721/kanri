@@ -519,6 +519,10 @@ func (s *Store) Update(ctx context.Context, spaceID, nodeID, commentID, body str
 	if body == "" || utf8.RuneCountInString(body) > cfg.MaxBodyLength {
 		return api.Comment{}, api.ErrInvalidInput
 	}
+	node, err := s.requireNodeCap(ctx, spaceID, nodeID, actor, "preview")
+	if err != nil {
+		return api.Comment{}, err
+	}
 	st, err := s.ds()
 	if err != nil {
 		return api.Comment{}, err
@@ -539,17 +543,48 @@ func (s *Store) Update(ctx context.Context, spaceID, nodeID, commentID, body str
 		return api.Comment{}, api.ErrForbidden
 	}
 	now := clock.Now(s.clock).UnixMilli()
+	authorizedMentions := s.resolveAuthorizedMentions(ctx, node, actor.AccountID, body, cfg.MaxMentionsPerComment)
 	var updated commentDoc
 	_, err = st.Collection(colComments).FindOneAndUpdate(
 		ctx,
 		datastore.Eq("commentId", commentID),
-		datastore.NewUpdate().Set("body", body).Set("updatedAt", now),
+		datastore.NewUpdate().Set("body", body).Set("mentions", authorizedMentions).Set("updatedAt", now),
 		&updated,
 		datastore.WithReturnAfter(true),
 	)
 	if err != nil {
 		return api.Comment{}, err
 	}
+	if s.notifications != nil && len(authorizedMentions) > 0 {
+		prevSet := make(map[string]struct{}, len(existing.Mentions))
+		for _, id := range existing.Mentions {
+			prevSet[id] = struct{}{}
+		}
+		docTitle := node.Name
+		if docTitle == "" {
+			docTitle = nodeID
+		}
+		snippet := body
+		if utf8.RuneCountInString(snippet) > 140 {
+			snippet = string([]rune(snippet)[:140]) + "..."
+		}
+		for _, targetAcc := range authorizedMentions {
+			if _, seen := prevSet[targetAcc]; seen || targetAcc == "" || targetAcc == actor.AccountID {
+				continue
+			}
+			_ = s.notifications.Dispatch(ctx, NotifyInput{
+				RecipientAccountID: targetAcc,
+				Kind:               "comment.mention",
+				Title:              "Mentioned in " + docTitle,
+				Body:               snippet,
+				SpaceID:            spaceID,
+				NodeID:             nodeID,
+				ResourceID:         updated.CommentID,
+				ActorAccountID:     actor.AccountID,
+			})
+		}
+	}
+	s.emitEvent(ctx, "comment.updated", updated, actor.AccountID)
 	return toComment(updated), nil
 }
 

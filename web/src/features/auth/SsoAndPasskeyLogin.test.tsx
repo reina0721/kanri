@@ -12,6 +12,7 @@ vi.mock('@/lib/api/passkeys', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/passkeys')>()
   return {
     ...actual,
+    isPasskeySupported: vi.fn(() => true),
     loginWithPasskey: vi.fn(),
     loginWithLdap: vi.fn(),
   }
@@ -52,6 +53,7 @@ describe('LoginForm Enterprise SSO & Passkeys', () => {
         },
       },
     }))
+    vi.mocked(passkeysAPI.isPasskeySupported).mockReturnValue(true)
     vi.mocked(passkeysAPI.loginWithPasskey).mockResolvedValue({
       accountId: 'acc-1',
       uid: 1001,
@@ -85,5 +87,19 @@ describe('LoginForm Enterprise SSO & Passkeys', () => {
     await user.click(screen.getByTestId('login-show-fallback-btn'))
     expect(screen.getByTestId('login-identifier')).toBeInTheDocument()
     expect(screen.getByTestId('login-ldap-tab')).toBeInTheDocument()
+  })
+
+  it('hides Passkey sign-in button when WebAuthn is unsupported', () => {
+    vi.mocked(passkeysAPI.isPasskeySupported).mockReturnValue(false)
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <LoginForm />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    expect(screen.getByTestId('login-sso-okta-prod')).toBeInTheDocument()
+    expect(screen.queryByTestId('login-passkey-btn')).not.toBeInTheDocument()
   })
 })

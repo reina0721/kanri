@@ -5,5 +5,6 @@
   "webhooks.disabled": "イベント Webhook は現在サイトポリシーにより無効化されています。",
   "webhooks.limit_reached": "Webhook サブスクリプションの上限に達しました。",
   "webhooks.unavailable": "Webhook サービスは一時的に利用できません。",
-  "webhooks.rate_limited": "Webhook リクエストが多すぎます。しばらくしてから再試行してください。"
+  "webhooks.rate_limited": "Webhook リクエストが多すぎます。しばらくしてから再試行してください。",
+  "webhooks.cfg_delivery_retention_days": "Webhook 配信履歴の保持日数（期限後に TTL で自動削除、1〜365 日）。"
 }

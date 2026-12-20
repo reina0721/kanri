@@ -35,7 +35,8 @@
     "loadMore": "더 보기",
     "clear": "지우기",
     "remove": "제거",
-    "download": "다운로드"
+    "download": "다운로드",
+    "open": "열기"
   },
   "errors": {
     "nodeLocked": "다른 구성원이 이 파일을 편집 잠금 중입니다. 잠시 후 다시 시도해 주세요.",

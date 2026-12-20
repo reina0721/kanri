@@ -24,8 +24,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import { fetchAdminTeamOptions } from '@/lib/entity-pickers'
 import { formatTimestamp } from '@/lib/format-date'
+import { randomUUIDv4 } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -422,10 +424,10 @@ export function UserDetailSheet({
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
-          className='flex w-full flex-col overflow-hidden sm:max-w-xl'
+          className='flex w-full flex-col overflow-hidden px-6 pb-6 sm:max-w-xl'
           data-testid='user-detail-sheet'
         >
-          <SheetHeader className='border-b pb-4'>
+          <SheetHeader className='border-b px-0 pb-4'>
             <SheetTitle className='flex items-center gap-2'>
               <UserCheck className='size-5 text-primary' />
               <span>{liveUser ? liveUser.nickname || liveUser.username : ''}</span>
@@ -565,7 +567,7 @@ export function UserDetailSheet({
                         type='button'
                         disabled={!bearer}
                         onClick={() =>
-                          setConfirmAction({ kind: 'reset-factor', requestId: crypto.randomUUID() })
+                          setConfirmAction({ kind: 'reset-factor', requestId: randomUUIDv4() })
                         }
                       >
                         {t('factorRecovery.reset')}
@@ -636,9 +638,10 @@ export function UserDetailSheet({
                               size='sm'
                               variant='ghost'
                               className='h-6 px-2 text-[11px]'
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(newPassword)
-                                toast.success(t('common.copied'))
+                              onClick={async () => {
+                                const ok = await copyTextToClipboard(newPassword)
+                                if (ok) toast.success(t('common.copied'))
+                                else toast.error(t('common.error'))
                               }}
                             >
                               <Copy className='mr-1 size-3' />

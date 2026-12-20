@@ -344,7 +344,14 @@ export function CapacityGcPanel() {
                   <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                   <XAxis dataKey='date' tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} unit=' MB' />
-                  <Tooltip />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--popover)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--popover-foreground)',
+                      borderRadius: '0.5rem',
+                    }}
+                  />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Area
                     type='monotone'
@@ -405,7 +412,14 @@ export function CapacityGcPanel() {
                   <CartesianGrid strokeDasharray='3 3' className='stroke-muted' />
                   <XAxis dataKey='name' tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} unit=' MB' />
-                  <Tooltip />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--popover)',
+                      borderColor: 'var(--border)',
+                      color: 'var(--popover-foreground)',
+                      borderRadius: '0.5rem',
+                    }}
+                  />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
                   <Bar
                     dataKey='logicalMB'

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { mapApiError } from '@/lib/api/errors'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as recentAPI from '@/lib/api/recent'
 import * as sharesAPI from '@/lib/api/shares'
 import type { MyShareItem, SharedWithMeItem } from '@/lib/api/types'
@@ -37,12 +38,9 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
-function buildShareItemUrl(item: { token?: string; spaceId: string; nodeId: string }): string {
-  const origin = window.location.origin
-  if (item.token) {
-    return `${origin}${BASE_PATH}/share/${encodeURIComponent(item.token)}`
-  }
-  return `${origin}${BASE_PATH}/s/${encodeURIComponent(item.spaceId)}/node/${encodeURIComponent(item.nodeId)}`
+function buildShareItemUrl(item: { token?: string }): string | null {
+  if (!item.token) return null
+  return `${window.location.origin}${BASE_PATH}/share/${encodeURIComponent(item.token)}`
 }
 
 export function MySharesView() {
@@ -81,10 +79,10 @@ export function MySharesView() {
   const sharedPageMeta = sharedWithMeQ.data?.page
 
   const copyUrl = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url)
+    const ok = await copyTextToClipboard(url)
+    if (ok) {
       toast.success(t('common.copied'))
-    } catch {
+    } else {
       toast.error(t('common.unknownError'))
     }
   }
@@ -272,34 +270,49 @@ export function MySharesView() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1 text-xs"
-                          onClick={() => void copyUrl(shareUrl)}
-                          data-testid={`my-share-copy-${item.shareId}`}
-                        >
-                          <Copy className="size-3" />
-                          <span>{t('common.copyLink')}</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="outline"
-                          className="h-7 w-7"
-                          title={t('share.qrTitle')}
-                          aria-label={t('share.qrTitle')}
-                          onClick={() =>
-                            setQrTarget({
-                              title: item.nodeName || item.nodeId,
-                              url: shareUrl,
-                            })
-                          }
-                          data-testid={`my-share-qr-${item.shareId}`}
-                        >
-                          <QrCode className="size-3.5" />
-                        </Button>
+                        {shareUrl ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 text-xs"
+                              onClick={() => void copyUrl(shareUrl)}
+                              data-testid={`my-share-copy-${item.shareId}`}
+                            >
+                              <Copy className="size-3" />
+                              <span>{t('common.copyLink')}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="outline"
+                              className="h-7 w-7"
+                              title={t('share.qrTitle')}
+                              aria-label={t('share.qrTitle')}
+                              onClick={() =>
+                                setQrTarget({
+                                  title: item.nodeName || item.nodeId,
+                                  url: shareUrl,
+                                })
+                              }
+                              data-testid={`my-share-qr-${item.shareId}`}
+                            >
+                              <QrCode className="size-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 text-xs"
+                            onClick={() => openNode(item.spaceId, item.nodeId)}
+                            data-testid={`my-share-open-${item.shareId}`}
+                          >
+                            <span>{t('common.open')}</span>
+                          </Button>
+                        )}
                         {item.active && (
                           <Button
                             type="button"

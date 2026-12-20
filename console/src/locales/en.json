@@ -95,7 +95,8 @@
     "all": "All",
     "loadError": "Failed to load data",
     "unknown": "Unknown",
-    "unreachable": "Unreachable"
+    "unreachable": "Unreachable",
+    "download": "Download"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -1677,7 +1678,8 @@
           "maxRetries": "Max Delivery Retries",
           "autoDisableAfterFailures": "Auto-Disable After Consecutive Failures",
           "allowedInternalCidrs": "Allowed Internal Webhook CIDRs",
-          "allowHttpForAllowedCidrs": "Allow Plain HTTP for Allowed CIDRs"
+          "allowHttpForAllowedCidrs": "Allow Plain HTTP for Allowed CIDRs",
+          "deliveryRetentionDays": "Webhook Delivery Log Retention (days)"
         },
         "library_approvals": {
           "enabled": "Enable Document Approvals",
@@ -1701,7 +1703,9 @@
           "archiveIntervalSeconds": "Collab Snapshot Archive Interval (seconds)",
           "maxRoomParticipants": "Max Participants per Collab Room",
           "maxUpdateHistoryEntries": "Max CRDT Update History Entries",
-          "allowedOrigins": "Allowed Collab WebSocket Origins"
+          "allowedOrigins": "Allowed Collab WebSocket Origins",
+          "collabFlushIntervalMs": "CRDT Update Flush Interval (ms)",
+          "collabHeartbeatSeconds": "Collab WebSocket Heartbeat Interval (seconds)"
         },
         "mail_delivery": {
           "enabled": "Enable Outbound Email (SMTP)",
@@ -1807,7 +1811,8 @@
           "enabledFormats": "Optional comma-separated file extension allowlist for online preview (empty allows all supported formats).",
           "disabledFormats": "Comma-separated file extensions explicitly blocked from online preview.",
           "emailBlockRemoteImages": "Block remote tracking images by default when previewing EML/MSG email archives.",
-          "cacheMaxAgeSeconds": "Browser private Cache-Control max-age (seconds) for preview streams and thumbnails (0 disables caching)."
+          "cacheMaxAgeSeconds": "Browser private Cache-Control max-age (seconds) for preview streams and thumbnails (0 disables caching).",
+          "watermarkedCacheMaxAgeSeconds": "Browser private Cache-Control max-age (seconds) for authenticated server-watermarked preview streams with ETag revalidation (0 disables caching)."
         },
         "push_delivery": {
           "vapidPublicKey": "Web Push VAPID Public Key",
@@ -1957,6 +1962,7 @@
           "directoryShowEmail": "Show Email Addresses in Directory",
           "allowPublicShares": "Allow Public Share Links",
           "allowShareAttachments": "Allow Inline Attachments in Public Shares",
+          "allowTokenRevealAfterCreate": "Allow Creators to Re-Copy Share Links After Creation",
           "shareViewTtlMinutes": "Share Access Session TTL (minutes)",
           "shareDefaultExpiryDays": "Default Share Link Expiry (days)",
           "realtimeEnabled": "Enable Realtime Events in Web",
@@ -1993,7 +1999,9 @@
           "uploadTimeoutSeconds": "Upload Request Timeout (seconds)",
           "streamGrantTtlSeconds": "Signed Stream & Preview Grant TTL (seconds)",
           "uploadSessionTtlSeconds": "Multipart Upload Session TTL (seconds)",
-          "partUrlTtlSeconds": "Presigned Upload Part URL TTL (seconds)"
+          "partUrlTtlSeconds": "Presigned Upload Part URL TTL (seconds)",
+          "casReadCacheMaxMb": "Remote CAS Read-Through Cache Size (MB)",
+          "casReadCacheMaxObjectKb": "Remote CAS Cache Max Single Object Size (KB)"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "Default Store Soft Budget (bytes)",

@@ -35,7 +35,8 @@
     "loadMore": "Load more",
     "clear": "Clear",
     "remove": "Remove",
-    "download": "Download"
+    "download": "Download",
+    "open": "Open"
   },
   "errors": {
     "nodeLocked": "This file is currently locked by another team member. Please try again later.",

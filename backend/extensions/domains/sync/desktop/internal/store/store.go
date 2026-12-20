@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -25,12 +26,45 @@ const (
 	OfflineSessionsCollection = "sync_offline_sessions"
 )
 
+const seenFlushIntervalMs = 30_000
+
+type seenEntry struct {
+	lastFlushed int64
+	lastIP      string
+}
+
 type Store struct {
 	handle datastore.Handle
+	seenMu sync.Mutex
+	seenAt map[string]seenEntry
 }
 
 func New(handle datastore.Handle) *Store {
-	return &Store{handle: handle}
+	return &Store{handle: handle, seenAt: make(map[string]seenEntry)}
+}
+
+func (s *Store) shouldFlushSeen(clientID, clientIP string, now int64) bool {
+	if s == nil || clientID == "" {
+		return true
+	}
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	if s.seenAt == nil {
+		s.seenAt = make(map[string]seenEntry)
+	}
+	prev, ok := s.seenAt[clientID]
+	ip := strings.TrimSpace(clientIP)
+	if ok && (ip == "" || prev.lastIP == ip) && now-prev.lastFlushed < seenFlushIntervalMs && now >= prev.lastFlushed {
+		return false
+	}
+	if len(s.seenAt) > 4096 {
+		clear(s.seenAt)
+	}
+	if ip == "" {
+		ip = prev.lastIP
+	}
+	s.seenAt[clientID] = seenEntry{lastFlushed: now, lastIP: ip}
+	return true
 }
 
 func (s *Store) store() (datastore.Store, error) {
@@ -579,7 +613,9 @@ func (s *Store) VerifyActiveClient(ctx context.Context, clientID, accountID stri
 	if d.RevokedAt != nil {
 		return api.ErrClientRevoked
 	}
-	_, _ = col.UpdateOne(ctx, datastore.Eq("clientId", clientID), datastore.NewUpdate().Set("lastSeenAt", now))
+	if s.shouldFlushSeen(clientID, "", now) {
+		_, _ = col.UpdateOne(ctx, datastore.Eq("clientId", clientID), datastore.NewUpdate().Set("lastSeenAt", now))
+	}
 	return nil
 }
 

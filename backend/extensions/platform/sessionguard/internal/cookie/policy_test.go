@@ -166,3 +166,44 @@ func TestPlainHTTPCompatibilityCookieIsolation(t *testing.T) {
 		t.Fatalf("expected both cookies cleared, got %+v", cleared)
 	}
 }
+
+func TestConsoleSurfaceCookieIsStrictlyIsolatedFromWebSession(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	compat := WithSettings(Settings{AllowInsecureHTTP: true}, fixedClock(now))
+
+	consoleLogin := httptest.NewRequest(http.MethodPost, "http://198.51.100.10:5174/api/v1/auth/login", nil)
+	consoleLogin.Header.Set(SurfaceHeader, "console")
+	consoleLogin.Header.Set("X-Forwarded-Proto", "http")
+	wConsole := httptest.NewRecorder()
+	compat.SetSessionForRequest(wConsole, consoleLogin, "tok-admin", time.Hour)
+	cc := wConsole.Result().Cookies()
+	if len(cc) != 1 || cc[0].Name != InsecureConsoleSessionCookieName || cc[0].Value != "tok-admin" || cc[0].Secure {
+		t.Fatalf("expected isolated plain-HTTP console cookie, got %+v", cc)
+	}
+
+	webReq := httptest.NewRequest(http.MethodGet, "http://198.51.100.10:5173/api/v1/me", nil)
+	webReq.Header.Set("X-Forwarded-Proto", "http")
+	webReq.AddCookie(cc[0])
+	if got := compat.ReadSession(webReq); got != "" {
+		t.Fatalf("web request must not read console cookie, got %q", got)
+	}
+
+	consoleReq := httptest.NewRequest(http.MethodGet, "http://198.51.100.10:5174/api/v1/me", nil)
+	consoleReq.Header.Set(SurfaceHeader, "console")
+	consoleReq.Header.Set("X-Forwarded-Proto", "http")
+	consoleReq.AddCookie(&http.Cookie{Name: InsecureSessionCookieName, Value: "tok-web"})
+	if got := compat.ReadSession(consoleReq); got != "" {
+		t.Fatalf("logged-out console request must not fall back to web cookie, got %q", got)
+	}
+	consoleReq.AddCookie(cc[0])
+	if got := compat.ReadSession(consoleReq); got != "tok-admin" {
+		t.Fatalf("console request expected tok-admin, got %q", got)
+	}
+
+	wClear := httptest.NewRecorder()
+	compat.ClearSessionForRequest(wClear, consoleReq)
+	cleared := wClear.Result().Cookies()
+	if len(cleared) != 2 || cleared[0].Name != ConsoleSessionCookieName || cleared[1].Name != InsecureConsoleSessionCookieName {
+		t.Fatalf("expected only console cookies cleared, got %+v", cleared)
+	}
+}

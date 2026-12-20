@@ -80,7 +80,11 @@ func (s *Accounts) BootstrapAdmin(ctx context.Context, in api.BootstrapInput) ap
 	if err != nil {
 		return fail(api.SessionCredentialsFailed, err)
 	}
-	expiresAt := now + defaultSessionTTL.Milliseconds()
+	sessionTTL := defaultSessionTTL
+	if s.RuntimeCfg != nil {
+		sessionTTL = credentials.LoadLoginSecurityPolicy(ctx, s.RuntimeCfg).SessionTTL()
+	}
+	expiresAt := now + sessionTTL.Milliseconds()
 	record := api.Credentials{
 		UUID:            accountID,
 		Email:           email,

@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
-import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { fetchActiveAdminUserOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -1413,7 +1413,15 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
                 <Label className='text-xs'>{t('spaces.transferTargetLabel')}</Label>
                 <RemoteEntityCombobox
                   queryKeyPrefix='space-transfer-target'
-                  fetchPage={fetchAdminUserOptions}
+                  fetchPage={async (params) => {
+                    const res = await fetchActiveAdminUserOptions(params)
+                    const currentOwner = transferSpace?.ownerAccountId
+                    if (!currentOwner) return res
+                    return {
+                      ...res,
+                      items: res.items.filter((item) => item.value !== currentOwner),
+                    }
+                  }}
                   value={transferTargetId}
                   selectedLabel={transferTargetLabel}
                   placeholder={t('teams.selectUser')}

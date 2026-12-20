@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ func (f *Factory) Meta() storage.DriverMeta {
 		Fields: []storage.DriverFieldSpec{
 			{Key: "path", Type: "string", Required: true, Placeholder: ".data/data.db"},
 			{Key: "busyTimeoutMs", Type: "int", Default: 5000, Placeholder: "5000"},
+			{Key: "readPoolSize", Type: "int", Default: 0, Placeholder: "0 (auto: max(4, 2*CPU))"},
 		},
 	}
 }
@@ -89,7 +91,7 @@ func (f *Factory) Open(ctx context.Context, id string, spec storage.StoreSpec, o
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}
-	st, err := Open(ctx, id, dbPath, resolveBusyTimeout(spec))
+	st, err := openWithOptions(ctx, id, dbPath, resolveBusyTimeout(spec), resolveReadPoolSize(spec))
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}
@@ -113,10 +115,33 @@ func resolvePath(spec storage.StoreSpec, dataDir string) (string, error) {
 	if raw == ":memory:" || strings.HasPrefix(raw, "file:") {
 		return raw, nil
 	}
-	if !filepath.IsAbs(raw) && dataDir != "" && !strings.HasPrefix(raw, dataDir) {
-		return filepath.Clean(raw), nil
+	if !filepath.IsAbs(raw) && dataDir != "" {
+		cleanDataDir := filepath.Clean(dataDir)
+		cleanRaw := filepath.Clean(raw)
+		if !strings.HasPrefix(cleanRaw, cleanDataDir) {
+			return filepath.Join(cleanDataDir, cleanRaw), nil
+		}
+		return cleanRaw, nil
 	}
 	return filepath.Clean(raw), nil
+}
+
+func resolveReadPoolSize(spec storage.StoreSpec) int {
+	switch v := spec.Config["readPoolSize"].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case int64:
+		if v > 0 {
+			return int(v)
+		}
+	case float64:
+		if v > 0 {
+			return int(v)
+		}
+	}
+	return 0
 }
 
 func resolveBusyTimeout(spec storage.StoreSpec) int {
@@ -147,10 +172,13 @@ type ttlRule struct {
 }
 
 // Store implements datastore.Store backed by modernc.org/sqlite.
+// For file-backed WAL databases, writes are serialized on db (MaxOpenConns=1, BEGIN IMMEDIATE)
+// while non-transactional reads execute concurrently on readDB (query_only=ON).
 type Store struct {
 	id            string
 	path          string
 	db            *sql.DB
+	readDB        *sql.DB
 	engineVersion string
 
 	mu       sync.RWMutex
@@ -164,10 +192,15 @@ type Store struct {
 
 // Open initializes a SQLite-backed datastore.Store.
 func Open(ctx context.Context, id, dbPath string, busyTimeoutMs int) (*Store, error) {
+	return openWithOptions(ctx, id, dbPath, busyTimeoutMs, 0)
+}
+
+func openWithOptions(ctx context.Context, id, dbPath string, busyTimeoutMs, readPoolSize int) (*Store, error) {
 	if busyTimeoutMs <= 0 {
 		busyTimeoutMs = 5000
 	}
-	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+	isFile := dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:")
+	if isFile {
 		dir := filepath.Dir(dbPath)
 		if dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -176,8 +209,11 @@ func Open(ctx context.Context, id, dbPath string, busyTimeoutMs int) (*Store, er
 		}
 	}
 	dsn := dbPath
-	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
-		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)", filepath.ToSlash(dbPath), busyTimeoutMs)
+	if isFile {
+		dsn = fmt.Sprintf(
+			"file:%s?_txlock=immediate&_pragma=busy_timeout(%d)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32000)",
+			filepath.ToSlash(dbPath), busyTimeoutMs,
+		)
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -214,11 +250,40 @@ func Open(ctx context.Context, id, dbPath string, busyTimeoutMs int) (*Store, er
 		return nil, fmt.Errorf("init sqlite ttl metadata table: %w", err)
 	}
 
+	readDB := db
+	if isFile {
+		if readPoolSize <= 0 {
+			readPoolSize = max(4, runtime.NumCPU()*2)
+			if readPoolSize > 32 {
+				readPoolSize = 32
+			}
+		}
+		readDSN := fmt.Sprintf(
+			"file:%s?_pragma=busy_timeout(%d)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)",
+			filepath.ToSlash(dbPath), busyTimeoutMs,
+		)
+		rdb, rErr := sql.Open("sqlite", readDSN)
+		if rErr != nil {
+			// Best-effort close of writer handle on read-pool init failure.
+			_ = db.Close()
+			return nil, fmt.Errorf("open sqlite reader pool %q: %w", dbPath, rErr)
+		}
+		rdb.SetMaxOpenConns(readPoolSize)
+		rdb.SetMaxIdleConns(readPoolSize)
+		if pErr := rdb.PingContext(ctx); pErr != nil {
+			_ = rdb.Close() // Best-effort cleanup on read-pool ping failure; primary error is returned.
+			_ = db.Close()  // Best-effort cleanup of writer pool on read-pool ping failure; primary error is returned.
+			return nil, fmt.Errorf("ping sqlite reader pool %q: %w", dbPath, pErr)
+		}
+		readDB = rdb
+	}
+
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	s := &Store{
 		id:            id,
 		path:          dbPath,
 		db:            db,
+		readDB:        readDB,
 		engineVersion: "sqlite-" + ver,
 		ensured:       make(map[string]bool),
 		ttlRules:      make(map[string]ttlRule),
@@ -227,6 +292,10 @@ func Open(ctx context.Context, id, dbPath string, busyTimeoutMs int) (*Store, er
 	}
 	if err := s.loadTTLRules(ctx); err != nil {
 		sweepCancel()
+		if readDB != db {
+			// Best-effort close on open failure; primary TTL load error is returned.
+			_ = readDB.Close()
+		}
 		// Best-effort close on open failure; primary TTL load error is returned.
 		_ = db.Close()
 		return nil, err
@@ -246,7 +315,7 @@ func (s *Store) Capabilities() datastore.Capabilities {
 		NativePartialUnique:  true,
 		NativeTTL:            false,
 		ManagedTTLSweeper:    true,
-		ReadWriteConcurrency: "wal_single_writer",
+		ReadWriteConcurrency: "wal_multi_reader_single_writer",
 	}
 }
 
@@ -274,6 +343,10 @@ func (s *Store) Close(ctx context.Context) error {
 		case <-s.sweepDone:
 		case <-ctx.Done():
 		}
+	}
+	if s.readDB != nil && s.readDB != s.db {
+		// Close read pool before closing writer handle so WAL-SHM stays valid until readers drain.
+		_ = s.readDB.Close()
 	}
 	return s.db.Close()
 }
@@ -333,6 +406,23 @@ func (s *Store) execer(ctx context.Context) (sqlExecer, error) {
 	}
 	if tx, ok := s.activeTx(ctx); ok {
 		return tx, nil
+	}
+	return s.db, nil
+}
+
+func (s *Store) readExecer(ctx context.Context) (sqlExecer, error) {
+	s.mu.RLock()
+	closed := s.closed
+	rdb := s.readDB
+	s.mu.RUnlock()
+	if closed {
+		return nil, datastore.ErrUnavailable
+	}
+	if tx, ok := s.activeTx(ctx); ok {
+		return tx, nil
+	}
+	if rdb != nil {
+		return rdb, nil
 	}
 	return s.db, nil
 }
@@ -466,7 +556,7 @@ func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (d
 	if err != nil {
 		return datastore.SchemaReport{}, err
 	}
-	ex, err := s.execer(ctx)
+	ex, err := s.readExecer(ctx)
 	if err != nil {
 		return datastore.SchemaReport{}, err
 	}
@@ -519,7 +609,7 @@ func (s *Store) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (d
 }
 
 func (s *Store) CollectionStats(ctx context.Context, names []string) ([]datastore.CollectionStat, error) {
-	ex, err := s.execer(ctx)
+	ex, err := s.readExecer(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -603,6 +693,14 @@ func (s *Store) SweepTTLOnce(ctx context.Context, now time.Time) {
 			continue
 		}
 		cutoff := datastore.FormatCanonicalTime(now.Add(-r.expireAfter))
+		if s.readDB != nil && s.readDB != s.db {
+			probeQ := fmt.Sprintf(`SELECT 1 FROM "%s" WHERE json_type(doc, '%s') = 'text' AND json_extract(doc, '%s') <= ? LIMIT 1`,
+				tbl, jsonPathExpr(r.field), jsonPathExpr(r.field))
+			var hit int
+			if err := s.readDB.QueryRowContext(ctx, probeQ, cutoff).Scan(&hit); err != nil {
+				continue
+			}
+		}
 		q := fmt.Sprintf(`DELETE FROM "%s" WHERE json_type(doc, '%s') = 'text' AND json_extract(doc, '%s') <= ?`,
 			tbl, jsonPathExpr(r.field), jsonPathExpr(r.field))
 		_, _ = s.db.ExecContext(ctx, q, cutoff)
@@ -632,7 +730,7 @@ func (c *sqliteCollection) FindOne(ctx context.Context, filter datastore.Filter,
 		return false, err
 	}
 	q := fmt.Sprintf(`SELECT doc FROM "%s"%s%s LIMIT 1`, tbl, whereSQL, orderSQL)
-	ex, err := c.store.execer(ctx)
+	ex, err := c.store.readExecer(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -679,7 +777,7 @@ func (c *sqliteCollection) Find(ctx context.Context, filter datastore.Filter, op
 		limitSQL = fmt.Sprintf(" LIMIT -1 OFFSET %d", o.Skip)
 	}
 	q := fmt.Sprintf(`SELECT doc FROM "%s"%s%s%s`, tbl, whereSQL, orderSQL, limitSQL)
-	ex, err := c.store.execer(ctx)
+	ex, err := c.store.readExecer(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -716,7 +814,7 @@ func (c *sqliteCollection) Count(ctx context.Context, filter datastore.Filter) (
 	if err != nil {
 		return 0, err
 	}
-	ex, err := c.store.execer(ctx)
+	ex, err := c.store.readExecer(ctx)
 	if err != nil {
 		return 0, err
 	}

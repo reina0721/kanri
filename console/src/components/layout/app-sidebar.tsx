@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { BookOpenCheck, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SiteFooter } from '@/components/site-branding'
@@ -20,8 +21,13 @@ import { NavUser } from './nav-user'
 const deploymentWebUrl =
   document.querySelector<HTMLMetaElement>('meta[name="kanri-web-url"]')?.content
 
+const fallbackWebUrl =
+  typeof window !== 'undefined'
+    ? `${window.location.protocol}//${window.location.hostname}:5173`
+    : 'http://localhost:5173'
+
 const WEB_APP_URL =
-  (import.meta.env.VITE_WEB_URL as string | undefined) || 'http://localhost:5173'
+  (import.meta.env.VITE_WEB_URL as string | undefined) || fallbackWebUrl
 
 export function AppSidebar() {
   const { t } = useTranslation()
@@ -35,7 +41,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size='lg' asChild>
-              <a href='/'>
+              <Link to='/'>
                 <div className='flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground'>
                   {site?.logoUrl ? <img src={site.logoUrl} alt='' className='size-8 object-contain' /> : <BookOpenCheck className='size-4' />}
                 </div>
@@ -45,7 +51,7 @@ export function AppSidebar() {
                     {site?.siteTagline || t('brandSub')}
                   </span>
                 </div>
-              </a>
+              </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

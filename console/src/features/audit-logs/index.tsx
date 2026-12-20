@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError, type PageMeta } from '@/lib/api-client'
 import { fetchAdminUserOptions } from '@/lib/entity-pickers'
@@ -257,10 +258,11 @@ export function AuditLogsPage() {
     }
   }
 
-  const copyValue = (val: string) => {
+  const copyValue = async (val: string) => {
     if (!val) return
-    void navigator.clipboard.writeText(val)
-    toast.success(t('common.success'))
+    const ok = await copyTextToClipboard(val)
+    if (ok) toast.success(t('common.copied'))
+    else toast.error(t('common.error'))
   }
 
   return (

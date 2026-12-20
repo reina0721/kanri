@@ -13,6 +13,7 @@ import { isConflictError, mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
 import type { AttachmentCandidate, ShareLink, SpaceNode } from '@/lib/api/types'
 import { hasCapability } from '@/lib/capabilities'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import { BASE_PATH } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'
 import { useSiteConfigStore } from '@/stores/siteConfig'
@@ -185,10 +186,10 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
   }
 
   const copyText = async (txt: string) => {
-    try {
-      await navigator.clipboard.writeText(txt)
+    const ok = await copyTextToClipboard(txt)
+    if (ok) {
       toast.success(t('common.copied'))
-    } catch {
+    } else {
       toast.error(t('common.unknownError'))
     }
   }
@@ -260,9 +261,9 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
-              <Label className="text-xs">{t('share.expiryLabel')}</Label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+            <div className="min-w-0 space-y-1">
+              <Label className="block truncate text-xs">{t('share.expiryLabel')}</Label>
               <select
                 value={expiryDays}
                 onChange={(e) => setExpiryDays(e.target.value)}
@@ -279,8 +280,8 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                 <option value="0">{t('share.expiryNever')}</option>
               </select>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t('share.passwordLabel')}</Label>
+            <div className="min-w-0 space-y-1">
+              <Label className="block truncate text-xs">{t('share.passwordLabel')}</Label>
               <div className="relative">
                 <Input
                   type={showPassword ? 'text' : 'password'}
@@ -300,11 +301,14 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                 </button>
               </div>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t('share.maxViewsLabel')}</Label>
+            <div className="min-w-0 space-y-1">
+              <Label className="block truncate text-xs" title={t('share.maxViewsLabel')}>
+                {t('share.maxViewsLabel')}
+              </Label>
               <Input
                 type="number"
                 min="0"
+                placeholder="0"
                 value={maxViews}
                 onChange={(e) => setMaxViews(e.target.value)}
                 className="h-9 text-xs"
@@ -323,7 +327,7 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
         </form>
 
         {createdToken && (
-          <div className="space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+          <div className="min-w-0 space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
             <p className="font-medium text-emerald-800 dark:text-emerald-200">
               {t('share.createdBanner')}
             </p>
@@ -331,11 +335,11 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
               ? [{ url: currentUrl, label: t('share.currentEntry') }, { url: publicUrl, label: t('share.publicEntry') }]
               : [{ url: currentUrl, label: t('share.currentEntry') }]
             ).map(({ url, label }) => (
-              <div key={url} className="space-y-1">
+              <div key={url} className="min-w-0 space-y-1">
                 <span>{label}</span>
-                <div className="flex items-center gap-2">
-                  <Input readOnly aria-label={label} value={url} className="h-8 bg-background text-xs font-mono" />
-                  <Button type="button" size="sm" variant="outline" className="h-8 gap-1" aria-label={t('common.copyLink') + ' · ' + label} onClick={() => void copyText(url)}>
+                <div className="flex min-w-0 items-center gap-2">
+                  <Input readOnly aria-label={label} value={url} className="h-8 min-w-0 flex-1 bg-background text-xs font-mono" />
+                  <Button type="button" size="sm" variant="outline" className="h-8 shrink-0 gap-1" aria-label={t('common.copyLink') + ' · ' + label} onClick={() => void copyText(url)}>
                     <Copy className="size-3.5" /><span>{t('common.copyLink')}</span>
                   </Button>
                 </div>
@@ -346,18 +350,18 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
 
         {activeQrToken && (
           <div
-            className="flex flex-col items-center gap-2.5 rounded-lg border bg-card p-3 sm:flex-row sm:justify-between"
+            className="flex min-w-0 flex-col items-center gap-2.5 rounded-lg border bg-card p-3 sm:flex-row sm:justify-between"
             data-testid="share-qr-panel"
           >
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <div
                 ref={qrContainerRef}
-                className="rounded-md border bg-white p-1.5"
+                className="shrink-0 rounded-md border bg-white p-1.5"
                 data-testid="share-qr-svg-wrap"
               >
                 <QRCodeSVG value={qrTargetUrl} size={96} includeMargin />
               </div>
-              <div className="space-y-1 text-xs">
+              <div className="min-w-0 space-y-1 text-xs">
                 <p className="font-medium">{t('share.qrTitle')}</p>
                 <p className="max-w-[200px] truncate font-mono text-[11px] text-muted-foreground">
                   {qrTargetUrl}
@@ -414,17 +418,34 @@ export function ShareModal({ open, spaceId, node, onClose }: ShareModalProps) {
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
                     {(link.token || sessionTokens[link.shareId]) && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 px-2"
-                        onClick={() => setSelectedQrToken(link.token || sessionTokens[link.shareId])}
-                        aria-label={t('share.showQr')}
-                        data-testid={`share-link-qr-${link.shareId}`}
-                      >
-                        <QrCode className="size-3.5" />
-                      </Button>
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2"
+                          onClick={() => {
+                            const tok = link.token || sessionTokens[link.shareId]
+                            const sharePath = `${BASE_PATH}/share/${encodeURIComponent(tok)}`
+                            void copyText(`${window.location.origin}${sharePath}`)
+                          }}
+                          aria-label={t('common.copyLink')}
+                          data-testid={`share-link-copy-${link.shareId}`}
+                        >
+                          <Copy className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2"
+                          onClick={() => setSelectedQrToken(link.token || sessionTokens[link.shareId])}
+                          aria-label={t('share.showQr')}
+                          data-testid={`share-link-qr-${link.shareId}`}
+                        >
+                          <QrCode className="size-3.5" />
+                        </Button>
+                      </>
                     )}
                     {(canSelect || Boolean(link.attachmentNodeIds?.length)) && (
                       <Button

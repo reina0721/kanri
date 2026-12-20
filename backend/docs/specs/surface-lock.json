@@ -2917,7 +2917,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "aeaf7d70d337332e4aa7862041a217935d6310c3ca42e0c848b554023c78238a"
+      "sha256": "64aec73d0a00b5e99d688c396a98bdaa06cff6f100a5b4cbc37f500ffbba027e"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -2929,7 +2929,7 @@
     },
     {
       "leaf": "extensions/domains/realtime/gateway",
-      "sha256": "f3525c21d167db452638f5d2e46019e8bbb448e6fce2d7fea2f7af4ded3a6914"
+      "sha256": "bc124c8d0d93706796cc7f1e8bc17838dabb8e854409ebde13473678811e2820"
     },
     {
       "leaf": "extensions/domains/search/engine",
@@ -2957,7 +2957,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "56a4a6c42b8f6ca6ee921c7ad2f44b7c96eae68f4e828718c7f92c0ff925d303"
+      "sha256": "c91187247f23879a5678442d6676361b141fa795ff137f122640d909244034c8"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2981,7 +2981,7 @@
     },
     {
       "leaf": "extensions/domains/sync/desktop",
-      "sha256": "f905427e74ea4e37f39b235762d37fc8407acefee30230d8fc2cc42589b42f2f"
+      "sha256": "abd7f55256faf41709810afbf62a118a2e83a4efc3193e2f6c4cf33cc7c9fc26"
     }
   ],
   "configUnits": [
@@ -3249,7 +3249,9 @@
         "ADMISSION_OPENAPI_POLICY",
         "ADMISSION_REGISTER_POLICY",
         "ADMISSION_SIGNING_POLICY",
-        "ADMISSION_TRUSTED_PROXIES"
+        "ADMISSION_TRUSTED_PROXIES",
+        "AUTH_SESSION_COOKIE_SECURE",
+        "SERVER_TLS_MODE"
       ]
     },
     {
@@ -4887,6 +4889,7 @@
         "errorMessage",
         "eventId",
         "eventType",
+        "expireDate",
         "payloadJson",
         "responseSnip",
         "status",
@@ -5338,6 +5341,7 @@
         "rootEpoch",
         "shareId",
         "spaceId",
+        "tokenCiphertext",
         "tokenHash",
         "viewCount"
       ]

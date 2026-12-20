@@ -95,7 +95,8 @@
     "all": "全部",
     "loadError": "資料載入失敗",
     "unknown": "未知",
-    "unreachable": "無法連線"
+    "unreachable": "無法連線",
+    "download": "下載"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -1677,7 +1678,8 @@
           "maxRetries": "推送失敗最大重試次數",
           "autoDisableAfterFailures": "連續失敗自動停用閾值",
           "allowedInternalCidrs": "允許回呼的內網 CIDR",
-          "allowHttpForAllowedCidrs": "允許對放行 CIDR 使用明文 HTTP"
+          "allowHttpForAllowedCidrs": "允許對放行 CIDR 使用明文 HTTP",
+          "deliveryRetentionDays": "Webhook 投遞日誌保留天數"
         },
         "library_approvals": {
           "enabled": "啟用文件審批流程",
@@ -1701,7 +1703,9 @@
           "archiveIntervalSeconds": "協同編輯快照歸檔間隔（秒）",
           "maxRoomParticipants": "單一文件最多同時協同編輯人數",
           "maxUpdateHistoryEntries": "協同增量日誌最大保留筆數",
-          "allowedOrigins": "允許連線的協同 WebSocket 來源"
+          "allowedOrigins": "允許連線的協同 WebSocket 來源",
+          "collabFlushIntervalMs": "協同 CRDT 更新批次刷寫間隔（毫秒）",
+          "collabHeartbeatSeconds": "協同房間 WebSocket 心跳間隔（秒）"
         },
         "mail_delivery": {
           "enabled": "啟用郵件傳送（SMTP）",
@@ -1807,7 +1811,8 @@
           "enabledFormats": "選用的線上預覽副檔名白名單（以逗號分隔，留空代表允許所有支援格式）。",
           "disabledFormats": "明確停用線上預覽的副檔名黑名單（以逗號分隔）。",
           "emailBlockRemoteImages": "檢視 EML/MSG 郵件封存時預設阻擋遠端追蹤圖片。",
-          "cacheMaxAgeSeconds": "預覽串流與縮圖的瀏覽器私有快取時長（Cache-Control max-age，單位秒；設為 0 則停用快取）。"
+          "cacheMaxAgeSeconds": "預覽串流與縮圖的瀏覽器私有快取時長（Cache-Control max-age，單位秒；設為 0 則停用快取）。",
+          "watermarkedCacheMaxAgeSeconds": "已登入使用者伺服器端浮水印預覽串流的瀏覽器私有快取時長（搭配 ETag 304 驗證，單位秒；設為 0 則停用快取）。"
         },
         "push_delivery": {
           "vapidPublicKey": "Web Push VAPID 公鑰",
@@ -1957,6 +1962,7 @@
           "directoryShowEmail": "在成員目錄中顯示信箱",
           "allowPublicShares": "允許建立公開外鏈分享",
           "allowShareAttachments": "允許外鏈分享解析文件內嵌附件",
+          "allowTokenRevealAfterCreate": "允許分享建立者在列表中再次複製完整連結",
           "shareViewTtlMinutes": "外鏈存取工作階段有效期（分鐘）",
           "shareDefaultExpiryDays": "外鏈預設有效天數",
           "realtimeEnabled": "啟用前端即時事件推送",
@@ -1993,7 +1999,9 @@
           "uploadTimeoutSeconds": "檔案上傳逾時時間（秒）",
           "streamGrantTtlSeconds": "串流預覽/下載簽名票據有效期（秒）",
           "uploadSessionTtlSeconds": "分片上傳工作階段有效期（秒）",
-          "partUrlTtlSeconds": "直傳分片預簽名 URL 有效期（秒）"
+          "partUrlTtlSeconds": "直傳分片預簽名 URL 有效期（秒）",
+          "casReadCacheMaxMb": "遠端物件儲存讀穿快取上限（MB）",
+          "casReadCacheMaxObjectKb": "遠端物件儲存讀穿快取單檔上限（KB）"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "單一儲存節點預設軟預算（位元組）",

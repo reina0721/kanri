@@ -80,8 +80,9 @@ type deliveryDoc struct {
 	DurationMs   int64  `ds:"durationMs,omitempty"`
 	ResponseSnip string `ds:"responseSnip,omitempty"`
 	ErrorMessage string `ds:"errorMessage,omitempty"`
-	CreatedAt    int64  `ds:"createdAt"`
-	CompletedAt  *int64 `ds:"completedAt,omitempty"`
+	CreatedAt    int64     `ds:"createdAt"`
+	CompletedAt  *int64    `ds:"completedAt,omitempty"`
+	ExpireDate   time.Time `ds:"expireDate,omitempty"`
 }
 
 func Descriptor() storage.DomainDescriptor {
@@ -109,6 +110,7 @@ func Schemas() []datastore.SchemaSpec {
 			Indexes: []datastore.IndexSpec{
 				{Name: "uniq_delivery_id", Keys: []datastore.IndexKey{{Field: "deliveryId"}}, Unique: true},
 				{Name: "idx_delivery_webhook_created", Keys: []datastore.IndexKey{{Field: "webhookId"}, {Field: "createdAt", Desc: true}}},
+				{Name: "ttl_delivery_expire_date", Keys: []datastore.IndexKey{{Field: "expireDate"}}, TTL: true, ExpireAfter: 0},
 			},
 		},
 	}
@@ -526,6 +528,7 @@ func (s *Store) Update(ctx context.Context, in api.UpdateInput) (api.Subscriptio
 		return api.Subscription{}, api.ErrNotFound
 	}
 	s.PurgeCaches()
+	updated.Secret = s.openSecret(updated.WebhookID, updated.Secret)
 	return toSub(updated, false), nil
 }
 
@@ -606,6 +609,7 @@ func (s *Store) SendTest(ctx context.Context, spaceID, webhookID string, actor a
 		"occurredAt": time.UnixMilli(now).UTC().Format(time.RFC3339),
 		"data":       map[string]any{"message": "Kanri webhook connectivity test"},
 	})
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	del := deliveryDoc{
 		DeliveryID:  "del_" + randomHex(12),
 		WebhookID:   sub.WebhookID,
@@ -614,6 +618,7 @@ func (s *Store) SendTest(ctx context.Context, spaceID, webhookID string, actor a
 		PayloadJSON: string(payloadBytes),
 		Status:      api.StatusPending,
 		CreatedAt:   now,
+		ExpireDate:  time.UnixMilli(now).UTC().Add(time.Duration(cfg.DeliveryRetentionDays) * 24 * time.Hour),
 	}
 	_ = st.Collection(colDeliveries).Insert(ctx, del)
 	out, _ := s.deliverOnce(ctx, sub, del)
@@ -728,6 +733,7 @@ func (s *Store) Redeliver(ctx context.Context, spaceID, webhookID, deliveryID st
 	if !found {
 		return api.Delivery{}, api.ErrNotFound
 	}
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	now := clock.Now(s.clock).UnixMilli()
 	next := deliveryDoc{
 		DeliveryID:  "del_" + randomHex(12),
@@ -737,6 +743,7 @@ func (s *Store) Redeliver(ctx context.Context, spaceID, webhookID, deliveryID st
 		PayloadJSON: orig.PayloadJSON,
 		Status:      api.StatusPending,
 		CreatedAt:   now,
+		ExpireDate:  time.UnixMilli(now).UTC().Add(time.Duration(cfg.DeliveryRetentionDays) * 24 * time.Hour),
 	}
 	if err := st.Collection(colDeliveries).Insert(ctx, next); err != nil {
 		return api.Delivery{}, err
@@ -818,6 +825,7 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 	}
 	deliveries := make([]queuedDelivery, 0, len(matched))
 	batchDocs := make([]any, 0, len(matched))
+	expireDate := time.UnixMilli(now).UTC().Add(time.Duration(cfg.DeliveryRetentionDays) * 24 * time.Hour)
 	for _, sub := range matched {
 		del := deliveryDoc{
 			DeliveryID:  "del_" + randomHex(12),
@@ -827,6 +835,7 @@ func (s *Store) HandleDomainEvent(ctx context.Context, evt domainevents.Event) e
 			PayloadJSON: string(payloadBytes),
 			Status:      api.StatusPending,
 			CreatedAt:   now,
+			ExpireDate:  expireDate,
 		}
 		deliveries = append(deliveries, queuedDelivery{sub: sub, del: del})
 		batchDocs = append(batchDocs, del)
@@ -918,11 +927,13 @@ func (s *Store) deliverOnce(ctx context.Context, sub subDoc, del deliveryDoc) (d
 				Set("completedAt", now),
 		)
 		if sendErr == nil {
-			_, _ = st.Collection(colSubs).UpdateOne(
-				ctx,
-				datastore.Eq("webhookId", sub.WebhookID),
-				datastore.NewUpdate().Set("consecutiveFailures", 0).Set("lastError", "").Set("updatedAt", now),
-			)
+			if sub.ConsecutiveFailures > 0 || sub.LastError != "" {
+				_, _ = st.Collection(colSubs).UpdateOne(
+					ctx,
+					datastore.Eq("webhookId", sub.WebhookID),
+					datastore.NewUpdate().Set("consecutiveFailures", 0).Set("lastError", "").Set("updatedAt", now),
+				)
+			}
 		} else {
 			nextFail := sub.ConsecutiveFailures + 1
 			upd := datastore.NewUpdate().

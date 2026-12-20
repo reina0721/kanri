@@ -177,6 +177,7 @@ type Store struct {
 	runtimeCfg   runtimecfg.Reader
 	gates        *IngestionGates
 	logger       *slog.Logger
+	casCache     *blobs.CASReadCache
 }
 
 func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.TokenSigner, clk clock.Source, maxFileBytes int64) *Store {
@@ -189,7 +190,61 @@ func New(handle datastore.Handle, blobRouter objectstore.Router, signer *blobs.T
 		signer:       signer,
 		clock:        clk,
 		maxFileBytes: maxFileBytes,
+		casCache:     blobs.NewCASReadCache(blobs.DefaultCASReadCacheMaxMB, blobs.DefaultCASReadCacheMaxObjectKB),
 	}
+}
+
+func (s *Store) activeCASCache(ctx context.Context) *blobs.CASReadCache {
+	if s == nil || s.casCache == nil {
+		return nil
+	}
+	q := blobs.LoadQuotaSettings(ctx, s.runtimeCfg, s.maxFileBytes)
+	s.casCache.Reconfigure(q.CASReadCacheMaxMB, q.CASReadCacheMaxObjectKB)
+	if q.CASReadCacheMaxMB <= 0 {
+		return nil
+	}
+	return s.casCache
+}
+
+// GetCachedObject returns immutable SHA-256 object bytes from the bounded W-TinyLFU cache
+// for non-local object stores (e.g. S3/R2/MinIO), coalescing concurrent misses via otter.
+// Local filesystem stores bypass this cache to rely directly on the OS page cache.
+func (s *Store) GetCachedObject(ctx context.Context, objects objectstore.Store, key string) (blobs.CachedObject, bool, error) {
+	if objects == nil || objects.DriverName() == "local" || !strings.HasPrefix(key, "blobs/") {
+		return blobs.CachedObject{}, false, nil
+	}
+	cache := s.activeCASCache(ctx)
+	if cache == nil {
+		return blobs.CachedObject{}, false, nil
+	}
+	maxObj := cache.MaxObjectBytes()
+	return cache.GetOrLoad(ctx, key, func(loadCtx context.Context) (blobs.CachedObject, error) {
+		out, err := objects.GetObject(loadCtx, objectstore.GetInput{Key: key})
+		if err != nil {
+			return blobs.CachedObject{}, err
+		}
+		defer out.Body.Close()
+		if maxObj > 0 && out.ContentLength > maxObj {
+			// Skip caching objects larger than the configured per-object cap.
+			return blobs.CachedObject{}, blobs.ErrCASSkipCache
+		}
+		limit := maxObj
+		if limit <= 0 {
+			limit = int64(blobs.DefaultCASReadCacheMaxObjectKB) << 10
+		}
+		data, err := io.ReadAll(io.LimitReader(out.Body, limit+1))
+		if err != nil {
+			return blobs.CachedObject{}, err
+		}
+		if int64(len(data)) > limit {
+			return blobs.CachedObject{}, blobs.ErrCASSkipCache
+		}
+		return blobs.CachedObject{
+			Data:        data,
+			ContentType: out.Info.ContentType,
+			ETag:        out.Info.ETag,
+		}, nil
+	})
 }
 
 func (s *Store) SetRuntimeCfg(cfg runtimecfg.Reader) {
@@ -662,6 +717,17 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 	objects, err := s.objectStore()
 	if err != nil {
 		return nil, api.BlobInfo{}, err
+	}
+	if cached, hit, cErr := s.GetCachedObject(ctx, objects, info.ObjectKey); cErr == nil && hit {
+		if maxBytes > 0 && int64(len(cached.Data)) > maxBytes {
+			return nil, info, api.ErrContentTooLarge
+		}
+		return cached.Data, info, nil
+	} else if cErr != nil {
+		if errors.Is(cErr, objectstore.ErrNotFound) {
+			return nil, api.BlobInfo{}, api.ErrNotFound
+		}
+		return nil, api.BlobInfo{}, cErr
 	}
 	out, err := objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
 	if err != nil {
@@ -1528,6 +1594,18 @@ func (s *Store) IssuePreviewGrant(ctx context.Context, in api.StreamGrantInput) 
 	}
 	in.SHA256 = norm
 	return s.signer.SignWithStoreHint(api.StreamActionPreview, in, s.primaryStoreID(), nil, clock.Now(s.clock))
+}
+
+// DeriveSigningKey exposes a domain-separated HMAC key derived from the cluster-shared signer secret.
+func (s *Store) DeriveSigningKey(purpose string) ([]byte, bool) {
+	if s == nil || s.signer == nil {
+		return nil, false
+	}
+	key := s.signer.DeriveKey(purpose)
+	if len(key) < 16 {
+		return nil, false
+	}
+	return key, true
 }
 
 func (s *Store) IssueDownloadGrant(ctx context.Context, in api.StreamGrantInput) (api.PresignedGrant, error) {

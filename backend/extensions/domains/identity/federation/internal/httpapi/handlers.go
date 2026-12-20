@@ -205,18 +205,49 @@ func (h Handlers) publicListProviders(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h Handlers) publicOrigin(ctx context.Context, r *http.Request) string {
+	// Prefer configured site.branding.publicBaseUrl so spoofed Host or forwarded
+	// headers cannot redirect OIDC/SAML callbacks to an attacker origin.
+	if h.RuntimeCfg != nil {
+		var branding struct {
+			PublicBaseURL string `json:"publicBaseUrl"`
+		}
+		if loaded, _, err := runtimecfg.Load(ctx, h.RuntimeCfg, "site.branding", branding); err == nil {
+			if raw := strings.TrimRight(strings.TrimSpace(loaded.PublicBaseURL), "/"); raw != "" {
+				if u, pErr := url.Parse(raw); pErr == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+					return u.Scheme + "://" + u.Host
+				}
+			}
+		}
+	}
+	return requestOrigin(r)
+}
+
 func requestOrigin(r *http.Request) string {
 	scheme := "https"
 	if r.TLS == nil {
+		scheme = "http"
 		if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); fwd != "" {
-			scheme = fwd
-		} else {
-			scheme = "http"
+			first, _, _ := strings.Cut(fwd, ",")
+			switch strings.ToLower(strings.TrimSpace(first)) {
+			case "http":
+				scheme = "http"
+			case "https":
+				scheme = "https"
+			}
 		}
 	}
-	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	// Prefer r.Host (reverse proxies forward Host via proxy_set_header Host $http_host)
+	// instead of blindly trusting arbitrary X-Forwarded-Host headers.
+	host := strings.TrimSpace(r.Host)
 	if host == "" {
-		host = r.Host
+		if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+			first, _, _ := strings.Cut(fwdHost, ",")
+			candidate := strings.TrimSpace(first)
+			if !strings.ContainsAny(candidate, " \t\r\n/@\\") {
+				host = candidate
+			}
+		}
 	}
 	return scheme + "://" + host
 }
@@ -266,7 +297,7 @@ func (h Handlers) ssoStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	origin := requestOrigin(r)
+	origin := h.publicOrigin(r.Context(), r)
 	callbackURL := strings.TrimSpace(p.RedirectURL)
 	if callbackURL == "" {
 		callbackURL = fmt.Sprintf("%s/api/v1/auth/sso/%s/callback", origin, url.PathEscape(p.ProviderID))
@@ -319,7 +350,7 @@ func (h Handlers) ssoOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	callbackURL := strings.TrimSpace(p.RedirectURL)
 	if callbackURL == "" {
-		callbackURL = fmt.Sprintf("%s/api/v1/auth/sso/%s/callback", requestOrigin(r), url.PathEscape(p.ProviderID))
+		callbackURL = fmt.Sprintf("%s/api/v1/auth/sso/%s/callback", h.publicOrigin(r.Context(), r), url.PathEscape(p.ProviderID))
 	}
 	claims, err := oidcExchangeAndVerify(r.Context(), h.SafeHTTP, p, callbackURL, code, authState.Nonce)
 	if err != nil || claims.Email == "" {
@@ -360,7 +391,7 @@ func (h Handlers) ssoSAMLCallback(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusForbidden, "federation.provider_disabled")
 		return
 	}
-	origin := requestOrigin(r)
+	origin := h.publicOrigin(r.Context(), r)
 	spEntity := fmt.Sprintf("%s/api/v1/auth/sso/%s/metadata", origin, url.PathEscape(p.ProviderID))
 	acsURL := strings.TrimSpace(p.RedirectURL)
 	if acsURL == "" {
@@ -381,7 +412,7 @@ func (h Handlers) samlMetadata(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusNotFound, "federation.provider_not_found")
 		return
 	}
-	origin := requestOrigin(r)
+	origin := h.publicOrigin(r.Context(), r)
 	spEntity := fmt.Sprintf("%s/api/v1/auth/sso/%s/metadata", origin, url.PathEscape(p.ProviderID))
 	acsURL := strings.TrimSpace(p.RedirectURL)
 	if acsURL == "" {
@@ -767,7 +798,7 @@ func (h Handlers) adminTestProvider(w http.ResponseWriter, r *http.Request, _ ac
 	case api.KindOIDC:
 		callbackURL := strings.TrimSpace(p.RedirectURL)
 		if callbackURL == "" {
-			callbackURL = fmt.Sprintf("%s/api/v1/auth/sso/%s/callback", requestOrigin(r), url.PathEscape(p.ProviderID))
+			callbackURL = fmt.Sprintf("%s/api/v1/auth/sso/%s/callback", h.publicOrigin(r.Context(), r), url.PathEscape(p.ProviderID))
 		}
 		if _, err := oidcBuildAuthURL(r.Context(), h.SafeHTTP, p, callbackURL, "probe", "probe"); err != nil {
 			h.Responder.OK(w, r, map[string]any{"ok": false, "errorCode": "oidc_probe_failed"})
@@ -775,7 +806,7 @@ func (h Handlers) adminTestProvider(w http.ResponseWriter, r *http.Request, _ ac
 		}
 		h.Responder.OK(w, r, map[string]any{"ok": true})
 	case api.KindSAML:
-		origin := requestOrigin(r)
+		origin := h.publicOrigin(r.Context(), r)
 		if _, err := samlclient.BuildSP(p, origin+"/sp", origin+"/acs"); err != nil {
 			h.Responder.OK(w, r, map[string]any{"ok": false, "errorCode": "saml_probe_failed"})
 			return

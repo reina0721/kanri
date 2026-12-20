@@ -66,6 +66,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { copyTextToClipboard } from '@/lib/clipboard'
 
 const PROPERTY_FIELD_TYPES = [
   'text',
@@ -1386,15 +1387,15 @@ export function SpaceSettingsPage() {
                 size="sm"
                 variant="outline"
                 className="gap-1 shrink-0"
-                onClick={() => {
+                onClick={async () => {
                   if (!revealedSecret) return
-                  void navigator.clipboard
-                    .writeText(revealedSecret.secret)
-                    .then(() => {
-                      setCopiedSecret(true)
-                      toast.success(t('common.copied'))
-                    })
-                    .catch(() => toast.error(t('common.unknownError')))
+                  const ok = await copyTextToClipboard(revealedSecret.secret)
+                  if (ok) {
+                    setCopiedSecret(true)
+                    toast.success(t('common.copied'))
+                  } else {
+                    toast.error(t('common.unknownError'))
+                  }
                 }}
               >
                 {copiedSecret ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

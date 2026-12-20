@@ -1843,7 +1843,7 @@ func (h Handlers) listShares(w http.ResponseWriter, r *http.Request, p access.Pr
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, sh := range list {
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"shareId":           sh.ShareID,
 			"spaceId":           sh.SpaceID,
 			"nodeId":            sh.NodeID,
@@ -1856,7 +1856,11 @@ func (h Handlers) listShares(w http.ResponseWriter, r *http.Request, p access.Pr
 			"viewCount": sh.ViewCount,
 			"createdBy": sh.CreatedBy,
 			"createdAt": fmtTime(sh.CreatedAt),
-		})
+		}
+		if sh.Token != "" {
+			row["token"] = sh.Token
+		}
+		out = append(out, row)
 	}
 	h.Responder.OK(w, r, out, &transport.Meta{Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: total, HasMore: int64(pq.Page*pq.PageSize) < total}})
 }
@@ -1895,6 +1899,11 @@ func (h Handlers) shareActorFor(ctx context.Context, r *http.Request, p *access.
 }
 
 func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
+	var linkExp *int64
+	if res.ExpiresAt > 0 {
+		v := res.ExpiresAt
+		linkExp = &v
+	}
 	dto := map[string]any{
 		"shareId":          res.ShareID,
 		"spaceId":          res.SpaceID,
@@ -1907,9 +1916,12 @@ func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
 		"sizeBytes":        res.SizeBytes,
 		"previewUrl":       res.PreviewURL,
 		"downloadUrl":      res.DownloadURL,
-		"expiresAt":        fmtTime(res.ExpiresAt),
+		"expiresAt":        fmtOptTime(linkExp),
 		"watermarkEnabled": res.WatermarkEnabled,
 		"watermarkText":    res.WatermarkText,
+	}
+	if res.StreamExpiresAt > 0 {
+		dto["streamExpiresAt"] = fmtTime(res.StreamExpiresAt)
 	}
 	if res.ViewToken != "" {
 		dto["viewToken"] = res.ViewToken
@@ -1947,6 +1959,9 @@ func (h Handlers) peekShare(w http.ResponseWriter, r *http.Request, p *access.Pr
 		"expired":          info.Expired,
 		"kind":             info.Kind,
 		"name":             info.Name,
+		"expiresAt":        fmtOptTime(info.ExpiresAt),
+		"maxViews":         info.MaxViews,
+		"viewCount":        info.ViewCount,
 	})
 }
 
