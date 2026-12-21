@@ -31,6 +31,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -78,6 +79,10 @@ function summarizeJobResult(result?: Record<string, unknown>): string {
 export function CapacityGcPanel() {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWriteStorage = useAuthStore((s) => s.hasPermission('admin.storage.write'))
+  const canWriteJobs = useAuthStore((s) =>
+    s.hasPermission('admin.storage.write', 'admin.jobs.write'),
+  )
   const [jobKindFilter, setJobKindFilter] = useState('')
   const [jobsPage, setJobsPage] = useState(1)
   const jobsPageSize = 20
@@ -238,10 +243,14 @@ export function CapacityGcPanel() {
               <HardDrive className='size-4 text-primary' />
             </div>
             <p className='mt-2 text-2xl font-bold' data-testid='capacity-physical-bytes'>
-              {formatBytes(global?.uniquePhysicalBytes)}
+              {globalQ.isLoading || globalQ.isError || !global
+                ? '—'
+                : formatBytes(global.uniquePhysicalBytes)}
             </p>
             <p className='mt-1 text-xs text-muted-foreground'>
-              {t('storage.capacity.blobCountMeta', { count: global?.blobCount ?? 0 })}
+              {globalQ.isLoading || globalQ.isError || !global
+                ? '—'
+                : t('storage.capacity.blobCountMeta', { count: global.blobCount })}
             </p>
           </CardContent>
         </Card>
@@ -254,12 +263,16 @@ export function CapacityGcPanel() {
               </span>
               <Layers className='size-4 text-blue-600' />
             </div>
-            <p className='mt-2 text-2xl font-bold'>{formatBytes(totalLogical)}</p>
+            <p className='mt-2 text-2xl font-bold'>
+              {globalQ.isLoading || globalQ.isError || !global ? '—' : formatBytes(totalLogical)}
+            </p>
             <p className='mt-1 text-xs text-muted-foreground'>
-              {t('storage.capacity.trashHistoryMeta', {
-                trash: formatBytes(global?.trashUsedBytes),
-                history: formatBytes(global?.historyUsedBytes),
-              })}
+              {globalQ.isLoading || globalQ.isError || !global
+                ? '—'
+                : t('storage.capacity.trashHistoryMeta', {
+                    trash: formatBytes(global.trashUsedBytes),
+                    history: formatBytes(global.historyUsedBytes),
+                  })}
             </p>
           </CardContent>
         </Card>
@@ -273,12 +286,18 @@ export function CapacityGcPanel() {
               <Database className='size-4 text-emerald-600' />
             </div>
             <p className='mt-2 text-2xl font-bold'>
-              {global?.deduplicationRatio ? `${global.deduplicationRatio.toFixed(2)}x` : '1.00x'}
+              {globalQ.isLoading || globalQ.isError || !global
+                ? '—'
+                : global.deduplicationRatio
+                  ? `${global.deduplicationRatio.toFixed(2)}x`
+                  : '1.00x'}
             </p>
             <p className='mt-1 text-xs text-muted-foreground'>
-              {global?.globalQuotaBytes
-                ? `${global.usagePercent.toFixed(1)}% / ${formatBytes(global.globalQuotaBytes)}`
-                : t('storage.capacity.noGlobalQuota')}
+              {globalQ.isLoading || globalQ.isError || !global
+                ? '—'
+                : global.globalQuotaBytes
+                  ? `${global.usagePercent.toFixed(1)}% / ${formatBytes(global.globalQuotaBytes)}`
+                  : t('storage.capacity.noGlobalQuota')}
             </p>
           </CardContent>
         </Card>
@@ -292,13 +311,15 @@ export function CapacityGcPanel() {
               <Trash2 className='size-4 text-amber-600' />
             </div>
             <p className='mt-2 text-2xl font-bold' data-testid='capacity-gc-pending'>
-              {gc?.pendingGcCount ?? 0}
+              {gcStatsQ.isLoading || gcStatsQ.isError || !gc ? '—' : gc.pendingGcCount}
             </p>
             <p className='mt-1 text-xs text-muted-foreground'>
-              {formatBytes(gc?.pendingGcBytes)} · {t('storage.capacity.gcGraceMeta', {
-                grace: gc?.gcGraceHours ?? 24,
-                interval: gc?.gcSweepIntervalHours ?? 6,
-              })}
+              {gcStatsQ.isLoading || gcStatsQ.isError || !gc
+                ? '—'
+                : `${formatBytes(gc.pendingGcBytes)} · ${t('storage.capacity.gcGraceMeta', {
+                    grace: gc.gcGraceHours,
+                    interval: gc.gcSweepIntervalHours,
+                  })}`}
             </p>
           </CardContent>
         </Card>
@@ -385,20 +406,22 @@ export function CapacityGcPanel() {
               {t('storage.capacity.deptChartDesc')}
             </CardDescription>
           </div>
-          <Button
-            size='sm'
-            variant='outline'
-            disabled={reconcileMut.isPending}
-            onClick={() => setReconcileConfirmOpen(true)}
-            data-testid='storage-reconcile-btn'
-          >
-            {reconcileMut.isPending ? (
-              <Loader2 className='mr-1.5 size-3.5 animate-spin' />
-            ) : (
-              <Scale className='mr-1.5 size-3.5' />
-            )}
-            {t('storage.capacity.reconcileBtn')}
-          </Button>
+          {canWriteStorage && (
+            <Button
+              size='sm'
+              variant='outline'
+              disabled={reconcileMut.isPending}
+              onClick={() => setReconcileConfirmOpen(true)}
+              data-testid='storage-reconcile-btn'
+            >
+              {reconcileMut.isPending ? (
+                <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+              ) : (
+                <Scale className='mr-1.5 size-3.5' />
+              )}
+              {t('storage.capacity.reconcileBtn')}
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {deptChartData.length === 0 ? (
@@ -549,21 +572,23 @@ export function CapacityGcPanel() {
                       {sch.nextRunAt ? new Date(sch.nextRunAt).toLocaleString() : '—'}
                     </p>
                   </div>
-                  <Button
-                    size='sm'
-                    variant='secondary'
-                    className='h-7 w-full text-xs'
-                    disabled={triggeringId === sch.scheduleId}
-                    onClick={() => setTriggerConfirmSchedule(sch)}
-                    data-testid={`trigger-schedule-${sch.scheduleId}`}
-                  >
-                    {triggeringId === sch.scheduleId ? (
-                      <Loader2 className='mr-1.5 size-3.5 animate-spin' />
-                    ) : (
-                      <Play className='mr-1.5 size-3.5' />
-                    )}
-                    {t('storage.capacity.runNowBtn')}
-                  </Button>
+                  {canWriteJobs && (
+                    <Button
+                      size='sm'
+                      variant='secondary'
+                      className='h-7 w-full text-xs'
+                      disabled={triggeringId === sch.scheduleId}
+                      onClick={() => setTriggerConfirmSchedule(sch)}
+                      data-testid={`trigger-schedule-${sch.scheduleId}`}
+                    >
+                      {triggeringId === sch.scheduleId ? (
+                        <Loader2 className='mr-1.5 size-3.5 animate-spin' />
+                      ) : (
+                        <Play className='mr-1.5 size-3.5' />
+                      )}
+                      {t('storage.capacity.runNowBtn')}
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>
@@ -651,7 +676,7 @@ export function CapacityGcPanel() {
                           </TableCell>
                           <TableCell className='text-right'>
                             <div className='flex justify-end gap-1'>
-                              {canCancel && (
+                              {canWriteJobs && canCancel && (
                                 <Button
                                   size='sm'
                                   variant='outline'
@@ -668,7 +693,7 @@ export function CapacityGcPanel() {
                                   {t('storage.capacity.cancelJobBtn')}
                                 </Button>
                               )}
-                              {canRetry && (
+                              {canWriteJobs && canRetry && (
                                 <Button
                                   size='sm'
                                   variant='outline'

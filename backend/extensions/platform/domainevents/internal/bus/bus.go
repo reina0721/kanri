@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -77,23 +78,27 @@ func (l *Listeners) snapshot() []domainevents.Listener {
 
 // Options configures a Bus instance.
 type Options struct {
-	Listeners *Listeners
-	Handle    datastore.Handle
-	Broker    realtime.Broker
-	Observer  telemetry.Observer
-	Clock     clock.Source
-	Logger    *slog.Logger
+	Listeners     *Listeners
+	Handle        datastore.Handle
+	Broker        realtime.Broker
+	Observer      telemetry.Observer
+	Clock         clock.Source
+	Logger        *slog.Logger
+	ProfileScope  string
+	LeaseDuration time.Duration
 }
 
 // Bus fans out domain events to matching registered listeners with fault isolation
 // and optional transactional outbox durability when backed by a datastore handle.
 type Bus struct {
-	listeners *Listeners
-	handle    datastore.Handle
-	broker    realtime.Broker
-	observer  telemetry.Observer
-	clock     clock.Source
-	logger    *slog.Logger
+	listeners     *Listeners
+	handle        datastore.Handle
+	broker        realtime.Broker
+	observer      telemetry.Observer
+	clock         clock.Source
+	logger        *slog.Logger
+	profileScope  string
+	leaseDuration time.Duration
 
 	providers atomic.Pointer[SettingsProviders]
 	wakeCh    chan struct{}
@@ -109,14 +114,20 @@ type Bus struct {
 
 // New constructs a Bus without spawning goroutines or performing I/O.
 func New(opts Options) *Bus {
+	lease := opts.LeaseDuration
+	if lease <= 0 {
+		lease = defaultOutboxLease
+	}
 	return &Bus{
-		listeners: opts.Listeners,
-		handle:    opts.Handle,
-		broker:    opts.Broker,
-		observer:  opts.Observer,
-		clock:     opts.Clock,
-		logger:    opts.Logger,
-		wakeCh:    make(chan struct{}, 1),
+		listeners:     opts.Listeners,
+		handle:        opts.Handle,
+		broker:        opts.Broker,
+		observer:      opts.Observer,
+		clock:         opts.Clock,
+		logger:        opts.Logger,
+		profileScope:  strings.TrimSpace(opts.ProfileScope),
+		leaseDuration: lease,
+		wakeCh:        make(chan struct{}, 1),
 	}
 }
 

@@ -3,12 +3,20 @@ import { expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-react'
 import { page, userEvent } from 'vitest/browser'
 import i18n from '@/lib/i18n'
+import { useAuthStore } from '@/stores/auth-store'
 import { SpacesPage } from './index'
 
 const create = vi.fn()
 const update = vi.fn()
 const defaults = '{userName} | {fileName}'
 vi.mock('@/components/console-header', () => ({ ConsoleHeader: () => null }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, to, ...props }: Record<string, unknown>) => (
+    <a href={String(to ?? '#')} {...(props as Record<string, unknown>)}>
+      {children as React.ReactNode}
+    </a>
+  ),
+}))
 vi.mock('@/lib/admin-api', () => ({
   adminListSpacesPaged: async () => ({
     items: [
@@ -43,6 +51,10 @@ vi.mock('@/lib/admin-api', () => ({
 
 it('loads the server catalog, previews unsaved edits, and preserves a legacy empty template', async () => {
   await i18n.changeLanguage('en')
+  useAuthStore.setState({
+    isSuperAdmin: true,
+    permissions: ['*'],
+  })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await render(
     <QueryClientProvider client={qc}>

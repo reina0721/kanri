@@ -170,12 +170,14 @@ type FederatedProvisionInput = struct {
 }
 
 type FederatedAccount = struct {
-	AccountID string
-	UID       int64
-	Email     string
-	Roles     []string
-	Created   bool
-	Banned    bool
+	AccountID          string
+	UID                int64
+	Email              string
+	Roles              []string
+	Created            bool
+	Banned             bool
+	LifecycleState     string
+	MustChangePassword bool
 }
 
 type FederatedSession = struct {
@@ -195,6 +197,11 @@ type AccountsProvisioning interface {
 	ReactivateAccount(ctx context.Context, accountID, actorID string) error
 }
 
+// FederatedAccountLister optionally extends AccountsProvisioning for paginated SCIM 2.0 /Users listing.
+type FederatedAccountLister interface {
+	ListFederatedAccounts(ctx context.Context, startIndex, count int) ([]FederatedAccount, int64, error)
+}
+
 type ExternalTeamInput = struct {
 	ExternalID  string
 	Source      string
@@ -205,10 +212,25 @@ type ExternalTeamInput = struct {
 	Now         int64
 }
 
+type ExternalTeamSummary = struct {
+	TeamID     string
+	ExternalID string
+	Source     string
+	Name       string
+	Kind       string
+}
+
 type TeamsDirectorySync interface {
 	UpsertExternalTeam(ctx context.Context, in ExternalTeamInput) (teamID string, err error)
 	SyncExternalMembers(ctx context.Context, teamID string, accountIDs []string, actorID string, now int64) error
+	EnsureExternalMember(ctx context.Context, teamID, accountID, actorID string, now int64) error
+	SyncReportingManager(ctx context.Context, accountID, managerAccountID, actorID string, now int64) error
 	RemoveAccountFromSource(ctx context.Context, accountID, source string, now int64) error
+}
+
+// ExternalTeamLister optionally extends TeamsDirectorySync for paginated SCIM 2.0 /Groups listing.
+type ExternalTeamLister interface {
+	ListExternalTeams(ctx context.Context, source string, startIndex, count int) ([]ExternalTeamSummary, int64, error)
 }
 
 type PATRevoker interface {

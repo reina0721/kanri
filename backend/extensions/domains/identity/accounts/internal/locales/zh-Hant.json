@@ -24,6 +24,8 @@
   "accounts.cfg_default_team_ids": "新建帳號未指定組織或部門時預設加入的團隊 ID 清單。",
   "accounts.cfg_default_user_roles": "新建帳號未指定角色時預設授予的 RBAC 角色清單。",
   "accounts.cfg_password_max_age_days": "密碼最長有效天數，逾期將於下次登入強制改密（0 表示永不過期）。",
+  "accounts.cfg_require_email_verification_on_password_change": "即使帳號未啟用兩步驟驗證，修改密碼時也強制要求提供電子郵件驗證碼。",
+  "accounts.cfg_require_mfa_on_password_change": "當帳號已啟用 TOTP 或電子郵件兩步驟驗證時，修改密碼要求提供兩步驟驗證碼。",
   "accounts.cfg_require_password_change_on_admin_create": "後台新建員工帳號時預設要求首次登入強制修改密碼。",
   "accounts.cfg_require_password_change_on_admin_reset": "管理員重設員工密碼時預設要求下次登入強制修改密碼。",
   "accounts.cfg_require_soft_delete_before_hard_delete": "執行永久硬刪除前是否要求帳號先進入軟刪除狀態。",
@@ -70,8 +72,10 @@
   "accounts.session_not_found": "找不到指定工作階段或該工作階段已過期。",
   "accounts.soft_delete_required": "必須先對此帳號執行軟刪除，才允許徹底物理清除。",
   "accounts.team_required": "建立此帳號時必須至少選擇一個組織或部門。",
+  "accounts.totp_code_required": "修改密碼需要提供 6 位驗證器（TOTP）動態碼。",
   "accounts.totp_invalid": "TOTP 驗證碼無效。",
   "accounts.totp_required": "需要提供 TOTP 驗證碼以完成登入。",
   "accounts.username_taken": "該使用者名稱已被佔用。",
+  "accounts.verification_code_required": "修改密碼需要提供 6 位電子郵件驗證碼。",
   "accounts.verification_failed": "驗證碼無效或已過期。"
 }

@@ -243,7 +243,7 @@ func (f *S3DriverFactory) Open(ctx context.Context, id string, spec storage.Stor
 	if httpClient == nil {
 		httpClient = opts.HTTPClient
 	}
-	gate, err := dependency.Open(f.gates, dependency.Descriptor{Purpose: "storage.objects." + id}, dependency.Policy{})
+	gate, err := dependency.OpenReusable(f.gates, dependency.Descriptor{Purpose: dependency.NormalizeScopedName("storage.objects.", id)}, dependency.Policy{})
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}

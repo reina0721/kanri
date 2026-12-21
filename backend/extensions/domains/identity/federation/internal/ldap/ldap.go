@@ -3,13 +3,19 @@
 package ldap
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
+	"time"
 
 	goldap "github.com/go-ldap/ldap/v3"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/federation/api"
 )
+
+const dialTimeout = 10 * time.Second
 
 type DirectoryUser struct {
 	DN         string
@@ -31,17 +37,138 @@ type SyncSnapshot struct {
 	Groups []DirectoryGroup
 }
 
+func parseAllowedCIDRs(cidrs []string) ([]*net.IPNet, error) {
+	if len(cidrs) == 0 {
+		return nil, nil
+	}
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, raw := range cidrs {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if !strings.Contains(s, "/") {
+			ip := net.ParseIP(s)
+			if ip == nil {
+				return nil, fmt.Errorf("%w: invalid allowedCidr %q", api.ErrInvalidInput, s)
+			}
+			if ip.To4() != nil {
+				s += "/32"
+			} else {
+				s += "/128"
+			}
+		}
+		_, ipNet, err := net.ParseCIDR(s)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid allowedCidr %q: %v", api.ErrInvalidInput, s, err)
+		}
+		nets = append(nets, ipNet)
+	}
+	return nets, nil
+}
+
+func ipMatchesAny(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDisallowedLDAPIP(ip net.IP) bool {
+	return ip.IsLoopback() ||
+		ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() ||
+		ip.IsMulticast()
+}
+
+func validateLDAPTarget(rawURL string, allowedCIDRs []string) (host string, port string, scheme string, validatedIP net.IP, err error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return "", "", "", nil, fmt.Errorf("%w: invalid ldapUrl", api.ErrInvalidInput)
+	}
+	scheme = strings.ToLower(u.Scheme)
+	if scheme != "ldap" && scheme != "ldaps" {
+		return "", "", "", nil, fmt.Errorf("%w: unsupported ldap scheme %q", api.ErrInvalidInput, u.Scheme)
+	}
+	host = strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return "", "", "", nil, fmt.Errorf("%w: ldapUrl host is required", api.ErrInvalidInput)
+	}
+	port = u.Port()
+	if port == "" {
+		if scheme == "ldaps" {
+			port = "636"
+		} else {
+			port = "389"
+		}
+	}
+	allowedNets, err := parseAllowedCIDRs(allowedCIDRs)
+	if err != nil {
+		return "", "", "", nil, err
+	}
+	var ips []net.IP
+	if parsed := net.ParseIP(host); parsed != nil {
+		ips = []net.IP{parsed}
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+		defer cancel()
+		addrs, rerr := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if rerr != nil || len(addrs) == 0 {
+			return "", "", "", nil, fmt.Errorf("ldap host resolution failed: %w", rerr)
+		}
+		for _, a := range addrs {
+			ips = append(ips, a.IP)
+		}
+	}
+	for _, ip := range ips {
+		if len(allowedNets) > 0 {
+			if !ipMatchesAny(ip, allowedNets) {
+				return "", "", "", nil, fmt.Errorf("%w: ldap target IP %s is not in allowedCidrs", api.ErrInvalidInput, ip.String())
+			}
+			continue
+		}
+		if isDisallowedLDAPIP(ip) {
+			return "", "", "", nil, fmt.Errorf("%w: ldap target IP %s is blocked by SSRF policy", api.ErrInvalidInput, ip.String())
+		}
+	}
+	return host, port, scheme, ips[0], nil
+}
+
+func startTLSConfig(host string) *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		ServerName: host,
+	}
+}
+
 func dial(p api.Provider) (*goldap.Conn, error) {
-	url := strings.TrimSpace(p.LDAPURL)
-	if url == "" {
+	rawURL := strings.TrimSpace(p.LDAPURL)
+	if rawURL == "" {
 		return nil, fmt.Errorf("%w: ldapUrl is required", api.ErrInvalidInput)
 	}
-	conn, err := goldap.DialURL(url)
+	host, port, scheme, validatedIP, err := validateLDAPTarget(rawURL, p.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	pinnedURL := fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(validatedIP.String(), port))
+	dialer := &net.Dialer{Timeout: dialTimeout}
+	tlsCfg := startTLSConfig(host)
+	var opts []goldap.DialOpt
+	if scheme == "ldaps" {
+		opts = append(opts, goldap.DialWithTLSDialer(tlsCfg, dialer))
+	} else {
+		opts = append(opts, goldap.DialWithDialer(dialer))
+	}
+	conn, err := goldap.DialURL(pinnedURL, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("ldap dial failed: %w", err)
 	}
-	if p.LDAPUseTLS && strings.HasPrefix(strings.ToLower(url), "ldap://") {
-		if err := conn.StartTLS(&tls.Config{MinVersion: tls.VersionTLS12}); err != nil {
+	conn.SetTimeout(dialTimeout)
+	if p.LDAPUseTLS && scheme == "ldap" {
+		if err := conn.StartTLS(tlsCfg); err != nil {
 			_ = conn.Close() // best-effort close connection after StartTLS failure
 			return nil, fmt.Errorf("ldap StartTLS failed: %w", err)
 		}

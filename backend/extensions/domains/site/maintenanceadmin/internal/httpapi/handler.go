@@ -202,6 +202,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "maintenanceadmin",
 			OperationName:  "POST /api/v1/admin/maintenance/backup",
 			Permission:     PermMaintenanceWrite,
+			Streaming:      true,
 			Handle:         h.Guard.RequireBearerOnly(PermMaintenanceWrite, h.createBackup),
 		},
 		{
@@ -220,6 +221,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "maintenanceadmin",
 			OperationName:  "POST /api/v1/admin/maintenance/restore/verify",
 			Permission:     PermMaintenanceWrite,
+			Streaming:      true,
 			Handle:         h.Guard.RequireBearerOnly(PermMaintenanceWrite, h.verifyRestore),
 		},
 	} {

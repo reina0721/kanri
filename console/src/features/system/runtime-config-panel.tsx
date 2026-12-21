@@ -163,9 +163,11 @@ function StringListEditor({
 
 export function RuntimeConfigPanel({
   initialNamespace,
+  onNamespaceChange,
   onOpenDiagnostics,
 }: {
   initialNamespace?: string
+  onNamespaceChange?: (namespace: string) => void
   onOpenDiagnostics?: (section?: DiagnosticsSection) => void
 }) {
   const { t } = useTranslation()
@@ -178,6 +180,7 @@ export function RuntimeConfigPanel({
   const [draftJson, setDraftJson] = useState<string | null>(null)
   const [numericDrafts, setNumericDrafts] = useState<Record<string, string>>({})
   const [jsonFieldDrafts, setJsonFieldDrafts] = useState<Record<string, string>>({})
+  const [jsonFieldErrors, setJsonFieldErrors] = useState<Record<string, string>>({})
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, boolean>>({})
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
@@ -195,6 +198,7 @@ export function RuntimeConfigPanel({
       setDraftJson(null)
       setNumericDrafts({})
       setJsonFieldDrafts({})
+      setJsonFieldErrors({})
       setRevealedSecrets({})
       setChangeNote('')
       setRevisionsPage(1)
@@ -271,10 +275,12 @@ export function RuntimeConfigPanel({
     setDraftJson(null)
     setNumericDrafts({})
     setJsonFieldDrafts({})
+    setJsonFieldErrors({})
     setRevealedSecrets({})
     setChangeNote('')
     setTestMailResult(null)
     setRevisionsPage(1)
+    onNamespaceChange?.(namespace)
   }
 
   const updateFieldValue = (key: string, value: unknown) => {
@@ -283,8 +289,14 @@ export function RuntimeConfigPanel({
     setDraftJson(JSON.stringify(next, null, 2))
   }
 
+  const hasJsonFieldErrors = viewMode === 'form' && Object.keys(jsonFieldErrors).length > 0
+
   const handleSave = async () => {
     if (!selectedNs || !nsViewQ.data || nsViewQ.isError) return
+    if (hasJsonFieldErrors) {
+      toast.error(t('system.runtime.invalidJsonFieldError'))
+      return
+    }
     setSaving(true)
     try {
       const payload =
@@ -301,6 +313,7 @@ export function RuntimeConfigPanel({
       setDraftJson(null)
       setNumericDrafts({})
       setJsonFieldDrafts({})
+      setJsonFieldErrors({})
       setChangeNote('')
       toast.success(t('common.success'))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', selectedNs] })
@@ -603,6 +616,7 @@ export function RuntimeConfigPanel({
           : typeof val === 'string'
             ? val
             : JSON.stringify(val ?? field.default ?? {}, null, 2)
+      const jsonErr = jsonFieldErrors[field.key]
       return (
         <div className='space-y-1.5'>
           <Label className='flex flex-wrap items-center gap-2 text-xs'>
@@ -619,19 +633,35 @@ export function RuntimeConfigPanel({
           {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <Textarea
             aria-label={label}
+            aria-invalid={Boolean(jsonErr)}
             rows={4}
             value={jsonText}
             onChange={(e) => {
               const raw = e.target.value
               setJsonFieldDrafts((prev) => ({ ...prev, [field.key]: raw }))
               try {
-                updateFieldValue(field.key, JSON.parse(raw))
-              } catch {
-                // Keep raw text in local draft until valid JSON is finished
+                const parsed = JSON.parse(raw)
+                updateFieldValue(field.key, parsed)
+                setJsonFieldErrors((prev) => {
+                  if (!(field.key in prev)) return prev
+                  const next = { ...prev }
+                  delete next[field.key]
+                  return next
+                })
+              } catch (err) {
+                setJsonFieldErrors((prev) => ({
+                  ...prev,
+                  [field.key]: err instanceof Error ? err.message : t('system.runtime.invalidJsonFieldError'),
+                }))
               }
             }}
-            className='font-mono text-xs'
+            className={`font-mono text-xs ${jsonErr ? 'border-destructive focus-visible:ring-destructive' : ''}`}
           />
+          {jsonErr && (
+            <p className='text-xs text-destructive' data-testid={`rc-json-error-${field.key}`}>
+              {t('system.runtime.invalidJsonFieldError')}: {jsonErr}
+            </p>
+          )}
         </div>
       )
     }
@@ -852,7 +882,10 @@ export function RuntimeConfigPanel({
                     placeholder={t('system.changeNote')}
                     className='flex-1'
                   />
-                  <Button onClick={() => void handleSave()} disabled={saving || !nsViewQ.data || nsViewQ.isError}>
+                  <Button
+                    onClick={() => void handleSave()}
+                    disabled={saving || !nsViewQ.data || nsViewQ.isError || hasJsonFieldErrors}
+                  >
                     {saving ? (
                       <Loader2 className='mr-1.5 size-4 animate-spin' />
                     ) : (

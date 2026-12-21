@@ -1,4 +1,5 @@
 import { useStepUpStore } from '@/stores/stepUp'
+import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import {
   AlertDialog,
@@ -89,6 +90,7 @@ import {
   Sparkles,
   Star,
   Tag,
+  Trash2,
   Users,
   WifiOff,
   X,
@@ -150,6 +152,7 @@ export function DocumentView({
   const editorRef = useRef<MarkdownEditorRef | null>(null)
 
   const upsertNode = useTreeStore((s) => s.upsertNode)
+  const removeNode = useTreeStore((s) => s.removeNode)
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
@@ -215,6 +218,8 @@ export function DocumentView({
   const [tags, setTags] = useState<string[]>(node.tags ?? [])
   const [tagDraft, setTagDraft] = useState('')
   const [savingTags, setSavingTags] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   // Floating text-selection annotation popover
   const [selectionQuote, setSelectionQuote] = useState<{
@@ -237,6 +242,7 @@ export function DocumentView({
   const canHistory = hasCapability(node.effectiveCapabilities, 'history_view')
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
+  const canDelete = hasCapability(node.effectiveCapabilities, 'delete')
   const parentFolderCaps = useTreeStore((s) =>
     node.parentId ? s.nodesById[node.parentId]?.effectiveCapabilities : undefined,
   )
@@ -669,6 +675,36 @@ export function DocumentView({
         return
       }
       toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
+  const handleDeleteDoc = async () => {
+    setDeleteOpen(false)
+    setDeleting(true)
+    try {
+      await nodesAPI.deleteNodeToTrash(space.spaceId, node.nodeId)
+      removeNode(node.nodeId)
+      toast.success(
+        t('viewer.deletedWithRetention', {
+          name: node.name,
+          days: space.trashRetentionDays || 30,
+        }),
+        {
+          action: {
+            label: t('viewer.viewTrash'),
+            onClick: () => navigate(`/s/${space.spaceId}/trash`),
+          },
+        },
+      )
+      navigate(
+        node.parentId
+          ? `/s/${space.spaceId}/node/${node.parentId}`
+          : `/s/${space.spaceId}`,
+      )
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -1366,6 +1402,25 @@ export function DocumentView({
               <span>{t('nav.approvals')}</span>
             </Button>
           )}
+          {canDelete && (
+            <TooltipWrapper
+              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
+            >
+              <span className="inline-flex">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={deleting || retention.isDeleteProtected}
+                  onClick={() => setDeleteOpen(true)}
+                  className="gap-1.5 text-destructive hover:text-destructive print:hidden"
+                  data-testid="doc-delete-btn"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t('common.delete')}</span>
+                </Button>
+              </span>
+            </TooltipWrapper>
+          )}
         </div>
       </div>
 
@@ -1516,6 +1571,30 @@ export function DocumentView({
           )}
         </>
       )}
+
+      {/* Delete Document Confirmation */}
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('viewer.deleteNodeConfirmTitle', { name: node.name })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('viewer.deleteNodeConfirmDesc', { days: space.trashRetentionDays || 30 })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void handleDeleteDoc()}
+              data-testid="doc-delete-confirm"
+            >
+              {t('tree.moveToTrash')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

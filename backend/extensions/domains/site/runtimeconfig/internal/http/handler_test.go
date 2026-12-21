@@ -14,6 +14,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/runtimeconfig/internal/locales"
@@ -488,5 +489,139 @@ func TestSitePortalAndPublicSiteConfigProjection(t *testing.T) {
 	}
 	if env.Data.Storage.GlobalMaxFileBytes <= 0 || env.Data.Auth.PasswordMinLength <= 0 {
 		t.Fatalf("expected non-zero default projections, got %+v", env.Data)
+	}
+	if env.Data.Portal.UploadHashConcurrency != 4 || env.Data.Portal.UploadMaxTransientRetries != 3 {
+		t.Fatalf("expected default upload hash/retry projections (4, 3), got (%d, %d)", env.Data.Portal.UploadHashConcurrency, env.Data.Portal.UploadMaxTransientRetries)
+	}
+}
+
+func TestDelegatedDomainAdminPermissionsAndNewSiteConfigProjections(t *testing.T) {
+	mem := newTestMemBackend()
+	svc, err := store.NewService(store.Options{Backend: mem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := testSiteSchemas(t)
+	// Add security.login password-change fields & delegated domain namespaces.
+	for _, spec := range []runtimecfg.SchemaSpec{
+		{
+			Namespace: "ai.assistant",
+			Owner:     "domains.ai",
+			Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: false, HotReload: true}},
+		},
+		{
+			Namespace: "collab.feedback",
+			Owner:     "domains.feedback",
+			Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+		},
+	} {
+		if err := reg.AddSchema(spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// DLP admin lacks global admin.runtimeconfig.read/write, only holds admin.dlp.read/write.
+	guard := &fakeGuard{
+		principal: &access.Principal{AccountID: "dlp-admin", UID: 42},
+		perms: map[string]bool{
+			"admin.dlp.read":  true,
+			"admin.dlp.write": true,
+		},
+	}
+	mux := http.NewServeMux()
+	h := Handlers{
+		Store:     svc,
+		Schemas:   reg,
+		Guard:     guard,
+		Responder: fakeResponder{},
+	}
+	if err := h.Register(&routeMux{mux: mux}); err != nil {
+		t.Fatal(err)
+	}
+
+	do := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Delegated admin CAN read and write security.dlp + view revisions + rollback.
+	if rec := do(http.MethodGet, "/api/v1/admin/runtime-config/security.dlp", nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected delegated admin.dlp.read to read security.dlp, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/security.dlp", map[string]any{
+		"values": map[string]any{"stepUpTtlMinutes": 30},
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("expected delegated admin.dlp.write to update security.dlp, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodGet, "/api/v1/admin/runtime-config/security.dlp/revisions", nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected delegated admin.dlp.read to list security.dlp revisions, got %d", rec.Code)
+	}
+
+	// 2. Delegated DLP admin CANNOT access unrelated namespaces (ai.assistant or security.headers).
+	if rec := do(http.MethodGet, "/api/v1/admin/runtime-config/ai.assistant", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for DLP admin reading ai.assistant, got %d", rec.Code)
+	}
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/ai.assistant", map[string]any{"values": map[string]any{"enabled": true}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for DLP admin writing ai.assistant, got %d", rec.Code)
+	}
+	if rec := do(http.MethodGet, "/api/v1/admin/runtime-config/security.headers", nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for DLP admin reading security.headers, got %d", rec.Code)
+	}
+
+	// 3. Global admin.runtimeconfig.read/write remains superset across all namespaces.
+	guard.perms = map[string]bool{PermConfigRead: true, PermConfigWrite: true}
+	if rec := do(http.MethodGet, "/api/v1/admin/runtime-config/ai.assistant", nil); rec.Code != http.StatusOK {
+		t.Fatalf("expected global runtimeconfig.read to access ai.assistant, got %d", rec.Code)
+	}
+
+	// 4. Verify all 4 new projected fields in GET /api/v1/site/config.
+	reg2 := schemas.NewSchemas()
+	if err := reg2.AddSchema(runtimecfg.SchemaSpec{
+		Namespace: "security.login",
+		Owner:     "domains.accounts",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "requireEmailVerificationOnPasswordChange", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "requireMfaOnPasswordChange", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mem.namespaces["security.login"] = api.NamespaceRecord{
+		Namespace: "security.login",
+		Version:   1,
+		Values: map[string]any{
+			"requireEmailVerificationOnPasswordChange": true,
+			"requireMfaOnPasswordChange":               true,
+		},
+	}
+	mem.namespaces["site.portal"] = api.NamespaceRecord{
+		Namespace: "site.portal",
+		Version:   1,
+		Values: map[string]any{
+			"uploadHashConcurrency":     7,
+			"uploadMaxTransientRetries": 1,
+		},
+	}
+	h2 := Handlers{Store: svc, Schemas: reg2, Guard: guard, Responder: fakeResponder{}}
+	w := httptest.NewRecorder()
+	h2.getSiteConfig(w, httptest.NewRequest(http.MethodGet, "/api/v1/site/config", nil), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("getSiteConfig: %d %s", w.Code, w.Body.String())
+	}
+	var env transport.Envelope[siteConfigDTO]
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if !env.Data.Auth.RequireEmailVerificationOnPasswordChange || !env.Data.Auth.RequireMfaOnPasswordChange {
+		t.Fatalf("expected auth password-change policies projected true, got %+v", env.Data.Auth)
+	}
+	if env.Data.Portal.UploadHashConcurrency != 7 || env.Data.Portal.UploadMaxTransientRetries != 1 {
+		t.Fatalf("expected portal upload hash=7 retries=1, got %+v", env.Data.Portal)
 	}
 }

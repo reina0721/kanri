@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AlertTriangle, FileSpreadsheet, Shield, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
@@ -77,6 +78,33 @@ export function OfficePreviewPolicyCard({
   onChange: (key: string, value: unknown) => void
 }) {
   const { t } = useTranslation()
+  const [numDrafts, setNumDrafts] = useState<Record<string, string>>({})
+
+  const handleNumChange = (key: string, raw: string, min: number, max: number) => {
+    setNumDrafts((prev) => ({ ...prev, [key]: raw }))
+    if (raw.trim() !== '') {
+      const n = Number(raw)
+      if (Number.isFinite(n) && n >= min && n <= max) {
+        onChange(key, Math.trunc(n))
+      }
+    }
+  }
+
+  const handleNumBlur = (key: string, fallback: number, min: number, max: number) => {
+    const raw = numDrafts[key]
+    if (raw === undefined) return
+    setNumDrafts((prev) => {
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+    const n = Number(raw)
+    const clamped =
+      raw.trim() !== '' && Number.isFinite(n)
+        ? Math.min(max, Math.max(min, Math.trunc(n)))
+        : fallback
+    onChange(key, clamped)
+  }
 
   const strategy = asStr(values.conversionStrategy, 'external_preferred')
   const clientMode = asStr(values.officeClientViewerMode, 'download_allowed_only')
@@ -142,8 +170,9 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={1}
                 max={512}
-                value={asNum(values.maxSourceSizeMb, 64)}
-                onChange={(e) => onChange('maxSourceSizeMb', Number(e.target.value) || 64)}
+                value={numDrafts.maxSourceSizeMb ?? String(asNum(values.maxSourceSizeMb, 64))}
+                onChange={(e) => handleNumChange('maxSourceSizeMb', e.target.value, 1, 512)}
+                onBlur={() => handleNumBlur('maxSourceSizeMb', 64, 1, 512)}
                 className='font-mono text-xs'
               />
             </div>
@@ -153,8 +182,12 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={1}
                 max={32}
-                value={asNum(values.maxConcurrentConversions, 4)}
-                onChange={(e) => onChange('maxConcurrentConversions', Number(e.target.value) || 4)}
+                value={
+                  numDrafts.maxConcurrentConversions ??
+                  String(asNum(values.maxConcurrentConversions, 4))
+                }
+                onChange={(e) => handleNumChange('maxConcurrentConversions', e.target.value, 1, 32)}
+                onBlur={() => handleNumBlur('maxConcurrentConversions', 4, 1, 32)}
                 className='font-mono text-xs'
               />
             </div>
@@ -164,11 +197,12 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={0}
                 max={600}
-                value={asNonNegNum(values.gotenbergImageMaxDpi, 150)}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  onChange('gotenbergImageMaxDpi', Number.isFinite(n) && n >= 0 ? n : 150)
-                }}
+                value={
+                  numDrafts.gotenbergImageMaxDpi ??
+                  String(asNonNegNum(values.gotenbergImageMaxDpi, 150))
+                }
+                onChange={(e) => handleNumChange('gotenbergImageMaxDpi', e.target.value, 0, 600)}
+                onBlur={() => handleNumBlur('gotenbergImageMaxDpi', 150, 0, 600)}
                 className='font-mono text-xs'
                 data-testid='office-policy-gotenberg-dpi'
               />
@@ -179,11 +213,12 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={0}
                 max={100}
-                value={asNonNegNum(values.gotenbergImageQuality, 85)}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  onChange('gotenbergImageQuality', Number.isFinite(n) && n >= 0 ? n : 85)
-                }}
+                value={
+                  numDrafts.gotenbergImageQuality ??
+                  String(asNonNegNum(values.gotenbergImageQuality, 85))
+                }
+                onChange={(e) => handleNumChange('gotenbergImageQuality', e.target.value, 0, 100)}
+                onBlur={() => handleNumBlur('gotenbergImageQuality', 85, 0, 100)}
                 className='font-mono text-xs'
                 data-testid='office-policy-gotenberg-quality'
               />
@@ -266,8 +301,11 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={1}
                 max={100}
-                value={asNum(values.officeClientMaxFileMb, 20)}
-                onChange={(e) => onChange('officeClientMaxFileMb', Number(e.target.value) || 20)}
+                value={
+                  numDrafts.officeClientMaxFileMb ?? String(asNum(values.officeClientMaxFileMb, 20))
+                }
+                onChange={(e) => handleNumChange('officeClientMaxFileMb', e.target.value, 1, 100)}
+                onBlur={() => handleNumBlur('officeClientMaxFileMb', 20, 1, 100)}
                 className='font-mono text-xs'
               />
             </div>
@@ -386,10 +424,14 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={100}
                 max={200000}
-                value={asNum(values.spreadsheetMaxRowsPerSheet, 50000)}
-                onChange={(e) =>
-                  onChange('spreadsheetMaxRowsPerSheet', Number(e.target.value) || 50000)
+                value={
+                  numDrafts.spreadsheetMaxRowsPerSheet ??
+                  String(asNum(values.spreadsheetMaxRowsPerSheet, 50000))
                 }
+                onChange={(e) =>
+                  handleNumChange('spreadsheetMaxRowsPerSheet', e.target.value, 100, 200000)
+                }
+                onBlur={() => handleNumBlur('spreadsheetMaxRowsPerSheet', 50000, 100, 200000)}
                 className='font-mono text-xs'
               />
             </div>
@@ -399,8 +441,11 @@ export function OfficePreviewPolicyCard({
                 type='number'
                 min={50}
                 max={1000}
-                value={asNum(values.spreadsheetPageSize, 200)}
-                onChange={(e) => onChange('spreadsheetPageSize', Number(e.target.value) || 200)}
+                value={
+                  numDrafts.spreadsheetPageSize ?? String(asNum(values.spreadsheetPageSize, 200))
+                }
+                onChange={(e) => handleNumChange('spreadsheetPageSize', e.target.value, 50, 1000)}
+                onBlur={() => handleNumBlur('spreadsheetPageSize', 200, 50, 1000)}
                 className='font-mono text-xs'
               />
             </div>

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -54,20 +55,92 @@ type CookiePolicy interface {
 	SetSessionForRequest(w http.ResponseWriter, r *http.Request, rawToken string, ttl time.Duration)
 }
 
+const (
+	defaultSAMLReplayTTL     = 10 * time.Minute
+	maxSAMLReplayGuardSize   = 10000
+	maxSAMLReplayTTLDuration = 24 * time.Hour
+)
+
+// SAMLReplayGuard is a bounded, thread-safe in-memory replay cache for SAML Assertion IDs.
+type SAMLReplayGuard struct {
+	mu      sync.Mutex
+	seen    map[string]int64
+	maxSize int
+}
+
+// NewSAMLReplayGuard constructs a bounded SAML Assertion ID replay cache.
+func NewSAMLReplayGuard(maxSize int) *SAMLReplayGuard {
+	if maxSize <= 0 {
+		maxSize = maxSAMLReplayGuardSize
+	}
+	return &SAMLReplayGuard{
+		seen:    make(map[string]int64),
+		maxSize: maxSize,
+	}
+}
+
+// RecordIfNew records assertionID under providerID until expiresAtMs and returns false if already seen.
+func (g *SAMLReplayGuard) RecordIfNew(providerID, assertionID string, nowMs, expiresAtMs int64) bool {
+	if g == nil {
+		return true
+	}
+	key := strings.TrimSpace(providerID) + ":" + strings.TrimSpace(assertionID)
+	if strings.TrimSpace(assertionID) == "" {
+		return false
+	}
+	if expiresAtMs <= nowMs {
+		expiresAtMs = nowMs + defaultSAMLReplayTTL.Milliseconds()
+	}
+	maxExp := nowMs + maxSAMLReplayTTLDuration.Milliseconds()
+	if expiresAtMs > maxExp {
+		expiresAtMs = maxExp
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if exp, exists := g.seen[key]; exists && exp > nowMs {
+		return false
+	}
+	if len(g.seen) >= g.maxSize {
+		for k, exp := range g.seen {
+			if exp <= nowMs {
+				delete(g.seen, k)
+			}
+		}
+		if len(g.seen) >= g.maxSize {
+			// Evict earliest-expiring entry to maintain strict memory bound.
+			var oldestKey string
+			var oldestExp int64
+			for k, exp := range g.seen {
+				if oldestKey == "" || exp < oldestExp {
+					oldestKey, oldestExp = k, exp
+				}
+			}
+			if oldestKey != "" {
+				delete(g.seen, oldestKey)
+			}
+		}
+	}
+	g.seen[key] = expiresAtMs
+	return true
+}
+
+var defaultSAMLReplayGuard = NewSAMLReplayGuard(maxSAMLReplayGuardSize)
+
 type Handlers struct {
-	Store      api.Store
-	Accounts   api.AccountsProvisioning
-	Teams      api.TeamsDirectorySync
-	PATRevoker api.PATRevoker
-	SyncWiper  api.SyncOffboardWiper
-	SafeHTTP   SafeHTTPClient
-	Guard      Guard
-	Cookies    CookiePolicy
-	Responder  transport.Responder
-	Audit      audit.Recorder
-	Clock      clock.Source
-	Random     io.Reader
-	RuntimeCfg runtimecfg.Reader
+	Store       api.Store
+	Accounts    api.AccountsProvisioning
+	Teams       api.TeamsDirectorySync
+	PATRevoker  api.PATRevoker
+	SyncWiper   api.SyncOffboardWiper
+	SafeHTTP    SafeHTTPClient
+	Guard       Guard
+	Cookies     CookiePolicy
+	Responder   transport.Responder
+	Audit       audit.Recorder
+	Clock       clock.Source
+	Random      io.Reader
+	RuntimeCfg  runtimecfg.Reader
+	ReplayGuard *SAMLReplayGuard
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -402,6 +475,19 @@ func (h Handlers) ssoSAMLCallback(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusUnauthorized, "federation.auth_failed")
 		return
 	}
+	replayGuard := h.ReplayGuard
+	if replayGuard == nil {
+		replayGuard = defaultSAMLReplayGuard
+	}
+	nowMs := h.now().UnixMilli()
+	expMs := nowMs + defaultSAMLReplayTTL.Milliseconds()
+	if !claims.NotOnOrAfter.IsZero() {
+		expMs = claims.NotOnOrAfter.UnixMilli()
+	}
+	if !replayGuard.RecordIfNew(p.ProviderID, claims.AssertionID, nowMs, expMs) {
+		h.writeErr(w, r, http.StatusUnauthorized, "federation.auth_failed")
+		return
+	}
 	h.completeInteractiveSSO(w, r, cfg, p, claims.Email, claims.Name, claims.Groups, claims.Department, redirectTo)
 }
 
@@ -547,7 +633,11 @@ func (h Handlers) provisionAndIssueSession(ctx context.Context, cfg cfgpkg.Setti
 		}
 		return api.FederatedAccount{}, api.FederatedSession{}, "federation.auth_failed", http.StatusUnauthorized
 	}
-	if acc.Banned {
+	if acc.Banned ||
+		acc.LifecycleState == access.LifecycleSoftDeleted ||
+		acc.LifecycleState == access.LifecycleAnonymized ||
+		acc.LifecycleState == access.LifecycleDeactivating ||
+		acc.LifecycleState == access.LifecycleMemorialized {
 		return api.FederatedAccount{}, api.FederatedSession{}, "federation.account_banned", http.StatusForbidden
 	}
 	// Sync groups / department into Teams directory when configured.
@@ -574,11 +664,8 @@ func (h Handlers) provisionAndIssueSession(ctx context.Context, cfg cfgpkg.Setti
 				ActorID:    acc.AccountID,
 				Now:        nowMs,
 			}); terr == nil && tid != "" {
-				if ens, ok := h.Teams.(interface {
-					EnsureExternalMember(ctx context.Context, teamID, accountID, role, source, actorID string, now int64) error
-				}); ok {
-					_ = ens.EnsureExternalMember(ctx, tid, acc.AccountID, "member", p.Kind, acc.AccountID, nowMs)
-				}
+				// Best-effort additive team membership sync during interactive SSO sign-in.
+				_ = h.Teams.EnsureExternalMember(ctx, tid, acc.AccountID, acc.AccountID, nowMs)
 			}
 		}
 	}
@@ -866,7 +953,7 @@ func (h Handlers) SyncSingleLDAPProvider(ctx context.Context, p api.Provider, ac
 				ExternalID: p.ProviderID + ":" + g.DN,
 				Source:     "ldap",
 				Name:       g.Name,
-				Kind:       "team",
+				Kind:       "department",
 				ActorID:    actorID,
 				Now:        now,
 			})

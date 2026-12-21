@@ -46,6 +46,8 @@ export function AntivirusTab({
   const qc = useQueryClient()
 
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
+  const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null)
+  const [maxMbDraft, setMaxMbDraft] = useState<string | null>(null)
   const [probeResult, setProbeResult] = useState<adminAPI.DlpAvProbeResult | null>(null)
   const [confirmAction, setConfirmAction] = useState<
     null | { kind: 'release' | 'purge'; sha256: string }
@@ -66,15 +68,33 @@ export function AntivirusTab({
       if (!dlpReady) {
         return Promise.reject(new Error(t('common.loadError')))
       }
+      const rawTimeout =
+        timeoutDraft !== null ? Number(timeoutDraft) : Number(effective.avTimeoutSeconds ?? 30)
+      const clampedTimeout = Number.isFinite(rawTimeout)
+        ? Math.min(120, Math.max(5, Math.trunc(rawTimeout)))
+        : 30
+      const rawMb =
+        maxMbDraft !== null
+          ? Number(maxMbDraft)
+          : Math.round(Number(effective.avMaxBytes ?? 104857600) / (1024 * 1024))
+      const clampedMb = Number.isFinite(rawMb)
+        ? Math.min(512, Math.max(1, Math.trunc(rawMb)))
+        : 100
       return adminAPI.putRuntimeConfigNamespace(
         'security.dlp',
-        effective,
+        {
+          ...effective,
+          avTimeoutSeconds: clampedTimeout,
+          avMaxBytes: clampedMb * 1024 * 1024,
+        },
         t('dlp.antivirus.changeNote'),
       )
     },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'security.dlp'], saved)
       setDraft(null)
+      setTimeoutDraft(null)
+      setMaxMbDraft(null)
       toast.success(t('dlp.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
     },
@@ -207,13 +227,17 @@ export function AntivirusTab({
                   type='number'
                   min={5}
                   max={120}
-                  value={Number(effective.avTimeoutSeconds ?? 30)}
-                  onChange={(e) =>
-                    setDraft({
-                      ...effective,
-                      avTimeoutSeconds: Math.min(120, Math.max(5, Number(e.target.value) || 30)),
-                    })
-                  }
+                  value={timeoutDraft ?? String(effective.avTimeoutSeconds ?? 30)}
+                  onChange={(e) => setTimeoutDraft(e.target.value)}
+                  onBlur={() => {
+                    if (timeoutDraft === null) return
+                    const n = Number(timeoutDraft)
+                    const clamped = Number.isFinite(n)
+                      ? Math.min(120, Math.max(5, Math.trunc(n)))
+                      : 30
+                    setDraft({ ...effective, avTimeoutSeconds: clamped })
+                    setTimeoutDraft(null)
+                  }}
                   className='font-mono text-xs'
                 />
               </div>
@@ -224,10 +248,16 @@ export function AntivirusTab({
                   type='number'
                   min={1}
                   max={512}
-                  value={maxMb}
-                  onChange={(e) => {
-                    const mb = Math.min(512, Math.max(1, Number(e.target.value) || 100))
-                    setDraft({ ...effective, avMaxBytes: mb * 1024 * 1024 })
+                  value={maxMbDraft ?? String(maxMb)}
+                  onChange={(e) => setMaxMbDraft(e.target.value)}
+                  onBlur={() => {
+                    if (maxMbDraft === null) return
+                    const n = Number(maxMbDraft)
+                    const clamped = Number.isFinite(n)
+                      ? Math.min(512, Math.max(1, Math.trunc(n)))
+                      : 100
+                    setDraft({ ...effective, avMaxBytes: clamped * 1024 * 1024 })
+                    setMaxMbDraft(null)
                   }}
                   className='font-mono text-xs'
                 />

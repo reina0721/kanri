@@ -103,6 +103,7 @@ import { BatchTagsDialog, type BatchTagsSubmission } from './BatchTagsDialog'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 
 const EMPTY_NODES: SpaceNode[] = []
+const BATCH_DELETE_CHUNK_SIZE = 200
 
 type FolderSortField = 'name' | 'size' | 'version' | 'updated'
 type FolderSortDir = 'asc' | 'desc'
@@ -172,6 +173,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
   const enqueueFiles = useUploadQueueStore((s) => s.enqueueFiles)
+  const uploadPanelOpen = useUploadQueueStore((s) => s.open && s.tasks.length > 0)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const retention = useSpaceRetentionStatus(space.spaceId)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
@@ -204,6 +206,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [importWizardOpen, setImportWizardOpen] = useState(false)
   const [batchTagsOpen, setBatchTagsOpen] = useState(false)
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [deleteCurrentFolderOpen, setDeleteCurrentFolderOpen] = useState(false)
+  const [deletingCurrentFolder, setDeletingCurrentFolder] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
   const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
   const [templateManageOpen, setTemplateManageOpen] = useState(false)
@@ -221,6 +225,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const canUpload = !isTraverseOnly && hasCapability(caps, 'create')
   const canOverwrite = !isTraverseOnly && hasCapability(caps, 'edit')
   const canShareFolder = Boolean(folder && !isTraverseOnly && hasCapability(caps, 'share'))
+  const canDeleteCurrentFolder = Boolean(folder && !isTraverseOnly && hasCapability(caps, 'delete'))
   const canManageAcl = !isTraverseOnly && hasCapability(caps, 'manage_acl')
   const canOpenSpaceSettings = hasCapability(space.effectiveCapabilities, 'manage_acl')
 
@@ -546,6 +551,9 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const canBatchDelete =
     selectedNodes.length > 0 &&
     selectedNodes.every((n) => hasCapability(n.effectiveCapabilities, 'delete'))
+  const hasAnyDeletableSelected =
+    selectedNodes.length > 0 &&
+    selectedNodes.some((n) => hasCapability(n.effectiveCapabilities, 'delete'))
   const canBatchZip =
     selectedNodes.length > 0 &&
     selectedNodes.some(
@@ -612,24 +620,75 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
   }
 
+  const refillIfPageEmptied = useCallback(async () => {
+    const state = useTreeStore.getState()
+    const remaining = state.childrenByParent[parentKey] ?? EMPTY_NODES
+    const stillHasMore = Boolean(state.hasMoreByParent[parentKey])
+    if (remaining.length === 0 && stillHasMore) {
+      await loadMoreChildren(space.spaceId, folder?.nodeId)
+    }
+  }, [parentKey, loadMoreChildren, space.spaceId, folder?.nodeId])
+
+  const executeDeleteCurrentFolder = async () => {
+    if (!folder) return
+    setDeleteCurrentFolderOpen(false)
+    setDeletingCurrentFolder(true)
+    try {
+      await nodesAPI.deleteNodeToTrash(space.spaceId, folder.nodeId)
+      removeNode(folder.nodeId)
+      toast.success(
+        t('viewer.deletedWithRetention', {
+          name: folder.name,
+          days: space.trashRetentionDays || 30,
+        }),
+        {
+          action: {
+            label: t('viewer.viewTrash'),
+            onClick: () => navigate(`/s/${space.spaceId}/trash`),
+          },
+        },
+      )
+      navigate(
+        folder.parentId
+          ? `/s/${space.spaceId}/node/${folder.parentId}`
+          : `/s/${space.spaceId}`,
+      )
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setDeletingCurrentFolder(false)
+    }
+  }
+
   const executeBatchDelete = async () => {
     const nodeIds = selectedNodes.map((n) => n.nodeId)
     setBatchDeleteOpen(false)
     if (nodeIds.length === 0) return
     setBatchBusy(true)
+    let totalProcessed = 0
     try {
-      const res = await nodesAPI.batchDeleteNodes(space.spaceId, nodeIds)
-      for (const id of res.nodeIds.length > 0 ? res.nodeIds : nodeIds) {
-        removeNode(id)
+      for (let i = 0; i < nodeIds.length; i += BATCH_DELETE_CHUNK_SIZE) {
+        const chunk = nodeIds.slice(i, i + BATCH_DELETE_CHUNK_SIZE)
+        const res = await nodesAPI.batchDeleteNodes(space.spaceId, chunk)
+        const removed = res.nodeIds.length > 0 ? res.nodeIds : chunk
+        for (const id of removed) {
+          removeNode(id)
+        }
+        totalProcessed += res.processed || removed.length
       }
       setSelectedIds(new Set())
-      toast.success(t('batch.deletedToast', { count: res.processed || nodeIds.length }), {
+      await refillIfPageEmptied()
+      toast.success(t('batch.deletedToast', { count: totalProcessed || nodeIds.length }), {
         action: {
           label: t('viewer.viewTrash'),
           onClick: () => navigate(`/s/${space.spaceId}/trash`),
         },
       })
     } catch (err) {
+      if (totalProcessed > 0) {
+        setSelectedIds(new Set())
+        await refillIfPageEmptied()
+      }
       toast.error(mapApiError(err, t('common.unknownError')).message)
     } finally {
       setBatchBusy(false)
@@ -697,6 +756,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         next.delete(item.nodeId)
         return next
       })
+      await refillIfPageEmptied()
       toast.success(
         t('viewer.deletedWithRetention', {
           name: item.name,
@@ -1033,6 +1093,25 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               <Shield className="size-4" />
               <span>{t('tree.permissions')}</span>
             </Button>
+          )}
+          {canDeleteCurrentFolder && folder && (
+            <TooltipWrapper
+              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
+            >
+              <span className="inline-flex">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={deletingCurrentFolder || retention.isDeleteProtected}
+                  onClick={() => setDeleteCurrentFolderOpen(true)}
+                  className="gap-1.5 text-destructive hover:text-destructive"
+                  data-testid="folder-delete-current-btn"
+                >
+                  <Trash2 className="size-4" />
+                  <span>{t('folder.deleteCurrentFolder')}</span>
+                </Button>
+              </span>
+            </TooltipWrapper>
           )}
           {canOpenSpaceSettings && !folder && (
             <Button
@@ -1699,7 +1778,11 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       {/* Floating Bottom Batch Action Bar */}
       {selectedNodes.length > 0 && (
         <div
-          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl border bg-background/95 px-3 py-2 shadow-lg backdrop-blur-md"
+          className={`fixed z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-1.5 rounded-2xl border bg-background/95 px-3 py-2 shadow-lg backdrop-blur-md transition-all ${
+            uploadPanelOpen
+              ? 'bottom-20 left-4 sm:bottom-5 sm:left-6'
+              : 'bottom-5 left-1/2 -translate-x-1/2'
+          }`}
           role="region"
           aria-label={t('batch.actionBarLabel')}
           data-testid="folder-batch-bar"
@@ -1774,16 +1857,22 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               <span>{t('batch.downloadZip')}</span>
             </Button>
           )}
-          {canBatchDelete && (
+          {hasAnyDeletableSelected && (
             <TooltipWrapper
-              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
+              label={
+                retention.isDeleteProtected
+                  ? t('retention.deleteDisabledTip')
+                  : !canBatchDelete
+                    ? t('batch.deleteMixedPermissionHint')
+                    : ''
+              }
             >
               <span className="inline-flex">
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  disabled={batchBusy || retention.isDeleteProtected}
+                  disabled={batchBusy || retention.isDeleteProtected || !canBatchDelete}
                   onClick={() => setBatchDeleteOpen(true)}
                   className="h-8 gap-1.5 px-2.5 text-xs text-destructive hover:text-destructive"
                   data-testid="batch-delete-btn"
@@ -1869,6 +1958,37 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Delete Current Folder Confirmation */}
+      {folder && (
+        <AlertDialog
+          open={deleteCurrentFolderOpen}
+          onOpenChange={setDeleteCurrentFolderOpen}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t('folder.deleteCurrentFolderConfirmTitle', { name: folder.name })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t('folder.deleteCurrentFolderConfirmDesc', {
+                  days: space.trashRetentionDays || 30,
+                })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-white hover:bg-destructive/90"
+                onClick={() => void executeDeleteCurrentFolder()}
+                data-testid="folder-delete-current-confirm"
+              >
+                {t('tree.moveToTrash')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
 
       {/* New From Template & Manage Space Templates */}
       <NewFromTemplateModal

@@ -37,6 +37,8 @@
   "renderer.cfg_spreadsheet_page_size": "Default number of rows per page in paginated spreadsheet preview.",
   "renderer.cfg_watermark_delivery_mode": "Watermark delivery mode (tiered serves cached Range PDFs/images with anti-tamper client shield for authorized users while burning server-side for preview-only/high-sensitivity/downloads; server_always burns every watermarked preview on the server).",
   "renderer.cfg_zip_preview_max_mb": "Maximum archive size in megabytes allowed for inline ZIP directory preview.",
+  "renderer.conversion_failed": "Document conversion failed. Please verify the file or try again later.",
+  "renderer.corrupted_archive": "This document archive or internal structure is corrupted and cannot be previewed.",
   "renderer.file_too_large": "This file exceeds the configured maximum size for online preview.",
   "renderer.forbidden": "You do not have permission to preview this file.",
   "renderer.format_disabled": "Online preview for this file format is disabled by site policy.",
@@ -59,6 +61,7 @@
   "renderer.ocr_cfg_timeout_seconds": "Timeout in seconds for each OCR recognition request.",
   "renderer.password_protected": "This document is password protected and cannot be rendered online.",
   "renderer.rate_limited": "Too many preview requests; please retry shortly.",
+  "renderer.timeout": "Document preview conversion timed out. Please retry shortly.",
   "renderer.unavailable": "Document preview service is temporarily unavailable.",
   "renderer.unsupported_format": "This file format is not supported for online preview conversion."
 }

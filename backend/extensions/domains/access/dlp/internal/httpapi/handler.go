@@ -332,6 +332,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusUnauthorized, "dlp.code_expired")
 	case errors.Is(err, api.ErrTooManyAttempts):
 		h.writeErr(w, r, http.StatusTooManyRequests, "dlp.too_many_attempts")
+	case errors.Is(err, api.ErrRateLimited):
+		h.writeErr(w, r, http.StatusTooManyRequests, "dlp.rate_limited")
 	case errors.Is(err, api.ErrMailUnavailable):
 		h.writeErr(w, r, http.StatusServiceUnavailable, "dlp.mail_unavailable")
 	default:

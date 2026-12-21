@@ -349,6 +349,21 @@ func (s *Store) SendStepUpEmailCode(ctx context.Context, accountID, sessionID st
 	if err != nil {
 		return 0, err
 	}
+	cfg := policy.Load(ctx, s.runtimeCfg)
+	cooldownMs := int64(cfg.StepUpEmailCooldownSeconds) * 1000
+	if cooldownMs > 0 {
+		recent, qErr := datastore.FindAll[challengeDoc](
+			ctx,
+			st.Collection(colChallenges),
+			datastore.Eq("accountId", accountID),
+			datastore.WithSort(datastore.Desc("createdAt")),
+			datastore.WithLimit(1),
+			datastore.WithPrimaryRead(),
+		)
+		if qErr == nil && len(recent) > 0 && now >= recent[0].CreatedAt && now-recent[0].CreatedAt < cooldownMs {
+			return 0, api.ErrRateLimited
+		}
+	}
 	expiresAt := now + challengeTTL.Milliseconds()
 	key := accountID + ":" + sessionID
 	upd := datastore.NewUpdate().

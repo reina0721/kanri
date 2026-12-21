@@ -93,7 +93,18 @@ export interface TwoFactorStatus {
   createdAt?: string
 }
 
-export type PublicSiteConfig = PublicSiteComponents['schemas']['SiteConfigView']
+type BasePublicSiteConfig = PublicSiteComponents['schemas']['SiteConfigView']
+
+export type PublicSiteConfig = Omit<BasePublicSiteConfig, 'portal' | 'auth'> & {
+  portal: BasePublicSiteConfig['portal'] & {
+    uploadHashConcurrency?: number
+    uploadMaxTransientRetries?: number
+  }
+  auth: BasePublicSiteConfig['auth'] & {
+    requireEmailVerificationOnPasswordChange?: boolean
+    requireMfaOnPasswordChange?: boolean
+  }
+}
 
 export interface SpaceGovernanceHealth {
   status: 'healthy' | 'warning' | 'orphan'

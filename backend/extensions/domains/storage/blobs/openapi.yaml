@@ -7,6 +7,17 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes:
+                  type: array
+                  items: { type: string }
       responses:
         "200":
           description: Partition of existing and missing blob digests
@@ -18,6 +29,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sizeBytes]
+              properties:
+                expectedSha256: { type: string }
+                sizeBytes: { type: integer, format: int64 }
+                mimeType: { type: string }
+                filename: { type: string }
+                multipart: { type: boolean }
       responses:
         "201":
           description: Upload session opened or existing blob matched
@@ -34,6 +58,15 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [partNumber]
+              properties:
+                partNumber: { type: integer, minimum: 1, maximum: 10000 }
       responses:
         "200":
           description: Presigned part upload grant
@@ -50,6 +83,21 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parts:
+                  type: array
+                  items:
+                    type: object
+                    required: [partNumber, etag]
+                    properties:
+                      partNumber: { type: integer }
+                      etag: { type: string }
       responses:
         "200":
           description: Immutable CAS blob metadata
@@ -107,6 +155,15 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [etag]
+              properties:
+                etag: { type: string }
       responses:
         "204":
           description: Part acknowledged

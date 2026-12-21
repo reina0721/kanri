@@ -45,7 +45,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/sync-clients': ['admin.sync.clients.read', 'admin.sync.clients.write'],
   '/dlp': ['admin.dlp.read', 'admin.dlp.write'],
   '/audit-logs': ['admin.audit.read'],
-  '/compliance': ['admin.retention.read', 'admin.retention.write'],
+  '/compliance': ['admin.retention.read', 'admin.retention.write', 'admin.dlp.read', 'admin.dlp.write'],
   '/ai': ['admin.ai.read', 'admin.ai.write'],
   '/webhooks': ['admin.webhooks.read', 'admin.webhooks.write'],
   '/storage': ['admin.storage.read', 'admin.storage.write', 'admin.jobs.read'],

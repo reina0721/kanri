@@ -14,6 +14,7 @@ var (
 	ErrCodeInvalid     = errors.New("step-up verification code invalid")
 	ErrCodeExpired     = errors.New("step-up verification code expired")
 	ErrTooManyAttempts = errors.New("too many failed step-up verification attempts")
+	ErrRateLimited     = errors.New("step-up verification rate limited")
 	ErrMailUnavailable = errors.New("mail delivery unavailable")
 	ErrUnavailable     = errors.New("dlp service unavailable")
 )

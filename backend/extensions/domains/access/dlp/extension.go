@@ -4,6 +4,7 @@
 package dlp
 
 import (
+	"context"
 	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -48,13 +49,12 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
-	Router                 datastore.Router
-	RuntimeCfg             runtimecfg.Reader
-	Proofs                 store.StepUpTOTPVerifier
-	Accounts               store.AccountDirectory
-	Mailer                 store.MailDelivery
-	Clock                  clock.Source
-	ComplianceContributors compliance.SectionContributorSink
+	Router     datastore.Router
+	RuntimeCfg runtimecfg.Reader
+	Proofs     store.StepUpTOTPVerifier
+	Accounts   store.AccountDirectory
+	Mailer     store.MailDelivery
+	Clock      clock.Source
 }
 
 type StoreOutputs struct {
@@ -69,15 +69,6 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		return StoreOutputs{}, errors.New("domains.dlp.store requires datastore router")
 	}
 	st := store.New(in.Router.For(store.OwnerID), in.RuntimeCfg, in.Proofs, in.Accounts, in.Mailer, in.Clock)
-	if in.ComplianceContributors != nil {
-		if err := in.ComplianceContributors.AddSectionContributor(compliance.SectionContributor{
-			ID:      "dlp_and_labels",
-			Section: "dlp_and_labels",
-			Collect: st.CollectComplianceSnapshot,
-		}); err != nil {
-			return StoreOutputs{}, err
-		}
-	}
 	return StoreOutputs{Store: st, Evaluator: st, Sensitivity: st, StepUpGrant: st}, nil
 }
 
@@ -99,21 +90,35 @@ func RegisterIngestionGates(in IngestionGatesInputs) error {
 }
 
 type HTTPInputs struct {
-	Routes        transport.Routes
-	Store         api.Store
-	Quarantine    api.BlobQuarantineManager
-	RuntimeCfg    runtimecfg.Reader
-	Guard         httpapi.Guard
-	Responder     transport.Responder
-	PeerExtractor geoip.PeerExtractor
-	Audit         audit.Recorder
-	Admission     admission.Policy
-	Clock         clock.Source
-	ACLPolicy     httpapi.ACLPolicyEvaluator
-	SpacesMeta    httpapi.SpacesMetadataReader
+	Routes                 transport.Routes
+	Store                  api.Store
+	Quarantine             api.BlobQuarantineManager
+	RuntimeCfg             runtimecfg.Reader
+	Guard                  httpapi.Guard
+	Responder              transport.Responder
+	PeerExtractor          geoip.PeerExtractor
+	Audit                  audit.Recorder
+	Admission              admission.Policy
+	Clock                  clock.Source
+	ACLPolicy              httpapi.ACLPolicyEvaluator
+	SpacesMeta             httpapi.SpacesMetadataReader
+	ComplianceContributors compliance.SectionContributorSink
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	if in.ComplianceContributors != nil {
+		if collector, ok := in.Store.(interface {
+			CollectComplianceSnapshot(context.Context, compliance.Filter) (compliance.SectionSnapshot, error)
+		}); ok {
+			if err := in.ComplianceContributors.AddSectionContributor(compliance.SectionContributor{
+				ID:      "dlp_and_labels",
+				Section: "dlp_and_labels",
+				Collect: collector.CollectComplianceSnapshot,
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return httpapi.Handlers{
 		Store:         in.Store,
 		Quarantine:    in.Quarantine,

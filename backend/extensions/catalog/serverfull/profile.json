@@ -96,6 +96,7 @@
     "domains.locks.setup",
     "domains.locks.store",
     "domains.locks.worker",
+    "domains.maintenanceadmin.backup-worker",
     "domains.maintenanceadmin.http",
     "domains.maintenanceadmin.schema",
     "domains.notifications.cleanup",

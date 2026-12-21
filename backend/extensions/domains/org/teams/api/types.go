@@ -214,16 +214,31 @@ type ExternalTeamInput = struct {
 	Now         int64
 }
 
+// ExternalTeamSummary is an unnamed struct alias returned by external directory listing.
+type ExternalTeamSummary = struct {
+	TeamID     string
+	ExternalID string
+	Source     string
+	Name       string
+	Kind       string
+}
+
 // DirectorySync is the narrow write SPI (teams.directory-sync@1) used by identity/federation
 // to synchronize enterprise SCIM 2.0 / LDAP / SSO departments and memberships without cross-leaf imports.
 type DirectorySync interface {
 	UpsertExternalTeam(ctx context.Context, in ExternalTeamInput) (teamID string, err error)
 	SyncExternalMembers(ctx context.Context, teamID string, accountIDs []string, actorID string, now int64) error
+	EnsureExternalMember(ctx context.Context, teamID, accountID, actorID string, now int64) error
+	SyncReportingManager(ctx context.Context, accountID, managerAccountID, actorID string, now int64) error
 	RemoveAccountFromSource(ctx context.Context, accountID, source string, now int64) error
 }
 
-// ExternalMemberEnsurer optionally extends DirectorySync for idempotent single-user additive
-// membership synchronization during interactive SSO / LDAP sign-in without removing peer members.
+// ExternalTeamLister optionally extends DirectorySync for paginated SCIM 2.0 /Groups listing.
+type ExternalTeamLister interface {
+	ListExternalTeams(ctx context.Context, source string, startIndex, count int) ([]ExternalTeamSummary, int64, error)
+}
+
+// ExternalMemberEnsurer is retained as an alias for callers that check additive membership sync methods.
 type ExternalMemberEnsurer interface {
 	EnsureExternalMember(ctx context.Context, teamID, accountID, actorID string, now int64) error
 	SyncReportingManager(ctx context.Context, accountID, managerAccountID, actorID string, now int64) error

@@ -183,6 +183,28 @@ type JobRecord struct {
 	CompletedAt      *int64
 }
 
+// JobCapabilities exposes server-computed action eligibility for UI rendering.
+type JobCapabilities struct {
+	CanPause    bool
+	CanResume   bool
+	CanCancel   bool
+	CanCutover  bool
+	CanRollback bool
+}
+
+// Capabilities computes which lifecycle control actions are currently valid for r.
+func (r JobRecord) Capabilities() JobCapabilities {
+	awaitingCutover := r.Status == StatusVerifying && r.Progress.CurrentPhase == "awaiting_cutover"
+	isOnlineMigrate := r.Kind == KindDatastoreOnlineMigrate || r.Kind == KindBlobOnlineMigrate
+	return JobCapabilities{
+		CanPause:    !r.Status.IsTerminal() && r.Status != StatusPaused && !awaitingCutover,
+		CanResume:   r.Status == StatusPaused || r.Status == StatusFailed,
+		CanCancel:   !r.Status.IsTerminal(),
+		CanCutover:  isOnlineMigrate && (awaitingCutover || r.Status == StatusCuttingOver),
+		CanRollback: r.Status == StatusCompleted && r.RollbackRoles != nil,
+	}
+}
+
 type PreviewResult struct {
 	Allowed           bool
 	BlockedReasons    []string

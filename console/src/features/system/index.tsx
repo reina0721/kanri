@@ -70,9 +70,10 @@ export type SystemTabId =
 
 export interface SystemOpsPageProps {
   onTabChange?: (tab: SystemTabId) => void
+  onNamespaceChange?: (namespace: string) => void
 }
 
-export function SystemOpsPage({ onTabChange }: SystemOpsPageProps = {}) {
+export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageProps = {}) {
   const { namespace, tab } = useSearch({ from: '/_authenticated/system/' }) as {
     namespace?: string
     tab?: SystemTabId
@@ -435,6 +436,7 @@ export function SystemOpsPage({ onTabChange }: SystemOpsPageProps = {}) {
           <TabsContent value='runtime'>
             <RuntimeConfigPanel
               initialNamespace={namespace}
+              onNamespaceChange={onNamespaceChange}
               onOpenDiagnostics={(sec) => {
                 if (sec) setDiagnosticsSection(sec)
                 setActiveTab('diagnostics')

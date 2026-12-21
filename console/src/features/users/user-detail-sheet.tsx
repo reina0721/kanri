@@ -73,6 +73,10 @@ export function UserDetailSheet({
   const canPurgeUsers = useAuthStore((s) => s.hasPermission('admin.users.purge'))
   const canModerateAccounts = useAuthStore((s) => s.hasPermission('admin.accounts.moderate'))
   const canWriteSpaces = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
+  const canWriteTeams = useAuthStore((s) => s.hasPermission('admin.teams.write'))
+  const canWriteAcl = useAuthStore((s) =>
+    s.hasPermission('admin.acl.write', 'admin.spaces.write', 'admin.spaces.override-acl'),
+  )
   const bearer = useAuthStore(s => s.bearerToken)
   const [tab, setTab] = useState('profile')
   const [username, setUsername] = useState(user?.username || '')
@@ -102,6 +106,7 @@ export function UserDetailSheet({
     | null
     | { kind: 'reset-factor'; requestId: string }
     | { kind: 'logout-all' }
+    | { kind: 'revoke-single-session'; sessionId: string; label: string }
     | { kind: 'memorialize' }
     | { kind: 'unmemorialize' }
     | { kind: 'soft-delete' }
@@ -110,6 +115,7 @@ export function UserDetailSheet({
     | { kind: 'revoke-all-pats' }
     | { kind: 'revoke-single-pat'; tokenId: string; tokenName: string }
     | { kind: 'remove-all-teams' }
+    | { kind: 'remove-single-team'; teamId: string; teamName: string }
     | { kind: 'revoke-all-acl' }
     | { kind: 'delete-single-acl'; spaceId: string; ruleId: string }
   >(null)
@@ -121,6 +127,20 @@ export function UserDetailSheet({
     retry: false,
   })
   const liveUser = detailUserQ.data ?? user
+  const profileSyncKey = liveUser
+    ? `${liveUser.uid}:${detailUserQ.dataUpdatedAt}:${liveUser.updatedAt ?? ''}`
+    : ''
+  const [prevProfileSyncKey, setPrevProfileSyncKey] = useState(profileSyncKey)
+  if (profileSyncKey !== prevProfileSyncKey) {
+    setPrevProfileSyncKey(profileSyncKey)
+    if (liveUser) {
+      setUsername(liveUser.username || '')
+      setNickname(liveUser.nickname || '')
+      setJobTitle(liveUser.jobTitle || '')
+      setDepartment(liveUser.department || '')
+      setSignature(liveUser.signature || '')
+    }
+  }
 
   const loginCfgQ = useQuery({
     queryKey: ['rc-namespace', 'security.login'],
@@ -233,6 +253,7 @@ export function UserDetailSheet({
     mutationFn: (sessionId: string) => adminAPI.revokeOrgSession(bearer, sessionId),
     onSuccess: () => {
       toast.success(t('users.detail.sessionRevoked'))
+      setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-sessions', user?.uid] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -344,6 +365,7 @@ export function UserDetailSheet({
     mutationFn: (teamId: string) => adminAPI.removeTeamMember(teamId, user!.accountId),
     onSuccess: () => {
       toast.success(t('common.success'))
+      setConfirmAction(null)
       void qc.invalidateQueries({ queryKey: ['admin-user-teams', user?.accountId] })
       void qc.invalidateQueries({ queryKey: ['admin-teams'] })
       void qc.invalidateQueries({ queryKey: ['team-members'] })
@@ -584,16 +606,18 @@ export function UserDetailSheet({
                           {t('users.detail.lockedUntil')}: {formatDate(liveUser.lockedUntil)}
                         </p>
                       </div>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        onClick={() => unlockMut.mutate()}
-                        disabled={unlockMut.isPending}
-                        data-testid='user-detail-unlock-btn'
-                      >
-                        <Unlock className='mr-1.5 size-3.5' />
-                        {t('users.unlock')}
-                      </Button>
+                      {canWriteUsers && (
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => unlockMut.mutate()}
+                          disabled={unlockMut.isPending}
+                          data-testid='user-detail-unlock-btn'
+                        >
+                          <Unlock className='mr-1.5 size-3.5' />
+                          {t('users.unlock')}
+                        </Button>
+                      )}
                     </div>
                   )}
 
@@ -744,16 +768,18 @@ export function UserDetailSheet({
                           {t('users.detail.activeSessionsTitle')} ({(sessionsQ.data ?? []).length})
                         </span>
                       </div>
-                      <Button
-                        size='sm'
-                        variant='destructive'
-                        onClick={() => setConfirmAction({ kind: 'logout-all' })}
-                        disabled={(sessionsQ.data ?? []).length === 0}
-                        data-testid='user-detail-logout-all-btn'
-                      >
-                        <LogOut className='mr-1.5 size-3.5' />
-                        {t('users.detail.logoutAllBtn')}
-                      </Button>
+                      {(canWriteUsers || canModerateAccounts) && (
+                        <Button
+                          size='sm'
+                          variant='destructive'
+                          onClick={() => setConfirmAction({ kind: 'logout-all' })}
+                          disabled={(sessionsQ.data ?? []).length === 0}
+                          data-testid='user-detail-logout-all-btn'
+                        >
+                          <LogOut className='mr-1.5 size-3.5' />
+                          {t('users.detail.logoutAllBtn')}
+                        </Button>
+                      )}
                     </div>
                     {sessionsQ.isLoading ? (
                       <div className='flex justify-center py-6'>
@@ -778,6 +804,11 @@ export function UserDetailSheet({
                                 <Badge variant='outline' className='font-mono text-[10px]'>
                                   {sess.ip || '—'}
                                 </Badge>
+                                {(sess.city || sess.country) && (
+                                  <Badge variant='secondary' className='text-[10px]'>
+                                    {[sess.city, sess.country].filter(Boolean).join(', ')}
+                                  </Badge>
+                                )}
                                 {canModerateAccounts && (
                                   <Button
                                     type='button'
@@ -785,7 +816,13 @@ export function UserDetailSheet({
                                     variant='ghost'
                                     className='h-6 px-1.5 text-[11px] text-destructive hover:text-destructive'
                                     disabled={!bearer.trim() || revokeSingleSessionMut.isPending}
-                                    onClick={() => revokeSingleSessionMut.mutate(sess.sessionId)}
+                                    onClick={() =>
+                                      setConfirmAction({
+                                        kind: 'revoke-single-session',
+                                        sessionId: sess.sessionId,
+                                        label: sess.deviceType || sess.ip || sess.sessionId,
+                                      })
+                                    }
                                     title={t('users.detail.revokeSessionTitle')}
                                     aria-label={t('users.detail.revokeSessionTitle')}
                                   >
@@ -830,51 +867,52 @@ export function UserDetailSheet({
                     <p className='text-xs text-muted-foreground'>
                       {t('users.detail.memorialDesc')}
                     </p>
-                    {liveUser.lifecycleState === 'memorialized' ? (
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='outline'
-                        onClick={() => setConfirmAction({ kind: 'unmemorialize' })}
-                        data-testid='user-detail-unmemorialize-btn'
-                      >
-                        {t('users.detail.unmemorializeBtn')}
-                      </Button>
-                    ) : (
-                      <div className='space-y-2'>
-                        <div className='grid gap-2 sm:grid-cols-2'>
-                          <Input
-                            value={memorialReason}
-                            onChange={(e) => setMemorialReason(e.target.value)}
-                            placeholder={t('users.detail.memorialReasonPlaceholder')}
-                            className='h-8 text-xs'
-                            data-testid='user-detail-memorial-reason'
-                          />
-                          <select
-                            value={memorialCommentPolicy}
-                            onChange={(e) =>
-                              setMemorialCommentPolicy(
-                                e.target.value as 'disabled' | 'readonly' | 'open',
-                              )
-                            }
-                            className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
-                          >
-                            <option value='readonly'>{t('users.detail.memorialPolicyReadonly')}</option>
-                            <option value='disabled'>{t('users.detail.memorialPolicyDisabled')}</option>
-                            <option value='open'>{t('users.detail.memorialPolicyOpen')}</option>
-                          </select>
-                        </div>
+                    {canWriteUsers &&
+                      (liveUser.lifecycleState === 'memorialized' ? (
                         <Button
                           type='button'
                           size='sm'
-                          variant='destructive'
-                          onClick={() => setConfirmAction({ kind: 'memorialize' })}
-                          data-testid='user-detail-memorialize-btn'
+                          variant='outline'
+                          onClick={() => setConfirmAction({ kind: 'unmemorialize' })}
+                          data-testid='user-detail-unmemorialize-btn'
                         >
-                          {t('users.detail.memorializeBtn')}
+                          {t('users.detail.unmemorializeBtn')}
                         </Button>
-                      </div>
-                    )}
+                      ) : (
+                        <div className='space-y-2'>
+                          <div className='grid gap-2 sm:grid-cols-2'>
+                            <Input
+                              value={memorialReason}
+                              onChange={(e) => setMemorialReason(e.target.value)}
+                              placeholder={t('users.detail.memorialReasonPlaceholder')}
+                              className='h-8 text-xs'
+                              data-testid='user-detail-memorial-reason'
+                            />
+                            <select
+                              value={memorialCommentPolicy}
+                              onChange={(e) =>
+                                setMemorialCommentPolicy(
+                                  e.target.value as 'disabled' | 'readonly' | 'open',
+                                )
+                              }
+                              className='flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs'
+                            >
+                              <option value='readonly'>{t('users.detail.memorialPolicyReadonly')}</option>
+                              <option value='disabled'>{t('users.detail.memorialPolicyDisabled')}</option>
+                              <option value='open'>{t('users.detail.memorialPolicyOpen')}</option>
+                            </select>
+                          </div>
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='destructive'
+                            onClick={() => setConfirmAction({ kind: 'memorialize' })}
+                            data-testid='user-detail-memorialize-btn'
+                          >
+                            {t('users.detail.memorializeBtn')}
+                          </Button>
+                        </div>
+                      ))}
                   </div>
 
                   {/* Account Soft Delete / Restore / Hard Delete */}
@@ -999,16 +1037,18 @@ export function UserDetailSheet({
                     <p className='text-sm font-semibold'>
                       {t('users.detail.patsTitle')} ({(tokensQ.data ?? []).length})
                     </p>
-                    <Button
-                      size='sm'
-                      variant='destructive'
-                      onClick={() => setConfirmAction({ kind: 'revoke-all-pats' })}
-                      disabled={(tokensQ.data ?? []).every((tok) => Boolean(tok.revokedAt))}
-                      data-testid='user-detail-revoke-all-pats'
-                    >
-                      <Trash2 className='mr-1.5 size-3.5' />
-                      {t('users.detail.revokeAllPats')}
-                    </Button>
+                    {canWriteUsers && (
+                      <Button
+                        size='sm'
+                        variant='destructive'
+                        onClick={() => setConfirmAction({ kind: 'revoke-all-pats' })}
+                        disabled={(tokensQ.data ?? []).every((tok) => Boolean(tok.revokedAt))}
+                        data-testid='user-detail-revoke-all-pats'
+                      >
+                        <Trash2 className='mr-1.5 size-3.5' />
+                        {t('users.detail.revokeAllPats')}
+                      </Button>
+                    )}
                   </div>
 
                   {tokensQ.isLoading ? (
@@ -1054,7 +1094,7 @@ export function UserDetailSheet({
                               {t('users.detail.expiresAt')}: {formatDate(tok.expiresAt)}
                             </p>
                           </div>
-                          {!tok.revokedAt && (
+                          {canWriteUsers && !tok.revokedAt && (
                             <Button
                               size='sm'
                               variant='ghost'
@@ -1089,15 +1129,17 @@ export function UserDetailSheet({
                           {t('users.detail.teamsTitle')} ({(teamsQ.data ?? []).length})
                         </span>
                       </div>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='text-destructive'
-                        disabled={(teamsQ.data ?? []).length === 0}
-                        onClick={() => setConfirmAction({ kind: 'remove-all-teams' })}
-                      >
-                        {t('users.detail.removeAllTeams')}
-                      </Button>
+                      {canWriteTeams && (
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='text-destructive'
+                          disabled={(teamsQ.data ?? []).length === 0}
+                          onClick={() => setConfirmAction({ kind: 'remove-all-teams' })}
+                        >
+                          {t('users.detail.removeAllTeams')}
+                        </Button>
+                      )}
                     </div>
                     {teamsQ.isLoading ? (
                       <Loader2 className='mx-auto my-4 size-4 animate-spin text-muted-foreground' />
@@ -1116,57 +1158,67 @@ export function UserDetailSheet({
                             )}
                             <span>{tm.name}</span>
                             <span className='opacity-60'>({tm.kind})</span>
-                            <button
-                              type='button'
-                              onClick={() => removeSingleTeamMut.mutate(tm.teamId)}
-                              className='ml-0.5 rounded-full hover:text-destructive'
-                              aria-label={`Remove ${tm.name}`}
-                            >
-                              <X className='size-3' />
-                            </button>
+                            {canWriteTeams && (
+                              <button
+                                type='button'
+                                onClick={() =>
+                                  setConfirmAction({
+                                    kind: 'remove-single-team',
+                                    teamId: tm.teamId,
+                                    teamName: tm.name,
+                                  })
+                                }
+                                className='ml-0.5 rounded-full hover:text-destructive'
+                                aria-label={`Remove ${tm.name}`}
+                              >
+                                <X className='size-3' />
+                              </button>
+                            )}
                           </Badge>
                         ))}
                       </div>
                     )}
-                    <div className='flex flex-wrap items-center gap-2 border-t pt-2'>
-                      <div className='min-w-[180px] flex-1'>
-                        <RemoteEntityCombobox
-                          queryKeyPrefix={`user-detail-add-team-${liveUser.accountId}`}
-                          fetchPage={fetchAdminTeamOptions}
-                          value={addTeamId}
-                          selectedLabel={addTeamLabel}
-                          placeholder={t('users.teamsPlaceholder')}
-                          searchPlaceholder={t('combobox.searchTeams')}
-                          testId='user-detail-add-team-select'
-                          onChange={(val, opt) => {
-                            setAddTeamId(val)
-                            setAddTeamLabel(opt?.label ?? '')
-                          }}
-                        />
+                    {canWriteTeams && (
+                      <div className='flex flex-wrap items-center gap-2 border-t pt-2'>
+                        <div className='min-w-[180px] flex-1'>
+                          <RemoteEntityCombobox
+                            queryKeyPrefix={`user-detail-add-team-${liveUser.accountId}`}
+                            fetchPage={fetchAdminTeamOptions}
+                            value={addTeamId}
+                            selectedLabel={addTeamLabel}
+                            placeholder={t('users.teamsPlaceholder')}
+                            searchPlaceholder={t('combobox.searchTeams')}
+                            testId='user-detail-add-team-select'
+                            onChange={(val, opt) => {
+                              setAddTeamId(val)
+                              setAddTeamLabel(opt?.label ?? '')
+                            }}
+                          />
+                        </div>
+                        <select
+                          value={addTeamRole}
+                          onChange={(e) =>
+                            setAddTeamRole(e.target.value as 'member' | 'manager' | 'owner')
+                          }
+                          className='flex h-9 rounded-md border border-input bg-background px-2 text-xs'
+                        >
+                          <option value='member'>{t('teams.memberRoles.member')}</option>
+                          <option value='manager'>{t('teams.memberRoles.manager')}</option>
+                          <option value='owner'>{t('teams.memberRoles.owner')}</option>
+                        </select>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          disabled={!addTeamId || addTeamMut.isPending}
+                          onClick={() => addTeamMut.mutate()}
+                          data-testid='user-detail-add-team-btn'
+                        >
+                          <Plus className='mr-1 size-3.5' />
+                          {t('common.add')}
+                        </Button>
                       </div>
-                      <select
-                        value={addTeamRole}
-                        onChange={(e) =>
-                          setAddTeamRole(e.target.value as 'member' | 'manager' | 'owner')
-                        }
-                        className='flex h-9 rounded-md border border-input bg-background px-2 text-xs'
-                      >
-                        <option value='member'>{t('teams.memberRoles.member')}</option>
-                        <option value='manager'>{t('teams.memberRoles.manager')}</option>
-                        <option value='owner'>{t('teams.memberRoles.owner')}</option>
-                      </select>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='outline'
-                        disabled={!addTeamId || addTeamMut.isPending}
-                        onClick={() => addTeamMut.mutate()}
-                        data-testid='user-detail-add-team-btn'
-                      >
-                        <Plus className='mr-1 size-3.5' />
-                        {t('common.add')}
-                      </Button>
-                    </div>
+                    )}
                   </div>
 
                   <div className='space-y-2 rounded-lg border p-4'>
@@ -1177,14 +1229,16 @@ export function UserDetailSheet({
                           {t('acl.directRules')} ({aclAuditQ.data?.directRules?.length ?? 0})
                         </span>
                       </div>
-                      <Button
-                        size='sm'
-                        variant='destructive'
-                        disabled={(aclAuditQ.data?.directRules?.length ?? 0) === 0}
-                        onClick={() => setConfirmAction({ kind: 'revoke-all-acl' })}
-                      >
-                        {t('acl.revokeAllDirect')}
-                      </Button>
+                      {canWriteAcl && (
+                        <Button
+                          size='sm'
+                          variant='destructive'
+                          disabled={(aclAuditQ.data?.directRules?.length ?? 0) === 0}
+                          onClick={() => setConfirmAction({ kind: 'revoke-all-acl' })}
+                        >
+                          {t('acl.revokeAllDirect')}
+                        </Button>
+                      )}
                     </div>
                     <p className='text-xs text-muted-foreground'>
                       {t('acl.accessibleSpaces')}: {aclAuditQ.data?.accessibleSpaceIds?.length ?? 0}
@@ -1219,21 +1273,23 @@ export function UserDetailSheet({
                                 {(rule.capabilities ?? []).join(', ')}
                               </p>
                             </div>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='h-6 w-6 shrink-0 text-destructive'
-                              onClick={() =>
-                                setConfirmAction({
-                                  kind: 'delete-single-acl',
-                                  spaceId: rule.spaceId,
-                                  ruleId: rule.ruleId,
-                                })
-                              }
-                              data-testid={`user-detail-delete-acl-${rule.ruleId}`}
-                            >
-                              <Trash2 className='size-3.5' />
-                            </Button>
+                            {canWriteAcl && (
+                              <Button
+                                size='icon'
+                                variant='ghost'
+                                className='h-6 w-6 shrink-0 text-destructive'
+                                onClick={() =>
+                                  setConfirmAction({
+                                    kind: 'delete-single-acl',
+                                    spaceId: rule.spaceId,
+                                    ruleId: rule.ruleId,
+                                  })
+                                }
+                                data-testid={`user-detail-delete-acl-${rule.ruleId}`}
+                              >
+                                <Trash2 className='size-3.5' />
+                              </Button>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -1255,38 +1311,47 @@ export function UserDetailSheet({
             ? t('factorRecovery.reset')
             : confirmAction?.kind === 'logout-all'
               ? t('users.detail.logoutAllBtn')
-              : confirmAction?.kind === 'memorialize'
-                ? t('users.detail.memorializeBtn')
-                : confirmAction?.kind === 'unmemorialize'
-                  ? t('users.detail.unmemorializeBtn')
-                  : confirmAction?.kind === 'soft-delete'
-                    ? t('users.softDelete.confirmTitle')
-                    : confirmAction?.kind === 'restore'
-                      ? t('users.restore.confirmTitle')
-                      : confirmAction?.kind === 'purge'
-                        ? t('users.purge.confirmBtn')
-                        : confirmAction?.kind === 'revoke-all-pats'
-                          ? t('users.detail.revokeAllPats')
-                          : confirmAction?.kind === 'revoke-single-pat'
-                            ? t('users.detail.revokeSinglePatTitle')
-                            : confirmAction?.kind === 'remove-all-teams'
-                              ? t('users.detail.removeAllTeams')
-                              : confirmAction?.kind === 'delete-single-acl'
-                                ? t('acl.deleteRuleConfirmTitle')
-                                : t('acl.revokeAllDirect')
+              : confirmAction?.kind === 'revoke-single-session'
+                ? t('users.detail.revokeSessionTitle')
+                : confirmAction?.kind === 'memorialize'
+                  ? t('users.detail.memorializeBtn')
+                  : confirmAction?.kind === 'unmemorialize'
+                    ? t('users.detail.unmemorializeBtn')
+                    : confirmAction?.kind === 'soft-delete'
+                      ? t('users.softDelete.confirmTitle')
+                      : confirmAction?.kind === 'restore'
+                        ? t('users.restore.confirmTitle')
+                        : confirmAction?.kind === 'purge'
+                          ? t('users.purge.confirmBtn')
+                          : confirmAction?.kind === 'revoke-all-pats'
+                            ? t('users.detail.revokeAllPats')
+                            : confirmAction?.kind === 'revoke-single-pat'
+                              ? t('users.detail.revokeSinglePatTitle')
+                              : confirmAction?.kind === 'remove-all-teams'
+                                ? t('users.detail.removeAllTeams')
+                                : confirmAction?.kind === 'remove-single-team'
+                                  ? t('teams.removeMember')
+                                  : confirmAction?.kind === 'delete-single-acl'
+                                    ? t('acl.deleteRuleConfirmTitle')
+                                    : t('acl.revokeAllDirect')
         }
         desc={
           confirmAction?.kind === 'revoke-single-pat'
             ? t('users.detail.revokeSinglePatDesc', { name: confirmAction.tokenName })
-            : t('users.detail.confirmDestructiveDesc', {
-                name: user?.nickname || user?.username || '',
-              })
+            : confirmAction?.kind === 'revoke-single-session'
+              ? t('users.detail.revokeSingleSessionDesc', { session: confirmAction.label })
+              : confirmAction?.kind === 'remove-single-team'
+                ? t('users.detail.removeSingleTeamDesc', { team: confirmAction.teamName })
+                : t('users.detail.confirmDestructiveDesc', {
+                    name: user?.nickname || user?.username || '',
+                  })
         }
         confirmText={t('common.confirm')}
         cancelBtnText={t('common.cancel')}
         isLoading={
           resetFactorMut.isPending ||
           logoutAllMut.isPending ||
+          revokeSingleSessionMut.isPending ||
           memorializeMut.isPending ||
           unmemorializeMut.isPending ||
           softDeleteMut.isPending ||
@@ -1295,6 +1360,7 @@ export function UserDetailSheet({
           revokeTokenMut.isPending ||
           revokeAllTokensMut.isPending ||
           removeAllTeamsMut.isPending ||
+          removeSingleTeamMut.isPending ||
           revokeAllAclMut.isPending ||
           deleteSingleAclMut.isPending
         }
@@ -1302,6 +1368,8 @@ export function UserDetailSheet({
           if (!confirmAction) return
           if (confirmAction.kind === 'reset-factor') resetFactorMut.mutate(confirmAction.requestId)
           else if (confirmAction.kind === 'logout-all') logoutAllMut.mutate()
+          else if (confirmAction.kind === 'revoke-single-session')
+            revokeSingleSessionMut.mutate(confirmAction.sessionId)
           else if (confirmAction.kind === 'memorialize') memorializeMut.mutate()
           else if (confirmAction.kind === 'unmemorialize') unmemorializeMut.mutate()
           else if (confirmAction.kind === 'soft-delete') softDeleteMut.mutate()
@@ -1311,6 +1379,8 @@ export function UserDetailSheet({
           else if (confirmAction.kind === 'revoke-single-pat')
             revokeTokenMut.mutate(confirmAction.tokenId)
           else if (confirmAction.kind === 'remove-all-teams') removeAllTeamsMut.mutate()
+          else if (confirmAction.kind === 'remove-single-team')
+            removeSingleTeamMut.mutate(confirmAction.teamId)
           else if (confirmAction.kind === 'revoke-all-acl') revokeAllAclMut.mutate()
           else if (confirmAction.kind === 'delete-single-acl')
             deleteSingleAclMut.mutate({

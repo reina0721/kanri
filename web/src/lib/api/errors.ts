@@ -148,6 +148,48 @@ export function mapApiError(
         status: err.status,
       }
     }
+    if (err.code === 'accounts.totp_code_required') {
+      return {
+        message: i18next.t('errors.totpCodeRequired', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.verification_code_required') {
+      return {
+        message: i18next.t('errors.verificationCodeRequired', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'accounts.password_policy_failed') {
+      return {
+        message: i18next.t('errors.passwordPolicyFailed', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'renderer.corrupted_archive') {
+      return {
+        message: i18next.t('errors.rendererCorruptedArchive', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'renderer.timeout') {
+      return {
+        message: i18next.t('errors.rendererTimeout', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
+    if (err.code === 'renderer.conversion_failed') {
+      return {
+        message: i18next.t('errors.rendererConversionFailed', { ns: 'kanri', defaultValue: err.message || defaultMsg }),
+        code: err.code,
+        status: err.status,
+      }
+    }
     if (err.code === 'feedback.disabled') {
       return {
         message: i18next.t('errors.feedbackDisabled', { ns: 'kanri', defaultValue: err.message || defaultMsg }),

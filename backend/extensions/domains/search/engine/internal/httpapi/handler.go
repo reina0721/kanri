@@ -110,7 +110,7 @@ func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, c
 }
 
 func (h Handlers) requirePerm(w http.ResponseWriter, r *http.Request, p access.Principal, perm string) bool {
-	if h.PermCheck == nil || p.AuthMethod == access.AuthPAT {
+	if h.PermCheck == nil || p.IsScopedToken() {
 		h.writeErr(w, r, http.StatusForbidden, "engine.forbidden")
 		return false
 	}

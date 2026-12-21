@@ -71,6 +71,48 @@ func (a obsBlobBatchDeleterAdapter) DeleteObjects(ctx context.Context, keys []st
 	return n, err
 }
 
+type obsBlobPartUploaderAdapter struct {
+	base  *observedBlobStore
+	inner objectstore.PartUploader
+}
+
+func (a obsBlobPartUploaderAdapter) UploadPart(ctx context.Context, key, uploadID string, partNumber int32, body io.Reader, size int64) (string, error) {
+	started := time.Now()
+	var counter *countingReader
+	if body != nil {
+		if rs, ok := body.(io.ReadSeeker); ok {
+			crs := &countingReadSeeker{rs: rs}
+			counter = &crs.countingReader
+			body = crs
+		} else {
+			counter = &countingReader{r: body}
+			body = counter
+		}
+	}
+	etag, err := a.inner.UploadPart(ctx, key, uploadID, partNumber, body, size)
+	a.base.writeOps.Add(1)
+	if counter != nil && counter.n > 0 {
+		a.base.ingressBytes.Add(counter.n)
+	} else if err == nil && size > 0 {
+		a.base.ingressBytes.Add(size)
+	}
+	a.base.recordOutcome(started, err)
+	return etag, err
+}
+
+type obsBlobMoverAdapter struct {
+	base  *observedBlobStore
+	inner objectstore.Mover
+}
+
+func (a obsBlobMoverAdapter) MoveObject(ctx context.Context, srcKey, dstKey, contentType string) (objectstore.ObjectInfo, error) {
+	started := time.Now()
+	info, err := a.inner.MoveObject(ctx, srcKey, dstKey, contentType)
+	a.base.writeOps.Add(1)
+	a.base.recordOutcome(started, err)
+	return info, err
+}
+
 type observedBlobWithCopier struct {
 	*observedBlobStore
 	obsBlobCopierAdapter
@@ -87,6 +129,28 @@ type observedBlobWithCopierAndBatchDeleter struct {
 	obsBlobBatchDeleterAdapter
 }
 
+type observedBlobFullS3 struct {
+	*observedBlobStore
+	obsBlobCopierAdapter
+	obsBlobBatchDeleterAdapter
+	obsBlobPartUploaderAdapter
+}
+
+type observedBlobFullLocal struct {
+	*observedBlobStore
+	obsBlobCopierAdapter
+	obsBlobBatchDeleterAdapter
+	obsBlobMoverAdapter
+}
+
+type observedBlobFullAll struct {
+	*observedBlobStore
+	obsBlobCopierAdapter
+	obsBlobBatchDeleterAdapter
+	obsBlobPartUploaderAdapter
+	obsBlobMoverAdapter
+}
+
 var (
 	_ objectstore.Store        = (*observedBlobStore)(nil)
 	_ blobTrafficReporter      = (*observedBlobStore)(nil)
@@ -94,6 +158,10 @@ var (
 	_ objectstore.BatchDeleter = (*observedBlobWithBatchDeleter)(nil)
 	_ objectstore.Copier       = (*observedBlobWithCopierAndBatchDeleter)(nil)
 	_ objectstore.BatchDeleter = (*observedBlobWithCopierAndBatchDeleter)(nil)
+	_ objectstore.PartUploader = (*observedBlobFullS3)(nil)
+	_ objectstore.Mover        = (*observedBlobFullLocal)(nil)
+	_ objectstore.PartUploader = (*observedBlobFullAll)(nil)
+	_ objectstore.Mover        = (*observedBlobFullAll)(nil)
 )
 
 func wrapObservedBlobStore(s objectstore.Store) objectstore.Store {
@@ -106,7 +174,31 @@ func wrapObservedBlobStore(s objectstore.Store) objectstore.Store {
 	base := &observedBlobStore{inner: s}
 	cp, hasCP := objectstore.AsCopier(s)
 	bd, hasBD := objectstore.AsBatchDeleter(s)
+	pu, hasPU := objectstore.AsPartUploader(s)
+	mv, hasMV := objectstore.AsMover(s)
 	switch {
+	case hasCP && hasBD && hasPU && hasMV:
+		return &observedBlobFullAll{
+			observedBlobStore:          base,
+			obsBlobCopierAdapter:       obsBlobCopierAdapter{base: base, inner: cp},
+			obsBlobBatchDeleterAdapter: obsBlobBatchDeleterAdapter{base: base, inner: bd},
+			obsBlobPartUploaderAdapter: obsBlobPartUploaderAdapter{base: base, inner: pu},
+			obsBlobMoverAdapter:        obsBlobMoverAdapter{base: base, inner: mv},
+		}
+	case hasCP && hasBD && hasPU:
+		return &observedBlobFullS3{
+			observedBlobStore:          base,
+			obsBlobCopierAdapter:       obsBlobCopierAdapter{base: base, inner: cp},
+			obsBlobBatchDeleterAdapter: obsBlobBatchDeleterAdapter{base: base, inner: bd},
+			obsBlobPartUploaderAdapter: obsBlobPartUploaderAdapter{base: base, inner: pu},
+		}
+	case hasCP && hasBD && hasMV:
+		return &observedBlobFullLocal{
+			observedBlobStore:          base,
+			obsBlobCopierAdapter:       obsBlobCopierAdapter{base: base, inner: cp},
+			obsBlobBatchDeleterAdapter: obsBlobBatchDeleterAdapter{base: base, inner: bd},
+			obsBlobMoverAdapter:        obsBlobMoverAdapter{base: base, inner: mv},
+		}
 	case hasCP && hasBD:
 		return &observedBlobWithCopierAndBatchDeleter{
 			observedBlobStore:          base,
@@ -137,6 +229,12 @@ func unwrapObservedBlobStore(s objectstore.Store) (*observedBlobStore, bool) {
 	case *observedBlobWithBatchDeleter:
 		return v.observedBlobStore, true
 	case *observedBlobWithCopierAndBatchDeleter:
+		return v.observedBlobStore, true
+	case *observedBlobFullS3:
+		return v.observedBlobStore, true
+	case *observedBlobFullLocal:
+		return v.observedBlobStore, true
+	case *observedBlobFullAll:
 		return v.observedBlobStore, true
 	default:
 		return nil, false

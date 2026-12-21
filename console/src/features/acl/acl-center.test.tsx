@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type * as AdminAPI from '@/lib/admin-api'
 import i18n from '@/lib/i18n'
+import { useAuthStore } from '@/stores/auth-store'
 import { AclCenterPage } from './index'
 
 const mockListACLPresets = vi.fn()
@@ -65,6 +66,10 @@ describe('AclCenterPage P1-1 & P1-2', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
+    useAuthStore.setState({
+      isSuperAdmin: true,
+      permissions: ['*'],
+    })
     mockListACLPresets.mockResolvedValue([
       {
         presetId: 'p-builtin',

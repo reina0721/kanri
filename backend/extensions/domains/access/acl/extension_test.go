@@ -3,6 +3,7 @@ package acl_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"reflect"
 	"slices"
@@ -10,11 +11,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/compliance"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl"
 	"github.com/reina0721/kanri/backend/extensions/domains/access/acl/api"
 )
@@ -557,21 +560,45 @@ func (s *testComplianceSink) AddSectionContributor(c compliance.SectionContribut
 	return nil
 }
 
-func TestACLBindStoreRegistersPermissionReviewContributor(t *testing.T) {
+type testStubRoutes struct{}
+
+func (testStubRoutes) AddRoute(transport.Route) error { return nil }
+
+type testStubGuard struct{}
+
+func (testStubGuard) RequireSession(fn func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { fn(w, r, access.Principal{}) }
+}
+func (testStubGuard) RequireActiveSession(fn func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { fn(w, r, access.Principal{}) }
+}
+func (testStubGuard) RequirePermission(_ string, fn func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { fn(w, r, access.Principal{}) }
+}
+
+func TestACLRegisterHTTPRegistersPermissionReviewContributor(t *testing.T) {
 	st := newMemStore("primary")
 	handle := &testHandle{owner: "domains.acl", st: st}
 	router := &testRouter{handles: map[string]*testHandle{"domains.acl": handle}}
 	sink := &testComplianceSink{}
 
 	out, err := acl.BindStore(acl.StoreInputs{
-		Router:                 router,
-		ComplianceContributors: sink,
+		Router: router,
 	})
 	if err != nil {
 		t.Fatalf("BindStore: %v", err)
 	}
 	if out.PolicyEvaluator == nil {
 		t.Fatal("expected PolicyEvaluator output")
+	}
+	if err := acl.RegisterHTTP(acl.HTTPInputs{
+		Routes:                 testStubRoutes{},
+		Store:                  out.Store,
+		Evaluator:              out.Evaluator,
+		Guard:                  testStubGuard{},
+		ComplianceContributors: sink,
+	}); err != nil {
+		t.Fatalf("RegisterHTTP: %v", err)
 	}
 	if len(sink.items) != 1 || sink.items[0].ID != "permission_review" || sink.items[0].Section != "permission_review" {
 		t.Fatalf("unexpected compliance contributor: %+v", sink.items)

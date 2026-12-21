@@ -500,7 +500,7 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 }
 
 func (r *Registry) Start(ctx context.Context, res host.ResourceScope, _ host.TaskScope) error {
-	if r.brokerFacade == nil {
+	if r.brokerFacade == nil || !r.brokerFacade.Active() {
 		return nil
 	}
 	unsub, err := r.brokerFacade.Subscribe(ctx, "storage:topology-changed", func(_ context.Context, payload []byte) {
@@ -1066,6 +1066,7 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 	}
 
 	nextDoc.Stores[storeID] = effective
+	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
 	if err := nextDoc.Validate(); err != nil {
 		return storage.RedactedStoreSpec{}, err
@@ -1145,6 +1146,7 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 	r.health[storeID] = health
 	localKeys := append([]string(nil), r.doc.LocalKeys...)
 	lifecycle := r.deriveLifecycleLocked(r.doc, r.descriptors, storeID)
+	broker := r.resolvePubSubLocked("")
 	r.mu.Unlock()
 
 	if pubsubSwapped {
@@ -1155,6 +1157,18 @@ func (r *Registry) UpsertStore(ctx context.Context, storeID string, spec storage
 	if oldToClose != nil && oldToClose.Close != nil {
 		// Best-effort close of superseded store instance after live handles were swapped.
 		_ = oldToClose.Close(context.Background())
+	}
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":      "storage.store.updated",
+			"instanceId": r.instanceID,
+			"storeId":    storeID,
+			"revision":   nextDoc.Revision,
+			"at":         nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
 	}
 
 	return r.redactStore(storeID, effective, localKeys, nil, nil, lifecycle, r.CurrentRuntimeSettings(ctx).Telemetry, health), nil
@@ -1182,6 +1196,7 @@ func (r *Registry) DeleteStore(ctx context.Context, storeID string) error {
 		return fmt.Errorf("%w: %q", ErrStoreInUse, storeID)
 	}
 	delete(nextDoc.Stores, storeID)
+	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
 	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
 		return err
@@ -1195,10 +1210,23 @@ func (r *Registry) DeleteStore(ctx context.Context, storeID string) error {
 		delete(r.opened, storeID)
 	}
 	delete(r.health, storeID)
+	broker := r.resolvePubSubLocked("")
 	r.mu.Unlock()
 	if toClose != nil && toClose.Close != nil {
 		// Best-effort close of deleted store after topology save succeeded.
 		_ = toClose.Close(ctx)
+	}
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":      "storage.store.deleted",
+			"instanceId": r.instanceID,
+			"storeId":    storeID,
+			"revision":   nextDoc.Revision,
+			"at":         nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
 	}
 	return nil
 }
@@ -1432,6 +1460,7 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	nextDoc := curDoc.Clone()
 	nextDoc.Roles = roles
 	nextDoc.Bindings = cleanBindings(bindings)
+	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
 
 	// Bootstrap-critical roles (config control plane or pubsub bus) persist safely and require restart.

@@ -1925,6 +1925,28 @@ func (s *Store) maxInlineTextBytes(ctx context.Context) int64 {
 	return cfgpkg.Load(ctx, s.runtimeCfg).MaxInlineTextBytes
 }
 
+func (s *Store) officeClientViewerMode(ctx context.Context) string {
+	def := struct {
+		OfficeClientViewerMode string `json:"officeClientViewerMode"`
+	}{
+		OfficeClientViewerMode: docpreview.ClientViewerDownloadAllowedOnly,
+	}
+	if s == nil || s.runtimeCfg == nil {
+		return def.OfficeClientViewerMode
+	}
+	cfg, _, err := runtimecfg.Load(ctx, s.runtimeCfg, "preview.renderer", def)
+	if err != nil {
+		return def.OfficeClientViewerMode
+	}
+	mode := strings.ToLower(strings.TrimSpace(cfg.OfficeClientViewerMode))
+	switch mode {
+	case docpreview.ClientViewerDisabled, docpreview.ClientViewerDownloadAllowedOnly, docpreview.ClientViewerAlwaysWithOverlay:
+		return mode
+	default:
+		return docpreview.ClientViewerDownloadAllowedOnly
+	}
+}
+
 func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor api.Actor) (api.PreviewSession, error) {
 	return s.CreatePreviewSessionWithPurpose(ctx, spaceID, nodeID, versionNo, "view", actor)
 }
@@ -1989,8 +2011,19 @@ func (s *Store) CreatePreviewSessionWithPurpose(ctx context.Context, spaceID, no
 	if err != nil {
 		return api.PreviewSession{}, err
 	}
+	mintRawStream := false
+	if doc.PreviewKind == "office" {
+		switch s.officeClientViewerMode(ctx) {
+		case docpreview.ClientViewerDisabled:
+			mintRawStream = false
+		case docpreview.ClientViewerAlwaysWithOverlay:
+			mintRawStream = !forceRaster
+		default: // download_allowed_only
+			mintRawStream = allowClientWM
+		}
+	}
 	rawStreamURL := ""
-	if doc.PreviewKind == "office" && allowClientWM {
+	if mintRawStream {
 		if rg, ok := s.blobGrants.(rawPreviewGrants); ok {
 			if rawGrant, rErr := rg.IssueRawPreviewGrant(ctx, grantIn); rErr == nil {
 				rawStreamURL = rawGrant.URL

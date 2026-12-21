@@ -11,6 +11,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
+	"github.com/reina0721/kanri/backend/extensions/domains/site/storageadmin/internal/mobility"
 )
 
 type stubGuard struct{}
@@ -104,5 +105,39 @@ func TestStorageAdminRoutesAndBearerGate(t *testing.T) {
 	h.CreateStore().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with bearer, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMobilityJobDTOCapabilities(t *testing.T) {
+	scrub := toMobilityJobDTO(mobility.JobRecord{
+		JobID:  "j-scrub",
+		Kind:   mobility.KindBlobBitrotScrub,
+		Status: mobility.StatusCompleted,
+	})
+	if scrub.CanRollback || scrub.CanPause || scrub.CanCancel || scrub.CanCutover || scrub.CanResume {
+		t.Fatalf("completed scrub should expose all capabilities false, got %+v", scrub)
+	}
+
+	roles := storage.RoleBindings{Data: "data-a"}
+	awaiting := toMobilityJobDTO(mobility.JobRecord{
+		JobID:         "j-mig",
+		Kind:          mobility.KindDatastoreOnlineMigrate,
+		Status:        mobility.StatusVerifying,
+		Progress:      mobility.JobProgress{CurrentPhase: "awaiting_cutover"},
+		RollbackRoles: &roles,
+	})
+	if !awaiting.CanCutover || !awaiting.CanCancel || awaiting.CanRollback || awaiting.CanPause {
+		t.Fatalf("awaiting cutover capabilities mismatch: %+v", awaiting)
+	}
+
+	completedMig := awaiting
+	completedMig = toMobilityJobDTO(mobility.JobRecord{
+		JobID:         "j-mig",
+		Kind:          mobility.KindDatastoreOnlineMigrate,
+		Status:        mobility.StatusCompleted,
+		RollbackRoles: &roles,
+	})
+	if !completedMig.CanRollback || completedMig.CanCutover {
+		t.Fatalf("completed online migration capabilities mismatch: %+v", completedMig)
 	}
 }

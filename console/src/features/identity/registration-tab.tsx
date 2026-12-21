@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { publicSiteConfigQuery } from '@/lib/site-config'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -59,6 +60,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
     onSuccess: (res) => {
       qc.setQueryData(['admin-registration-policy'], res)
       setModeDraft(null)
+      void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
       toast.success(t('identity.registrationPolicySaved'))
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -286,7 +288,7 @@ export function RegistrationTab({ canWrite }: { canWrite: boolean }) {
             ))
           )}
 
-          {canWrite && effectiveQuiz.length > 0 && (
+          {canWrite && (effectiveQuiz.length > 0 || quizDraft !== null) && (
             <div className='flex justify-end'>
               <Button
                 type='button'

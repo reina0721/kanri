@@ -216,7 +216,7 @@ func DefaultSystemObservabilitySchema() runtimecfg.SchemaSpec {
 
 // DefaultSystemBackupSchema declares the console-editable schema for "system.backup".
 func DefaultSystemBackupSchema() runtimecfg.SchemaSpec {
-	minInterval, maxInterval := 1.0, 720.0
+	minInterval, maxInterval := 0.0, 720.0
 	minRetention, maxRetention := 1.0, 365.0
 	return runtimecfg.SchemaSpec{
 		Namespace: "system.backup",
@@ -262,6 +262,8 @@ func DefaultStorageMobilitySchema() runtimecfg.SchemaSpec {
 	minGrace, maxGrace := 0.0, 3600.0
 	minDays, maxDays := 1.0, 365.0
 	minJobs, maxJobs := 1.0, 16.0
+	minFlush, maxFlush := 50.0, 5000.0
+	minFence, maxFence := 500.0, 30000.0
 	return runtimecfg.SchemaSpec{
 		Namespace: "storage.mobility",
 		Owner:     "system.storage",
@@ -274,6 +276,8 @@ func DefaultStorageMobilitySchema() runtimecfg.SchemaSpec {
 			{Key: "pubsubBridgeSeconds", Type: runtimecfg.TypeInt, Default: def.PubSubBridgeSeconds, Min: &minGrace, Max: &maxGrace, HotReload: true, DescriptionKey: "storage.mobility.pubsub_bridge_seconds"},
 			{Key: "bitrotScrubIntervalDays", Type: runtimecfg.TypeInt, Default: def.BitrotScrubIntervalDays, Min: &minDays, Max: &maxDays, HotReload: true, DescriptionKey: "storage.mobility.bitrot_scrub_interval_days"},
 			{Key: "maxConcurrentJobs", Type: runtimecfg.TypeInt, Default: def.MaxConcurrentJobs, Min: &minJobs, Max: &maxJobs, HotReload: true, DescriptionKey: "storage.mobility.max_concurrent_jobs"},
+			{Key: "changeLogFlushBatchSize", Type: runtimecfg.TypeInt, Default: 500, Min: &minFlush, Max: &maxFlush, HotReload: true, DescriptionKey: "storage.mobility.change_log_flush_batch_size"},
+			{Key: "writeFenceTimeoutMs", Type: runtimecfg.TypeInt, Default: 5000, Min: &minFence, Max: &maxFence, HotReload: true, DescriptionKey: "storage.mobility.write_fence_timeout_ms"},
 		},
 	}
 }
@@ -305,6 +309,7 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 	minThreshold, maxThreshold := 5.0, 128.0
 	minChunk, maxChunk := 5.0, 64.0
 	minConc, maxConc := 1.0, 8.0
+	minRetries, maxRetries := 0.0, 5.0
 	minAvatar, maxAvatar := 1.0, 20.0
 	minShareExp, maxShareExp := 0.0, 365.0
 	minView, maxView := 1.0, 1440.0
@@ -320,6 +325,8 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 			{Key: "uploadMultipartThresholdMb", Type: runtimecfg.TypeInt, Default: def.UploadMultipartThresholdMB, Min: &minThreshold, Max: &maxThreshold, HotReload: true, DescriptionKey: "site.portal.upload_multipart_threshold_mb"},
 			{Key: "uploadChunkSizeMb", Type: runtimecfg.TypeInt, Default: def.UploadChunkSizeMB, Min: &minChunk, Max: &maxChunk, HotReload: true, DescriptionKey: "site.portal.upload_chunk_size_mb"},
 			{Key: "uploadConcurrency", Type: runtimecfg.TypeInt, Default: def.UploadConcurrency, Min: &minConc, Max: &maxConc, HotReload: true, DescriptionKey: "site.portal.upload_concurrency"},
+			{Key: "uploadHashConcurrency", Type: runtimecfg.TypeInt, Default: def.UploadHashConcurrency, Min: &minConc, Max: &maxConc, HotReload: true, DescriptionKey: "site.portal.upload_hash_concurrency"},
+			{Key: "uploadMaxTransientRetries", Type: runtimecfg.TypeInt, Default: def.UploadMaxTransientRetries, Min: &minRetries, Max: &maxRetries, HotReload: true, DescriptionKey: "site.portal.upload_max_transient_retries"},
 			{Key: "avatarMaxSizeMb", Type: runtimecfg.TypeInt, Default: def.AvatarMaxSizeMB, Min: &minAvatar, Max: &maxAvatar, HotReload: true, DescriptionKey: "site.portal.avatar_max_size_mb"},
 			{Key: "avatarAllowedMimeTypes", Type: runtimecfg.TypeStringList, Default: def.AvatarAllowedMIMETypes, HotReload: true, DescriptionKey: "site.portal.avatar_allowed_mime_types"},
 			{Key: "directorySearchEnabled", Type: runtimecfg.TypeBool, Default: def.DirectorySearchEnabled, HotReload: true, DescriptionKey: "site.portal.directory_search_enabled"},

@@ -6,5 +6,9 @@
   "passkeys.challenge_invalid": "パスキーチャレンジが無効または期限切れです",
   "passkeys.verify_failed": "パスキーの検証に失敗しました",
   "passkeys.account_banned": "このアカウントは停止されているためログインできません",
+  "passkeys.account_deleted": "このアカウントは削除されているためログインできません",
+  "passkeys.account_deactivating": "このアカウントは退会手続きのため凍結されておりログインできません",
+  "passkeys.account_memorialized": "このアカウントは追悼保護状態のためログインできません",
+  "passkeys.password_change_required": "ログインする前にパスワードを変更する必要があります",
   "passkeys.internal_error": "パスキーサービスの内部エラーです"
 }

@@ -68,8 +68,27 @@ func (m *memBlob) DeleteObject(_ context.Context, key string) error {
 	m.mu.Unlock()
 	return nil
 }
-func (m *memBlob) ListPrefix(context.Context, string, int, string) (objectstore.ListOutput, error) {
-	return objectstore.ListOutput{}, nil
+func (m *memBlob) ListPrefix(_ context.Context, prefix string, limit int, token string) (objectstore.ListOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var keys []string
+	for k := range m.objs {
+		if strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var objs []objectstore.ObjectInfo
+	for _, k := range keys {
+		if token != "" && k <= token {
+			continue
+		}
+		objs = append(objs, objectstore.ObjectInfo{Key: k, Size: int64(len(m.objs[k]))})
+		if limit > 0 && len(objs) >= limit {
+			return objectstore.ListOutput{Objects: objs, NextContinuationToken: k, Truncated: true}, nil
+		}
+	}
+	return objectstore.ListOutput{Objects: objs}, nil
 }
 func (m *memBlob) PresignPut(context.Context, objectstore.PresignInput) (objectstore.PresignGrant, error) {
 	return objectstore.PresignGrant{}, nil
@@ -402,5 +421,363 @@ func TestMobilityBlobCloneBitrotHealAndDatastorePIIRedactionAndRollback(t *testi
 	}
 	if coord.doc.Roles.Data != "data-a" {
 		t.Fatalf("expected RollbackJob to restore Roles.Data=data-a, got %q", coord.doc.Roles.Data)
+	}
+}
+
+type fakeCaptureSession struct {
+	mu          sync.Mutex
+	events      []storage.DatastoreChangeEvent
+	fenced      int
+	closed      bool
+	onFenceHook func()
+}
+
+func (s *fakeCaptureSession) Push(ev storage.DatastoreChangeEvent) {
+	s.mu.Lock()
+	s.events = append(s.events, ev)
+	s.mu.Unlock()
+}
+
+func (s *fakeCaptureSession) Drain() []storage.DatastoreChangeEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.events
+	s.events = nil
+	return out
+}
+
+func (s *fakeCaptureSession) AcquireWriteFence(_ context.Context, _ time.Duration) (func(), error) {
+	s.mu.Lock()
+	s.fenced++
+	hook := s.onFenceHook
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return func() {}, nil
+}
+
+func (s *fakeCaptureSession) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+}
+
+type capturingFakeCoord struct {
+	*fakeCoordManager
+	session *fakeCaptureSession
+}
+
+func (c *capturingFakeCoord) BeginDatastoreCapture(_ string) (storage.DatastoreCaptureSession, error) {
+	if c.session == nil {
+		c.session = &fakeCaptureSession{}
+	}
+	return c.session, nil
+}
+
+func TestMobilityFB0006SeededUniqueIndexResumeCtxCancelScrubAndReplicaSync(t *testing.T) {
+	ctx := context.Background()
+	jobsDS := memstore.New("jobs-db")
+	for _, sc := range mobility.Schemas() {
+		if err := jobsDS.EnsureSchema(ctx, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Seeded unique-indexed collection (rbac-api-lists style) MUST migrate cleanly with ZERO duplicate-key crash!
+	srcDS := memstore.New("data-sqlite")
+	dstDS := memstore.New("gates-data-pg")
+	seedCalls := 0
+	rbacDesc := storage.DomainDescriptor{
+		OwnerID:     "domains.rbac",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{"rbac-api-lists", "items"},
+	}.WithSchemas([]datastore.SchemaSpec{
+		{
+			Collection: "rbac-api-lists",
+			Indexes:    []datastore.IndexSpec{{Name: "apiPath_1", Keys: []datastore.IndexKey{{Field: "apiPath"}}, Unique: true}},
+		},
+		{Collection: "items"},
+	}, func(ctx context.Context, ds datastore.Store) error {
+		seedCalls++
+		// Simulates a startup seeder inserting a fresh random _id for the same unique apiPath!
+		return ds.Collection("rbac-api-lists").Insert(ctx, map[string]any{
+			"_id": "fresh-random-seed-id", "apiPath": "/api/v1/spaces", "method": "GET",
+		})
+	})
+	if err := rbacDesc.Prepare(ctx, srcDS); err != nil {
+		t.Fatal(err)
+	}
+	// Replace source doc with a different _id (as happens in real deployments).
+	_, _ = srcDS.Collection("rbac-api-lists").DeleteMany(ctx, datastore.All())
+	if err := srcDS.Collection("rbac-api-lists").Insert(ctx, map[string]any{
+		"_id": "orig-sqlite-id-1", "apiPath": "/api/v1/spaces", "method": "GET",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		_ = srcDS.Collection("items").Insert(ctx, map[string]any{
+			"_id": "item-" + string(rune('a'+i)), "title": "doc", "nested": []any{map[string]any{"email": "secret@corp.io"}},
+		})
+	}
+	// Also put a job record in srcDS to verify storage_mobility_jobs is excluded even when RoleData == RoleJobs!
+	_ = srcDS.Collection(mobility.JobsCollection).Insert(ctx, map[string]any{"_id": "self-job", "jobId": "self-job"})
+
+	capSess := &fakeCaptureSession{}
+	baseCoord := &fakeCoordManager{
+		doc: storage.TopologyDocument{
+			Version: 2,
+			Stores: map[string]storage.StoreSpec{
+				"data-sqlite":   {Kind: storage.KindDatastore, Driver: "mem"},
+				"gates-data-pg": {Kind: storage.KindDatastore, Driver: "mem"},
+				"blob-primary":  {Kind: storage.KindBlob, Driver: "mem"},
+				"blob-rep1":     {Kind: storage.KindBlob, Driver: "mem"},
+				"blob-rep2":     {Kind: storage.KindBlob, Driver: "mem"},
+				"cache-a":       {Kind: storage.KindCache, Driver: "memory"},
+				"cache-b":       {Kind: storage.KindCache, Driver: "memory"},
+			},
+			BlobGroups: map[string]storage.BlobGroupSpec{
+				"grp-multi": {Mode: "active_standby", PrimaryStoreID: "blob-primary", ReplicaStoreIDs: []string{"blob-rep1", "blob-rep2"}},
+			},
+			Roles: storage.RoleBindings{
+				Config: "data-sqlite", Data: "data-sqlite", Audit: "data-sqlite", Jobs: "data-sqlite",
+				Blob: "blob-primary", Cache: "cache-a", PubSub: "cache-a",
+			},
+		},
+		descs: []storage.DomainDescriptor{
+			rbacDesc,
+			mobility.Descriptor(), // shares data-sqlite via RoleJobs fallback -> must be excluded from copied collections!
+		},
+		opened: map[string]storage.OpenedStore{
+			"data-sqlite":   {ID: "data-sqlite", Kind: storage.KindDatastore, Driver: "mem", Datastore: srcDS},
+			"gates-data-pg": {ID: "gates-data-pg", Kind: storage.KindDatastore, Driver: "mem", Datastore: dstDS},
+		},
+	}
+	coord := &capturingFakeCoord{fakeCoordManager: baseCoord, session: capSess}
+
+	// Setup 4 blobs + avatars/ + previews/ for scrub & multi-replica sync tests.
+	blobPrimary := newMemBlob()
+	blobRep1 := newMemBlob()
+	blobRep2 := newMemBlob()
+	baseCoord.opened["blob-primary"] = storage.OpenedStore{ID: "blob-primary", Kind: storage.KindBlob, Driver: "mem", Blob: blobPrimary}
+	baseCoord.opened["blob-rep1"] = storage.OpenedStore{ID: "blob-rep1", Kind: storage.KindBlob, Driver: "mem", Blob: blobRep1}
+	baseCoord.opened["blob-rep2"] = storage.OpenedStore{ID: "blob-rep2", Kind: storage.KindBlob, Driver: "mem", Blob: blobRep2}
+
+	inv := newFakeInventory()
+	for i := range 4 {
+		data := []byte("blob-content-" + string(rune('1'+i)))
+		sum := sha256.Sum256(data)
+		h := hex.EncodeToString(sum[:])
+		k := "blobs/" + h[:2] + "/" + h[2:4] + "/" + h
+		_, _ = blobPrimary.PutObject(ctx, objectstore.PutInput{Key: k, Body: bytes.NewReader(data), Size: int64(len(data))})
+		inv.blobs = append(inv.blobs, mobility.BlobInfo{SHA256: h, ObjectKey: k, SizeBytes: int64(len(data)), MIMEType: "application/octet-stream", CreatedAt: 100})
+		_ = inv.RecordPlacement(ctx, h, "blob-primary", int64(len(data)), 100)
+	}
+	_, _ = blobPrimary.PutObject(ctx, objectstore.PutInput{Key: "avatars/u1.png", Body: bytes.NewReader([]byte("avatar-bytes")), Size: 12})
+	_, _ = blobPrimary.PutObject(ctx, objectstore.PutInput{Key: "previews/d1.webp", Body: bytes.NewReader([]byte("preview-bytes")), Size: 13})
+
+	eng := mobility.NewEngine(mobility.EngineDeps{
+		Handle:    staticHandle{ds: jobsDS},
+		Manager:   coord,
+		Inventory: inv,
+	})
+
+	// Test A: Online migrate seeded unique-indexed collection + live delete propagation + ProcessedBytes > 0!
+	seedCallsBefore := seedCalls
+	migJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreOnlineMigrate,
+		SourceStoreID: "data-sqlite",
+		TargetStoreID: "gates-data-pg",
+		Options:       mobility.JobOptions{AutoCutover: false},
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob online_migrate: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, migJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob online_migrate must not fail on seeded unique index: %v", err)
+	}
+	if seedCalls != seedCallsBefore {
+		t.Fatalf("seeder MUST NOT run on target during migration, seedCalls increased from %d to %d", seedCallsBefore, seedCalls)
+	}
+	afterMig, _, _ := eng.GetJob(ctx, migJob.JobID)
+	if afterMig.Progress.ProcessedBytes <= 0 || afterMig.Progress.ProcessedItems != 6 {
+		t.Fatalf("expected ProcessedItems=6 and ProcessedBytes>0, got items=%d bytes=%d", afterMig.Progress.ProcessedItems, afterMig.Progress.ProcessedBytes)
+	}
+	if !afterMig.Capabilities().CanCutover || afterMig.Capabilities().CanRollback {
+		t.Fatalf("expected CanCutover=true, CanRollback=false while awaiting cutover, got %+v", afterMig.Capabilities())
+	}
+	// Simulate live delete of item-e on source before cutover -> cutover fence must delete item-e on target!
+	_, _ = srcDS.Collection("items").DeleteOne(ctx, datastore.Eq("_id", "item-e"))
+	capSess.Push(storage.DatastoreChangeEvent{Collection: "items", DocID: "item-e", Deleted: true})
+
+	cutRec, err := eng.CutoverJob(ctx, migJob.JobID)
+	if err != nil {
+		t.Fatalf("CutoverJob: %v", err)
+	}
+	if capSess.fenced == 0 || !capSess.closed {
+		t.Fatalf("expected cutover to acquire write fence and close capture session, fenced=%d closed=%v", capSess.fenced, capSess.closed)
+	}
+	var deletedCheck map[string]any
+	stillThere, _ := dstDS.Collection("items").FindOne(ctx, datastore.Eq("_id", "item-e"), &deletedCheck)
+	if stillThere {
+		t.Fatal("deleted document resurrected on target after online migration cutover")
+	}
+	if !cutRec.Capabilities().CanRollback {
+		t.Fatalf("expected CanRollback=true on completed online migrate, got %+v", cutRec.Capabilities())
+	}
+	// Restore Roles.Data back for subsequent tests.
+	_, _ = eng.RollbackJob(ctx, migJob.JobID)
+
+	// Test B: Resume from saved LastCursor does NOT double-count ProcessedItems (<= 100%).
+	dstDSResume := memstore.New("data-resume")
+	baseCoord.doc.Stores["data-resume"] = storage.StoreSpec{Kind: storage.KindDatastore, Driver: "mem"}
+	baseCoord.opened["data-resume"] = storage.OpenedStore{ID: "data-resume", Kind: storage.KindDatastore, Driver: "mem", Datastore: dstDSResume}
+	resumeJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreSnapshotClone,
+		SourceStoreID: "data-sqlite",
+		TargetStoreID: "data-resume",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob snapshot_clone: %v", err)
+	}
+	// Pre-populate target with rbac-api-lists already completed and set cursor accordingly.
+	_ = dstDSResume.Collection("rbac-api-lists").Insert(ctx, map[string]any{"_id": "orig-sqlite-id-1", "apiPath": "/api/v1/spaces", "method": "GET"})
+	_, _ = jobsDS.Collection(mobility.JobsCollection).UpdateOne(ctx, datastore.Eq("jobId", resumeJob.JobID),
+		datastore.NewUpdate().
+			Set("progress.processedItems", int64(1)).
+			Set("progress.lastCursor", `{"completedCols":["rbac-api-lists"]}`),
+	)
+	if err := eng.ExecuteJob(ctx, resumeJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob resumed clone: %v", err)
+	}
+	resumedDone, _, _ := eng.GetJob(ctx, resumeJob.JobID)
+	// Source now has 1 rbac-api-lists + 4 items = 5 total docs; ProcessedItems must be 5 (never 6 or >100%!).
+	if resumedDone.Progress.ProcessedItems != 5 {
+		t.Fatalf("expected exact ProcessedItems=5 without double-counting, got %d (total=%d)", resumedDone.Progress.ProcessedItems, resumedDone.Progress.TotalItems)
+	}
+
+	// Test C: Worker context cancellation (ctx.Err()) MUST NOT mark job completed!
+	cancelJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreSnapshotClone,
+		SourceStoreID: "data-sqlite",
+		TargetStoreID: "data-resume",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob cancel test: %v", err)
+	}
+	canceledCtx, cancelFn := context.WithCancel(ctx)
+	cancelFn()
+	if err := eng.ExecuteJob(canceledCtx, cancelJob.JobID, jobs.JobContext{}); err == nil {
+		t.Fatal("expected ExecuteJob to return context.Canceled on worker shutdown")
+	}
+	afterCancel, _, _ := eng.GetJob(ctx, cancelJob.JobID)
+	if afterCancel.Status == mobility.StatusCompleted || afterCancel.Status == mobility.StatusFailed {
+		t.Fatalf("worker ctx cancel MUST NOT mark job completed or failed, got %q", afterCancel.Status)
+	}
+
+	// Test D: blob_bitrot_scrub computes TotalItems (4 CAS + 1 avatar + 1 preview = 6) and sets canRollback=false!
+	scrubJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindBlobBitrotScrub,
+		SourceStoreID: "blob-primary",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob bitrot_scrub: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, scrubJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob bitrot_scrub: %v", err)
+	}
+	doneScrub, _, _ := eng.GetJob(ctx, scrubJob.JobID)
+	if doneScrub.Progress.TotalItems != 6 || doneScrub.Progress.ProcessedItems != 6 {
+		t.Fatalf("expected bitrot_scrub TotalItems=6 ProcessedItems=6, got %+v", doneScrub.Progress)
+	}
+	if doneScrub.Capabilities().CanRollback {
+		t.Fatalf("expected canRollback=false on bitrot_scrub, got %+v", doneScrub.Capabilities())
+	}
+
+	// Test E: blob_replica_sync syncs ALL replicas (replica-1 AND replica-2) including avatars/ & previews/!
+	repJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindBlobReplicaSync,
+		SourceStoreID: "blob-primary",
+		Options:       mobility.JobOptions{GroupID: "grp-multi"},
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob blob_replica_sync: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, repJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob blob_replica_sync: %v", err)
+	}
+	if len(blobRep1.objs) != 6 || len(blobRep2.objs) != 6 {
+		t.Fatalf("expected BOTH replicas to have all 6 objects (4 CAS + avatar + preview), got rep1=%d rep2=%d", len(blobRep1.objs), len(blobRep2.objs))
+	}
+
+	// Test F: cache_switch preserves draining_grace_active and sets TotalItems=1, ProcessedItems=1.
+	cacheJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindCacheSwitch,
+		SourceStoreID: "cache-a",
+		TargetStoreID: "cache-b",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob cache_switch: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, cacheJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob cache_switch: %v", err)
+	}
+	doneCache, _, _ := eng.GetJob(ctx, cacheJob.JobID)
+	if doneCache.Progress.TotalItems != 1 || doneCache.Progress.ProcessedItems != 1 || doneCache.Progress.CurrentPhase != "draining_grace_active" {
+		t.Fatalf("unexpected cache_switch progress: %+v", doneCache.Progress)
+	}
+
+	// Test G: blob_online_migrate honors AutoCutover=false, preserves original RollbackRoles, and deletes source on DeleteSourceAfter=true.
+	blobMigTarget := newMemBlob()
+	baseCoord.doc.Stores["blob-mig-dst"] = storage.StoreSpec{Kind: storage.KindBlob, Driver: "mem"}
+	baseCoord.opened["blob-mig-dst"] = storage.OpenedStore{ID: "blob-mig-dst", Kind: storage.KindBlob, Driver: "mem", Blob: blobMigTarget}
+	blobMigJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindBlobOnlineMigrate,
+		SourceStoreID: "blob-primary",
+		TargetStoreID: "blob-mig-dst",
+		Options:       mobility.JobOptions{AutoCutover: false, DeleteSourceAfter: true},
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob blob_online_migrate: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, blobMigJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob blob_online_migrate: %v", err)
+	}
+	awaitBlob, _, _ := eng.GetJob(ctx, blobMigJob.JobID)
+	if awaitBlob.Status != mobility.StatusVerifying || awaitBlob.Progress.CurrentPhase != "awaiting_cutover" {
+		t.Fatalf("expected blob_online_migrate to pause in verifying/awaiting_cutover, got status=%q phase=%q", awaitBlob.Status, awaitBlob.Progress.CurrentPhase)
+	}
+	if awaitBlob.RollbackRoles == nil || awaitBlob.RollbackRoles.Blob != "blob-primary" {
+		t.Fatalf("expected preserved RollbackRoles.Blob=blob-primary, got %+v", awaitBlob.RollbackRoles)
+	}
+	if _, err := eng.CutoverJob(ctx, blobMigJob.JobID); err != nil {
+		t.Fatalf("CutoverJob blob_online_migrate: %v", err)
+	}
+	if baseCoord.doc.Roles.Blob != "blob-mig-dst" {
+		t.Fatalf("expected Roles.Blob switched to blob-mig-dst, got %q", baseCoord.doc.Roles.Blob)
+	}
+	if len(blobMigTarget.objs) != 6 || len(blobPrimary.objs) != 0 {
+		t.Fatalf("expected target to hold all 6 objects and source cleaned up (DeleteSourceAfter=true), dst=%d src=%d", len(blobMigTarget.objs), len(blobPrimary.objs))
+	}
+
+	// Test H: unhealable bitrot corruption marks job StatusFailed instead of silent completed.
+	blobCorrupt := newMemBlob()
+	baseCoord.doc.Stores["blob-corrupt"] = storage.StoreSpec{Kind: storage.KindBlob, Driver: "mem"}
+	baseCoord.opened["blob-corrupt"] = storage.OpenedStore{ID: "blob-corrupt", Kind: storage.KindBlob, Driver: "mem", Blob: blobCorrupt}
+	_, _ = blobCorrupt.PutObject(ctx, objectstore.PutInput{Key: inv.blobs[0].ObjectKey, Body: bytes.NewReader([]byte("BITROT-UNHEALABLE")), Size: 17})
+	badScrubJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindBlobBitrotScrub,
+		SourceStoreID: "blob-corrupt",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob bad bitrot_scrub: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, badScrubJob.JobID, jobs.JobContext{}); err == nil {
+		t.Fatal("expected unhealable bitrot scrub to return error")
+	}
+	badScrubDone, _, _ := eng.GetJob(ctx, badScrubJob.JobID)
+	if badScrubDone.Status != mobility.StatusFailed || len(badScrubDone.Progress.CorruptKeys) == 0 {
+		t.Fatalf("expected failed status and recorded corruptKeys, got %+v", badScrubDone)
 	}
 }

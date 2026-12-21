@@ -11,5 +11,6 @@
   "feedback.service_unavailable": "意见反馈服务暂时不可用。",
   "feedback.submitted": "收到新的用户意见反馈。",
   "feedback.replied": "意见反馈收到新回复。",
-  "feedback.status_changed": "意见反馈处理状态已更新。"
+  "feedback.status_changed": "意见反馈处理状态已更新。",
+  "feedback.deleted": "意见反馈工单已删除。"
 }

@@ -59,6 +59,17 @@ paths:
     post:
       operationId: authLDAPLogin
       summary: Authenticate against configured LDAP / Active Directory provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                providerId: { type: string }
+                username: { type: string }
+                password: { type: string, format: password }
       responses:
         '200':
           description: Authenticated session established
@@ -66,6 +77,27 @@ paths:
     post:
       operationId: oauthIssueToken
       summary: Issue OAuth 2.0 access token via client_credentials grant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type: { type: string, enum: [client_credentials] }
+                client_id: { type: string }
+                client_secret: { type: string, format: password }
+                scope: { type: string }
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type: { type: string, enum: [client_credentials] }
+                client_id: { type: string }
+                client_secret: { type: string, format: password }
+                scope: { type: string }
       responses:
         '200':
           description: OAuth 2.0 access token response
@@ -86,6 +118,30 @@ paths:
     post:
       operationId: scimCreateUser
       summary: SCIM 2.0 create or provision user
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                userName: { type: string }
+                displayName: { type: string }
+                active: { type: boolean }
+                emails:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value: { type: string, format: email }
+                      primary: { type: boolean }
+          application/json:
+            schema:
+              type: object
+              properties:
+                userName: { type: string }
+                displayName: { type: string }
+                active: { type: boolean }
       responses:
         '201':
           description: Provisioned SCIM user
@@ -109,6 +165,16 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                userName: { type: string }
+                displayName: { type: string }
+                active: { type: boolean }
       responses:
         '200':
           description: Updated SCIM user
@@ -120,6 +186,22 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [Operations]
+              properties:
+                Operations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      op: { type: string }
+                      path: { type: string }
+                      value: {}
       responses:
         '200':
           description: Patched SCIM user
@@ -144,6 +226,22 @@ paths:
     post:
       operationId: scimCreateGroup
       summary: SCIM 2.0 create or sync external team/department
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                externalId: { type: string }
+                displayName: { type: string }
+                members:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value: { type: string }
       responses:
         '201':
           description: Synced SCIM group
@@ -156,6 +254,20 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string }
+                members:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value: { type: string }
       responses:
         '200':
           description: Updated SCIM group
@@ -167,6 +279,22 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [Operations]
+              properties:
+                Operations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      op: { type: string }
+                      path: { type: string }
+                      value: {}
       responses:
         '200':
           description: Patched SCIM group
@@ -198,6 +326,36 @@ paths:
     post:
       operationId: adminCreateIdentityProvider
       summary: Create an enterprise identity provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name]
+              properties:
+                kind: { type: string, enum: [oidc, saml, ldap] }
+                preset: { type: string }
+                name: { type: string }
+                enabled: { type: boolean }
+                issuerUrl: { type: string }
+                clientId: { type: string }
+                clientSecret: { type: string, format: password }
+                scopes: { type: array, items: { type: string } }
+                redirectUrl: { type: string }
+                samlMetadataUrl: { type: string }
+                samlIdpCertPem: { type: string }
+                samlSsoUrl: { type: string }
+                samlEntityId: { type: string }
+                ldapUrl: { type: string }
+                ldapBindDn: { type: string }
+                ldapBindPassword: { type: string, format: password }
+                ldapBaseDn: { type: string }
+                ldapUserFilter: { type: string }
+                ldapGroupFilter: { type: string }
+                ldapUseTls: { type: boolean }
+                autoProvision: { type: boolean }
+                allowedCidrs: { type: array, items: { type: string } }
       responses:
         '201':
           description: Created identity provider
@@ -210,6 +368,29 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name]
+              properties:
+                kind: { type: string, enum: [oidc, saml, ldap] }
+                preset: { type: string }
+                name: { type: string }
+                enabled: { type: boolean }
+                issuerUrl: { type: string }
+                clientId: { type: string }
+                clientSecret: { type: string, format: password }
+                samlIdpCertPem: { type: string }
+                samlSsoUrl: { type: string }
+                ldapUrl: { type: string }
+                ldapBindDn: { type: string }
+                ldapBindPassword: { type: string, format: password }
+                ldapUseTls: { type: boolean }
+                autoProvision: { type: boolean }
+                allowedCidrs: { type: array, items: { type: string } }
       responses:
         '200':
           description: Updated identity provider
@@ -265,6 +446,15 @@ paths:
     post:
       operationId: adminCreateSCIMToken
       summary: Issue a new SCIM 2.0 bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
       responses:
         '201':
           description: Issued SCIM token (plaintext returned once)
@@ -290,6 +480,19 @@ paths:
     post:
       operationId: adminCreateExternalGuest
       summary: Invite a time-limited controlled external guest account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                nickname: { type: string }
+                spaceIds: { type: array, items: { type: string } }
+                expiryDays: { type: integer }
+                requireMfa: { type: boolean }
       responses:
         '201':
           description: Created external guest
@@ -302,6 +505,16 @@ paths:
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                spaceIds: { type: array, items: { type: string } }
+                extendDays: { type: integer }
+                requireMfa: { type: boolean }
       responses:
         '200':
           description: Updated external guest
@@ -326,6 +539,17 @@ paths:
     post:
       operationId: adminCreateServiceAccount
       summary: Create an OAuth 2.0 service account with scoped permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                scopes: { type: array, items: { type: string } }
       responses:
         '201':
           description: Created service account (clientSecret returned once)

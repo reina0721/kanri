@@ -11,5 +11,6 @@
   "feedback.service_unavailable": "피드백 서비스를 일시적으로 사용할 수 없습니다.",
   "feedback.submitted": "새 사용자 피드백이 제출되었습니다.",
   "feedback.replied": "피드백에 새 답글이 등록되었습니다.",
-  "feedback.status_changed": "피드백 처리 상태가 업데이트되었습니다."
+  "feedback.status_changed": "피드백 처리 상태가 업데이트되었습니다.",
+  "feedback.deleted": "피드백 항목이 삭제되었습니다."
 }

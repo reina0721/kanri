@@ -96,7 +96,8 @@
     "loadError": "데이터를 불러오지 못했습니다",
     "unknown": "알 수 없음",
     "unreachable": "연결 불가",
-    "download": "다운로드"
+    "download": "다운로드",
+    "pageSize": "페이지당 행 수"
   },
   "auth": {
     "signInTitle": "관리자 로그인",
@@ -348,7 +349,9 @@
       "roleExpiry": "만료",
       "aclSimTitle": "공간 문서 실효 권한 시뮬레이터 (L3 ACL)",
       "aclSimDesc": "이 화면에서 바로 임의 공간에 대한 실효 권한과 조직 SCP 상한 차단 여부를 진단합니다.",
-      "openAclCenterBtn": "세밀한 권한 센터 열기"
+      "openAclCenterBtn": "세밀한 권한 센터 열기",
+      "revokeSingleSessionDesc": "활성 세션 \"{{session}}\"을(를) 해지할까요? 해당 기기는 즉시 로그아웃됩니다.",
+      "removeSingleTeamDesc": "이 사용자를 팀 \"{{team}}\"에서 제거할까요? 팀을 통해 상속된 권한이 회수됩니다."
     },
     "csv": {
       "title": "직원 일괄 가져오기 (CSV)",
@@ -822,7 +825,9 @@
       "coGovernedHint": "부서 간 공동 관리 스페이스({{teams}}) · 모든 공동 관리 부서 및 상위 부서 책임자가 거버넌스 권한을 가지며, 구성원 및 전사 접근은 아래 규칙으로 제어됩니다.",
       "coOwnerTeamsList": "공동 관리 부서: {{teams}}",
       "quickPublicTitle": "전사 공개 빠른 설정",
-      "quickPublicDesc": "관할 부서와 독립적으로 루트 「모든 로그인 직원」 ACL 규칙을 직접 동기화합니다."
+      "quickPublicDesc": "관할 부서와 독립적으로 루트 「모든 로그인 직원」 ACL 규칙을 직접 동기화합니다.",
+      "quickPublicConfirmTitle": "전사 접근 권한을 변경할까요?",
+      "quickPublicConfirmDesc": "\"{{name}}\"의 전사 접근 권한을 \"{{level}}\"(으)로 변경할까요? 로그인한 모든 구성원의 접근 수준이 즉시 변경됩니다."
     },
     "deletedAccountFallback": "이전 생성자(퇴사)",
     "coGoverningShort": "공동관리",
@@ -1639,7 +1644,8 @@
           "notifyUserOnReply": "답변 시 작성자 알림",
           "notifyUserOnStatusChange": "상태 변경 시 작성자 알림",
           "notifyAccountIds": "추가 알림 수신 계정 ID",
-          "retentionDays": "피드백 보존 기간(일)"
+          "retentionDays": "피드백 보존 기간(일)",
+          "adminBulkMaxItems": "관리자 일괄 작업 최대 항목 수"
         },
         "identity_federation": {
           "ssoEnabled": "기업용 SSO 활성화",
@@ -1875,7 +1881,8 @@
           "avTimeoutSeconds": "바이러스 스캔 타임아웃(초)",
           "avFailurePolicy": "백신 장애 시 처리 정책",
           "avInfectedAction": "감염 파일 탐지 시 조치",
-          "avMaxBytes": "바이러스 스캔 최대 크기(바이트)"
+          "avMaxBytes": "바이러스 스캔 최대 크기(바이트)",
+          "stepUpEmailCooldownSeconds": "추가 인증 이메일 재전송 대기 시간(초)"
         },
         "security_headers": {
           "enabled": "HTTP 보안 헤더 활성화",
@@ -1918,7 +1925,9 @@
           "softDeleteRevokeUserShares": "계정이 소프트 삭제될 때 해당 사용자가 생성한 외부 문서 공유 링크를 즉시 해지합니다.",
           "deactivationCoolingOffDefaultDays": "사용자 본인 탈퇴 신청 시 기본 유예 기간(일)입니다.",
           "deactivationCoolingOffMinDays": "사용자 본인 탈퇴 신청 시 허용되는 최소 유예 기간(일)입니다.",
-          "deactivationCoolingOffMaxDays": "사용자 본인 탈퇴 신청 시 허용되는 최대 유예 기간(일)입니다."
+          "deactivationCoolingOffMaxDays": "사용자 본인 탈퇴 신청 시 허용되는 최대 유예 기간(일)입니다.",
+          "requireEmailVerificationOnPasswordChange": "비밀번호 변경 시 이메일 인증 필수",
+          "requireMfaOnPasswordChange": "비밀번호 변경 시 MFA 필수"
         },
         "security_rbac": {
           "cacheTtlSeconds": "L1 RBAC 권한 캐시 유효 시간(초, 5-600).",
@@ -1974,7 +1983,9 @@
           "editorDropUploadEnabled": "에디터 드래그 앤 드롭 업로드 활성화",
           "editorMaxConcurrentUploads": "에디터 최대 동시 업로드 수",
           "editorMaxFilesPerBatch": "에디터 일괄 업로드 최대 파일 수",
-          "editorAttachmentSubfolder": "에디터 기본 첨부 하위 폴더"
+          "editorAttachmentSubfolder": "에디터 기본 첨부 하위 폴더",
+          "uploadHashConcurrency": "업로드 해시 계산 동시성",
+          "uploadMaxTransientRetries": "업로드 일시 오류 최대 재시도 횟수"
         },
         "storage_mobility": {
           "defaultMaxMBps": "기본 마이그레이션 대역폭 제한(MB/s)",
@@ -1984,7 +1995,9 @@
           "cacheDrainGraceSeconds": "캐시 드레인 유예 시간(초)",
           "pubsubBridgeSeconds": "Pub/Sub 브리지 시간(초)",
           "bitrotScrubIntervalDays": "비트롯 무결성 검사 간격(일)",
-          "maxConcurrentJobs": "최대 동시 스토리지 마이그레이션 작업 수"
+          "maxConcurrentJobs": "최대 동시 스토리지 마이그레이션 작업 수",
+          "changeLogFlushBatchSize": "변경 로그 플러시 배치 크기",
+          "writeFenceTimeoutMs": "쓰기 펜스 타임아웃(ms)"
         },
         "storage_quotas": {
           "globalQuotaBytes": "전역 스토리지 할당량(바이트)",
@@ -2001,7 +2014,8 @@
           "uploadSessionTtlSeconds": "멀티파트 업로드 세션 유효기간(초)",
           "partUrlTtlSeconds": "사전 서명 파트 URL 유효기간(초)",
           "casReadCacheMaxMb": "원격 CAS 읽기 캐시 최대 크기(MB)",
-          "casReadCacheMaxObjectKb": "원격 CAS 캐시 단일 객체 최대 크기(KB)"
+          "casReadCacheMaxObjectKb": "원격 CAS 캐시 단일 객체 최대 크기(KB)",
+          "s3ResponseHeaderTimeoutSeconds": "S3 응답 헤더 타임아웃(초)"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "기본 스토리지 소프트 예산(바이트)",
@@ -2039,7 +2053,8 @@
           "batchSize": "아웃박스 배치 크기",
           "maxAttempts": "DLQ 이동 전 최대 시도 횟수",
           "retentionDays": "전달 완료 이벤트 보존(일)",
-          "deadLetterMaxKeep": "데드레터 최대 보관 수"
+          "deadLetterMaxKeep": "데드레터 최대 보관 수",
+          "leaseSeconds": "아웃박스 워커 임대 시간(초)"
         }
       },
       "fieldDescs": {
@@ -2063,6 +2078,30 @@
           "desktopUpdateFeedUrl": "서명된 원클릭 자동 업데이트용 desktop-update-feed-<channel>.json 공개 HTTPS URL입니다.",
           "desktopDownloadUrl": "웹 설정 페이지 및 업그레이드 안내에 표시되는 KanriDesktop-Setup 설치 프로그램 공개 URL입니다.",
           "remoteWipePolicy": "기기 폐기 시 사용자 확인, 자격 증명/메타데이터만 삭제, 로컬 동기화 폴더 자동 삭제 중 선택합니다."
+        },
+        "security_login": {
+          "requireEmailVerificationOnPasswordChange": "사용자가 비밀번호를 변경하기 전에 일회용 이메일 인증 코드를 확인하도록 요구합니다.",
+          "requireMfaOnPasswordChange": "MFA가 등록된 사용자가 비밀번호를 변경하기 전에 2차 인증을 통과하도록 요구합니다."
+        },
+        "storage_quotas": {
+          "s3ResponseHeaderTimeoutSeconds": "S3 호환 오브젝트 스토리지의 응답 헤더를 기다리는 최대 시간(초)입니다."
+        },
+        "storage_mobility": {
+          "changeLogFlushBatchSize": "모빌리티 증분 동기화 중 배치당 플러시하는 변경 로그 항목 수입니다.",
+          "writeFenceTimeoutMs": "모빌리티 컷오버 펜스 동안 진행 중인 쓰기가 완료되기를 기다리는 최대 시간(ms)입니다."
+        },
+        "collab_feedback": {
+          "adminBulkMaxItems": "관리자가 단일 일괄 업데이트 요청에서 처리할 수 있는 최대 피드백 항목 수입니다."
+        },
+        "site_portal": {
+          "uploadHashConcurrency": "분할 업로드 시 클라이언트 측 SHA-256 해시 계산에 사용할 최대 동시 워커 수입니다.",
+          "uploadMaxTransientRetries": "청크 업로드 중 일시적인 네트워크 또는 5xx 오류 발생 시 최대 자동 재시도 횟수입니다."
+        },
+        "security_dlp": {
+          "stepUpEmailCooldownSeconds": "동일 사용자에게 추가 인증 이메일을 다시 발송하기 전 최소 대기 시간(초)입니다."
+        },
+        "system_outbox": {
+          "leaseSeconds": "확인되지 않은 아웃박스 작업이 다른 워커에 재할당되기 전 임대 시간(초)입니다."
         }
       },
       "enumOptions": {
@@ -2256,8 +2295,27 @@
           "proxy": "서버 프록시",
           "auto": "자동 (가능 시 직접 업로드)",
           "direct": "오브젝트 스토리지 직접 업로드"
+        },
+        "gotenbergApiVersion": {
+          "auto": "자동 감지",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "gotenbergPdfa": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "defaultSpreadsheetView": {
+          "grid": "인터랙티브 그리드",
+          "pdf": "PDF 페이지"
+        },
+        "defaultPresentationView": {
+          "slides": "슬라이드 보기",
+          "pdf": "PDF 페이지"
         }
-      }
+      },
+      "invalidJsonFieldError": "JSON 구문이 올바르지 않습니다. 저장하기 전에 수정하세요"
     },
     "flags": {
       "descPlaceholder": "설명 (선택 사항)",
@@ -3092,7 +3150,24 @@
       "noInventorySnapshot": "스캔 스냅샷이 없습니다. \"지금 스캔\"을 실행해 구성을 확인하세요.",
       "datastoreEngineTitle": "데이터스토어 엔진 사용량",
       "cleanupConfirmTitle": "고아 블롭을 정리하시겠습니까?",
-      "cleanupConfirmDesc": "스토어 \"{{storeId}}\"의 고아 블롭 정리 작업을 등록하시겠습니까? 유예 기간이 지난 미참조 객체는 영구 삭제됩니다."
+      "cleanupConfirmDesc": "스토어 \"{{storeId}}\"의 고아 블롭 정리 작업을 등록하시겠습니까? 유예 기간이 지난 미참조 객체는 영구 삭제됩니다.",
+      "circuitLabel": "서킷 상태",
+      "engineTotal": "총 크기",
+      "engineData": "데이터",
+      "engineIndex": "인덱스",
+      "engineConnections": "연결 수",
+      "engineIdleConns": "유휴 {{count}}",
+      "colCollection": "컬렉션 / 테이블",
+      "colSize": "크기",
+      "cacheMemory": "메모리",
+      "cacheKeys": "키 수",
+      "cacheHitRate": "적중률",
+      "cacheEvictions": "축출 수",
+      "brokerSubscribers": "구독자",
+      "brokerChannels": "채널",
+      "brokerPublished": "발행됨",
+      "brokerDelivered": "전달됨",
+      "brokerDropped": "드롭됨"
     },
     "blobGroups": {
       "title": "멀티 풀 Blob 그룹",
@@ -3114,7 +3189,9 @@
         "read_fallback": "읽기 폴백 (마이그레이션)"
       },
       "deleteConfirmTitle": "블롭 스토리지 그룹을 삭제하시겠습니까?",
-      "deleteConfirmDesc": "스토리지 그룹 \"{{id}}\"을(를) 삭제하시겠습니까? 이 그룹에 의존하는 활성 정책이 없는지 확인하세요."
+      "deleteConfirmDesc": "스토리지 그룹 \"{{id}}\"을(를) 삭제하시겠습니까? 이 그룹에 의존하는 활성 정책이 없는지 확인하세요.",
+      "fallbacksLabel": "폴백 스토어 ID(쉼표로 구분)",
+      "writeFenceTimeoutLabel": "쓰기 펜스 타임아웃(ms)"
     },
     "mobility": {
       "wizardTitle": "통합 데이터 이동 엔진",
@@ -3159,7 +3236,34 @@
       "rollbackConfirmTitle": "마이그레이션을 롤백하시겠습니까?",
       "rollbackConfirmDesc": "마이그레이션 작업 \"{{jobId}}\"을(를) 원본 스토어로 되돌리시겠습니까?",
       "cancelConfirmTitle": "마이그레이션 작업을 취소하시겠습니까?",
-      "cancelConfirmDesc": "마이그레이션 작업 \"{{jobId}}\"을(를) 취소하시겠습니까? 마이그레이션되지 않은 블롭은 원본 스토어에 유지됩니다."
+      "cancelConfirmDesc": "마이그레이션 작업 \"{{jobId}}\"을(를) 취소하시겠습니까? 마이그레이션되지 않은 블롭은 원본 스토어에 유지됩니다.",
+      "unlockHint": "작업을 일시정지, 재개, 컷오버, 롤백 또는 취소하려면 상단에서 Sudo 토큰 잠금을 해제하세요.",
+      "processedItemsOnly": "{{count}}개 항목",
+      "detailsBtn": "상세",
+      "detailPhase": "현재 단계",
+      "detailCursor": "마지막 커서",
+      "detailCreatedAt": "생성 시각",
+      "detailStartedAt": "시작 시각",
+      "detailUpdatedAt": "수정 시각",
+      "detailCompletedAt": "완료 시각",
+      "detailError": "오류 메시지",
+      "detailCorruptKeys": "손상된 키 ({{count}})",
+      "detailOptions": "작업 옵션",
+      "statuses": {
+        "queued": "대기 중",
+        "planning": "계획 중",
+        "copying": "복사 중",
+        "catching_up": "증분 동기화 중",
+        "verifying": "검증 중",
+        "cutting_over": "컷오버 중",
+        "draining": "드레이닝 중",
+        "completed": "완료됨",
+        "paused": "일시정지됨",
+        "failed": "실패",
+        "cancelled": "취소됨",
+        "rolled_back": "롤백됨",
+        "awaiting_cutover": "컷오버 대기 중"
+      }
     },
     "s3UploadMode": {
       "label": "업로드 전송 모드 (uploadMode)",
@@ -3826,7 +3930,9 @@
     "questionPromptPlaceholder": "보안 규정 또는 지식베이스 이용 질문을 입력하세요...",
     "optionLabel": "선택지",
     "saveQuizBtn": "문제 은행 저장",
-    "quizSaved": "입장 퀴즈 문제 은행이 저장되었습니다"
+    "quizSaved": "입장 퀴즈 문제 은행이 저장되었습니다",
+    "rotateSaTitle": "서비스 계정 시크릿을 교체할까요?",
+    "rotateSaDesc": "\"{{name}}\"의 OAuth 클라이언트 시크릿을 교체할까요? 이전 시크릿을 사용하는 클라이언트는 즉시 인증에 실패합니다."
   },
   "ai": {
     "title": "AI 지식 엔진",
@@ -3877,7 +3983,9 @@
     "qdrantApiKey": "Qdrant API 키",
     "maxContextChunks": "최대 컨텍스트 청크 수",
     "chunkSizeChars": "청크 크기(문자)",
-    "colAccountId": "계정 ID"
+    "colAccountId": "계정 ID",
+    "reindexConfirmTitle": "전체 라이브러리 벡터 재인덱싱을 실행할까요?",
+    "reindexConfirmDesc": "라이브러리의 모든 스페이스에 대해 전체 벡터 재인덱싱 작업을 대기열에 등록합니다. 상당한 임베딩 할당량과 연산 리소스를 사용할 수 있습니다."
   },
   "feedback": {
     "title": "사용자 피드백 관리",

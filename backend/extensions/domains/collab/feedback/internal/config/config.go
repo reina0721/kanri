@@ -48,6 +48,7 @@ type Settings struct {
 	NotifyUserOnStatusChange    bool
 	NotifyAccountIDs            []string
 	RetentionDays               int
+	AdminBulkMaxItems           int
 }
 
 type rawSettings struct {
@@ -68,6 +69,7 @@ type rawSettings struct {
 	NotifyUserOnStatusChange    bool     `json:"notifyUserOnStatusChange"`
 	NotifyAccountIDs            []string `json:"notifyAccountIds"`
 	RetentionDays               int      `json:"retentionDays"`
+	AdminBulkMaxItems           int      `json:"adminBulkMaxItems"`
 }
 
 func Defaults() Settings {
@@ -89,6 +91,7 @@ func Defaults() Settings {
 		NotifyUserOnStatusChange:    true,
 		NotifyAccountIDs:            []string{},
 		RetentionDays:               0,
+		AdminBulkMaxItems:           100,
 	}
 }
 
@@ -126,6 +129,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		NotifyUserOnStatusChange:    d.NotifyUserOnStatusChange,
 		NotifyAccountIDs:            slices.Clone(d.NotifyAccountIDs),
 		RetentionDays:               d.RetentionDays,
+		AdminBulkMaxItems:           d.AdminBulkMaxItems,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, reader, Namespace, raw)
 	out := Settings{
@@ -146,6 +150,10 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		NotifyUserOnStatusChange:    loaded.NotifyUserOnStatusChange,
 		NotifyAccountIDs:            normalizeList(loaded.NotifyAccountIDs, false),
 		RetentionDays:               loaded.RetentionDays,
+		AdminBulkMaxItems:           loaded.AdminBulkMaxItems,
+	}
+	if out.AdminBulkMaxItems < 10 || out.AdminBulkMaxItems > 500 {
+		out.AdminBulkMaxItems = d.AdminBulkMaxItems
 	}
 	if out.MaxAttachmentsPerSubmission < 0 || out.MaxAttachmentsPerSubmission > 20 {
 		out.MaxAttachmentsPerSubmission = d.MaxAttachmentsPerSubmission
@@ -186,6 +194,7 @@ func Schema() runtimecfg.SchemaSpec {
 	minDesc, maxDesc := 200.0, 50000.0
 	minRate, maxRate := 1.0, 200.0
 	maxRetention := 3650.0
+	minBulk, maxBulk := 10.0, 500.0
 	return runtimecfg.SchemaSpec{
 		Namespace: Namespace,
 		Owner:     "domains.feedback",
@@ -207,6 +216,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "notifyUserOnStatusChange", Type: runtimecfg.TypeBool, Default: d.NotifyUserOnStatusChange, HotReload: true},
 			{Key: "notifyAccountIds", Type: runtimecfg.TypeStringList, Default: d.NotifyAccountIDs, HotReload: true},
 			{Key: "retentionDays", Type: runtimecfg.TypeInt, Default: d.RetentionDays, Min: &minZero, Max: &maxRetention, HotReload: true},
+			{Key: "adminBulkMaxItems", Type: runtimecfg.TypeInt, Default: d.AdminBulkMaxItems, Min: &minBulk, Max: &maxBulk, HotReload: true},
 		},
 	}
 }

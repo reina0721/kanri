@@ -325,7 +325,35 @@ func (h *blobHandle) CompleteMultipart(ctx context.Context, key, uploadID string
 	if err != nil {
 		return objectstore.ObjectInfo{}, err
 	}
-	return s.primary.CompleteMultipart(ctx, key, uploadID, parts)
+	info, err := s.primary.CompleteMultipart(ctx, key, uploadID, parts)
+	if err != nil || len(s.syncReplicas) == 0 {
+		return info, err
+	}
+	timeout := s.syncTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	for _, rep := range s.syncReplicas {
+		repCtx, cancel := context.WithTimeout(ctx, timeout)
+		getOut, gErr := s.primary.GetObject(repCtx, objectstore.GetInput{Key: key})
+		if gErr != nil {
+			cancel()
+			return info, gErr
+		}
+		_, putErr := rep.store.PutObject(repCtx, objectstore.PutInput{
+			Key:         key,
+			Body:        getOut.Body,
+			Size:        getOut.ContentLength,
+			ContentType: getOut.Info.ContentType,
+		})
+		// Best-effort close of primary read stream after sync replica upload finishes.
+		_ = getOut.Body.Close()
+		cancel()
+		if putErr != nil {
+			return info, putErr
+		}
+	}
+	return info, nil
 }
 
 func (h *blobHandle) AbortMultipart(ctx context.Context, key, uploadID string) error {

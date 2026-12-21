@@ -6,5 +6,9 @@
   "passkeys.challenge_invalid": "通行金鑰挑戰無效或已過期，請重試",
   "passkeys.verify_failed": "通行金鑰簽章驗證失敗",
   "passkeys.account_banned": "該帳號已被停用，無法登入",
+  "passkeys.account_deleted": "該帳號已被刪除，無法登入",
+  "passkeys.account_deactivating": "該帳號正處於註銷冷靜期凍結狀態，無法登入",
+  "passkeys.account_memorialized": "該帳號處於永久紀念保護狀態，無法登入",
+  "passkeys.password_change_required": "依據安全原則，您必須先修改密碼後才能登入",
   "passkeys.internal_error": "通行金鑰服務內部錯誤"
 }

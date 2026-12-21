@@ -135,7 +135,7 @@ func (s *Store) ListPlacedHashes(ctx context.Context, storeID string) (map[strin
 	docs, err := datastore.FindAll[placementDoc](
 		ctx,
 		st.Collection(PlacementsCollection),
-		datastore.And(datastore.Eq("storeId", storeID), datastore.Eq("status", "present")),
+		datastore.And(datastore.Eq("storeId", storeID), datastore.In("status", "present", "ready")),
 		datastore.WithPrimaryRead(),
 	)
 	if err != nil {
@@ -145,6 +145,42 @@ func (s *Store) ListPlacedHashes(ctx context.Context, storeID string) (map[strin
 		out[d.SHA256] = struct{}{}
 	}
 	return out, nil
+}
+
+// ResolvePlacementStoreIDs returns all distinct pool store IDs currently recorded as
+// holding a ready/present copy of the given SHA-256 blob in blob_placements.
+func (s *Store) ResolvePlacementStoreIDs(ctx context.Context, hash string) []string {
+	norm, ok := blobs.NormalizeSHA256(hash)
+	if !ok {
+		return nil
+	}
+	st, err := s.store()
+	if err != nil {
+		return nil
+	}
+	docs, err := datastore.FindAll[placementDoc](
+		ctx,
+		st.Collection(PlacementsCollection),
+		datastore.And(datastore.Eq("sha256", norm), datastore.In("status", "present", "ready")),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil || len(docs) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(docs))
+	seen := make(map[string]struct{}, len(docs))
+	for _, d := range docs {
+		id := strings.TrimSpace(d.StoreID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 func (s *Store) ListKnownBlobs(ctx context.Context, afterSHA256 string, limit int) ([]api.BlobInfo, error) {

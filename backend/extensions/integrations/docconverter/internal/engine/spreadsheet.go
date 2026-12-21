@@ -7,10 +7,10 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"io/fs"
 	"strconv"
 	"strings"
 
-	"github.com/extrame/xls"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/xuri/excelize/v2"
 )
@@ -51,6 +51,12 @@ func (e *Engine) InspectSpreadsheetMeta(_ context.Context, req docpreview.Spread
 	case ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || strings.Contains(mt, "spreadsheetml"):
 		return inspectXLSXSpreadsheetMeta(req.Data, req.HideHiddenSheets, maxRows, maxCols)
 	case ext == ".xls" || mt == "application/vnd.ms-excel":
+		if isZIPMagic(req.Data) {
+			return inspectXLSXSpreadsheetMeta(req.Data, req.HideHiddenSheets, maxRows, maxCols)
+		}
+		if isHTMLOrXMLDocument(req.Data) {
+			return inspectHTMLSpreadsheetMeta(req.Data, maxRows, maxCols)
+		}
 		return inspectXLSSpreadsheetMeta(req.Data, maxRows, maxCols)
 	case ext == ".ods" || mt == "application/vnd.oasis.opendocument.spreadsheet":
 		return inspectODSSpreadsheetMeta(req.Data, req.HideHiddenSheets, maxRows, maxCols)
@@ -90,6 +96,12 @@ func (e *Engine) ReadSpreadsheetRows(_ context.Context, req docpreview.Spreadshe
 	case ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || strings.Contains(mt, "spreadsheetml"):
 		return readXLSXRows(req)
 	case ext == ".xls" || mt == "application/vnd.ms-excel":
+		if isZIPMagic(req.Data) {
+			return readXLSXRows(req)
+		}
+		if isHTMLOrXMLDocument(req.Data) {
+			return readHTMLSpreadsheetRows(req)
+		}
 		return readXLSRows(req)
 	case ext == ".ods" || mt == "application/vnd.oasis.opendocument.spreadsheet":
 		return readODSRows(req)
@@ -223,7 +235,7 @@ func readXLSXRows(req docpreview.SpreadsheetRowsRequest) (docpreview.Spreadsheet
 		visibleSheets = append(visibleSheets, name)
 	}
 	if req.SheetIndex < 0 || req.SheetIndex >= len(visibleSheets) {
-		return docpreview.SpreadsheetRowsPage{}, docpreview.ErrUnsupportedFormat
+		return docpreview.SpreadsheetRowsPage{}, fmt.Errorf("spreadsheet sheet %d not found: %w", req.SheetIndex, fs.ErrNotExist)
 	}
 	sheetName := visibleSheets[req.SheetIndex]
 	rawRows, err := f.GetRows(sheetName)
@@ -379,7 +391,7 @@ func inspectXLSSpreadsheetMeta(data []byte, maxRows, maxCols int) (out docprevie
 			retErr = fmt.Errorf("%w: legacy xls metadata parser recovered", docpreview.ErrCorruptedArchive)
 		}
 	}()
-	wb, err := xls.OpenReader(bytes.NewReader(data), "utf-8")
+	wb, err := openXLSWorkbook(data)
 	if err != nil || wb == nil {
 		return docpreview.SpreadsheetMeta{}, fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
 	}
@@ -408,7 +420,7 @@ func inspectXLSSpreadsheetMeta(data []byte, maxRows, maxCols int) (out docprevie
 		}
 		out.Sheets = append(out.Sheets, docpreview.SheetInfo{
 			Index:     len(out.Sheets),
-			Name:      sheet.Name,
+			Name:      normalizeXLSString(sheet.Name),
 			RowCount:  rowCount,
 			ColCount:  colCount,
 			Truncated: truncated,
@@ -424,16 +436,16 @@ func readXLSRows(req docpreview.SpreadsheetRowsRequest) (out docpreview.Spreadsh
 			retErr = fmt.Errorf("%w: legacy xls row parser recovered", docpreview.ErrCorruptedArchive)
 		}
 	}()
-	wb, err := xls.OpenReader(bytes.NewReader(req.Data), "utf-8")
+	wb, err := openXLSWorkbook(req.Data)
 	if err != nil || wb == nil {
 		return docpreview.SpreadsheetRowsPage{}, fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
 	}
 	if req.SheetIndex < 0 || req.SheetIndex >= wb.NumSheets() {
-		return docpreview.SpreadsheetRowsPage{}, docpreview.ErrUnsupportedFormat
+		return docpreview.SpreadsheetRowsPage{}, fmt.Errorf("spreadsheet sheet %d not found: %w", req.SheetIndex, fs.ErrNotExist)
 	}
 	sheet := wb.GetSheet(req.SheetIndex)
 	if sheet == nil {
-		return docpreview.SpreadsheetRowsPage{}, docpreview.ErrUnsupportedFormat
+		return docpreview.SpreadsheetRowsPage{}, fmt.Errorf("spreadsheet sheet %d not found: %w", req.SheetIndex, fs.ErrNotExist)
 	}
 	rawRowCount := int(sheet.MaxRow) + 1
 	truncated := rawRowCount > req.MaxRowsPerSheet
@@ -452,11 +464,11 @@ func readXLSRows(req docpreview.SpreadsheetRowsRequest) (out docpreview.Spreadsh
 		}
 		cells := make([]string, lc)
 		for c := 0; c < lc; c++ {
-			cells[c] = strings.TrimSpace(row.Col(c))
+			cells[c] = strings.TrimSpace(normalizeXLSString(row.Col(c)))
 		}
 		allRows = append(allRows, cells)
 	}
-	return paginatePlainRows(req, sheet.Name, allRows, colCount, truncated), nil
+	return paginatePlainRows(req, normalizeXLSString(sheet.Name), allRows, colCount, truncated), nil
 }
 
 type odsSheetData struct {
@@ -626,7 +638,7 @@ func readODSRows(req docpreview.SpreadsheetRowsRequest) (docpreview.SpreadsheetR
 		return docpreview.SpreadsheetRowsPage{}, err
 	}
 	if req.SheetIndex < 0 || req.SheetIndex >= len(sheets) {
-		return docpreview.SpreadsheetRowsPage{}, docpreview.ErrUnsupportedFormat
+		return docpreview.SpreadsheetRowsPage{}, fmt.Errorf("spreadsheet sheet %d not found: %w", req.SheetIndex, fs.ErrNotExist)
 	}
 	sh := sheets[req.SheetIndex]
 	colCount := 0
@@ -713,6 +725,12 @@ func (e *Engine) BuildSpreadsheetSnapshot(_ context.Context, req docpreview.Spre
 	case ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || strings.Contains(mt, "spreadsheetml"):
 		return buildXLSXSnapshot(req.Data, maxRows, maxCols)
 	case ext == ".xls" || mt == "application/vnd.ms-excel":
+		if isZIPMagic(req.Data) {
+			return buildXLSXSnapshot(req.Data, maxRows, maxCols)
+		}
+		if isHTMLOrXMLDocument(req.Data) {
+			return buildHTMLSpreadsheetSnapshot(req.Data, maxRows, maxCols)
+		}
 		return buildXLSSnapshot(req.Data, maxRows, maxCols)
 	case ext == ".ods" || mt == "application/vnd.oasis.opendocument.spreadsheet":
 		return buildODSSnapshot(req.Data, maxRows, maxCols)
@@ -891,7 +909,7 @@ func buildXLSSnapshot(data []byte, maxRows, maxCols int) (snap *docpreview.Sprea
 			retErr = fmt.Errorf("%w: legacy xls snapshot parser recovered", docpreview.ErrCorruptedArchive)
 		}
 	}()
-	wb, err := xls.OpenReader(bytes.NewReader(data), "utf-8")
+	wb, err := openXLSWorkbook(data)
 	if err != nil || wb == nil {
 		return nil, fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
 	}
@@ -928,7 +946,7 @@ func buildXLSSnapshot(data []byte, maxRows, maxCols int) (snap *docpreview.Sprea
 			}
 			cells := make([]docpreview.SpreadsheetCell, 0, lc)
 			for c := 0; c < lc; c++ {
-				v := strings.TrimSpace(row.Col(c))
+				v := strings.TrimSpace(normalizeXLSString(row.Col(c)))
 				if v == "" {
 					continue
 				}
@@ -939,7 +957,7 @@ func buildXLSSnapshot(data []byte, maxRows, maxCols int) (snap *docpreview.Sprea
 		snap.Sheets = append(snap.Sheets, docpreview.SpreadsheetSheetSnapshot{
 			Info: docpreview.SheetInfo{
 				Index:     len(snap.Sheets),
-				Name:      sheet.Name,
+				Name:      normalizeXLSString(sheet.Name),
 				RowCount:  rowCount,
 				ColCount:  colCount,
 				Truncated: truncated,

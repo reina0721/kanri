@@ -63,7 +63,13 @@
     "accountDeactivating": "該帳號正在註銷冷靜期中，暫不可使用。",
     "accountMemorialized": "該帳號處於紀念保護狀態，無法登入。",
     "passwordChangeRequired": "繼續登入前必須先修改您的密碼。",
-    "passwordUnchanged": "新密碼不能與目前密碼相同。"
+    "passwordUnchanged": "新密碼不能與目前密碼相同。",
+    "totpCodeRequired": "請輸入驗證器中的 6 位數動態驗證碼。",
+    "verificationCodeRequired": "請輸入電子郵件驗證碼。",
+    "passwordPolicyFailed": "新密碼不符合組織密碼安全原則。",
+    "rendererCorruptedArchive": "檔案結構可能已損毀或格式不受支援。",
+    "rendererTimeout": "文件預覽轉換逾時，請重試或下載原檔檢視。",
+    "rendererConversionFailed": "文件預覽轉換失敗，請稍後重試或下載原檔檢視。"
   },
   "auth": {
     "title": "登入 {{brand}}",
@@ -296,7 +302,10 @@
     "sortByLabel": "排序方式",
     "sortAsc": "遞增",
     "sortDesc": "遞減",
-    "filterNoMatches": "沒有符合篩選條件的檔案或資料夾。"
+    "filterNoMatches": "沒有符合篩選條件的檔案或資料夾。",
+    "deleteCurrentFolder": "刪除資料夾",
+    "deleteCurrentFolderConfirmTitle": "將資料夾「{{name}}」移至資源回收筒？",
+    "deleteCurrentFolderConfirmDesc": "此資料夾及其所有內容將移至資源回收筒並保留 {{days}} 天。"
   },
   "upload": {
     "uploadFolder": "上傳資料夾",
@@ -342,7 +351,16 @@
     "importedTextFile": "已從 {{filename}} 匯入內容",
     "uploadedFile": "已上傳 {{filename}}",
     "dropTemplateFileHint": "提示：可拖入 .md/.txt 檔案自動填入範本內容，或貼上/拖入圖片自動上傳插入。",
-    "dropZipHint": "可將 .zip 壓縮檔直接拖曳至此處，或點擊上方選擇檔案。"
+    "dropZipHint": "可將 .zip 壓縮檔直接拖曳至此處，或點擊上方選擇檔案。",
+    "queued": "排隊中",
+    "pauseAll": "全部暫停",
+    "resumeAll": "全部繼續",
+    "retryAllFailed": "重試失敗項目",
+    "cancelAll": "全部取消",
+    "cancelAllConfirmTitle": "取消全部 {{count}} 個未完成的上傳？",
+    "cancelAllConfirmDesc": "所有排隊中與傳輸中的任務將立即停止，已完成的檔案不受影響。",
+    "fileNotReadable": "無法讀取本機檔案，檔案可能已被移動、修改或由其他程式鎖定，請重新選擇後重試。",
+    "networkInterrupted": "上傳過程中網路連線中斷，請檢查網路後重試。"
   },
   "viewer": {
     "streamDenied": "預覽連結已過期或無權存取。",
@@ -492,7 +510,10 @@
     "docInfoSheets": "工作表數",
     "docInfoSlides": "投影片數",
     "docInfoEngine": "預覽引擎",
-    "previewButton": "預覽"
+    "previewButton": "預覽",
+    "officeErrorConversionFailedHint": "轉換服務無法處理此檔案，請重試轉換或下載原檔於本機檢視。",
+    "deleteNodeConfirmTitle": "將「{{name}}」移至資源回收筒？",
+    "deleteNodeConfirmDesc": "此項目將移至資源回收筒並保留 {{days}} 天。"
   },
   "history": {
     "title": "歷史版本與動態",
@@ -551,7 +572,11 @@
     "batchPurge": "批次永久刪除",
     "batchPurgeConfirmTitle": "確定永久刪除選取的 {{count}} 個項目？",
     "batchRestoredToast": "已還原 {{count}} 個項目",
-    "batchPurgedToast": "已永久刪除 {{count}} 個項目"
+    "batchPurgedToast": "已永久刪除 {{count}} 個項目",
+    "emptyTrashButton": "清空資源回收筒",
+    "emptyTrashConfirmTitle": "確定要清空整個資源回收筒嗎？",
+    "emptyTrashConfirmDesc": "資源回收筒中的所有項目及其版本歷史都將被永久刪除，且無法復原。",
+    "emptiedToast": "已從資源回收筒永久刪除 {{count}} 個項目"
   },
   "acl": {
     "title": "精細權限設定",
@@ -958,7 +983,8 @@
     "zipSkippedWarning": "正在下載壓縮檔（包含 {{included}} 個檔案，已自動略過 {{skipped}} 個無下載權限的檔案）。",
     "deleteConfirmTitle": "將選取的 {{count}} 個項目移至資源回收筒？",
     "deleteConfirmDesc": "所選項目將移至資源回收筒並保留 {{days}} 天。",
-    "deletedToast": "已將 {{count}} 個項目移至資源回收筒"
+    "deletedToast": "已將 {{count}} 個項目移至資源回收筒",
+    "deleteMixedPermissionHint": "所選項目中包含您無權刪除的檔案或資料夾。"
   },
   "approvals": {
     "workbenchTitle": "簽核工作台",

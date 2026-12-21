@@ -14,6 +14,23 @@ paths:
       description: Requires spaces.create, admin.spaces.write, or department owner status when library.spaces.allowTeamOwnersCreateSpaces is enabled (subject to Org SCP ceilings). Non-admin creators may assign ownerTeamId only to a team they manage or leave it empty for an independent space. Optionally accepts ownerTeamMemberPreset to override default department member ACL seeding ("none" skips seeding).
       x-permission: spaces.create
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                description: { type: string }
+                icon: { type: string }
+                ownerTeamId: { type: string }
+                coOwnerTeamIds: { type: array, items: { type: string } }
+                ownerTeamMemberPreset: { type: string }
+                publicAccessPreset: { type: string }
+                blueprintId: { type: string }
       responses:
         "201": { description: Space created (with hydrated ownerTeamName, ownerAccountName, ownerAccountUsername) }
         "403": { $ref: "#/components/responses/Error" }
@@ -42,6 +59,24 @@ paths:
       summary: Update space settings (name, retention days, watermark policy, max file size)
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+                icon: { type: string }
+                trashRetentionDays: { type: integer }
+                maxFileSizeBytes: { type: integer, format: int64 }
+                quotaBytes: { type: integer, format: int64 }
+                quotaWarningPercent: { type: integer }
+                watermarkEnabled: { type: boolean }
+                watermarkOnDownload: { type: boolean }
+                watermarkTemplate: { type: string }
+                defaultSensitivityLabelId: { type: string }
       responses:
         "200": { description: Updated space metadata }
     delete:
@@ -142,6 +177,24 @@ paths:
       tags: [library, admin]
       summary: Create a new knowledge space from the admin console, optionally scaffolded from a blueprint
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                description: { type: string }
+                icon: { type: string }
+                ownerAccountId: { type: string }
+                ownerTeamId: { type: string }
+                coOwnerTeamIds: { type: array, items: { type: string } }
+                ownerTeamMemberPreset: { type: string }
+                publicAccessPreset: { type: string }
+                blueprintId: { type: string }
       responses:
         "201": { description: Space created }
         "409": { $ref: "#/components/responses/Error" }
@@ -173,6 +226,24 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                parentId: { type: string }
+                moveToRoot: { type: boolean }
+                tags: { type: array, items: { type: string } }
+                sensitivityLabelId: { type: string }
+                ownerAccountId: { type: string }
+                lifecycleStatus: { type: string }
+                effectiveAt: { type: string, format: date-time }
+                clearEffectiveAt: { type: boolean }
+                reviewCycleDays: { type: integer }
+                customProperties: { type: object, additionalProperties: true }
       responses:
         "200": { description: Updated node }
     delete:
@@ -274,6 +345,18 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersionNo: { type: integer, format: int64 }
+                blobHash: { type: string }
+                content: { type: string }
+                mimeType: { type: string }
+                changeNote: { type: string }
       responses:
         "200": { description: New file version committed }
         "409": { $ref: "#/components/responses/Error" }
@@ -329,6 +412,17 @@ paths:
       summary: Create a new folder inside a space
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                parentId: { type: string }
+                name: { type: string }
+                sensitivityLabelId: { type: string }
       responses:
         "201": { description: Folder created }
   /api/v1/spaces/{spaceId}/files:
@@ -338,6 +432,26 @@ paths:
       summary: Create a new file from inline text or an uploaded CAS blob (never overwrites existing files)
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                parentId: { type: string }
+                name: { type: string }
+                blobHash: { type: string }
+                content: { type: string }
+                mimeType: { type: string }
+                changeNote: { type: string }
+                tags: { type: array, items: { type: string } }
+                sensitivityLabelId: { type: string }
+                ownerAccountId: { type: string }
+                lifecycleStatus: { type: string }
+                reviewCycleDays: { type: integer }
+                customProperties: { type: object, additionalProperties: true }
       responses:
         "201": { description: File created }
         "409": { $ref: "#/components/responses/Error" }
@@ -350,6 +464,15 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetParentId: { type: string }
+                newName: { type: string }
       responses:
         "201": { description: File copied }
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions:
@@ -413,6 +536,15 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetParentId: { type: string }
+                newName: { type: string }
       responses:
         "200": { description: Recovered node }
   /api/v1/spaces/{spaceId}/trash/{nodeId}:
@@ -854,6 +986,17 @@ paths:
       summary: Atomically move multiple files and folders to a target folder
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
+                targetParentId: { type: string }
+                moveToRoot: { type: boolean }
       responses:
         "200": { description: Batch move summary }
   /api/v1/spaces/{spaceId}/nodes/batch/copy:
@@ -863,6 +1006,16 @@ paths:
       summary: Copy multiple files and folders to a target folder
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
+                targetParentId: { type: string }
       responses:
         "200": { description: Batch copy summary }
   /api/v1/spaces/{spaceId}/nodes/batch/delete:
@@ -872,6 +1025,15 @@ paths:
       summary: Atomically soft-delete multiple nodes into trash
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
       responses:
         "200": { description: Batch delete summary }
   /api/v1/spaces/{spaceId}/nodes/batch/tags:
@@ -881,6 +1043,18 @@ paths:
       summary: Bulk add, remove, or replace tags on multiple nodes
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
+                addTags: { type: array, items: { type: string } }
+                removeTags: { type: array, items: { type: string } }
+                tags: { type: array, items: { type: string } }
       responses:
         "200": { description: Batch tag update summary }
   /api/v1/spaces/{spaceId}/trash/batch/restore:
@@ -890,6 +1064,15 @@ paths:
       summary: Batch restore multiple trashed nodes
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
       responses:
         "200": { description: Batch trash restore summary }
   /api/v1/spaces/{spaceId}/trash/batch/purge:
@@ -899,6 +1082,15 @@ paths:
       summary: Batch permanently purge multiple trashed nodes
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
       responses:
         "200": { description: Batch trash purge summary }
   /api/v1/spaces/{spaceId}/archives/zip:
@@ -908,6 +1100,16 @@ paths:
       summary: Plan a permission-filtered streaming ZIP archive and issue a signed download token
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds: { type: array, items: { type: string } }
+                archiveName: { type: string }
       responses:
         "200": { description: Signed ZIP archive download session }
   /api/v1/spaces/{spaceId}/archives/zip/{token}:

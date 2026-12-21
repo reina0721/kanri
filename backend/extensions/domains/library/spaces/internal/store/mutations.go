@@ -848,6 +848,57 @@ func (s *Store) CopyNode(ctx context.Context, in api.CopyNodeInput) (api.Node, e
 	})
 }
 
+func (s *Store) validateFolderDescendantsForDelete(ctx context.Context, st datastore.Store, spaceID string, root nodeDoc, actor api.Actor, isPurge bool) error {
+	if root.Kind != api.NodeKindFolder {
+		return nil
+	}
+	descendants, err := datastore.FindAll[nodeDoc](
+		ctx,
+		st.Collection(colNodes),
+		datastore.And(
+			datastore.Eq("spaceId", spaceID),
+			datastore.ArrayContains("ancestorIds", root.NodeID),
+			datastore.Exists("deletedAt", isPurge),
+		),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil {
+		return err
+	}
+	if len(descendants) == 0 {
+		return nil
+	}
+	targets := make([]ACLNodeTarget, 0, len(descendants))
+	lockNodeIDs := make([]string, 0, len(descendants))
+	for _, desc := range descendants {
+		targets = append(targets, ACLNodeTarget{NodeID: desc.NodeID, AncestorIDs: desc.AncestorIDs})
+		lockNodeIDs = append(lockNodeIDs, desc.NodeID)
+	}
+	decisions, err := s.acl.EvaluateBatch(ctx, spaceID, actor.AccountID, actor.SuperAdmin, targets)
+	if err != nil {
+		return err
+	}
+	reqCap := capDelete
+	retentionOp := "delete"
+	if isPurge {
+		reqCap = capManageACL
+		retentionOp = "purge"
+	}
+	for _, desc := range descendants {
+		dec := decisions[desc.NodeID]
+		if (!hasCap(dec, capBrowse) && !dec.TraverseOnly) || !hasCap(dec, reqCap) {
+			return api.ErrForbidden
+		}
+		if err := s.checkRetention(ctx, spaceID, desc.NodeID, desc.AncestorIDs, desc.OwnerAccountID, desc.CreatedAt, retentionOp, actor.SuperAdmin); err != nil {
+			return err
+		}
+	}
+	if err := s.checkLocksBatch(ctx, spaceID, lockNodeIDs, actor.AccountID); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor api.Actor, now int64) error {
 	if !actor.ScopeAllowed("files:delete") {
 		return api.ErrForbidden
@@ -862,28 +913,31 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if err := s.checkRetention(ctx, spaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "delete", actor.SuperAdmin); err != nil {
 		return err
 	}
-	if s.locks != nil && doc.Kind == api.NodeKindFile {
-		lk, lkErr := s.locks.CheckWriteAllowed(ctx, spaceID, doc.NodeID, actor.AccountID)
-		if lkErr != nil {
-			return lkErr
+	if s.locks != nil {
+		if err := s.checkLocksBatch(ctx, spaceID, []string{doc.NodeID}, actor.AccountID); err != nil {
+			return err
 		}
-		if !lk.Allowed {
-			return api.ErrNodeLocked
-		}
-	}
-	batchID, err := spaces.NewID(time.UnixMilli(now))
-	if err != nil {
-		return err
 	}
 	st, err := s.store()
 	if err != nil {
 		return err
 	}
+	if err := s.validateFolderDescendantsForDelete(ctx, st, spaceID, doc, actor, false); err != nil {
+		return err
+	}
+	batchID, err := spaces.NewID(time.UnixMilli(now))
+	if err != nil {
+		return err
+	}
 	oldPath := s.buildNodePath(ctx, spaceID, doc)
 	var revNo int64
+	deletedIDs := make([]string, 0, 1)
+	deletedDocs := make([]nodeDoc, 0, 1)
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		nodesCol := st.Collection(colNodes)
-		if _, err := nodesCol.UpdateOne(
+		deletedIDs = deletedIDs[:0]
+		deletedDocs = deletedDocs[:0]
+		matched, err := nodesCol.UpdateOne(
 			txCtx,
 			datastore.And(
 				datastore.Eq("spaceId", spaceID),
@@ -900,21 +954,25 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 				Set("originalPath", oldPath).
 				Set("updatedBy", actor.AccountID).
 				Set("updatedAt", now),
-		); err != nil {
+		)
+		if err != nil {
 			return err
 		}
+		if matched == 0 {
+			return api.ErrNotFound
+		}
+		deletedIDs = append(deletedIDs, doc.NodeID)
 		var deletedBytes int64
 		if doc.Kind == api.NodeKindFile {
 			deletedBytes += max(doc.SizeBytes, 0)
 		}
 		if doc.Kind == api.NodeKindFolder {
-			descFiles, dErr := datastore.FindAll[nodeDoc](
+			descendants, dErr := datastore.FindAll[nodeDoc](
 				txCtx,
 				nodesCol,
 				datastore.And(
 					datastore.Eq("spaceId", spaceID),
 					datastore.ArrayContains("ancestorIds", doc.NodeID),
-					datastore.Eq("kind", api.NodeKindFile),
 					datastore.Exists("deletedAt", false),
 				),
 				datastore.WithPrimaryRead(),
@@ -922,56 +980,35 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 			if dErr != nil {
 				return dErr
 			}
-			for _, f := range descFiles {
-				deletedBytes += max(f.SizeBytes, 0)
-			}
-			descFolders, dfErr := datastore.FindAll[struct {
-				NodeID string `json:"nodeId"`
-			}](
-				txCtx,
-				nodesCol,
-				datastore.And(
-					datastore.Eq("spaceId", spaceID),
-					datastore.ArrayContains("ancestorIds", doc.NodeID),
-					datastore.Eq("kind", api.NodeKindFolder),
-					datastore.Exists("deletedAt", false),
-				),
-				datastore.WithProjection("nodeId"),
-				datastore.WithPrimaryRead(),
-			)
-			if dfErr != nil {
-				return dfErr
-			}
-			if _, err := nodesCol.UpdateMany(
-				txCtx,
-				datastore.And(
-					datastore.Eq("spaceId", spaceID),
-					datastore.ArrayContains("ancestorIds", doc.NodeID),
-					datastore.Exists("deletedAt", false),
-				),
-				datastore.NewUpdate().
-					Set("active", false).
-					Inc("shareEpoch", int64(1)).
-					Set("deletedAt", now).
-					Set("deletedBy", actor.AccountID).
-					Set("deleteBatchId", batchID).
-					Set("updatedBy", actor.AccountID).
-					Set("updatedAt", now),
-			); err != nil {
-				return err
-			}
-			if len(descFolders) > 0 {
-				folderIDs := make([]string, 0, len(descFolders))
-				for _, df := range descFolders {
-					if df.NodeID != "" {
-						folderIDs = append(folderIDs, df.NodeID)
+			// rtt-guard:bounded per-descendant soft-delete preserves each node's originalParentId
+			for _, desc := range descendants {
+				dMatched, uErr := nodesCol.UpdateOne(
+					txCtx,
+					datastore.And(
+						datastore.Eq("spaceId", spaceID),
+						datastore.Eq("nodeId", desc.NodeID),
+						datastore.Exists("deletedAt", false),
+					),
+					datastore.NewUpdate().
+						Set("active", false).
+						Inc("shareEpoch", int64(1)).
+						Set("deletedAt", now).
+						Set("deletedBy", actor.AccountID).
+						Set("deleteBatchId", batchID).
+						Set("originalParentId", desc.ParentID).
+						Set("updatedBy", actor.AccountID).
+						Set("updatedAt", now),
+				)
+				if uErr != nil {
+					return uErr
+				}
+				if dMatched > 0 {
+					deletedIDs = append(deletedIDs, desc.NodeID)
+					deletedDocs = append(deletedDocs, desc)
+					if desc.Kind == api.NodeKindFile {
+						deletedBytes += max(desc.SizeBytes, 0)
 					}
 				}
-				datastore.AfterCommit(txCtx, func() {
-					for _, fid := range folderIDs {
-						s.invalidateNodeName(spaceID, fid)
-					}
-				})
 			}
 		}
 		if err := s.adjustSpaceUsageTx(txCtx, st, spaceID, -deletedBytes, deletedBytes, 0); err != nil {
@@ -993,12 +1030,19 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	if err != nil {
 		return err
 	}
-	s.cleanupNodeLinks(ctx, spaceID, []string{doc.NodeID})
-	s.invalidateNodeName(spaceID, doc.NodeID)
+	s.cleanupNodeLinks(ctx, spaceID, deletedIDs)
+	for _, id := range deletedIDs {
+		s.invalidateNodeName(spaceID, id)
+	}
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize)
 	s.emitDomainEvent(ctx, "node.deleted", spaceID, doc.NodeID, actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "path": oldPath,
 	})
+	for _, desc := range deletedDocs {
+		s.emitDomainEvent(ctx, "node.deleted", spaceID, desc.NodeID, actor.AccountID, map[string]any{
+			"name": desc.Name, "kind": desc.Kind, "parentDeleted": doc.NodeID,
+		})
+	}
 	return nil
 }
 
@@ -1515,6 +1559,9 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 }
 
 func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, actor api.Actor, now int64) error {
+	if !actor.ScopeAllowed("files:delete") {
+		return api.ErrForbidden
+	}
 	st, err := s.store()
 	if err != nil {
 		return err
@@ -1540,6 +1587,12 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 		return err
 	}
 	if err := s.checkRetention(ctx, spaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, "purge", actor.SuperAdmin); err != nil {
+		return err
+	}
+	if err := s.checkLocksBatch(ctx, spaceID, []string{doc.NodeID}, actor.AccountID); err != nil {
+		return err
+	}
+	if err := s.validateFolderDescendantsForDelete(ctx, st, spaceID, doc, actor, true); err != nil {
 		return err
 	}
 	var purgedIDs []string

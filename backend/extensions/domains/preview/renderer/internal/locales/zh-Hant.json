@@ -37,6 +37,8 @@
   "renderer.cfg_spreadsheet_page_size": "分頁試算表預覽每次預設回傳的列數。",
   "renderer.cfg_watermark_delivery_mode": "浮水印下發策略（tiered：一般授權預覽走零算力快取 PDF/原圖 Range 直出與防竄改前端浮水印層，僅預覽/高敏/下載維持伺服器端燒錄；server_always：全部浮水印預覽由伺服器端燒錄）。",
   "renderer.cfg_zip_preview_max_mb": "允許線上預覽目錄結構的 ZIP 壓縮檔最大容量（MB）。",
+  "renderer.conversion_failed": "文件轉換失敗，請確認檔案是否完整或稍後重試。",
+  "renderer.corrupted_archive": "此文件結構或壓縮封存已損毀，無法線上預覽。",
   "renderer.file_too_large": "此檔案大小超過站台設定的線上預覽上限。",
   "renderer.forbidden": "您沒有權限預覽此檔案。",
   "renderer.format_disabled": "站台原則已停用此檔案格式的線上預覽。",
@@ -59,6 +61,7 @@
   "renderer.ocr_cfg_timeout_seconds": "單次 OCR 辨識請求的逾時時間（秒）。",
   "renderer.password_protected": "此文件受密碼保護，無法線上渲染預覽。",
   "renderer.rate_limited": "預覽請求過於頻繁，請稍後重試。",
+  "renderer.timeout": "文件預覽轉換逾時，請稍後重試。",
   "renderer.unavailable": "文件預覽服務暫時無法使用。",
   "renderer.unsupported_format": "此檔案格式不支援線上預覽轉換。"
 }

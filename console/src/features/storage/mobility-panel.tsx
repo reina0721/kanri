@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Eye,
   GitBranch,
   Loader2,
+  Lock,
   Pause,
   Play,
   Plus,
@@ -24,11 +27,13 @@ import type {
   BlobGroupMode,
   BlobGroupSpec,
   MobilityJobKind,
+  MobilityJobRecord,
   MobilityPreviewResult,
   StorageKind,
   TopologySnapshot,
 } from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { copyTextToClipboard } from '@/lib/clipboard'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -62,6 +67,18 @@ function formatBytes(bytes?: number): string {
   return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`
 }
 
+const ACTIVE_NON_PAUSED_STATUSES = [
+  'queued',
+  'planning',
+  'copying',
+  'catching_up',
+  'verifying',
+  'cutting_over',
+  'draining',
+] as const
+
+const NON_TERMINAL_STATUSES = [...ACTIVE_NON_PAUSED_STATUSES, 'paused'] as const
+
 const JOB_KINDS: Array<{ kind: MobilityJobKind; storeKind: StorageKind; needsTarget: boolean }> = [
   { kind: 'blob_delta_clone', storeKind: 'blob', needsTarget: true },
   { kind: 'blob_online_migrate', storeKind: 'blob', needsTarget: true },
@@ -74,6 +91,20 @@ const JOB_KINDS: Array<{ kind: MobilityJobKind; storeKind: StorageKind; needsTar
   { kind: 'pubsub_switch', storeKind: 'pubsub', needsTarget: true },
 ]
 
+function isJobActive(status: string): boolean {
+  return (ACTIVE_NON_PAUSED_STATUSES as readonly string[]).includes(status)
+}
+
+function isJobNonTerminal(status: string): boolean {
+  return (NON_TERMINAL_STATUSES as readonly string[]).includes(status)
+}
+
+function formatEpochMs(ts?: number | null): string {
+  if (!ts || ts <= 0) return '—'
+  const ms = ts < 1e12 ? ts * 1000 : ts
+  return new Date(ms).toLocaleString()
+}
+
 interface MobilityPanelProps {
   snapshot: TopologySnapshot
 }
@@ -82,6 +113,8 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.storage.write'))
+  const hasBearer = Boolean(bearerToken.trim())
 
   // Blob Groups dialog state
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
@@ -89,14 +122,17 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const [groupMode, setGroupMode] = useState<BlobGroupMode>('active_standby')
   const [groupPrimary, setGroupPrimary] = useState('')
   const [groupReplicas, setGroupReplicas] = useState<string[]>([])
-  const [groupFailover, setGroupFailover] = useState(true)
-  const [groupSyncWrite, setGroupSyncWrite] = useState(false)
+  const [groupFallbacks, setGroupFallbacks] = useState<string[]>([])
+  const [groupReadFailover, setGroupReadFailover] = useState(true)
+  const [groupSyncReplication, setGroupSyncReplication] = useState(false)
+  const [groupWriteFenceMs, setGroupWriteFenceMs] = useState('')
   const [savingGroup, setSavingGroup] = useState(false)
 
   // Mobility Wizard state
   const [jobKind, setJobKind] = useState<MobilityJobKind>('blob_delta_clone')
   const [sourceStoreId, setSourceStoreId] = useState('')
   const [targetStoreId, setTargetStoreId] = useState('')
+  const [selectedGroupId, setSelectedGroupId] = useState('')
   const [redactPii, setRedactPii] = useState(true)
   const [allowSplitTx, setAllowSplitTx] = useState(false)
   const [autoCutover, setAutoCutover] = useState(false)
@@ -111,8 +147,9 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const jobsPageSize = 20
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<string | null>(null)
   const [deletingGroup, setDeletingGroup] = useState(false)
+  const [detailJob, setDetailJob] = useState<MobilityJobRecord | null>(null)
   const [confirmJobAction, setConfirmJobAction] = useState<{
-    job: adminAPI.MobilityJobRecord
+    job: MobilityJobRecord
     action: 'cutover' | 'rollback' | 'cancel'
   } | null>(null)
 
@@ -121,6 +158,10 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     [snapshot.stores],
   )
   const blobGroups = useMemo(() => Object.entries(snapshot.blobGroups ?? {}), [snapshot.blobGroups])
+  const effectiveGroupId =
+    blobGroups.some(([id]) => id === selectedGroupId)
+      ? selectedGroupId
+      : (blobGroups[0]?.[0] ?? '')
 
   const kindMeta = JOB_KINDS.find((k) => k.kind === jobKind) ?? JOB_KINDS[0]
   const matchingStores = useMemo(
@@ -144,9 +185,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
       adminAPI.listAdminStorageMobilityJobs({ page: jobsPage, pageSize: jobsPageSize }),
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? []
-      const hasActive = items.some((j) =>
-        ['pending', 'preflight', 'running', 'verifying'].includes(j.status),
-      )
+      const hasActive = items.some((j) => isJobActive(j.status))
       return hasActive ? 4000 : false
     },
   })
@@ -168,18 +207,22 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     setGroupMode('active_standby')
     setGroupPrimary(blobStores[0]?.id ?? '')
     setGroupReplicas(blobStores[1] ? [blobStores[1].id] : [])
-    setGroupFailover(true)
-    setGroupSyncWrite(false)
+    setGroupFallbacks([])
+    setGroupReadFailover(true)
+    setGroupSyncReplication(false)
+    setGroupWriteFenceMs('')
     setGroupDialogOpen(true)
   }
 
   const openEditGroup = (id: string, spec: BlobGroupSpec) => {
     setGroupId(id)
     setGroupMode(spec.mode)
-    setGroupPrimary(spec.primary)
-    setGroupReplicas(spec.replicas ?? [])
-    setGroupFailover(Boolean(spec.failoverEnabled))
-    setGroupSyncWrite(Boolean(spec.syncWrite))
+    setGroupPrimary(spec.primaryStoreId)
+    setGroupReplicas(spec.replicaStoreIds ?? [])
+    setGroupFallbacks(spec.fallbackStoreIds ?? [])
+    setGroupReadFailover(Boolean(spec.readFailover))
+    setGroupSyncReplication(spec.replicationMode === 'sync')
+    setGroupWriteFenceMs(spec.writeFenceTimeoutMs ? String(spec.writeFenceTimeoutMs) : '')
     setGroupDialogOpen(true)
   }
 
@@ -194,13 +237,22 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     }
     setSavingGroup(true)
     try {
+      const parsedFence = Number(groupWriteFenceMs)
       const snap = await adminAPI.upsertAdminStorageBlobGroup(tok, id, {
         mode: groupMode,
-        primary: groupPrimary,
-        replicas: groupReplicas.filter((r) => r !== groupPrimary),
-        failoverEnabled: groupFailover,
-        syncWrite: groupSyncWrite,
-        readStrategy: groupFailover ? 'failover' : 'primary_only',
+        primaryStoreId: groupPrimary,
+        replicaStoreIds:
+          groupMode === 'active_standby'
+            ? groupReplicas.filter((r) => r !== groupPrimary)
+            : [],
+        fallbackStoreIds:
+          groupMode === 'read_fallback'
+            ? groupFallbacks.filter((r) => r !== groupPrimary)
+            : [],
+        readFailover: groupReadFailover,
+        replicationMode: groupSyncReplication ? 'sync' : 'async',
+        writeFenceTimeoutMs:
+          Number.isFinite(parsedFence) && parsedFence > 0 ? Math.floor(parsedFence) : undefined,
       })
       qc.setQueryData(['admin-storage-topology'], snap)
       toast.success(t('storage.blobGroups.savedToast', { id }))
@@ -233,6 +285,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     sourceStoreId: effectiveSource,
     targetStoreId: kindMeta.needsTarget ? effectiveTarget : undefined,
     options: {
+      groupId: jobKind === 'blob_replica_sync' && effectiveGroupId ? effectiveGroupId : undefined,
       redactPii: jobKind === 'datastore_snapshot_clone' ? redactPii : undefined,
       allowSplitTxPartners: allowSplitTx || undefined,
       autoCutover: autoCutover || undefined,
@@ -309,16 +362,18 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
             </CardTitle>
             <CardDescription className='text-xs'>{t('storage.blobGroups.desc')}</CardDescription>
           </div>
-          <Button
-            type='button'
-            size='sm'
-            onClick={openCreateGroup}
-            disabled={blobStores.length === 0}
-            data-testid='blob-group-add-btn'
-          >
-            <Plus className='mr-1.5 size-3.5' />
-            {t('storage.blobGroups.addBtn')}
-          </Button>
+          {canWrite && (
+            <Button
+              type='button'
+              size='sm'
+              onClick={openCreateGroup}
+              disabled={blobStores.length === 0}
+              data-testid='blob-group-add-btn'
+            >
+              <Plus className='mr-1.5 size-3.5' />
+              {t('storage.blobGroups.addBtn')}
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
           {blobGroups.length === 0 ? (
@@ -342,46 +397,53 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                     </div>
                     <div className='flex flex-wrap items-center gap-1.5'>
                       <Badge variant='outline' className='font-mono text-[10px]'>
-                        primary: {spec.primary}
+                        primary: {spec.primaryStoreId}
                       </Badge>
-                      {(spec.replicas ?? []).map((r) => (
-                        <Badge key={r} variant='outline' className='font-mono text-[10px]'>
+                      {(spec.replicaStoreIds ?? []).map((r) => (
+                        <Badge key={`rep-${r}`} variant='outline' className='font-mono text-[10px]'>
                           replica: {r}
                         </Badge>
                       ))}
-                      {spec.failoverEnabled && (
+                      {(spec.fallbackStoreIds ?? []).map((f) => (
+                        <Badge key={`fb-${f}`} variant='outline' className='font-mono text-[10px]'>
+                          fallback: {f}
+                        </Badge>
+                      ))}
+                      {spec.readFailover && (
                         <Badge variant='outline' className='text-[10px]'>
-                          failover
+                          read-failover
                         </Badge>
                       )}
-                      {spec.syncWrite && (
+                      {spec.replicationMode && (
                         <Badge variant='outline' className='text-[10px]'>
-                          sync-write
+                          {spec.replicationMode}
                         </Badge>
                       )}
                     </div>
                   </div>
-                  <div className='flex justify-end gap-1 border-t pt-2'>
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='outline'
-                      className='h-7 text-xs'
-                      onClick={() => openEditGroup(id, spec)}
-                    >
-                      {t('common.edit')}
-                    </Button>
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='ghost'
-                      className='h-7 text-xs text-destructive'
-                      onClick={() => setDeleteGroupTarget(id)}
-                      data-testid={`blob-group-delete-${id}`}
-                    >
-                      <Trash2 className='size-3.5' />
-                    </Button>
-                  </div>
+                  {canWrite && (
+                    <div className='flex justify-end gap-1 border-t pt-2'>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        onClick={() => openEditGroup(id, spec)}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-7 text-xs text-destructive'
+                        onClick={() => setDeleteGroupTarget(id)}
+                        data-testid={`blob-group-delete-${id}`}
+                      >
+                        <Trash2 className='size-3.5' />
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -390,79 +452,105 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
       </Card>
 
       {/* Unified Data Mobility Wizard */}
-      <Card>
-        <CardHeader className='pb-3'>
-          <CardTitle className='flex items-center gap-2 text-base'>
-            <ArrowRightLeft className='size-4 text-primary' />
-            <span>{t('storage.mobility.wizardTitle')}</span>
-          </CardTitle>
-          <CardDescription className='text-xs'>{t('storage.mobility.wizardDesc')}</CardDescription>
-        </CardHeader>
-        <CardContent className='space-y-4'>
-          <div className='grid gap-3 sm:grid-cols-3'>
-            <div className='space-y-1'>
-              <Label className='text-xs'>{t('storage.mobility.kindLabel')}</Label>
-              <select
-                value={jobKind}
-                onChange={(e) => {
-                  setJobKind(e.target.value as MobilityJobKind)
-                  setPreviewRes(null)
-                }}
-                className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
-                data-testid='mobility-kind-select'
-              >
-                {JOB_KINDS.map((k) => (
-                  <option key={k.kind} value={k.kind}>
-                    {t(`storage.mobility.kinds.${k.kind}`, { defaultValue: k.kind })}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className='space-y-1'>
-              <Label className='text-xs'>{t('storage.mobility.sourceLabel')}</Label>
-              <select
-                value={effectiveSource}
-                onChange={(e) => {
-                  setSourceStoreId(e.target.value)
-                  setPreviewRes(null)
-                }}
-                className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
-                data-testid='mobility-source-select'
-              >
-                {matchingStores.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.id} ({s.driver})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {kindMeta.needsTarget && (
+      {canWrite && (
+        <Card>
+          <CardHeader className='pb-3'>
+            <CardTitle className='flex items-center gap-2 text-base'>
+              <ArrowRightLeft className='size-4 text-primary' />
+              <span>{t('storage.mobility.wizardTitle')}</span>
+            </CardTitle>
+            <CardDescription className='text-xs'>{t('storage.mobility.wizardDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent className='space-y-4'>
+            <div className='grid gap-3 sm:grid-cols-3'>
               <div className='space-y-1'>
-                <Label className='text-xs'>{t('storage.mobility.targetLabel')}</Label>
+                <Label className='text-xs'>{t('storage.mobility.kindLabel')}</Label>
                 <select
-                  value={effectiveTarget}
+                  value={jobKind}
                   onChange={(e) => {
-                    setTargetStoreId(e.target.value)
+                    setJobKind(e.target.value as MobilityJobKind)
+                    setPreviewRes(null)
+                  }}
+                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+                  data-testid='mobility-kind-select'
+                >
+                  {JOB_KINDS.map((k) => (
+                    <option key={k.kind} value={k.kind}>
+                      {t(`storage.mobility.kinds.${k.kind}`, { defaultValue: k.kind })}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('storage.mobility.sourceLabel')}</Label>
+                <select
+                  value={effectiveSource}
+                  onChange={(e) => {
+                    setSourceStoreId(e.target.value)
                     setPreviewRes(null)
                   }}
                   className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
-                  data-testid='mobility-target-select'
+                  data-testid='mobility-source-select'
                 >
-                  {targetCandidates.length === 0 ? (
-                    <option value=''>{t('storage.mobility.noTargetCandidate')}</option>
-                  ) : (
-                    targetCandidates.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.id} ({s.driver})
-                      </option>
-                    ))
-                  )}
+                  {matchingStores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.id} ({s.driver})
+                    </option>
+                  ))}
                 </select>
               </div>
-            )}
-          </div>
+
+              {kindMeta.needsTarget && (
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('storage.mobility.targetLabel')}</Label>
+                  <select
+                    value={effectiveTarget}
+                    onChange={(e) => {
+                      setTargetStoreId(e.target.value)
+                      setPreviewRes(null)
+                    }}
+                    className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                    data-testid='mobility-target-select'
+                  >
+                    {targetCandidates.length === 0 ? (
+                      <option value=''>{t('storage.mobility.noTargetCandidate')}</option>
+                    ) : (
+                      targetCandidates.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.id} ({s.driver})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
+
+              {jobKind === 'blob_replica_sync' && (
+                <div className='space-y-1 sm:col-span-3'>
+                  <Label className='text-xs'>{t('storage.blobGroups.groupIdLabel')}</Label>
+                  <select
+                    value={effectiveGroupId}
+                    onChange={(e) => {
+                      setSelectedGroupId(e.target.value)
+                      setPreviewRes(null)
+                    }}
+                    className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                    data-testid='mobility-group-select'
+                  >
+                    {blobGroups.length === 0 ? (
+                      <option value=''>{t('storage.blobGroups.empty')}</option>
+                    ) : (
+                      blobGroups.map(([id, spec]) => (
+                        <option key={id} value={id}>
+                          {id} (primary: {spec.primaryStoreId})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
+            </div>
 
           <div className='flex flex-wrap items-center gap-4 rounded-lg border bg-muted/20 p-3 text-xs'>
             <div className='flex items-center gap-2'>
@@ -515,7 +603,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
             )}
           </div>
 
-          <div className='flex flex-wrap gap-2'>
+          <div className='flex flex-wrap items-center gap-2'>
             <Button
               type='button'
               size='sm'
@@ -524,8 +612,10 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 previewing ||
                 !effectiveSource ||
                 (kindMeta.needsTarget && !effectiveTarget) ||
-                !bearerToken.trim()
+                (jobKind === 'blob_replica_sync' && !effectiveGroupId) ||
+                !hasBearer
               }
+              title={!hasBearer ? t('elevated.unlockRequired') : undefined}
               onClick={() => void handlePreview()}
               data-testid='mobility-preview-btn'
             >
@@ -539,9 +629,11 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 creatingJob ||
                 !effectiveSource ||
                 (kindMeta.needsTarget && !effectiveTarget) ||
-                !bearerToken.trim() ||
+                (jobKind === 'blob_replica_sync' && !effectiveGroupId) ||
+                !hasBearer ||
                 (previewRes !== null && !previewRes.allowed)
               }
+              title={!hasBearer ? t('elevated.unlockRequired') : undefined}
               onClick={() => void handleStartJob()}
               data-testid='mobility-start-btn'
             >
@@ -552,6 +644,12 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               )}
               {t('storage.mobility.startBtn')}
             </Button>
+            {!hasBearer && (
+              <span className='inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-300'>
+                <Lock className='size-3.5' />
+                {t('elevated.unlockRequired')}
+              </span>
+            )}
           </div>
 
           {previewRes && (
@@ -605,10 +703,11 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Mobility Jobs Table */}
       <Card>
-        <CardHeader className='flex flex-row items-center justify-between pb-3'>
+        <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
           <div>
             <CardTitle className='text-base'>{t('storage.mobility.jobsTitle')}</CardTitle>
             <CardDescription className='text-xs'>{t('storage.mobility.jobsDesc')}</CardDescription>
@@ -626,7 +725,16 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
             {t('common.refresh')}
           </Button>
         </CardHeader>
-        <CardContent>
+        <CardContent className='space-y-3'>
+          {canWrite && !hasBearer && (
+            <div
+              className='flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200'
+              data-testid='mobility-unlock-hint'
+            >
+              <Lock className='size-3.5 shrink-0' />
+              <span>{t('storage.mobility.unlockHint')}</span>
+            </div>
+          )}
           <div className='rounded-md border'>
             <Table>
               <TableHeader>
@@ -650,15 +758,33 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                   </TableRow>
                 ) : (
                   jobs.map((job) => {
-                    const pct =
-                      job.progress.totalItems > 0
-                        ? Math.round((job.progress.processedItems * 100) / job.progress.totalItems)
-                        : job.status === 'completed'
-                          ? 100
-                          : 0
+                    const hasTotal = job.progress.totalItems > 0
+                    const pct = hasTotal
+                      ? Math.min(
+                          100,
+                          Math.round((job.progress.processedItems * 100) / job.progress.totalItems),
+                        )
+                      : null
                     const busy = mutatingJobId === job.jobId
+                    const allowPause = job.canPause ?? isJobActive(job.status)
+                    const allowResume =
+                      job.canResume ?? (job.status === 'paused' || job.status === 'failed')
+                    const allowCutover =
+                      job.canCutover ??
+                      ((job.status === 'verifying' || job.status === 'paused') &&
+                        job.progress.currentPhase === 'awaiting_cutover')
+                    const allowRollback =
+                      job.canRollback ??
+                      (job.status === 'completed' && Boolean(job.rollbackRoles))
+                    const allowCancel = job.canCancel ?? isJobNonTerminal(job.status)
+                    const unlockTitle = !hasBearer ? t('elevated.unlockRequired') : undefined
                     return (
-                      <TableRow key={job.jobId} data-testid={`mobility-job-row-${job.jobId}`}>
+                      <TableRow
+                        key={job.jobId}
+                        data-testid={`mobility-job-row-${job.jobId}`}
+                        className='cursor-pointer'
+                        onClick={() => setDetailJob(job)}
+                      >
                         <TableCell className='text-xs'>
                           <div className='font-medium'>
                             {t(`storage.mobility.kinds.${job.kind}`, { defaultValue: job.kind })}
@@ -681,22 +807,51 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                   : 'outline'
                             }
                             className='text-[10px]'
+                            data-testid={`mobility-job-status-${job.jobId}`}
                           >
-                            {job.status}
+                            {t(`storage.mobility.statuses.${job.status}`, {
+                              defaultValue: job.status,
+                            })}
                           </Badge>
                           {job.errorMessage && (
-                            <p className='mt-0.5 max-w-[200px] truncate text-[10px] text-destructive'>
+                            <p
+                              className='mt-0.5 max-w-[220px] truncate text-[10px] text-destructive underline-offset-2 hover:underline'
+                              title={job.errorMessage}
+                            >
                               {job.errorMessage}
                             </p>
                           )}
                         </TableCell>
-                        <TableCell className='text-xs'>
+                        <TableCell className='min-w-[180px] text-xs'>
                           <div className='font-mono text-[11px]'>
-                            {job.progress.processedItems}/{job.progress.totalItems} ({pct}%) ·{' '}
-                            {formatBytes(job.progress.processedBytes)}
+                            {hasTotal ? (
+                              <>
+                                {job.progress.processedItems}/{job.progress.totalItems} ({pct}%) ·{' '}
+                                {formatBytes(job.progress.processedBytes)}
+                              </>
+                            ) : (
+                              <>
+                                {t('storage.mobility.processedItemsOnly', {
+                                  count: job.progress.processedItems,
+                                })}{' '}
+                                · {formatBytes(job.progress.processedBytes)}
+                              </>
+                            )}
                           </div>
-                          <div className='text-[10px] text-muted-foreground'>
-                            {job.progress.currentPhase || '—'}
+                          {pct !== null && (
+                            <div className='mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted'>
+                              <div
+                                className='h-full bg-primary transition-all'
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
+                          <div className='mt-0.5 text-[10px] text-muted-foreground'>
+                            {job.progress.currentPhase
+                              ? t(`storage.mobility.statuses.${job.progress.currentPhase}`, {
+                                  defaultValue: job.progress.currentPhase,
+                                })
+                              : '—'}
                             {job.progress.healedItems
                               ? ` · healed=${job.progress.healedItems}`
                               : ''}
@@ -705,37 +860,52 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                               : ''}
                           </div>
                         </TableCell>
-                        <TableCell className='text-right'>
+                        <TableCell className='text-right' onClick={(e) => e.stopPropagation()}>
                           <div className='flex flex-wrap justify-end gap-1'>
-                            {job.status === 'running' && (
+                            <Button
+                              size='sm'
+                              variant='ghost'
+                              className='h-7 px-2 text-xs'
+                              onClick={() => setDetailJob(job)}
+                              title={t('storage.mobility.detailsBtn')}
+                              data-testid={`mobility-detail-${job.jobId}`}
+                            >
+                              <Eye className='size-3.5' />
+                            </Button>
+                            {canWrite && allowPause && (
                               <Button
                                 size='sm'
                                 variant='outline'
                                 className='h-7 px-2 text-xs'
-                                disabled={busy || !bearerToken.trim()}
+                                disabled={busy || !hasBearer}
+                                title={unlockTitle}
                                 onClick={() => void handleJobAction(job.jobId, 'pause')}
+                                data-testid={`mobility-pause-${job.jobId}`}
                               >
                                 <Pause className='mr-1 size-3' />
                                 {t('storage.mobility.pauseBtn')}
                               </Button>
                             )}
-                            {(job.status === 'paused' || job.status === 'failed') && (
+                            {canWrite && allowResume && (
                               <Button
                                 size='sm'
                                 variant='outline'
                                 className='h-7 px-2 text-xs'
-                                disabled={busy || !bearerToken.trim()}
+                                disabled={busy || !hasBearer}
+                                title={unlockTitle}
                                 onClick={() => void handleJobAction(job.jobId, 'resume')}
+                                data-testid={`mobility-resume-${job.jobId}`}
                               >
                                 <Play className='mr-1 size-3' />
                                 {t('storage.mobility.resumeBtn')}
                               </Button>
                             )}
-                            {job.status === 'awaiting_cutover' && (
+                            {canWrite && allowCutover && (
                               <Button
                                 size='sm'
                                 className='h-7 px-2 text-xs'
-                                disabled={busy || !bearerToken.trim()}
+                                disabled={busy || !hasBearer}
+                                title={unlockTitle}
                                 onClick={() => setConfirmJobAction({ job, action: 'cutover' })}
                                 data-testid={`mobility-cutover-${job.jobId}`}
                               >
@@ -743,12 +913,13 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                 {t('storage.mobility.cutoverBtn')}
                               </Button>
                             )}
-                            {job.status === 'completed' && (
+                            {canWrite && allowRollback && (
                               <Button
                                 size='sm'
                                 variant='outline'
                                 className='h-7 px-2 text-xs'
-                                disabled={busy || !bearerToken.trim()}
+                                disabled={busy || !hasBearer}
+                                title={unlockTitle}
                                 onClick={() => setConfirmJobAction({ job, action: 'rollback' })}
                                 data-testid={`mobility-rollback-${job.jobId}`}
                               >
@@ -756,14 +927,13 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                                 {t('storage.mobility.rollbackBtn')}
                               </Button>
                             )}
-                            {['pending', 'running', 'paused', 'awaiting_cutover'].includes(
-                              job.status,
-                            ) && (
+                            {canWrite && allowCancel && (
                               <Button
                                 size='sm'
                                 variant='ghost'
                                 className='h-7 px-2 text-xs text-destructive'
-                                disabled={busy || !bearerToken.trim()}
+                                disabled={busy || !hasBearer}
+                                title={unlockTitle}
                                 onClick={() => setConfirmJobAction({ job, action: 'cancel' })}
                                 data-testid={`mobility-cancel-${job.jobId}`}
                               >
@@ -868,7 +1038,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               </select>
             </div>
 
-            {groupMode !== 'single_active' && (
+            {groupMode === 'active_standby' && (
               <div className='space-y-1.5'>
                 <Label className='text-xs'>{t('storage.blobGroups.replicasLabel')}</Label>
                 <div className='grid gap-1.5 sm:grid-cols-2'>
@@ -898,27 +1068,211 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               </div>
             )}
 
+            {groupMode === 'read_fallback' && (
+              <div className='space-y-1.5'>
+                <Label className='text-xs'>{t('storage.blobGroups.fallbacksLabel')}</Label>
+                <div className='grid gap-1.5 sm:grid-cols-2'>
+                  {blobStores
+                    .filter((s) => s.id !== groupPrimary)
+                    .map((s) => {
+                      const checked = groupFallbacks.includes(s.id)
+                      return (
+                        <label
+                          key={s.id}
+                          className='flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 font-mono text-xs'
+                        >
+                          <input
+                            type='checkbox'
+                            checked={checked}
+                            onChange={() =>
+                              setGroupFallbacks((prev) =>
+                                checked ? prev.filter((x) => x !== s.id) : [...prev, s.id],
+                              )
+                            }
+                          />
+                          <span>{s.id}</span>
+                        </label>
+                      )
+                    })}
+                </div>
+              </div>
+            )}
+
             <div className='flex flex-wrap gap-4 pt-1 text-xs'>
               <label className='flex cursor-pointer items-center gap-2'>
-                <Switch checked={groupFailover} onCheckedChange={setGroupFailover} />
+                <Switch checked={groupReadFailover} onCheckedChange={setGroupReadFailover} />
                 <span>{t('storage.blobGroups.failoverLabel')}</span>
               </label>
               <label className='flex cursor-pointer items-center gap-2'>
-                <Switch checked={groupSyncWrite} onCheckedChange={setGroupSyncWrite} />
+                <Switch checked={groupSyncReplication} onCheckedChange={setGroupSyncReplication} />
                 <span>{t('storage.blobGroups.syncWriteLabel')}</span>
               </label>
+            </div>
+
+            <div className='space-y-1'>
+              <Label className='text-xs'>{t('storage.blobGroups.writeFenceTimeoutLabel')}</Label>
+              <Input
+                type='number'
+                min={0}
+                value={groupWriteFenceMs}
+                onChange={(e) => setGroupWriteFenceMs(e.target.value)}
+                placeholder='15000'
+                className='h-8 font-mono text-xs'
+              />
             </div>
 
             <DialogFooter>
               <Button type='button' variant='outline' onClick={() => setGroupDialogOpen(false)}>
                 {t('common.cancel')}
               </Button>
-              <Button type='submit' disabled={savingGroup || !bearerToken.trim()}>
+              <Button
+                type='submit'
+                disabled={savingGroup || !hasBearer}
+                title={!hasBearer ? t('elevated.unlockRequired') : undefined}
+              >
                 {savingGroup && <Loader2 className='mr-1.5 size-3.5 animate-spin' />}
                 {t('common.save')}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Mobility Job Detail Dialog */}
+      <Dialog open={detailJob !== null} onOpenChange={(o) => !o && setDetailJob(null)}>
+        <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-xl' data-testid='mobility-job-detail-dialog'>
+          <DialogHeader>
+            <DialogTitle className='flex items-center gap-2 text-base'>
+              <span>
+                {detailJob
+                  ? t(`storage.mobility.kinds.${detailJob.kind}`, { defaultValue: detailJob.kind })
+                  : ''}
+              </span>
+              {detailJob && (
+                <Badge
+                  variant={
+                    detailJob.status === 'failed'
+                      ? 'destructive'
+                      : detailJob.status === 'completed'
+                        ? 'secondary'
+                        : 'outline'
+                  }
+                  className='text-[10px]'
+                >
+                  {t(`storage.mobility.statuses.${detailJob.status}`, {
+                    defaultValue: detailJob.status,
+                  })}
+                </Badge>
+              )}
+            </DialogTitle>
+          </DialogHeader>
+          {detailJob && (
+            <div className='space-y-3 text-xs'>
+              <div className='grid grid-cols-2 gap-2 rounded-md border bg-muted/20 p-3'>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.colJob')}: </span>
+                  <span className='font-mono break-all'>{detailJob.jobId}</span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.colRoute')}: </span>
+                  <span className='font-mono'>
+                    {detailJob.sourceStoreId}
+                    {detailJob.targetStoreId ? ` → ${detailJob.targetStoreId}` : ''}
+                  </span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailPhase')}: </span>
+                  <span className='font-mono'>
+                    {detailJob.progress.currentPhase
+                      ? t(`storage.mobility.statuses.${detailJob.progress.currentPhase}`, {
+                          defaultValue: detailJob.progress.currentPhase,
+                        })
+                      : '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailCursor')}: </span>
+                  <span className='font-mono break-all'>{detailJob.progress.lastCursor || '—'}</span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailCreatedAt')}: </span>
+                  <span className='font-mono'>{formatEpochMs(detailJob.createdAt)}</span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailStartedAt')}: </span>
+                  <span className='font-mono'>{formatEpochMs(detailJob.startedAt)}</span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailUpdatedAt')}: </span>
+                  <span className='font-mono'>{formatEpochMs(detailJob.updatedAt)}</span>
+                </div>
+                <div>
+                  <span className='text-muted-foreground'>{t('storage.mobility.detailCompletedAt')}: </span>
+                  <span className='font-mono'>{formatEpochMs(detailJob.completedAt)}</span>
+                </div>
+              </div>
+
+              {detailJob.errorMessage && (
+                <div
+                  className='space-y-1.5 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-destructive'
+                  data-testid='mobility-job-detail-error'
+                >
+                  <div className='flex items-center justify-between gap-2'>
+                    <span className='font-semibold'>{t('storage.mobility.detailError')}</span>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      className='h-6 gap-1 px-2 text-[11px] text-destructive hover:text-destructive'
+                      onClick={async () => {
+                        const ok = await copyTextToClipboard(detailJob.errorMessage ?? '')
+                        if (ok) toast.success(t('common.copied'))
+                      }}
+                    >
+                      <Copy className='size-3' />
+                      {t('common.copy')}
+                    </Button>
+                  </div>
+                  <pre className='whitespace-pre-wrap break-all font-mono text-[11px]'>
+                    {detailJob.errorMessage}
+                  </pre>
+                </div>
+              )}
+
+              {(detailJob.progress.corruptKeys?.length ?? 0) > 0 && (
+                <div className='space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3'>
+                  <div className='font-semibold text-amber-800 dark:text-amber-200'>
+                    {t('storage.mobility.detailCorruptKeys', {
+                      count: detailJob.progress.corruptKeys?.length ?? 0,
+                    })}
+                  </div>
+                  <div className='max-h-36 overflow-y-auto rounded bg-background p-2 font-mono text-[11px]'>
+                    {detailJob.progress.corruptKeys?.map((k) => (
+                      <div key={k} className='break-all'>
+                        {k}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {detailJob.options && Object.keys(detailJob.options).length > 0 && (
+                <div className='space-y-1'>
+                  <div className='font-semibold text-muted-foreground'>
+                    {t('storage.mobility.detailOptions')}
+                  </div>
+                  <pre className='max-h-40 overflow-auto rounded-md border bg-muted/30 p-2.5 font-mono text-[11px]'>
+                    {JSON.stringify(detailJob.options, null, 2)}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type='button' variant='outline' onClick={() => setDetailJob(null)}>
+              {t('common.close')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

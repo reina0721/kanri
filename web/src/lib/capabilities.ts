@@ -31,9 +31,10 @@ export function hasAnyCapability(
 }
 
 export function getFileExtension(name: string): string {
-  const idx = name.lastIndexOf('.')
-  if (idx <= 0 || idx === name.length - 1) return ''
-  return name.slice(idx + 1).toLowerCase()
+  const trimmed = name.trim()
+  const idx = trimmed.lastIndexOf('.')
+  if (idx <= 0 || idx === trimmed.length - 1) return ''
+  return trimmed.slice(idx + 1).toLowerCase()
 }
 
 export function isMarkdownFile(name: string, mimeType?: string): boolean {
@@ -107,6 +108,26 @@ export function inferBrowserMimeType(name: string, rawType?: string): string {
     epub: 'application/epub+zip',
     eml: 'message/rfc822',
     msg: 'application/vnd.ms-outlook',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    docm: 'application/vnd.ms-word.document.macroEnabled.12',
+    dotx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xlsm: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    xltx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    pptm: 'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
+    ppsx: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+    potx: 'application/vnd.openxmlformats-officedocument.presentationml.template',
+    wps: 'application/kswps',
+    et: 'application/kset',
+    dps: 'application/ksdps',
+    rtf: 'application/rtf',
+    odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    odp: 'application/vnd.oasis.opendocument.presentation',
     md: 'text/markdown',
     markdown: 'text/markdown',
     mdx: 'text/markdown',
@@ -249,7 +270,7 @@ export function canUseClientNativeOfficeViewer(opts: {
 }): boolean {
   const mode = opts.mode || 'download_allowed_only'
   if (mode === 'disabled') return false
-  const maxBytes = Math.max(1, opts.maxFileMb ?? 20) * 1024 * 1024
+  const maxBytes = Math.max(1, opts.maxFileMb ?? 25) * 1024 * 1024
   if (opts.sizeBytes !== undefined && opts.sizeBytes > maxBytes) return false
   if (mode === 'always_with_overlay') return true
   // Default download_allowed_only: never leak raw Office binaries when download is disabled or watermarked.

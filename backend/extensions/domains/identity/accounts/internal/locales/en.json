@@ -24,6 +24,8 @@
   "accounts.cfg_default_team_ids": "Default organization or department team IDs automatically assigned to newly created accounts.",
   "accounts.cfg_default_user_roles": "Default RBAC role names assigned to newly created accounts when no roles are specified.",
   "accounts.cfg_password_max_age_days": "Maximum password age in days before forcing rotation on next sign-in (0 disables expiration).",
+  "accounts.cfg_require_email_verification_on_password_change": "Require an email verification code when changing password even for accounts without 2FA.",
+  "accounts.cfg_require_mfa_on_password_change": "Require a 2FA verification code when changing password for accounts with TOTP or email 2FA enabled.",
   "accounts.cfg_require_password_change_on_admin_create": "Default newly admin-provisioned accounts to require a password change on first sign-in.",
   "accounts.cfg_require_password_change_on_admin_reset": "Default admin-reset passwords to require a password change on next sign-in.",
   "accounts.cfg_require_soft_delete_before_hard_delete": "Require an account to be soft-deleted before permanent hard deletion is permitted.",
@@ -70,8 +72,10 @@
   "accounts.session_not_found": "The specified session was not found or has already expired.",
   "accounts.soft_delete_required": "This account must be soft-deleted before it can be permanently purged.",
   "accounts.team_required": "At least one organization or department must be selected when creating this account.",
+  "accounts.totp_code_required": "A 6-digit authenticator (TOTP) code is required to change your password.",
   "accounts.totp_invalid": "The TOTP verification code is invalid.",
   "accounts.totp_required": "A TOTP verification code is required to complete sign-in.",
   "accounts.username_taken": "This username is already taken.",
+  "accounts.verification_code_required": "A 6-digit email verification code is required to change your password.",
   "accounts.verification_failed": "The verification code is invalid or has expired."
 }

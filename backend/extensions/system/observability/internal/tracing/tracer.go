@@ -41,6 +41,7 @@ type Tracer struct {
 	reporter   *batchReporter
 	otelTP     *sdktrace.TracerProvider
 	otelTracer oteltrace.Tracer
+	dynSampler *dynamicRatioSampler
 	peers      []netip.Prefix
 	origins    map[string]struct{}
 
@@ -72,15 +73,16 @@ func New(s Settings, client *http.Client, count func(string, int64), batch func(
 		}
 	}
 	t := &Tracer{
-		peers:   slices.Clone(s.TrustedPeers),
-		origins: origins,
+		dynSampler: newDynamicRatioSampler(s.SampleRatio),
+		peers:      slices.Clone(s.TrustedPeers),
+		origins:    origins,
 	}
 	if s.Endpoint == "" {
 		t.reporter = newReporter("", client, count, batch)
 		return t, nil
 	}
 	if useOTLPProtocol(s) {
-		tp, err := newOTLPProvider(s, client)
+		tp, err := newOTLPProvider(s, client, t.dynSampler)
 		if err != nil {
 			return nil, err
 		}
@@ -92,10 +94,12 @@ func New(s Settings, client *http.Client, count func(string, int64), batch func(
 	t.reporter = newReporter(s.Endpoint, client, count, batch)
 	// The high 53 bits of a random 64-bit word permit deterministic sampling of a
 	// trace ID without the rounding bias of converting a full uint64 to float64.
-	threshold := uint64(s.SampleRatio * (1 << 53))
 	sdk, err := zipkin.NewTracer(t.reporter,
 		zipkin.WithLocalEndpoint(&model.Endpoint{ServiceName: "kanri"}),
-		zipkin.WithSampler(func(id uint64) bool { return id>>11 < threshold }),
+		zipkin.WithSampler(func(id uint64) bool {
+			threshold := uint64(t.dynSampler.Ratio() * (1 << 53))
+			return id>>11 < threshold
+		}),
 		zipkin.WithIDGenerator(secureIDs{}), zipkin.WithSharedSpans(false), zipkin.WithNoopSpan(true))
 	if err != nil {
 		return nil, errors.New("cannot initialize trace provider")
@@ -132,6 +136,9 @@ func (t *Tracer) dynamicAllowed(ctx context.Context, group string) bool {
 	t.policyMu.Unlock()
 	if !found {
 		return true
+	}
+	if t.dynSampler != nil && !math.IsNaN(cfg.SampleRatio) && cfg.SampleRatio >= 0 && cfg.SampleRatio <= 1 {
+		t.dynSampler.SetRatio(cfg.SampleRatio)
 	}
 	if !cfg.Enabled {
 		return false

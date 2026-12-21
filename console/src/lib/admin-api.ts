@@ -142,8 +142,7 @@ export interface TeamMember {
   email?: string
   jobTitle?: string
   department?: string
-  sourceTeamId?: string
-  sourceTeamName?: string
+  fromTeamName?: string
   addedBy?: string
   addedAt: string
 }
@@ -473,6 +472,7 @@ export interface UserACLAudit {
 
 export interface SyncClientCursor {
   lastRevision: number
+  headRevision?: number
   lastAclEpoch: number
   updatedAt: number
 }
@@ -656,11 +656,11 @@ export interface RbacExplainResult {
     permission: string
   }>
   expiredGrants: Array<{
-    kind: string
+    sourceKind: string
     roleName: string
     teamId?: string
     teamName?: string
-    expiredAt?: string
+    expiresAt?: string
   }>
   sodConflicts: Array<{
     roleA: string
@@ -1124,8 +1124,6 @@ export interface RedactedInfrastructureConfig {
     mode: 'embedded' | 'mongodb' | 'postgres' | string
     embeddedPath?: string
     uri?: string
-    dsn?: string
-    hasDsn?: boolean
     name?: string
     username?: string
     hasPassword: boolean
@@ -1326,6 +1324,8 @@ export const completeForcedPasswordChange = (body: { changeToken: string; newPas
 interface RawUserSessionDTO extends Partial<UserSessionInfo> {
   maskedIp?: string
   lastSeenAt?: string
+  geoCountry?: string
+  geoCity?: string
 }
 
 export async function adminListUserSessions(uid: number): Promise<UserSessionInfo[]> {
@@ -1338,8 +1338,8 @@ export async function adminListUserSessions(uid: number): Promise<UserSessionInf
     userAgent: item.userAgent,
     deviceType: item.deviceType,
     ip: item.ip ?? item.maskedIp,
-    country: item.country,
-    city: item.city,
+    country: item.country ?? item.geoCountry,
+    city: item.city ?? item.geoCity,
     trusted: item.trusted,
     createdAt: item.createdAt ?? '',
     lastUsedAt: item.lastUsedAt ?? item.lastSeenAt ?? item.createdAt ?? '',
@@ -1942,6 +1942,12 @@ export async function adminListSpaces(includeArchived = true): Promise<Space[]> 
   })
   return unwrapList(data)
 }
+
+export const getSpaceById = (spaceId: string) =>
+  apiRequest<Space>({
+    method: 'GET',
+    url: openapiPath('/api/v1/spaces/{spaceId}', { spaceId }),
+  })
 
 export const getSpaceGovernanceSummary = () =>
   apiRequest<SpaceGovernanceSummaryStats>({
@@ -4025,12 +4031,12 @@ export type BlobGroupMode = 'single_active' | 'active_standby' | 'read_fallback'
 
 export interface BlobGroupSpec {
   mode: BlobGroupMode
-  primary: string
-  replicas?: string[]
-  syncWrite?: boolean
-  readStrategy?: 'primary_only' | 'failover' | string
-  failoverEnabled?: boolean
-  writeThrough?: boolean
+  primaryStoreId: string
+  replicaStoreIds?: string[]
+  fallbackStoreIds?: string[]
+  readFailover?: boolean
+  replicationMode?: 'async' | 'sync' | string
+  writeFenceTimeoutMs?: number
 }
 
 export interface StoreSpec {
@@ -4175,22 +4181,25 @@ export interface StoreTelemetry {
     dataBytes: number
     indexBytes: number
     walBytes?: number
-    connectionsOpen?: number
-    collections?: Array<{ name: string; count: number; sizeBytes: number; indexBytes?: number }>
+    activeConns?: number
+    idleConns?: number
+    maxConns?: number
+    collectionBytes?: Record<string, number>
   }
   cacheStats?: {
     usedMemoryBytes: number
     maxMemoryBytes: number
     keyCount: number
-    hitRate?: number
-    evictedKeys?: number
+    hits?: number
+    misses?: number
+    evictions?: number
   }
   brokerStats?: {
-    connectedClients: number
-    channelsCount: number
-    messagesPublished: number
-    messagesDelivered: number
-    droppedMessages?: number
+    activeSubscribers: number
+    activeChannels: number
+    publishedTotal: number
+    deliveredTotal: number
+    droppedTotal?: number
   }
   composition?: BlobCompositionStats
   traffic: LiveTrafficStats
@@ -4210,16 +4219,18 @@ export type MobilityJobKind =
   | 'pubsub_switch'
 
 export type MobilityJobStatus =
-  | 'pending'
-  | 'preflight'
-  | 'running'
-  | 'paused'
+  | 'queued'
+  | 'planning'
+  | 'copying'
+  | 'catching_up'
   | 'verifying'
-  | 'awaiting_cutover'
+  | 'cutting_over'
+  | 'draining'
   | 'completed'
-  | 'rolled_back'
+  | 'paused'
   | 'failed'
-  | 'canceled'
+  | 'cancelled'
+  | 'rolled_back'
   | string
 
 export interface MobilityJobOptions {
@@ -4262,6 +4273,13 @@ export interface MobilityJobRecord {
   targetStoreId?: string
   options: MobilityJobOptions
   progress: MobilityJobProgress
+  rollbackRoles?: RoleBindings | null
+  rollbackBindings?: Record<string, DomainBinding>
+  canPause?: boolean
+  canResume?: boolean
+  canCancel?: boolean
+  canCutover?: boolean
+  canRollback?: boolean
   actorAccountId?: string
   errorMessage?: string
   createdAt: number
@@ -4607,7 +4625,6 @@ export interface SetupDatabaseConfig {
   mode: 'embedded' | 'mongodb' | 'postgres'
   embeddedPath?: string
   uri?: string
-  dsn?: string
   name?: string
   username?: string
   password?: string
@@ -4751,8 +4768,6 @@ export const applySetup = (payload: SetupApplyPayload, setupToken?: string) =>
     headers: setupHeaders(setupToken),
     data: payload,
   })
-
-export const applySystemSetup = applySetup
 
 // ---------- Webhooks (Global & Space) ----------
 export interface WebhookSubscription {
@@ -6206,7 +6221,8 @@ export interface AdminFeedbackItem {
   assignee?: FeedbackActorSummary
   tags: string[]
   replyCount: number
-  lastRepliedAt?: string
+  lastReplyAt?: string
+  resolutionNote?: string
   resolvedAt?: string
   closedAt?: string
   createdAt: string
@@ -6218,7 +6234,7 @@ export interface AdminFeedbackReply {
   feedbackId: string
   authorAccountId: string
   author?: FeedbackActorSummary
-  authorRole: 'user' | 'admin'
+  authorRole: 'reporter' | 'admin'
   isInternal: boolean
   body: string
   attachments: FeedbackAttachment[]
@@ -6232,13 +6248,13 @@ export interface AdminFeedbackDetail {
 
 export interface AdminFeedbackSummary {
   total: number
-  openCount: number
-  triagingCount: number
-  inProgressCount: number
-  resolvedCount: number
-  closedCount: number
-  wontFixCount: number
-  unassignedCount: number
+  open: number
+  triaging: number
+  inProgress: number
+  resolved: number
+  closed: number
+  wontFix: number
+  unassigned?: number
 }
 
 export interface FeedbackStreamGrant {
@@ -6252,7 +6268,8 @@ export const listAdminFeedback = async (params?: {
   status?: string
   category?: string
   priority?: string
-  assigneeId?: string
+  assigneeAccountId?: string
+  reporterAccountId?: string
   unassigned?: boolean
   q?: string
   sortBy?: 'createdAt' | 'updatedAt' | 'priority'
@@ -6260,6 +6277,9 @@ export const listAdminFeedback = async (params?: {
   page?: number
   pageSize?: number
 }): Promise<{ items: AdminFeedbackItem[]; total: number; page?: PageMeta }> => {
+  const assigneeAccountId = params?.unassigned
+    ? '__unassigned__'
+    : params?.assigneeAccountId || undefined
   const res = await apiRequestWithMeta<{ items?: AdminFeedbackItem[]; total?: number }>({
     method: 'GET',
     url: openapiPath('/api/v1/admin/feedback'),
@@ -6267,7 +6287,8 @@ export const listAdminFeedback = async (params?: {
       status: params?.status || undefined,
       category: params?.category || undefined,
       priority: params?.priority || undefined,
-      assigneeAccountId: params?.unassigned ? '__unassigned__' : params?.assigneeId || undefined,
+      assigneeAccountId,
+      reporterAccountId: params?.reporterAccountId || undefined,
       q: params?.q || undefined,
       sortBy: params?.sortBy || undefined,
       sortOrder: params?.sortOrder || undefined,
@@ -6276,7 +6297,12 @@ export const listAdminFeedback = async (params?: {
     },
   })
   const items = Array.isArray(res.data?.items) ? res.data.items : []
-  const total = typeof res.data?.total === 'number' ? res.data.total : items.length
+  const total =
+    typeof res.page?.total === 'number'
+      ? res.page.total
+      : typeof res.data?.total === 'number'
+        ? res.data.total
+        : items.length
   return { items, total, page: res.page }
 }
 
@@ -6300,6 +6326,7 @@ export const updateAdminFeedback = (
     category?: string
     assigneeAccountId?: string
     tags?: string[]
+    resolutionNote?: string
   },
 ) =>
   apiRequest<AdminFeedbackItem>({

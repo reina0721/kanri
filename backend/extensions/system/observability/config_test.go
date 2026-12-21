@@ -33,4 +33,18 @@ func TestOnlyDeclaredSafeObservationInputs(t *testing.T) {
 			t.Errorf("invalid value for %s was not rejected at its owner", test.field)
 		}
 	}
+
+	// Docker/K8s internal HTTP OTLP collector hostnames and localhost without path must be accepted.
+	for _, validEP := range []string{
+		"http://otel-collector:4318",
+		"http://otel-collector:4318/v1/traces",
+		"http://localhost:4318",
+		"http://tempo.observability.svc.cluster.local:4318/v1/traces",
+		"http://10.96.0.10:4318/v1/traces",
+		"https://otlp.observability.example.org/v1/traces",
+	} {
+		if _, err := Load(t.Context(), section{"TELEMETRY_TRACE_ENDPOINT": validEP}); err != nil {
+			t.Errorf("expected valid OTLP endpoint %q to be accepted, got err=%v", validEP, err)
+		}
+	}
 }

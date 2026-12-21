@@ -51,9 +51,17 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
       return
     }
     if (!profile) {
-      void navigate({ to: '/sign-in', replace: true })
+      const currentTarget =
+        location.pathname && location.pathname !== '/'
+          ? `${location.pathname}${location.searchStr || ''}`
+          : undefined
+      void navigate({
+        to: '/sign-in',
+        search: currentTarget ? { redirect: currentTarget } : {},
+        replace: true,
+      })
     }
-  }, [initialized, backendUnreachable, setupStatus, bootstrapped, profile, navigate])
+  }, [initialized, backendUnreachable, setupStatus, bootstrapped, profile, navigate, location.pathname, location.searchStr])
 
   if (initialized && backendUnreachable) {
     return (

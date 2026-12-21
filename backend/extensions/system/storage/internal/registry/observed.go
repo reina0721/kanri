@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync/atomic"
@@ -75,7 +76,7 @@ type obsGuardedAdapter struct {
 func (a obsGuardedAdapter) InsertIfPresent(ctx context.Context, target string, doc any, guardCol string, guard datastore.Filter) (bool, error) {
 	started := time.Now()
 	okIns, err := a.inner.InsertIfPresent(ctx, target, doc, guardCol, guard)
-	a.base.record(ctx, "InsertIfPresent", target, 1, started, true)
+	a.base.record(ctx, "InsertIfPresent", target, 1, started, true, err)
 	return okIns, err
 }
 
@@ -90,7 +91,7 @@ func (a obsReadBatchAdapter) ExecuteReadBatch(ctx context.Context, ops []datasto
 	}
 	started := time.Now()
 	err := a.inner.ExecuteReadBatch(ctx, ops)
-	a.base.record(ctx, "ReadBatch", fmt.Sprintf("n=%d", len(ops)), 1, started, true)
+	a.base.record(ctx, "ReadBatch", fmt.Sprintf("n=%d", len(ops)), 1, started, true, err)
 	return err
 }
 
@@ -198,7 +199,7 @@ func (s *observedStore) LiveTrafficStats() storage.LiveTrafficStats {
 	}
 }
 
-func (s *observedStore) record(ctx context.Context, op, col string, rtts int64, started time.Time, updateEWMA bool) {
+func (s *observedStore) record(ctx context.Context, op, col string, rtts int64, started time.Time, updateEWMA bool, opErr error) {
 	dur := time.Since(started)
 	transport.RecordDatastoreRTT(ctx, rtts, dur)
 	s.calls.Add(rtts)
@@ -209,6 +210,9 @@ func (s *observedStore) record(ctx context.Context, op, col string, rtts int64, 
 		s.deleteOps.Add(1)
 	default:
 		s.writeOps.Add(1)
+	}
+	if opErr != nil && !errors.Is(opErr, context.Canceled) && !errors.Is(opErr, datastore.ErrDuplicateKey) {
+		s.errOps.Add(1)
 	}
 	if h := s.observer.Load(); h != nil && h.obs != nil && rtts > 0 {
 		operation := op
@@ -289,25 +293,25 @@ func (s *observedStore) InTx(ctx context.Context) bool { return s.inner.InTx(ctx
 func (s *observedStore) EnsureSchema(ctx context.Context, spec datastore.SchemaSpec) error {
 	started := time.Now()
 	err := s.inner.EnsureSchema(ctx, spec)
-	s.record(ctx, "EnsureSchema", spec.Collection, 1, started, false)
+	s.record(ctx, "EnsureSchema", spec.Collection, 1, started, false, err)
 	return err
 }
 func (s *observedStore) InspectSchema(ctx context.Context, spec datastore.SchemaSpec) (datastore.SchemaReport, error) {
 	started := time.Now()
 	rep, err := s.inner.InspectSchema(ctx, spec)
-	s.record(ctx, "InspectSchema", spec.Collection, 1, started, false)
+	s.record(ctx, "InspectSchema", spec.Collection, 1, started, false, err)
 	return rep, err
 }
 func (s *observedStore) CollectionStats(ctx context.Context, names []string) ([]datastore.CollectionStat, error) {
 	started := time.Now()
 	stats, err := s.inner.CollectionStats(ctx, names)
-	s.record(ctx, "CollectionStats", "", 1, started, true)
+	s.record(ctx, "CollectionStats", "", 1, started, true, err)
 	return stats, err
 }
 func (s *observedStore) Ping(ctx context.Context) error {
 	started := time.Now()
 	err := s.inner.Ping(ctx)
-	s.record(ctx, "Ping", "", 1, started, true)
+	s.record(ctx, "Ping", "", 1, started, true, err)
 	return err
 }
 func (s *observedStore) Capabilities() datastore.Capabilities { return s.inner.Capabilities() }
@@ -317,7 +321,7 @@ func (s *observedStore) EnsureSchemas(ctx context.Context, specs []datastore.Sch
 	if sb, ok := s.inner.(datastore.SchemaBatcher); ok {
 		started := time.Now()
 		err := sb.EnsureSchemas(ctx, specs)
-		s.record(ctx, "EnsureSchemas", "", 1, started, false)
+		s.record(ctx, "EnsureSchemas", "", 1, started, false, err)
 		return err
 	}
 	return datastore.EnsureSchemas(ctx, observedPlain{s}, specs)
@@ -327,7 +331,7 @@ func (s *observedStore) EnsureSeeds(ctx context.Context, col string, recs []data
 	if sb, ok := s.inner.(datastore.SeedBatcher); ok {
 		started := time.Now()
 		err := sb.EnsureSeeds(ctx, col, recs)
-		s.record(ctx, "EnsureSeeds", col, 1, started, false)
+		s.record(ctx, "EnsureSeeds", col, 1, started, false, err)
 		return err
 	}
 	return datastore.EnsureSeeds(ctx, observedPlain{s}, col, recs)
@@ -337,7 +341,7 @@ func (s *observedStore) GroupCount(ctx context.Context, spec datastore.GroupCoun
 	if gc, ok := s.inner.(datastore.GroupCounter); ok {
 		started := time.Now()
 		buckets, err := gc.GroupCount(ctx, spec)
-		s.record(ctx, "GroupCount", spec.Collection, 1, started, true)
+		s.record(ctx, "GroupCount", spec.Collection, 1, started, true, err)
 		return buckets, err
 	}
 	return datastore.GroupCount(ctx, observedPlain{s}, spec)
@@ -350,7 +354,7 @@ func (s *observedStore) InsertBatch(ctx context.Context, col string, docs []any)
 	if bi, ok := s.inner.(datastore.BatchInserter); ok {
 		started := time.Now()
 		err := bi.InsertBatch(ctx, col, docs)
-		s.record(ctx, "InsertBatch", col, 1, started, true)
+		s.record(ctx, "InsertBatch", col, 1, started, true, err)
 		return err
 	}
 	return datastore.InsertBatch(ctx, observedPlain{s}, col, docs)
@@ -365,66 +369,66 @@ type observedCollection struct {
 func (c *observedCollection) FindOne(ctx context.Context, filter datastore.Filter, out any, opts ...datastore.FindOneOption) (bool, error) {
 	started := time.Now()
 	found, err := c.inner.FindOne(ctx, filter, out, opts...)
-	c.store.record(ctx, "FindOne", c.name, 1, started, true)
+	c.store.record(ctx, "FindOne", c.name, 1, started, true, err)
 	return found, err
 }
 func (c *observedCollection) Find(ctx context.Context, filter datastore.Filter, opts ...datastore.FindOption) (datastore.Cursor, error) {
 	started := time.Now()
 	cur, err := c.inner.Find(ctx, filter, opts...)
-	c.store.record(ctx, "Find", c.name, 1, started, true)
+	c.store.record(ctx, "Find", c.name, 1, started, true, err)
 	return cur, err
 }
 func (c *observedCollection) Count(ctx context.Context, filter datastore.Filter) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.Count(ctx, filter)
-	c.store.record(ctx, "Count", c.name, 1, started, true)
+	c.store.record(ctx, "Count", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) Insert(ctx context.Context, doc any) error {
 	started := time.Now()
 	err := c.inner.Insert(ctx, doc)
-	c.store.record(ctx, "Insert", c.name, 1, started, true)
+	c.store.record(ctx, "Insert", c.name, 1, started, true, err)
 	return err
 }
 func (c *observedCollection) Replace(ctx context.Context, filter datastore.Filter, doc any, opts ...datastore.WriteOption) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.Replace(ctx, filter, doc, opts...)
-	c.store.record(ctx, "Replace", c.name, 1, started, true)
+	c.store.record(ctx, "Replace", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) UpdateOne(ctx context.Context, filter datastore.Filter, update datastore.Update, opts ...datastore.WriteOption) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.UpdateOne(ctx, filter, update, opts...)
-	c.store.record(ctx, "UpdateOne", c.name, 1, started, true)
+	c.store.record(ctx, "UpdateOne", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) UpdateMany(ctx context.Context, filter datastore.Filter, update datastore.Update) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.UpdateMany(ctx, filter, update)
-	c.store.record(ctx, "UpdateMany", c.name, 1, started, true)
+	c.store.record(ctx, "UpdateMany", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) FindOneAndUpdate(ctx context.Context, filter datastore.Filter, update datastore.Update, out any, opts ...datastore.FindAndUpdateOption) (bool, error) {
 	started := time.Now()
 	found, err := c.inner.FindOneAndUpdate(ctx, filter, update, out, opts...)
-	c.store.record(ctx, "FindOneAndUpdate", c.name, 1, started, true)
+	c.store.record(ctx, "FindOneAndUpdate", c.name, 1, started, true, err)
 	return found, err
 }
 func (c *observedCollection) DeleteOne(ctx context.Context, filter datastore.Filter) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.DeleteOne(ctx, filter)
-	c.store.record(ctx, "DeleteOne", c.name, 1, started, true)
+	c.store.record(ctx, "DeleteOne", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) DeleteMany(ctx context.Context, filter datastore.Filter) (int64, error) {
 	started := time.Now()
 	n, err := c.inner.DeleteMany(ctx, filter)
-	c.store.record(ctx, "DeleteMany", c.name, 1, started, true)
+	c.store.record(ctx, "DeleteMany", c.name, 1, started, true, err)
 	return n, err
 }
 func (c *observedCollection) LockForUpdate(ctx context.Context, filter datastore.Filter) error {
 	started := time.Now()
 	err := c.inner.LockForUpdate(ctx, filter)
-	c.store.record(ctx, "LockForUpdate", c.name, 1, started, true)
+	c.store.record(ctx, "LockForUpdate", c.name, 1, started, true, err)
 	return err
 }

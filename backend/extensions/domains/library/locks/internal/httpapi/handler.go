@@ -68,7 +68,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 
 func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
 	super := false
-	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+	if h.PermCheck != nil && p.AccountID != "" && !p.IsScopedToken() {
 		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
 			super = true
 		}

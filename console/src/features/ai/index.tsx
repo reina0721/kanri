@@ -33,6 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
 
@@ -46,6 +47,7 @@ export function AiConsolePage() {
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
   const [probeResult, setProbeResult] = useState<adminAPI.AdminAIProbeResult | null>(null)
   const [reindexSpaceId, setReindexSpaceId] = useState('')
+  const [reindexConfirmOpen, setReindexConfirmOpen] = useState(false)
 
   const aiCfgQ = useQuery({
     queryKey: ['rc-namespace', 'ai.assistant'],
@@ -109,6 +111,7 @@ export function AiConsolePage() {
   const reindexMut = useMutation({
     mutationFn: () => adminAPI.triggerAdminAIReindex(reindexSpaceId.trim() || undefined),
     onSuccess: (res) => {
+      setReindexConfirmOpen(false)
       toast.success(
         res.queued
           ? t('ai.reindexQueuedToast', { jobId: res.jobId || 'async' })
@@ -146,11 +149,17 @@ export function AiConsolePage() {
             <CardHeader className='pb-2'>
               <CardDescription className='text-xs'>{t('ai.kpiStatus')}</CardDescription>
               <CardTitle className='text-xl'>
-                {status?.enabled ? t('identity.enabled') : t('identity.disabled')}
+                {statusQ.isLoading || statusQ.isError || !status
+                  ? '—'
+                  : status.enabled
+                    ? t('identity.enabled')
+                    : t('identity.disabled')}
               </CardTitle>
             </CardHeader>
             <CardContent className='text-xs text-muted-foreground'>
-              {status?.vectorBackend || 'embedded_hnsw'} · {status?.chatProvider || '—'}
+              {statusQ.isLoading || statusQ.isError || !status
+                ? '—'
+                : `${status.vectorBackend || 'embedded_hnsw'} · ${status.chatProvider || '—'}`}
             </CardContent>
           </Card>
 
@@ -161,7 +170,9 @@ export function AiConsolePage() {
                 {t('ai.kpiIndexedDocs')}
               </CardDescription>
               <CardTitle className='font-mono text-xl'>
-                {status?.stats.indexedDocuments ?? 0}
+                {statusQ.isLoading || statusQ.isError || !status
+                  ? '—'
+                  : status.stats.indexedDocuments}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -173,7 +184,7 @@ export function AiConsolePage() {
                 {t('ai.kpiTotalChunks')}
               </CardDescription>
               <CardTitle className='font-mono text-xl'>
-                {status?.stats.totalChunks ?? 0}
+                {statusQ.isLoading || statusQ.isError || !status ? '—' : status.stats.totalChunks}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -185,7 +196,7 @@ export function AiConsolePage() {
                 {t('ai.kpiIndexedSpaces')}
               </CardDescription>
               <CardTitle className='font-mono text-xl'>
-                {status?.stats.indexedSpaces ?? 0}
+                {statusQ.isLoading || statusQ.isError || !status ? '—' : status.stats.indexedSpaces}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -590,7 +601,13 @@ export function AiConsolePage() {
                   <Button
                     type='button'
                     disabled={reindexMut.isPending}
-                    onClick={() => reindexMut.mutate()}
+                    onClick={() => {
+                      if (reindexSpaceId.trim()) {
+                        reindexMut.mutate()
+                      } else {
+                        setReindexConfirmOpen(true)
+                      }
+                    }}
                     data-testid='ai-reindex-btn'
                   >
                     {reindexMut.isPending ? (
@@ -624,7 +641,10 @@ export function AiConsolePage() {
                     )}
                     <div className='min-w-0'>
                       <div className='font-medium'>{label}</div>
-                      <div className='truncate text-[11px] text-muted-foreground'>
+                      <div
+                        className='break-words text-[11px] text-muted-foreground'
+                        title={ok ? undefined : err || 'error'}
+                      >
                         {ok ? `OK (${probeResult.latencyMs} ms)` : err || 'error'}
                       </div>
                     </div>
@@ -687,6 +707,17 @@ export function AiConsolePage() {
           </CardContent>
         </Card>
       </Main>
+
+      <ConfirmDialog
+        open={reindexConfirmOpen}
+        onOpenChange={setReindexConfirmOpen}
+        title={t('ai.reindexConfirmTitle')}
+        desc={t('ai.reindexConfirmDesc')}
+        confirmText={t('ai.reindexBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={reindexMut.isPending}
+        handleConfirm={() => reindexMut.mutate()}
+      />
     </>
   )
 }

@@ -199,15 +199,37 @@ function CidrChipEditor({
   )
 }
 
-export function DlpCenterPage() {
+export type DlpTabId =
+  | 'policy'
+  | 'protected-nodes'
+  | 'ip-tester'
+  | 'content-scan'
+  | 'antivirus'
+
+interface DlpCenterPageProps {
+  initialTab?: DlpTabId
+  onTabChange?: (tab: DlpTabId) => void
+}
+
+export function DlpCenterPage({
+  initialTab = 'policy',
+  onTabChange,
+}: DlpCenterPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) =>
     s.hasPermission('admin.dlp.write', 'admin.runtimeconfig.write'),
   )
+  const [activeTab, setActiveTab] = useState<DlpTabId>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<DlpTabId>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
 
   // Tab 1: Policy draft state
   const [policyDraft, setPolicyDraft] = useState<DlpPolicyDraft | null>(null)
+  const [stepUpTtlDraft, setStepUpTtlDraft] = useState<string | null>(null)
   const [changeNote, setChangeNote] = useState('')
 
   // Tab 2: Protected Nodes inventory state
@@ -291,7 +313,15 @@ export function DlpCenterPage() {
           effectivePolicy.trustedInternalCidrs,
           schema,
         ),
-        stepUpTtlMinutes: Math.min(120, Math.max(1, effectivePolicy.stepUpTtlMinutes)),
+        stepUpTtlMinutes: Math.min(
+          120,
+          Math.max(
+            1,
+            stepUpTtlDraft !== null && Number.isFinite(Number(stepUpTtlDraft))
+              ? Math.trunc(Number(stepUpTtlDraft))
+              : effectivePolicy.stepUpTtlMinutes,
+          ),
+        ),
         requireStepUpOnAclChange: effectivePolicy.requireStepUpOnAclChange,
         requireStepUpOnSensitiveDownload: effectivePolicy.requireStepUpOnSensitiveDownload,
         sensitivityLabelsEnabled: effectivePolicy.sensitivityLabelsEnabled,
@@ -305,10 +335,12 @@ export function DlpCenterPage() {
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'security.dlp'], saved)
       setPolicyDraft(null)
+      setStepUpTtlDraft(null)
       setChangeNote('')
       toast.success(t('dlp.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-namespace', 'security.dlp'] })
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dlp-status'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -416,7 +448,15 @@ export function DlpCenterPage() {
           </div>
         )}
 
-        <Tabs defaultValue='policy' className='space-y-4'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const next = v as DlpTabId
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
+          className='space-y-4'
+        >
           <TabsList className='flex-wrap'>
             <TabsTrigger value='policy' data-testid='dlp-tab-policy'>
               {t('dlp.tabs.policy')}
@@ -527,13 +567,17 @@ export function DlpCenterPage() {
                         min={1}
                         max={120}
                         disabled={!canWrite}
-                        value={effectivePolicy.stepUpTtlMinutes}
-                        onChange={(e) =>
-                          updateDraft(
-                            'stepUpTtlMinutes',
-                            Math.min(120, Math.max(1, Number(e.target.value) || 1)),
-                          )
-                        }
+                        value={stepUpTtlDraft ?? String(effectivePolicy.stepUpTtlMinutes)}
+                        onChange={(e) => setStepUpTtlDraft(e.target.value)}
+                        onBlur={() => {
+                          if (stepUpTtlDraft === null) return
+                          const n = Number(stepUpTtlDraft)
+                          const clamped = Number.isFinite(n)
+                            ? Math.min(120, Math.max(1, Math.trunc(n)))
+                            : 15
+                          updateDraft('stepUpTtlMinutes', clamped)
+                          setStepUpTtlDraft(null)
+                        }}
                         className='font-mono text-sm'
                         data-testid='dlp-stepup-ttl-input'
                       />
@@ -793,7 +837,10 @@ export function DlpCenterPage() {
                             </TableCell>
                             <TableCell className='text-right'>
                               <Button size='sm' variant='outline' className='h-7 text-xs' asChild>
-                                <Link to='/acl'>
+                                <Link
+                                  to='/acl'
+                                  search={{ spaceId: node.spaceId, nodeId: node.nodeId }}
+                                >
                                   <span>{t('dlp.openAclBtn')}</span>
                                   <ExternalLink className='ml-1 size-3' />
                                 </Link>

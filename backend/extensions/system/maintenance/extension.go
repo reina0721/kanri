@@ -4,6 +4,7 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -11,12 +12,20 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	maintport "github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	storageport "github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/backup"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/repairrunner"
+	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/restore"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
+
+// RunOfflineRestore executes the offline backup verification and snapshot restore workflow.
+func RunOfflineRestore(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	return restore.Run(ctx, args, stdout, stderr)
+}
 
 type MaintenanceSettings = maintenance.Settings
 type Inspections = maintenance.Inspections
@@ -69,6 +78,15 @@ type Inputs struct {
 }
 
 func BindMaintenance(in Inputs) error {
+	if len(os.Args) > 1 && os.Args[1] == "restore" {
+		args := append([]string(nil), os.Args[2:]...)
+		return in.Units.Add(host.Unit{
+			ID: "system.maintenance.run",
+			Start: func(ctx context.Context, _ host.ResourceScope, _ host.TaskScope) error {
+				return restore.Run(ctx, args, os.Stdout, os.Stderr)
+			},
+		})
+	}
 	unit, err := maintenance.Job(in.Settings, in.Runner, in.Inspections, in.Repairs, in.Reports, os.Stdout)
 	if err != nil {
 		return err
@@ -84,6 +102,7 @@ type ServiceInputs struct {
 	Router      datastore.Router
 	Topology    storageport.TopologyManager
 	BlobRouter  objectstore.Router
+	Cipher      secrets.EnvelopeCipher
 	Clock       clock.Source
 }
 
@@ -103,6 +122,7 @@ func BindService(in ServiceInputs) (out ServiceOutputs, err error) {
 			Handle:     in.Router.For(repairrunner.OwnerID),
 			Topology:   in.Topology,
 			BlobRouter: in.BlobRouter,
+			Cipher:     in.Cipher,
 			Clock:      in.Clock,
 		})
 	}

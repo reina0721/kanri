@@ -41,6 +41,8 @@ export interface components {
                 uploadMultipartThresholdMb: number;
                 uploadChunkSizeMb: number;
                 uploadConcurrency: number;
+                uploadHashConcurrency?: number;
+                uploadMaxTransientRetries?: number;
                 avatarMaxSizeMb: number;
                 avatarAllowedMimeTypes: string[];
                 directorySearchEnabled: boolean;
@@ -77,6 +79,8 @@ export interface components {
                 passwordRequireDigit: boolean;
                 passwordRequireSymbol: boolean;
                 requireMfaForAllUsers: boolean;
+                requireEmailVerificationOnPasswordChange?: boolean;
+                requireMfaOnPasswordChange?: boolean;
                 ssoEnabled?: boolean;
                 forceSsoLogin?: boolean;
                 ldapEnabled?: boolean;

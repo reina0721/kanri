@@ -6,5 +6,9 @@
   "passkeys.challenge_invalid": "패스키 챌린지가 유효하지 않거나 만료되었습니다",
   "passkeys.verify_failed": "패스키 서명 검증에 실패했습니다",
   "passkeys.account_banned": "정지된 계정은 로그인할 수 없습니다",
+  "passkeys.account_deleted": "삭제된 계정은 로그인할 수 없습니다",
+  "passkeys.account_deactivating": "탈퇴 유예 기간으로 동결된 계정은 로그인할 수 없습니다",
+  "passkeys.account_memorialized": "추모 보호 상태의 계정은 로그인할 수 없습니다",
+  "passkeys.password_change_required": "로그인하기 전에 먼저 비밀번호를 변경해야 합니다",
   "passkeys.internal_error": "패스키 서비스 내부 오류가 발생했습니다"
 }

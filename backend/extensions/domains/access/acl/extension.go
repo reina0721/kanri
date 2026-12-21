@@ -38,17 +38,16 @@ func RegisterSetup(in SetupInputs) error {
 }
 
 type StoreInputs struct {
-	Units                  spi.UnitSink
-	Router                 datastore.Router
-	Teams                  store.TeamsMembership
-	RBACRoles              store.RBACUserRoles
-	RuntimeCfg             runtimecfg.Reader
-	SpaceLookup            any
-	Cache                  hotcache.Factory
-	Realtime               realtime.Publisher
-	Broker                 realtime.Broker
-	Clock                  clock.Source
-	ComplianceContributors compliance.SectionContributorSink
+	Units       spi.UnitSink
+	Router      datastore.Router
+	Teams       store.TeamsMembership
+	RBACRoles   store.RBACUserRoles
+	RuntimeCfg  runtimecfg.Reader
+	SpaceLookup any
+	Cache       hotcache.Factory
+	Realtime    realtime.Publisher
+	Broker      realtime.Broker
+	Clock       clock.Source
 }
 
 type StoreOutputs struct {
@@ -73,38 +72,43 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 			return StoreOutputs{}, err
 		}
 	}
-	if in.ComplianceContributors != nil {
-		if err := in.ComplianceContributors.AddSectionContributor(compliance.SectionContributor{
-			ID:      "permission_review",
-			Section: "permission_review",
-			Collect: st.CollectComplianceReview,
-		}); err != nil {
-			return StoreOutputs{}, err
-		}
-	}
 	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st, PolicyEvaluator: st}, nil
 }
 
 type HTTPInputs struct {
-	Routes     transport.Routes
-	Store      api.Store
-	Evaluator  api.Evaluator
-	NodeLookup httpapi.NodeLookup
-	PermCheck  httpapi.PlatformPermCheck
-	Guard      httpapi.Guard
-	Responder  transport.Responder
-	Audit      audit.Recorder
-	Admission  admission.Policy
-	Clock      clock.Source
-	DLP        httpapi.DLPEvaluator
-	Events     domainevents.Dispatcher
-	Teams      httpapi.TeamsDirectory
-	Profiles   httpapi.ProfileCards
-	Accounts   httpapi.AccountsDirectory
-	RuntimeCfg runtimecfg.Reader
+	Routes                 transport.Routes
+	Store                  api.Store
+	Evaluator              api.Evaluator
+	NodeLookup             httpapi.NodeLookup
+	PermCheck              httpapi.PlatformPermCheck
+	Guard                  httpapi.Guard
+	Responder              transport.Responder
+	Audit                  audit.Recorder
+	Admission              admission.Policy
+	Clock                  clock.Source
+	DLP                    httpapi.DLPEvaluator
+	Events                 domainevents.Dispatcher
+	Teams                  httpapi.TeamsDirectory
+	Profiles               httpapi.ProfileCards
+	Accounts               httpapi.AccountsDirectory
+	RuntimeCfg             runtimecfg.Reader
+	ComplianceContributors compliance.SectionContributorSink
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	if in.ComplianceContributors != nil {
+		if collector, ok := in.Store.(interface {
+			CollectComplianceReview(context.Context, compliance.Filter) (compliance.SectionSnapshot, error)
+		}); ok {
+			if err := in.ComplianceContributors.AddSectionContributor(compliance.SectionContributor{
+				ID:      "permission_review",
+				Section: "permission_review",
+				Collect: collector.CollectComplianceReview,
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return httpapi.Handlers{
 		Store:      in.Store,
 		Evaluator:  in.Evaluator,

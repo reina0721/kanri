@@ -87,7 +87,7 @@ func addDevices(out transport.Routes, guard Guard, resp transport.Responder, s F
 // The account owner verifies their hash, expiry and subject on both lookup and commit.
 func enrollmentHandler(guard Guard, resp transport.Responder, next func(http.ResponseWriter, *http.Request, action.Input)) http.HandlerFunc {
 	session := guard.RequireSession(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		if p.AuthMethod == access.AuthPAT {
+		if p.IsScopedToken() {
 			writeError(resp, w, r, http.StatusForbidden, "verification.interactive_required")
 			return
 		}

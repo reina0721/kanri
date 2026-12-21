@@ -59,8 +59,8 @@ func (s *Accounts) IssueElevatedBearerWithCode(ctx context.Context, principal ac
 	}
 	defer func() { audit.Emit(ctx, s.Audit, event) }()
 
-	// PAT principals can never escalate to interactive Bearer session credentials.
-	if principal.AccountID == "" || principal.AuthMethod == access.AuthPAT {
+	// Scoped token principals (PAT / OAuth service accounts) can never escalate to interactive Bearer session credentials.
+	if principal.AccountID == "" || principal.IsScopedToken() {
 		return ElevatedBearerOutcome{Status: ElevatedBearerInvalidInput}
 	}
 	if principal.SessionID == "" {

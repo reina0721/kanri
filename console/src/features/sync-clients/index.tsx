@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
@@ -18,6 +18,7 @@ import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminUserOptions } from '@/lib/entity-pickers'
 import { usePublicSiteConfig } from '@/lib/site-config'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,21 +48,46 @@ function formatPlatformBadge(platform: string, osVersion?: string, arch?: string
   return arch ? `${label} (${arch})` : label
 }
 
-export function SyncClientsPage() {
+export interface SyncClientsSearchState {
+  q?: string
+  platform?: string
+  includeRevoked?: boolean
+}
+
+interface SyncClientsPageProps {
+  initialSearch?: SyncClientsSearchState
+  onSearchChange?: (next: SyncClientsSearchState) => void
+}
+
+export function SyncClientsPage({
+  initialSearch,
+  onSearchChange,
+}: SyncClientsPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWrite = useAuthStore((s) =>
+    s.hasPermission('admin.sync.clients.write', 'admin.sync.write'),
+  )
   const siteConfig = usePublicSiteConfig()
   const syncPolicy = siteConfig?.sync
 
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch?.q ?? '')
   const debouncedSearch = useDebouncedValue(search.trim(), 300)
   const [accountFilter, setAccountFilter] = useState('')
   const [accountFilterLabel, setAccountFilterLabel] = useState('')
   const [userLabelsById, setUserLabelsById] = useState<Record<string, string>>({})
-  const [platformFilter, setPlatformFilter] = useState('')
-  const [includeRevoked, setIncludeRevoked] = useState(false)
+  const [platformFilter, setPlatformFilter] = useState(initialSearch?.platform ?? '')
+  const [includeRevoked, setIncludeRevoked] = useState(Boolean(initialSearch?.includeRevoked))
   const [page, setPage] = useState(1)
   const pageSize = 20
+
+  useEffect(() => {
+    onSearchChange?.({
+      q: debouncedSearch || undefined,
+      platform: platformFilter || undefined,
+      includeRevoked: includeRevoked || undefined,
+    })
+  }, [debouncedSearch, platformFilter, includeRevoked, onSearchChange])
 
   const [revokeTarget, setRevokeTarget] = useState<adminAPI.SyncClient | null>(null)
   const [wipeTarget, setWipeTarget] = useState<adminAPI.SyncClient | null>(null)
@@ -368,9 +394,22 @@ export function SyncClientsPage() {
                                     {spaceLabel}
                                   </Badge>
                                   {cursor && (
-                                    <span className='font-mono text-[10px] text-muted-foreground'>
-                                      Rev #{cursor.lastRevision}
-                                    </span>
+                                    <>
+                                      <span className='font-mono text-[10px] text-muted-foreground'>
+                                        {cursor.headRevision !== undefined && cursor.headRevision > 0
+                                          ? `Rev #${cursor.lastRevision} / #${cursor.headRevision}`
+                                          : `Rev #${cursor.lastRevision}`}
+                                      </span>
+                                      {cursor.headRevision !== undefined &&
+                                        cursor.headRevision > cursor.lastRevision && (
+                                          <Badge
+                                            variant='outline'
+                                            className='border-amber-500/40 bg-amber-500/10 px-1.5 py-0 font-mono text-[10px] text-amber-700 dark:text-amber-300'
+                                          >
+                                            -{cursor.headRevision - cursor.lastRevision}
+                                          </Badge>
+                                        )}
+                                    </>
                                   )}
                                 </div>
                               )
@@ -386,7 +425,7 @@ export function SyncClientsPage() {
                         <div className='flex flex-wrap justify-end gap-1'>
                           {c.revokedAt ? (
                             <Badge variant='secondary'>{t('syncClients.revokedBadge')}</Badge>
-                          ) : (
+                          ) : canWrite ? (
                             <Button
                               size='sm'
                               variant='outline'
@@ -397,8 +436,8 @@ export function SyncClientsPage() {
                               <Unlink className='size-3.5' />
                               <span>{t('syncClients.revoke')}</span>
                             </Button>
-                          )}
-                          {!c.remoteWipePending && (
+                          ) : null}
+                          {!c.remoteWipePending && canWrite && (
                             <Button
                               size='sm'
                               variant='destructive'

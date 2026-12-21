@@ -11,5 +11,6 @@
   "feedback.service_unavailable": "フィードバックサービスは一時的に利用できません。",
   "feedback.submitted": "新しいユーザーフィードバックが送信されました。",
   "feedback.replied": "フィードバックに新しい返信があります。",
-  "feedback.status_changed": "フィードバックのステータスが更新されました。"
+  "feedback.status_changed": "フィードバックのステータスが更新されました。",
+  "feedback.deleted": "フィードバック項目が削除されました。"
 }

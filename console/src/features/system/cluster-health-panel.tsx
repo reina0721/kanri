@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, CheckCircle2, Cpu, RefreshCw, Server, XCircle } from 'lucide-react'
+import { Activity, CheckCircle2, Cpu, Loader2, RefreshCw, Server, XCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
+import { parseAdminError } from '@/lib/api-client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -34,33 +35,69 @@ export function ClusterHealthPanel() {
   const nodes = nodesOverview?.nodes ?? []
   const probes = health?.probes ?? []
 
+  const healthLoading = healthQ.isLoading
+  const healthUnavailable = healthQ.isError || !health
+  const nodesUnavailable = nodesQ.isLoading || nodesQ.isError || !nodesOverview
+
   return (
     <div className='space-y-4' data-testid='system-cluster-panel'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <div className='flex flex-wrap items-center gap-2'>
           <Badge
-            variant={health?.live ? 'secondary' : 'destructive'}
+            variant={
+              healthLoading || healthUnavailable
+                ? 'outline'
+                : health.live
+                  ? 'secondary'
+                  : 'destructive'
+            }
             className='gap-1 px-2.5 py-1 text-xs'
           >
-            {health?.live ? (
+            {healthLoading ? (
+              <Loader2 className='size-3.5 animate-spin text-muted-foreground' />
+            ) : healthUnavailable ? (
+              <Activity className='size-3.5 text-muted-foreground' />
+            ) : health.live ? (
               <CheckCircle2 className='size-3.5 text-emerald-600' />
             ) : (
               <XCircle className='size-3.5' />
             )}
             {t('dashboard.liveness')}:{' '}
-            {health?.live ? t('dashboard.healthy') : t('dashboard.unhealthy')}
+            {healthLoading
+              ? t('common.loading')
+              : healthUnavailable
+                ? '—'
+                : health.live
+                  ? t('dashboard.healthy')
+                  : t('dashboard.unhealthy')}
           </Badge>
           <Badge
-            variant={health?.ready ? 'secondary' : 'destructive'}
+            variant={
+              healthLoading || healthUnavailable
+                ? 'outline'
+                : health.ready
+                  ? 'secondary'
+                  : 'destructive'
+            }
             className='gap-1 px-2.5 py-1 text-xs'
           >
-            {health?.ready ? (
+            {healthLoading ? (
+              <Loader2 className='size-3.5 animate-spin text-muted-foreground' />
+            ) : healthUnavailable ? (
+              <Activity className='size-3.5 text-muted-foreground' />
+            ) : health.ready ? (
               <CheckCircle2 className='size-3.5 text-emerald-600' />
             ) : (
               <XCircle className='size-3.5' />
             )}
             {t('dashboard.readiness')}:{' '}
-            {health?.ready ? t('dashboard.healthy') : t('dashboard.unhealthy')}
+            {healthLoading
+              ? t('common.loading')
+              : healthUnavailable
+                ? '—'
+                : health.ready
+                  ? t('dashboard.healthy')
+                  : t('dashboard.unhealthy')}
           </Badge>
           {health?.checkedAt && (
             <span className='text-xs text-muted-foreground'>
@@ -86,19 +123,27 @@ export function ClusterHealthPanel() {
         </Button>
       </div>
 
+      {(healthQ.isError || nodesQ.isError) && (
+        <div className='rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive'>
+          {parseAdminError(healthQ.error ?? nodesQ.error).message}
+        </div>
+      )}
+
       {/* Cluster Node Summary KPIs */}
       <div className='grid gap-4 sm:grid-cols-4'>
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.totalNodes')}</p>
-            <p className='mt-1 text-2xl font-bold'>{nodesOverview?.totalCount ?? 0}</p>
+            <p className='mt-1 text-2xl font-bold'>
+              {nodesUnavailable ? '—' : nodesOverview.totalCount}
+            </p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.onlineNodes')}</p>
             <p className='mt-1 text-2xl font-bold text-emerald-600'>
-              {nodesOverview?.onlineCount ?? 0}
+              {nodesUnavailable ? '—' : nodesOverview.onlineCount}
             </p>
           </CardContent>
         </Card>
@@ -106,7 +151,7 @@ export function ClusterHealthPanel() {
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.staleNodes')}</p>
             <p className='mt-1 text-2xl font-bold text-amber-600'>
-              {nodesOverview?.staleCount ?? 0}
+              {nodesUnavailable ? '—' : nodesOverview.staleCount}
             </p>
           </CardContent>
         </Card>
@@ -114,7 +159,7 @@ export function ClusterHealthPanel() {
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.offlineNodes')}</p>
             <p className='mt-1 text-2xl font-bold text-destructive'>
-              {nodesOverview?.offlineCount ?? 0}
+              {nodesUnavailable ? '—' : nodesOverview.offlineCount}
             </p>
           </CardContent>
         </Card>
@@ -254,7 +299,10 @@ export function ClusterHealthPanel() {
                         </Badge>
                       </TableCell>
                       <TableCell className='font-mono text-xs'>{pr.latencyMs} ms</TableCell>
-                      <TableCell className='max-w-xs truncate text-xs text-destructive'>
+                      <TableCell
+                        className='max-w-md whitespace-pre-wrap break-words text-xs text-destructive'
+                        title={pr.error || undefined}
+                      >
                         {pr.error || '—'}
                       </TableCell>
                     </TableRow>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   FileText,
@@ -20,7 +20,6 @@ import { parseAdminError } from '@/lib/api-client'
 import {
   fetchAdminSpaceOptions,
   fetchAdminUserOptions,
-  formatUserOptionLabel,
 } from '@/lib/entity-pickers'
 import { useAuthStore } from '@/stores/auth-store'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
@@ -49,23 +48,52 @@ function shareStatus(item: adminAPI.AdminShareItem): 'active' | 'revoked' | 'exp
   return item.active ? 'active' : 'revoked'
 }
 
-export function SharesPage() {
+export interface SharesSearchState {
+  status?: 'active' | 'expired' | 'revoked' | 'all'
+  accessScope?: '' | 'public' | 'internal'
+  spaceId?: string
+  q?: string
+}
+
+interface SharesPageProps {
+  initialSearch?: SharesSearchState
+  onSearchChange?: (next: SharesSearchState) => void
+}
+
+export function SharesPage({ initialSearch, onSearchChange }: SharesPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
+  const canReadUsers = useAuthStore((s) =>
+    s.hasPermission('admin.users.read', 'admin.users.write'),
+  )
 
   // Filters
-  const [spaceId, setSpaceId] = useState('')
+  const [spaceId, setSpaceId] = useState(initialSearch?.spaceId ?? '')
   const [spaceLabel, setSpaceLabel] = useState('')
   const [creatorId, setCreatorId] = useState('')
   const [creatorLabel, setCreatorLabel] = useState('')
-  const [accessScope, setAccessScope] = useState<'' | 'public' | 'internal'>('')
+  const [cachedUserLabels, setCachedUserLabels] = useState<Record<string, string>>({})
+  const [accessScope, setAccessScope] = useState<'' | 'public' | 'internal'>(
+    initialSearch?.accessScope ?? '',
+  )
   const [passwordFilter, setPasswordFilter] = useState<'all' | 'yes' | 'no'>('all')
-  const [status, setStatus] = useState<'active' | 'expired' | 'revoked' | 'all'>('active')
+  const [status, setStatus] = useState<'active' | 'expired' | 'revoked' | 'all'>(
+    initialSearch?.status ?? 'active',
+  )
   const [minViews, setMinViews] = useState('')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSearch?.q ?? '')
   const debouncedSearch = useDebouncedValue(search.trim(), 300)
   const [page, setPage] = useState(1)
+
+  useEffect(() => {
+    onSearchChange?.({
+      status: status === 'active' ? undefined : status,
+      accessScope: accessScope || undefined,
+      spaceId: spaceId || undefined,
+      q: debouncedSearch || undefined,
+    })
+  }, [status, accessScope, spaceId, debouncedSearch, onSearchChange])
 
   // Selection & confirmations
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -73,18 +101,19 @@ export function SharesPage() {
   const [bulkRevokeOpen, setBulkRevokeOpen] = useState(false)
 
   const usersLookupQ = useQuery({
-    queryKey: ['admin-users-lookup-shares'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
+    queryKey: ['admin-users-picker-cache', 'shares'],
+    queryFn: () => fetchAdminUserOptions({ q: '', page: 1, pageSize: 50 }),
+    enabled: canReadUsers,
     staleTime: 60_000,
   })
 
   const userNameById = useMemo(() => {
-    const map: Record<string, string> = {}
-    for (const u of usersLookupQ.data?.items ?? []) {
-      map[u.accountId] = formatUserOptionLabel(u)
+    const map: Record<string, string> = { ...cachedUserLabels }
+    for (const opt of usersLookupQ.data?.items ?? []) {
+      map[opt.value] = opt.label
     }
     return map
-  }, [usersLookupQ.data])
+  }, [usersLookupQ.data, cachedUserLabels])
 
   const parsedMinViews = minViews.trim() ? Math.max(0, Number(minViews) || 0) : undefined
   const hasPasswordParam =
@@ -151,6 +180,7 @@ export function SharesPage() {
       setSingleRevokeTarget(null)
       setSelectedIds([])
       void qc.invalidateQueries({ queryKey: ['admin-shares'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -162,6 +192,7 @@ export function SharesPage() {
       setBulkRevokeOpen(false)
       setSelectedIds([])
       void qc.invalidateQueries({ queryKey: ['admin-shares'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dashboard-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -240,6 +271,9 @@ export function SharesPage() {
                   onChange={(val, opt) => {
                     setCreatorId(val)
                     setCreatorLabel(opt?.label ?? '')
+                    if (val && opt?.label) {
+                      setCachedUserLabels((prev) => ({ ...prev, [val]: opt.label }))
+                    }
                     setPage(1)
                   }}
                   placeholder={t('shares.allCreators')}
@@ -392,7 +426,9 @@ export function SharesPage() {
                       const isActive = st === 'active'
                       const isSelected = visibleSelectedIds.includes(item.shareId)
                       const creatorDisplay =
-                        userNameById[item.createdBy] || t('shares.unknownCreator')
+                        userNameById[item.createdBy] ||
+                        item.createdBy ||
+                        t('shares.unknownCreator')
                       return (
                         <TableRow key={item.shareId} data-testid={`share-row-${item.shareId}`}>
                           {canWrite && (

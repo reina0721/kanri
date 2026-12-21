@@ -83,7 +83,7 @@ func (t *TopologyFileStore) SpecForObjectStorage(cfg setup.ObjectStorageConfig) 
 				"endpoint":        strings.TrimSpace(cfg.Endpoint),
 				"accessKeyId":     strings.TrimSpace(cfg.AccessKeyID),
 				"secretAccessKey": cfg.SecretAccessKey,
-				"forcePathStyle":  cfg.PathStyle,
+				"pathStyle":       cfg.PathStyle,
 				"publicBaseUrl":   strings.TrimSpace(cfg.PublicBaseURL),
 			},
 		}
@@ -113,6 +113,9 @@ func (t *TopologyFileStore) TopologyFromSimpleConfigs(ctx context.Context, dbCfg
 		td.Roles.Data = "primary-db"
 		td.Roles.Audit = "primary-db"
 		td.Roles.Jobs = "primary-db"
+		delete(td.Stores, "sqlite-config")
+		delete(td.Stores, "sqlite-data")
+		delete(td.Stores, "sqlite-audit")
 		delete(td.Stores, "config-sqlite")
 		delete(td.Stores, "data-sqlite")
 		delete(td.Stores, "audit-sqlite")

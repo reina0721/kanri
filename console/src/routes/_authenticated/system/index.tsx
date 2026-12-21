@@ -39,6 +39,23 @@ export const Route = createFileRoute('/_authenticated/system/')({
       },
       [navigate, search.namespace],
     )
-    return <SystemOpsPage onTabChange={handleTabChange} />
+    const handleNamespaceChange = useCallback(
+      (nextNamespace: string) => {
+        void navigate({
+          search: {
+            tab: undefined,
+            namespace: nextNamespace || undefined,
+          },
+          replace: true,
+        })
+      },
+      [navigate],
+    )
+    return (
+      <SystemOpsPage
+        onTabChange={handleTabChange}
+        onNamespaceChange={handleNamespaceChange}
+      />
+    )
   },
 })

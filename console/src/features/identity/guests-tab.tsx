@@ -45,6 +45,7 @@ export function GuestsTab({
   const qc = useQueryClient()
 
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
+  const [maxExpiryDraft, setMaxExpiryDraft] = useState<string | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [nickname, setNickname] = useState('')
@@ -68,15 +69,23 @@ export function GuestsTab({
       if (!federationReady) {
         return Promise.reject(new Error(t('common.loadError')))
       }
+      const rawDays =
+        maxExpiryDraft !== null
+          ? Number(maxExpiryDraft)
+          : Number(effectiveCfg.guestMaxExpiryDays ?? 90)
+      const clampedDays = Number.isFinite(rawDays)
+        ? Math.min(365, Math.max(1, Math.trunc(rawDays)))
+        : 90
       return adminAPI.putRuntimeConfigNamespace(
         'identity.federation',
-        effectiveCfg,
+        { ...effectiveCfg, guestMaxExpiryDays: clampedDays },
         t('identity.changeNoteGuests'),
       )
     },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.federation'], saved)
       setDraft(null)
+      setMaxExpiryDraft(null)
       toast.success(t('identity.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.federation'] })
       void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
@@ -177,13 +186,17 @@ export function GuestsTab({
                 type='number'
                 min={1}
                 max={365}
-                value={Number(effectiveCfg.guestMaxExpiryDays ?? 90)}
-                onChange={(e) =>
-                  setDraft({
-                    ...effectiveCfg,
-                    guestMaxExpiryDays: Math.min(365, Math.max(1, Number(e.target.value) || 90)),
-                  })
-                }
+                value={maxExpiryDraft ?? String(effectiveCfg.guestMaxExpiryDays ?? 90)}
+                onChange={(e) => setMaxExpiryDraft(e.target.value)}
+                onBlur={() => {
+                  if (maxExpiryDraft === null) return
+                  const n = Number(maxExpiryDraft)
+                  const clamped = Number.isFinite(n)
+                    ? Math.min(365, Math.max(1, Math.trunc(n)))
+                    : 90
+                  setDraft({ ...effectiveCfg, guestMaxExpiryDays: clamped })
+                  setMaxExpiryDraft(null)
+                }}
                 className='h-8 font-mono text-xs'
               />
             </div>

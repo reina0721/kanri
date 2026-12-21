@@ -1032,6 +1032,10 @@ func (s *Service) GetBlobSpreadsheetRows(ctx context.Context, sha256, filename, 
 	if snap, err := s.loadSpreadsheetSnapshot(ctx, cfg, sha256, filename, mimeType); err != nil {
 		return docpreview.SpreadsheetRowsPage{}, err
 	} else if snap != nil {
+		meta := docpreview.MetaFromSpreadsheetSnapshot(snap, hideHiddenSheets)
+		if sheetIndex < 0 || sheetIndex >= len(meta.Sheets) {
+			return docpreview.SpreadsheetRowsPage{}, api.ErrNotFound
+		}
 		page, qErr := docpreview.QuerySpreadsheetSnapshot(snap, docpreview.SpreadsheetRowsRequest{
 			SheetIndex:       sheetIndex,
 			Offset:           max(offset, 0),

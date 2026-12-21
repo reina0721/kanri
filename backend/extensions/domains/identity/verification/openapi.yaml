@@ -46,6 +46,16 @@ paths:
         - sessionCookie: []
         - bearerAuth: []
         - enrollmentAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otpAuth, totpCode]
+              properties:
+                otpAuth: { type: string }
+                totpCode: { type: string }
       responses:
         "200":
           description: TOTP enabled and recovery credentials issued
@@ -57,6 +67,16 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, totpCode]
+              properties:
+                password: { type: string, format: password }
+                totpCode: { type: string }
       responses:
         "200":
           description: TOTP disabled
@@ -152,6 +172,16 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, verificationCode]
+              properties:
+                password: { type: string, format: password }
+                verificationCode: { type: string }
       responses:
         "200":
           description: Email 2FA disabled
@@ -160,6 +190,16 @@ paths:
       operationId: sendEmailVerificationCode
       summary: Send a verification email for registration, login, email change, or password reset
       tags: [identity, verification]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, purpose]
+              properties:
+                email: { type: string, format: email }
+                purpose: { type: string }
       responses:
         "200":
           description: Verification email accepted for delivery
@@ -171,6 +211,15 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose]
+              properties:
+                purpose: { type: string }
       responses:
         "200":
           description: Account-bound verification email accepted for delivery
@@ -179,6 +228,15 @@ paths:
       operationId: requestMagicLoginLink
       summary: Send a single-use passwordless email magic login link
       tags: [identity, auth, verification]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
       responses:
         "200":
           description: Magic login link accepted for delivery

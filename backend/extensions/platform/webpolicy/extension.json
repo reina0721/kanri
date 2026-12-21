@@ -17,6 +17,8 @@
       "config": [
         "SERVER_ENV",
         "SERVER_ROOT_URL",
+        "SERVER_TLS_MODE",
+        "AUTH_SESSION_COOKIE_SECURE",
         "CORS_ALLOWED_ORIGINS",
         "SECURITY_HSTS_HEADER",
         "SECURITY_FRAME_OPTIONS",

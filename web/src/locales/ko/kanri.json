@@ -63,7 +63,13 @@
     "accountDeactivating": "이 계정은 현재 비활성화 대기 중입니다.",
     "accountMemorialized": "이 계정은 기념 보호 상태로 로그인할 수 없습니다.",
     "passwordChangeRequired": "로그인하기 전에 비밀번호를 변경해야 합니다.",
-    "passwordUnchanged": "새 비밀번호는 현재 비밀번호와 달라야 합니다."
+    "passwordUnchanged": "새 비밀번호는 현재 비밀번호와 달라야 합니다.",
+    "totpCodeRequired": "인증 앱의 6자리 코드를 입력해 주세요.",
+    "verificationCodeRequired": "이메일 인증 코드를 입력해 주세요.",
+    "passwordPolicyFailed": "새 비밀번호가 조직 비밀번호 정책을 충족하지 않습니다.",
+    "rendererCorruptedArchive": "파일 구조가 손상되었거나 지원되지 않는 형식입니다.",
+    "rendererTimeout": "문서 미리보기 변환 시간이 초과되었습니다. 다시 시도하거나 원본 파일을 다운로드하세요.",
+    "rendererConversionFailed": "문서 미리보기 변환에 실패했습니다. 다시 시도하거나 원본 파일을 다운로드하세요."
   },
   "auth": {
     "title": "{{brand}} 로그인",
@@ -296,7 +302,10 @@
     "sortByLabel": "정렬 기준",
     "sortAsc": "오름차순",
     "sortDesc": "내림차순",
-    "filterNoMatches": "필터 조건과 일치하는 항목이 없습니다."
+    "filterNoMatches": "필터 조건과 일치하는 항목이 없습니다.",
+    "deleteCurrentFolder": "폴더 삭제",
+    "deleteCurrentFolderConfirmTitle": "폴더 \"{{name}}\"을(를) 휴지통으로 이동할까요?",
+    "deleteCurrentFolderConfirmDesc": "이 폴더와 모든 하위 항목이 휴지통으로 이동되어 {{days}}일 동안 보관됩니다."
   },
   "upload": {
     "uploadFolder": "폴더 업로드",
@@ -342,7 +351,16 @@
     "importedTextFile": "{{filename}}에서 내용을 불러왔습니다",
     "uploadedFile": "{{filename}} 업로드 완료",
     "dropTemplateFileHint": "팁: .md/.txt 파일을 끌어다 놓아 본문을 채우거나 이미지를 붙여넣기/드롭하여 삽입할 수 있습니다.",
-    "dropZipHint": ".zip 압축 파일을 여기로 끌어다 놓거나 위에서 선택하세요."
+    "dropZipHint": ".zip 압축 파일을 여기로 끌어다 놓거나 위에서 선택하세요.",
+    "queued": "대기 중",
+    "pauseAll": "모두 일시정지",
+    "resumeAll": "모두 재개",
+    "retryAllFailed": "실패 항목 재시도",
+    "cancelAll": "모두 취소",
+    "cancelAllConfirmTitle": "진행 중인 업로드 {{count}}건을 모두 취소할까요?",
+    "cancelAllConfirmDesc": "대기 중이거나 진행 중인 모든 업로드가 즉시 중지됩니다. 완료된 업로드는 유지됩니다.",
+    "fileNotReadable": "로컬 파일을 읽을 수 없습니다. 파일이 이동, 수정되었거나 다른 앱에서 잠겨 있을 수 있습니다. 파일을 다시 선택해 시도해 주세요.",
+    "networkInterrupted": "업로드 중 네트워크 연결이 끊겼습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요."
   },
   "viewer": {
     "streamDenied": "미리보기 링크가 만료되었거나 접근이 거부되었습니다.",
@@ -492,7 +510,10 @@
     "docInfoSheets": "시트 수",
     "docInfoSlides": "슬라이드 수",
     "docInfoEngine": "미리보기 엔진",
-    "previewButton": "미리보기"
+    "previewButton": "미리보기",
+    "officeErrorConversionFailedHint": "변환 서비스가 이 파일을 처리하지 못했습니다. 다시 시도하거나 원본 파일을 다운로드해 로컬에서 확인하세요.",
+    "deleteNodeConfirmTitle": "\"{{name}}\" 항목을 휴지통으로 이동할까요?",
+    "deleteNodeConfirmDesc": "이 항목은 휴지통으로 이동되어 {{days}}일 동안 보관됩니다."
   },
   "history": {
     "title": "버전 기록 및 활동",
@@ -551,7 +572,11 @@
     "batchPurge": "선택 항목 영구 삭제",
     "batchPurgeConfirmTitle": "선택한 {{count}}개 항목을 영구 삭제하시겠습니까?",
     "batchRestoredToast": "{{count}}개 항목을 복원했습니다",
-    "batchPurgedToast": "{{count}}개 항목을 영구 삭제했습니다"
+    "batchPurgedToast": "{{count}}개 항목을 영구 삭제했습니다",
+    "emptyTrashButton": "휴지통 비우기",
+    "emptyTrashConfirmTitle": "휴지통을 모두 비울까요?",
+    "emptyTrashConfirmDesc": "휴지통의 모든 항목과 버전 기록이 영구적으로 삭제되며 복구할 수 없습니다.",
+    "emptiedToast": "휴지통에서 {{count}}개 항목을 영구 삭제했습니다"
   },
   "acl": {
     "title": "세부 권한 설정",
@@ -958,7 +983,8 @@
     "zipSkippedWarning": "ZIP 아카이브 다운로드 중 ({{included}}개 포함, 권한이 없는 {{skipped}}개 파일은 건너뛰었습니다).",
     "deleteConfirmTitle": "{{count}}개 항목을 휴지통으로 이동할까요?",
     "deleteConfirmDesc": "선택한 항목은 휴지통으로 이동되며 {{days}}일간 보관됩니다.",
-    "deletedToast": "{{count}}개 항목을 휴지통으로 이동했습니다"
+    "deletedToast": "{{count}}개 항목을 휴지통으로 이동했습니다",
+    "deleteMixedPermissionHint": "선택한 항목 중 현재 권한으로 삭제할 수 없는 항목이 포함되어 있습니다."
   },
   "approvals": {
     "workbenchTitle": "승인 워크벤치",

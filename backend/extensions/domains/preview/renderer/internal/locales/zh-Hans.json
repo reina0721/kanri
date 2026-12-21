@@ -37,6 +37,8 @@
   "renderer.cfg_spreadsheet_page_size": "分页电子表格预览每次默认返回的行数。",
   "renderer.cfg_watermark_delivery_mode": "水印下发策略（tiered：普通授权预览走零算力缓存 PDF/原图 Range 直出与防篡改前端水印层，仅预览/高敏/下载保持服务端烧录；server_always：全部水印预览由服务端烧录）。",
   "renderer.cfg_zip_preview_max_mb": "允许在线预览目录结构的 ZIP 压缩包最大体积（MB）。",
+  "renderer.conversion_failed": "文档转换失败，请检查文件是否完整或稍后重试。",
+  "renderer.corrupted_archive": "该文档结构或压缩包已损坏，无法在线预览。",
   "renderer.file_too_large": "该文件体积超过站点配置的在线预览上限。",
   "renderer.forbidden": "您没有权限预览此文件。",
   "renderer.format_disabled": "站点策略已禁用此文件格式的在线预览。",
@@ -59,6 +61,7 @@
   "renderer.ocr_cfg_timeout_seconds": "单次 OCR 识别请求的超时时间（秒）。",
   "renderer.password_protected": "该文档受密码保护，无法在线渲染预览。",
   "renderer.rate_limited": "预览请求过于频繁，请稍后重试。",
+  "renderer.timeout": "文档预览转换超时，请稍后重试。",
   "renderer.unavailable": "文档预览服务暂时不可用。",
   "renderer.unsupported_format": "此文件格式不支持在线预览转换。"
 }

@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -136,6 +137,8 @@ type sitePortalDTO struct {
 	UploadMultipartThresholdMB int      `json:"uploadMultipartThresholdMb"`
 	UploadChunkSizeMB          int      `json:"uploadChunkSizeMb"`
 	UploadConcurrency          int      `json:"uploadConcurrency"`
+	UploadHashConcurrency      int      `json:"uploadHashConcurrency"`
+	UploadMaxTransientRetries  int      `json:"uploadMaxTransientRetries"`
 	AvatarMaxSizeMB            int      `json:"avatarMaxSizeMb"`
 	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
@@ -176,10 +179,12 @@ type siteAuthPolicyDTO struct {
 	PasswordMinLength        int                  `json:"passwordMinLength"`
 	PasswordRequireUppercase bool                 `json:"passwordRequireUppercase"`
 	PasswordRequireLowercase bool                 `json:"passwordRequireLowercase"`
-	PasswordRequireDigit     bool                 `json:"passwordRequireDigit"`
-	PasswordRequireSymbol    bool                 `json:"passwordRequireSymbol"`
-	RequireMfaForAllUsers    bool                 `json:"requireMfaForAllUsers"`
-	SSOEnabled               bool                 `json:"ssoEnabled"`
+	PasswordRequireDigit                   bool                 `json:"passwordRequireDigit"`
+	PasswordRequireSymbol                  bool                 `json:"passwordRequireSymbol"`
+	RequireMfaForAllUsers                  bool                 `json:"requireMfaForAllUsers"`
+	RequireEmailVerificationOnPasswordChange bool               `json:"requireEmailVerificationOnPasswordChange"`
+	RequireMfaOnPasswordChange             bool                 `json:"requireMfaOnPasswordChange"`
+	SSOEnabled                             bool                 `json:"ssoEnabled"`
 	ForceSSOLogin            bool                 `json:"forceSsoLogin"`
 	LDAPEnabled              bool                 `json:"ldapEnabled"`
 	SSOProviders             []siteSSOProviderDTO `json:"ssoProviders"`
@@ -444,7 +449,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "runtimeconfig",
 			OperationName:  "GET /api/v1/admin/runtime-config/{namespace}",
 			Permission:     PermConfigRead,
-			Handle:         h.Guard.RequirePermission(PermConfigRead, h.getNamespace),
+			Handle:         h.requireNamespacePermission(false, h.getNamespace),
 		},
 		{
 			ID:             "PUT /api/v1/admin/runtime-config/{namespace}",
@@ -453,7 +458,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "runtimeconfig",
 			OperationName:  "PUT /api/v1/admin/runtime-config/{namespace}",
 			Permission:     PermConfigWrite,
-			Handle:         h.Guard.RequirePermission(PermConfigWrite, h.putNamespace),
+			Handle:         h.requireNamespacePermission(true, h.putNamespace),
 		},
 		{
 			ID:             "GET /api/v1/admin/runtime-config/{namespace}/revisions",
@@ -462,7 +467,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "runtimeconfig",
 			OperationName:  "GET /api/v1/admin/runtime-config/{namespace}/revisions",
 			Permission:     PermConfigRead,
-			Handle:         h.Guard.RequirePermission(PermConfigRead, h.listRevisions),
+			Handle:         h.requireNamespacePermission(false, h.listRevisions),
 		},
 		{
 			ID:             "POST /api/v1/admin/runtime-config/{namespace}/rollback",
@@ -471,7 +476,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 			OperationOwner: "runtimeconfig",
 			OperationName:  "POST /api/v1/admin/runtime-config/{namespace}/rollback",
 			Permission:     PermConfigWrite,
-			Handle:         h.Guard.RequirePermission(PermConfigWrite, h.rollbackNamespace),
+			Handle:         h.requireNamespacePermission(true, h.rollbackNamespace),
 		},
 		{
 			ID:             "GET /api/v1/admin/feature-flags",
@@ -534,6 +539,91 @@ func (h Handlers) Register(routes transport.Routes) error {
 		}
 	}
 	return nil
+}
+
+// delegatedNamespacePermission maps domain-owned runtimecfg namespaces to their
+// delegated read/write RBAC permission code. Global admin.runtimeconfig.read/write
+// remains a superset for all namespaces.
+func delegatedNamespacePermission(ns string, write bool) (string, bool) {
+	var readPerm, writePerm string
+	switch ns {
+	case "security.dlp":
+		readPerm, writePerm = "admin.dlp.read", "admin.dlp.write"
+	case "ai.assistant":
+		readPerm, writePerm = "admin.ai.read", "admin.ai.write"
+	case "identity.federation":
+		readPerm, writePerm = "admin.identity.read", "admin.identity.write"
+	case "security.rbac":
+		readPerm, writePerm = "admin.rbac.read", "admin.rbac.write"
+	case "security.retention":
+		readPerm, writePerm = "admin.retention.read", "admin.retention.write"
+	case "sync.clients":
+		readPerm, writePerm = "admin.sync.read", "admin.sync.write"
+	case "collab.feedback":
+		readPerm, writePerm = "admin.feedback.read", "admin.feedback.write"
+	default:
+		return "", false
+	}
+	if write {
+		return writePerm, true
+	}
+	return readPerm, true
+}
+
+type authProbeWriter struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func newAuthProbeWriter() *authProbeWriter {
+	return &authProbeWriter{header: make(http.Header)}
+}
+
+func (p *authProbeWriter) Header() http.Header         { return p.header }
+func (p *authProbeWriter) WriteHeader(code int)        { p.status = code }
+func (p *authProbeWriter) Write(b []byte) (int, error) { return p.body.Write(b) }
+
+func (p *authProbeWriter) flushTo(w http.ResponseWriter) {
+	dst := w.Header()
+	for k, vals := range p.header {
+		dst[k] = append([]string(nil), vals...)
+	}
+	if p.status != 0 {
+		w.WriteHeader(p.status)
+	}
+	if p.body.Len() > 0 {
+		_, _ = w.Write(p.body.Bytes())
+	}
+}
+
+func (h Handlers) requireNamespacePermission(write bool, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	globalPerm := PermConfigRead
+	if write {
+		globalPerm = PermConfigWrite
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		ns := strings.TrimSpace(r.PathValue("namespace"))
+		delegatedPerm, hasDelegated := delegatedNamespacePermission(ns, write)
+		if !hasDelegated {
+			h.Guard.RequirePermission(globalPerm, next)(w, r)
+			return
+		}
+		probe := newAuthProbeWriter()
+		allowed := false
+		h.Guard.RequirePermission(globalPerm, func(_ http.ResponseWriter, req *http.Request, p access.Principal) {
+			allowed = true
+			next(w, req, p)
+		})(probe, r)
+		if allowed {
+			return
+		}
+		if probe.status == http.StatusForbidden {
+			h.Guard.RequirePermission(delegatedPerm, next)(w, r)
+			return
+		}
+		probe.flushTo(w)
+	}
 }
 
 func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, code string, params map[string]any, details ...transport.FieldError) {
@@ -1152,6 +1242,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			UploadMultipartThresholdMB: portal.UploadMultipartThresholdMB,
 			UploadChunkSizeMB:          portal.UploadChunkSizeMB,
 			UploadConcurrency:          portal.UploadConcurrency,
+			UploadHashConcurrency:      portal.UploadHashConcurrency,
+			UploadMaxTransientRetries:  portal.UploadMaxTransientRetries,
 			AvatarMaxSizeMB:            portal.AvatarMaxSizeMB,
 			AvatarAllowedMIMETypes:     portal.AvatarAllowedMIMETypes,
 			DirectorySearchEnabled:     portal.DirectorySearchEnabled,
@@ -1184,10 +1276,12 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			PasswordMinLength:        int(policies["security.login"].integer("passwordMinLength")),
 			PasswordRequireUppercase: policies["security.login"].enabled("passwordRequireUppercase"),
 			PasswordRequireLowercase: policies["security.login"].enabled("passwordRequireLowercase"),
-			PasswordRequireDigit:     policies["security.login"].enabled("passwordRequireDigit"),
-			PasswordRequireSymbol:    policies["security.login"].enabled("passwordRequireSymbol"),
-			RequireMfaForAllUsers:    policies["security.login"].enabled("requireMfaForAllUsers"),
-			SSOEnabled:               ssoEnabled,
+			PasswordRequireDigit:                     policies["security.login"].enabled("passwordRequireDigit"),
+			PasswordRequireSymbol:                    policies["security.login"].enabled("passwordRequireSymbol"),
+			RequireMfaForAllUsers:                    policies["security.login"].enabled("requireMfaForAllUsers"),
+			RequireEmailVerificationOnPasswordChange: policies["security.login"].enabled("requireEmailVerificationOnPasswordChange"),
+			RequireMfaOnPasswordChange:               policies["security.login"].enabled("requireMfaOnPasswordChange"),
+			SSOEnabled:                               ssoEnabled,
 			ForceSSOLogin:            forceSSO,
 			LDAPEnabled:              ldapEnabled,
 			SSOProviders:             ssoProviders,

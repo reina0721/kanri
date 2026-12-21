@@ -19,12 +19,14 @@ func credsToFederated(c api.Credentials, created bool, now int64) api.FederatedA
 		uid = *c.UID
 	}
 	return api.FederatedAccount{
-		AccountID: c.UUID,
-		UID:       uid,
-		Email:     c.Email,
-		Roles:     append([]string(nil), c.Roles...),
-		Created:   created,
-		Banned:    c.IsBanned(now),
+		AccountID:          c.UUID,
+		UID:                uid,
+		Email:              c.Email,
+		Roles:              append([]string(nil), c.Roles...),
+		Created:            created,
+		Banned:             c.IsBanned(now),
+		LifecycleState:     c.EffectiveLifecycleState(),
+		MustChangePassword: c.MustChangePassword,
 	}
 }
 
@@ -133,6 +135,9 @@ func (s *Accounts) IssueInteractiveSession(ctx context.Context, accountID, userA
 	if c.IsMemorialized() {
 		return api.FederatedSession{}, errors.New("account is memorialized")
 	}
+	if c.MustChangePassword {
+		return api.FederatedSession{}, errors.New("password change required")
+	}
 	rawToken, err := credentials.NewOpaqueToken()
 	if err != nil {
 		return api.FederatedSession{}, err
@@ -191,4 +196,35 @@ func (s *Accounts) ReactivateAccount(ctx context.Context, accountID, actorID str
 		return err
 	}
 	return nil
+}
+
+type federatedAccountPageStore interface {
+	ListAccountsPaginated(ctx context.Context, offset, limit int) ([]api.Credentials, int64, error)
+}
+
+// ListFederatedAccounts returns a paginated slice of non-anonymized accounts for SCIM 2.0 Users listing.
+func (s *Accounts) ListFederatedAccounts(ctx context.Context, startIndex, count int) ([]api.FederatedAccount, int64, error) {
+	lister, ok := s.Store.(federatedAccountPageStore)
+	if !ok {
+		return []api.FederatedAccount{}, 0, nil
+	}
+	if startIndex < 1 {
+		startIndex = 1
+	}
+	if count <= 0 {
+		count = 100
+	}
+	if count > 200 {
+		count = 200
+	}
+	rows, total, err := lister.ListAccountsPaginated(ctx, startIndex-1, count)
+	if err != nil {
+		return nil, 0, err
+	}
+	now := clock.Now(s.Clock).UnixMilli()
+	out := make([]api.FederatedAccount, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, credsToFederated(row, false, now))
+	}
+	return out, total, nil
 }

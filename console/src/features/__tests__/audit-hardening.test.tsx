@@ -80,6 +80,7 @@ describe('Console audit hardening regressions', () => {
     expect(hasRouteAccess('/system', [], false)).toBe(false)
     expect(hasRouteAccess('/dlp', ['admin.users.read'], false)).toBe(false)
     expect(hasRouteAccess('/dlp', ['admin.dlp.read'], false)).toBe(true)
+    expect(hasRouteAccess('/compliance', ['admin.dlp.read'], false)).toBe(true)
     expect(hasRouteAccess('/system', [], true)).toBe(true)
     expect(hasRouteAccess('/', [], false)).toBe(true)
   })
@@ -188,8 +189,14 @@ describe('Console audit hardening regressions', () => {
                 osVersion: 'Windows 11',
                 arch: 'amd64',
                 appVersion: '0.1.0',
-                spaceIds: [],
-                cursors: {},
+                spaceIds: ['sp-1'],
+                cursors: {
+                  'sp-1': {
+                    spaceId: 'sp-1',
+                    lastRevision: 10,
+                    headRevision: 14,
+                  },
+                },
                 lastSeenAt: Date.now(),
               },
             ],
@@ -209,6 +216,8 @@ describe('Console audit hardening regressions', () => {
     const row = screen.getByTestId('sync-client-row-cli-1')
     await expect.element(row).toBeVisible()
     await expect.element(row).toHaveTextContent('Windows 11 (amd64)')
+    await expect.element(row).toHaveTextContent('Rev #10 / #14')
+    await expect.element(row).toHaveTextContent('-4')
     expect(row.element().textContent).not.toContain('windows Windows 11')
     await expect.element(screen.getByText('On-Demand Hydration')).toBeVisible()
   })

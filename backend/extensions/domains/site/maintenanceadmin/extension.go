@@ -6,6 +6,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -13,6 +14,17 @@ import (
 )
 
 type Guard = httpapi.Guard
+
+type BackupWorkerInputs struct {
+	Handlers   jobs.HandlerSink
+	Schedules  jobs.ScheduleSink
+	Backup     maintenance.BackupService
+	RuntimeCfg runtimecfg.Reader
+}
+
+func RegisterBackupWorker(in BackupWorkerInputs) error {
+	return httpapi.RegisterBackupWorker(in.Handlers, in.Schedules, in.Backup, in.RuntimeCfg)
+}
 
 type SchemaInputs struct {
 	Schemas runtimecfg.SchemaSink

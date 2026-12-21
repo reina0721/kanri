@@ -115,14 +115,18 @@ func (s *Accounts) ChangePassword(ctx context.Context, accountID, currentSession
 		}
 		audit.Emit(ctx, s.Audit, event)
 	}()
-	if in.Old == "" || in.New == "" || len(in.Code) != 6 {
+	if in.Old == "" || in.New == "" {
 		return security.Change{Code: security.InvalidPasswordChange, Disposition: fault.Rejected}
+	}
+	if in.New == in.Old {
+		return security.Change{Code: security.PasswordUnchanged, Disposition: fault.Rejected}
 	}
 	if len(in.Old) > MaxPasswordBytes || len(in.New) > MaxPasswordBytes {
 		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
-	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(in.New, LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
-		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if !ValidatePasswordPolicy(in.New, policy) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected, PolicyMinLength: policy.PasswordMinLength}
 	}
 	account, err := s.Store.ByAccountID(ctx, accountID)
 	if err != nil {
@@ -149,20 +153,56 @@ func (s *Accounts) ChangePassword(ctx context.Context, accountID, currentSession
 		return security.Change{Code: security.PasswordHashBusy, Cause: err}
 	}
 	defer releaseHash()
-	if err = s.Proofs.VerifyAccount(ctx, account.UUID, account.Token, in.Code, "update-password"); err != nil {
-		return security.Change{Code: security.PasswordProofFailed, Cause: err}
-	}
 	if err := passwords.Compare(ctx, account.Password, in.Old); err != nil {
 		if fault.Is(err, ErrPasswordMismatch) {
 			return security.Change{Code: security.OldPasswordMismatch, Disposition: fault.Rejected}
 		}
 		return security.Change{Code: security.OldPasswordCheckFailed, Cause: err}
 	}
+	factor := strings.ToLower(strings.TrimSpace(account.Factor))
+	code := strings.TrimSpace(in.Code)
+	switch {
+	case factor == "totp" && policy.RequireMFAOnPasswordChange:
+		if len(code) != 6 {
+			return security.Change{Code: security.PasswordTotpCodeRequired, Disposition: fault.Rejected}
+		}
+		if s.Proofs == nil {
+			return security.Change{Code: security.PasswordProofFailed, Cause: errors.New("verification proof service unavailable")}
+		}
+		if err = s.Proofs.VerifyAccount(ctx, account.UUID, account.Token, code, "update-password"); err != nil {
+			return security.Change{Code: security.PasswordProofFailed, Cause: err}
+		}
+	case (factor == "email" && policy.RequireMFAOnPasswordChange) || policy.RequireEmailVerificationOnPasswordChange:
+		if len(code) != 6 {
+			return security.Change{Code: security.PasswordVerificationCodeRequired, Disposition: fault.Rejected}
+		}
+		if s.Proofs == nil {
+			return security.Change{Code: security.PasswordProofFailed, Cause: errors.New("verification proof service unavailable")}
+		}
+		if err = s.Proofs.VerifyAccount(ctx, account.UUID, account.Token, code, "update-password"); err != nil {
+			return security.Change{Code: security.PasswordProofFailed, Cause: err}
+		}
+	case code != "":
+		if len(code) != 6 {
+			return security.Change{Code: security.PasswordProofFailed, Disposition: fault.Rejected}
+		}
+		if s.Proofs != nil {
+			if err = s.Proofs.VerifyAccount(ctx, account.UUID, account.Token, code, "update-password"); err != nil {
+				return security.Change{Code: security.PasswordProofFailed, Cause: err}
+			}
+		}
+	}
 	event.Outcome = audit.Unconfirmed
 	now := clock.Now(s.Clock).UnixMilli()
 	if err = s.rotatePassword(ctx, passwords, account, in.New, now); err != nil {
 		event.Outcome = writeFailureOutcome(err)
 		return storeFailure(security.PasswordWriteFailed, err)
+	}
+	if account.MustChangePassword {
+		if mcStore, ok := s.Store.(mustChangePasswordStore); ok {
+			// Best-effort clear for mock stores; production SetPassword already unsets mustChangePassword atomically.
+			_ = mcStore.SetMustChangePassword(ctx, account.UUID, false, now)
+		}
 	}
 	if err = s.Store.RevokeAllSessions(ctx, account.UUID, currentSessionID, now); err != nil {
 		event.Outcome = writeFailureOutcome(err)
@@ -182,11 +222,9 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 		}
 		audit.Emit(ctx, s.Audit, event)
 	}()
-	if s.RuntimeCfg != nil {
-		policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
-		if !policy.AllowSelfPasswordReset {
-			return security.Change{Code: security.PasswordResetDisabled, Disposition: fault.Rejected}
-		}
+	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
+	if !policy.AllowSelfPasswordReset {
+		return security.Change{Code: security.PasswordResetDisabled, Disposition: fault.Rejected}
 	}
 	if !identifier.Email.MatchString(in.Email) || in.New == "" || len(in.Code) != 6 {
 		return security.Change{Code: security.InvalidRecovery, Disposition: fault.Rejected}
@@ -194,8 +232,8 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 	if len(in.New) > MaxPasswordBytes {
 		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
-	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(in.New, LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)) {
-		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	if !ValidatePasswordPolicy(in.New, policy) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected, PolicyMinLength: policy.PasswordMinLength}
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
 		return security.Change{Code: security.RecoveryOriginDenied, Disposition: fault.Rejected}
@@ -220,7 +258,7 @@ func (s *Accounts) RecoverPassword(ctx context.Context, in security.PasswordReco
 		if account.IsMemorialized() {
 			return security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
 		}
-		if account.IsDeactivating() || account.IsAnonymized() {
+		if account.IsDeactivating() || account.IsAnonymized() || account.IsSoftDeleted() {
 			return security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
 		}
 		event.Outcome = audit.Unconfirmed
@@ -278,8 +316,8 @@ func (s *Accounts) AdminResetPasswordWithOptions(ctx context.Context, actor acce
 		return "", false, false, security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
 	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
-	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(newPassword, policy) {
-		return "", false, false, security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	if !ValidatePasswordPolicy(newPassword, policy) {
+		return "", false, false, security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected, PolicyMinLength: policy.PasswordMinLength}
 	}
 	lookupStore, ok := s.Store.(api.UIDAccountLookup)
 	if !ok {
@@ -292,7 +330,7 @@ func (s *Accounts) AdminResetPasswordWithOptions(ctx context.Context, actor acce
 	if account.IsMemorialized() {
 		return account.UUID, false, false, security.Change{Code: security.AccountMemorialized, Disposition: fault.Rejected}
 	}
-	if account.IsAnonymized() || account.IsSoftDeleted() {
+	if account.IsDeactivating() || account.IsAnonymized() || account.IsSoftDeleted() {
 		return account.UUID, false, false, security.Change{Code: security.AccountFrozen, Disposition: fault.Rejected}
 	}
 	passwords, releaseHash, err := s.Passwords.ReserveHash(ctx)
@@ -424,8 +462,8 @@ func (s *Accounts) CompleteForcedPasswordChange(ctx context.Context, changeToken
 		return security.Change{Code: security.PasswordTooLong, Disposition: fault.Rejected}
 	}
 	policy := LoadLoginSecurityPolicy(ctx, s.RuntimeCfg)
-	if s.RuntimeCfg != nil && !ValidatePasswordPolicy(newPassword, policy) {
-		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected}
+	if !ValidatePasswordPolicy(newPassword, policy) {
+		return security.Change{Code: security.PasswordPolicyFailed, Disposition: fault.Rejected, PolicyMinLength: policy.PasswordMinLength}
 	}
 	if !admission.AllowOrigin(ctx, s.Admission, admission.Credentials) {
 		return security.Change{Code: security.PasswordOriginDenied, Disposition: fault.Rejected}

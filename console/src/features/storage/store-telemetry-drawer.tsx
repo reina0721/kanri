@@ -63,6 +63,7 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.storage.write'))
 
   const [scanning, setScanning] = useState(false)
   const [cleaning, setCleaning] = useState(false)
@@ -258,53 +259,57 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
               </div>
 
               {/* Atomic Live I/O Traffic */}
-              <div className='space-y-2 rounded-lg border p-3.5'>
-                <div className='flex items-center justify-between'>
-                  <span className='text-xs font-semibold'>{t('storage.telemetry.liveTrafficTitle')}</span>
-                  {tel.traffic.circuitState && (
-                    <Badge
-                      variant={tel.traffic.circuitState === 'open' ? 'destructive' : 'secondary'}
-                      className='font-mono text-[10px]'
-                    >
-                      circuit: {tel.traffic.circuitState}
-                    </Badge>
-                  )}
+              {tel.traffic && (
+                <div className='space-y-2 rounded-lg border p-3.5'>
+                  <div className='flex items-center justify-between'>
+                    <span className='text-xs font-semibold'>
+                      {t('storage.telemetry.liveTrafficTitle')}
+                    </span>
+                    {tel.traffic.circuitState && (
+                      <Badge
+                        variant={tel.traffic.circuitState === 'open' ? 'destructive' : 'secondary'}
+                        className='font-mono text-[10px]'
+                      >
+                        {t('storage.telemetry.circuitLabel')}: {tel.traffic.circuitState}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+                    <div className='rounded-md bg-muted/40 p-2 text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.ingress')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {formatBytes(tel.traffic.ingressBytesTotal)}
+                      </div>
+                    </div>
+                    <div className='rounded-md bg-muted/40 p-2 text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.egress')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {formatBytes(tel.traffic.egressBytesTotal)}
+                      </div>
+                    </div>
+                    <div className='rounded-md bg-muted/40 p-2 text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.opsReadWrite')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {tel.traffic.readOpsTotal} / {tel.traffic.writeOpsTotal}
+                      </div>
+                    </div>
+                    <div className='rounded-md bg-muted/40 p-2 text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.ewmaErrors')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {tel.traffic.ewmaLatencyMs}ms · {tel.traffic.errorTotal} err
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
-                  <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>
-                      {t('storage.telemetry.ingress')}
-                    </div>
-                    <div className='font-mono font-semibold'>
-                      {formatBytes(tel.traffic.ingressBytesTotal)}
-                    </div>
-                  </div>
-                  <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>
-                      {t('storage.telemetry.egress')}
-                    </div>
-                    <div className='font-mono font-semibold'>
-                      {formatBytes(tel.traffic.egressBytesTotal)}
-                    </div>
-                  </div>
-                  <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>
-                      {t('storage.telemetry.opsReadWrite')}
-                    </div>
-                    <div className='font-mono font-semibold'>
-                      {tel.traffic.readOpsTotal} / {tel.traffic.writeOpsTotal}
-                    </div>
-                  </div>
-                  <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>
-                      {t('storage.telemetry.ewmaErrors')}
-                    </div>
-                    <div className='font-mono font-semibold'>
-                      {tel.traffic.ewmaLatencyMs}ms · {tel.traffic.errorTotal} err
-                    </div>
-                  </div>
-                </div>
-              </div>
+              )}
 
               {/* Blob 5-Layer Composition & Orphan Governance */}
               {tel.kind === 'blob' && (
@@ -321,40 +326,44 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
                         </p>
                       )}
                     </div>
-                    <div className='flex flex-wrap gap-1.5'>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='outline'
-                        className='h-7 text-xs'
-                        disabled={scanning || !bearerToken.trim()}
-                        onClick={() => void handleScan(true)}
-                        data-testid='telemetry-scan-now-btn'
-                      >
-                        {scanning ? (
-                          <Loader2 className='mr-1 size-3 animate-spin' />
-                        ) : (
-                          <ScanSearch className='mr-1 size-3' />
-                        )}
-                        {t('storage.telemetry.scanNowBtn')}
-                      </Button>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='secondary'
-                        className='h-7 text-xs'
-                        disabled={cleaning || !bearerToken.trim()}
-                        onClick={() => setCleanupConfirmOpen(true)}
-                        data-testid='telemetry-cleanup-orphans-btn'
-                      >
-                        {cleaning ? (
-                          <Loader2 className='mr-1 size-3 animate-spin' />
-                        ) : (
-                          <Sparkles className='mr-1 size-3' />
-                        )}
-                        {t('storage.telemetry.cleanupOrphansBtn')}
-                      </Button>
-                    </div>
+                    {canWrite && (
+                      <div className='flex flex-wrap gap-1.5'>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          className='h-7 text-xs'
+                          disabled={scanning || !bearerToken.trim()}
+                          title={!bearerToken.trim() ? t('elevated.unlockRequired') : undefined}
+                          onClick={() => void handleScan(true)}
+                          data-testid='telemetry-scan-now-btn'
+                        >
+                          {scanning ? (
+                            <Loader2 className='mr-1 size-3 animate-spin' />
+                          ) : (
+                            <ScanSearch className='mr-1 size-3' />
+                          )}
+                          {t('storage.telemetry.scanNowBtn')}
+                        </Button>
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='secondary'
+                          className='h-7 text-xs'
+                          disabled={cleaning || !bearerToken.trim()}
+                          title={!bearerToken.trim() ? t('elevated.unlockRequired') : undefined}
+                          onClick={() => setCleanupConfirmOpen(true)}
+                          data-testid='telemetry-cleanup-orphans-btn'
+                        >
+                          {cleaning ? (
+                            <Loader2 className='mr-1 size-3 animate-spin' />
+                          ) : (
+                            <Sparkles className='mr-1 size-3' />
+                          )}
+                          {t('storage.telemetry.cleanupOrphansBtn')}
+                        </Button>
+                      </div>
+                    )}
                   </div>
 
                   {tel.composition ? (
@@ -411,95 +420,141 @@ export function StoreTelemetryDrawer({ store, open, onOpenChange }: StoreTelemet
                   </div>
                   <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
                     <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                      <div className='text-[10px] text-muted-foreground'>Total</div>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.engineTotal')}
+                      </div>
                       <div className='font-mono font-semibold'>{formatBytes(tel.engine.totalBytes)}</div>
                     </div>
                     <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                      <div className='text-[10px] text-muted-foreground'>Data</div>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.engineData')}
+                      </div>
                       <div className='font-mono font-semibold'>{formatBytes(tel.engine.dataBytes)}</div>
                     </div>
                     <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                      <div className='text-[10px] text-muted-foreground'>Index</div>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.engineIndex')}
+                      </div>
                       <div className='font-mono font-semibold'>{formatBytes(tel.engine.indexBytes)}</div>
                     </div>
                     <div className='rounded-md bg-muted/40 p-2 text-xs'>
-                      <div className='text-[10px] text-muted-foreground'>Connections</div>
-                      <div className='font-mono font-semibold'>{tel.engine.connectionsOpen ?? 0}</div>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.engineConnections')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {tel.engine.activeConns ?? 0}
+                        {tel.engine.maxConns ? ` / ${tel.engine.maxConns}` : ''}
+                      </div>
+                      {tel.engine.idleConns !== undefined && (
+                        <div className='font-mono text-[10px] text-muted-foreground'>
+                          {t('storage.telemetry.engineIdleConns', { count: tel.engine.idleConns })}
+                        </div>
+                      )}
                     </div>
                   </div>
-                  {(tel.engine.collections?.length ?? 0) > 0 && (
-                    <div className='max-h-56 overflow-y-auto rounded-md border'>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Collection</TableHead>
-                            <TableHead className='text-right'>Docs</TableHead>
-                            <TableHead className='text-right'>Size</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {tel.engine.collections?.map((col) => (
-                            <TableRow key={col.name}>
-                              <TableCell className='font-mono text-xs'>{col.name}</TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
-                                {col.count}
-                              </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
-                                {formatBytes(col.sizeBytes)}
-                              </TableCell>
+                  {tel.engine.collectionBytes &&
+                    Object.keys(tel.engine.collectionBytes).length > 0 && (
+                      <div className='max-h-56 overflow-y-auto rounded-md border'>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>{t('storage.telemetry.colCollection')}</TableHead>
+                              <TableHead className='text-right'>
+                                {t('storage.telemetry.colSize')}
+                              </TableHead>
                             </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  )}
+                          </TableHeader>
+                          <TableBody>
+                            {Object.entries(tel.engine.collectionBytes)
+                              .sort((a, b) => b[1] - a[1])
+                              .map(([colName, bytes]) => (
+                                <TableRow key={colName}>
+                                  <TableCell className='font-mono text-xs'>{colName}</TableCell>
+                                  <TableCell className='text-right font-mono text-xs'>
+                                    {formatBytes(bytes)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    )}
                 </div>
               )}
 
               {/* Cache Stats */}
-              {tel.cacheStats && (
-                <div className='grid grid-cols-2 gap-2 rounded-lg border p-3.5 sm:grid-cols-4'>
-                  <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Memory</div>
-                    <div className='font-mono font-semibold'>
-                      {formatBytes(tel.cacheStats.usedMemoryBytes)}
+              {tel.cacheStats && (() => {
+                const hits = tel.cacheStats.hits ?? 0
+                const misses = tel.cacheStats.misses ?? 0
+                const totalLookups = hits + misses
+                const hitRateText =
+                  totalLookups > 0 ? `${((hits * 100) / totalLookups).toFixed(1)}%` : '—'
+                return (
+                  <div className='grid grid-cols-2 gap-2 rounded-lg border p-3.5 sm:grid-cols-4'>
+                    <div className='text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.cacheMemory')}
+                      </div>
+                      <div className='font-mono font-semibold'>
+                        {formatBytes(tel.cacheStats.usedMemoryBytes)}
+                      </div>
+                    </div>
+                    <div className='text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.cacheKeys')}
+                      </div>
+                      <div className='font-mono font-semibold'>{tel.cacheStats.keyCount}</div>
+                    </div>
+                    <div className='text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.cacheHitRate')}
+                      </div>
+                      <div className='font-mono font-semibold' data-testid='telemetry-cache-hit-rate'>
+                        {hitRateText}
+                      </div>
+                    </div>
+                    <div className='text-xs'>
+                      <div className='text-[10px] text-muted-foreground'>
+                        {t('storage.telemetry.cacheEvictions')}
+                      </div>
+                      <div className='font-mono font-semibold'>{tel.cacheStats.evictions ?? 0}</div>
                     </div>
                   </div>
-                  <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Keys</div>
-                    <div className='font-mono font-semibold'>{tel.cacheStats.keyCount}</div>
-                  </div>
-                  <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Hit Rate</div>
-                    <div className='font-mono font-semibold'>
-                      {((tel.cacheStats.hitRate ?? 0) * 100).toFixed(1)}%
-                    </div>
-                  </div>
-                  <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Evictions</div>
-                    <div className='font-mono font-semibold'>{tel.cacheStats.evictedKeys ?? 0}</div>
-                  </div>
-                </div>
-              )}
+                )
+              })()}
 
               {/* PubSub Broker Stats */}
               {tel.brokerStats && (
-                <div className='grid grid-cols-2 gap-2 rounded-lg border p-3.5 sm:grid-cols-4'>
+                <div className='grid grid-cols-2 gap-2 rounded-lg border p-3.5 sm:grid-cols-5'>
                   <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Clients</div>
-                    <div className='font-mono font-semibold'>{tel.brokerStats.connectedClients}</div>
+                    <div className='text-[10px] text-muted-foreground'>
+                      {t('storage.telemetry.brokerSubscribers')}
+                    </div>
+                    <div className='font-mono font-semibold'>{tel.brokerStats.activeSubscribers}</div>
                   </div>
                   <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Channels</div>
-                    <div className='font-mono font-semibold'>{tel.brokerStats.channelsCount}</div>
+                    <div className='text-[10px] text-muted-foreground'>
+                      {t('storage.telemetry.brokerChannels')}
+                    </div>
+                    <div className='font-mono font-semibold'>{tel.brokerStats.activeChannels}</div>
                   </div>
                   <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Published</div>
-                    <div className='font-mono font-semibold'>{tel.brokerStats.messagesPublished}</div>
+                    <div className='text-[10px] text-muted-foreground'>
+                      {t('storage.telemetry.brokerPublished')}
+                    </div>
+                    <div className='font-mono font-semibold'>{tel.brokerStats.publishedTotal}</div>
                   </div>
                   <div className='text-xs'>
-                    <div className='text-[10px] text-muted-foreground'>Delivered</div>
-                    <div className='font-mono font-semibold'>{tel.brokerStats.messagesDelivered}</div>
+                    <div className='text-[10px] text-muted-foreground'>
+                      {t('storage.telemetry.brokerDelivered')}
+                    </div>
+                    <div className='font-mono font-semibold'>{tel.brokerStats.deliveredTotal}</div>
+                  </div>
+                  <div className='text-xs'>
+                    <div className='text-[10px] text-muted-foreground'>
+                      {t('storage.telemetry.brokerDropped')}
+                    </div>
+                    <div className='font-mono font-semibold'>{tel.brokerStats.droppedTotal ?? 0}</div>
                   </div>
                 </div>
               )}

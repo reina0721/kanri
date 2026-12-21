@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
   Building2,
@@ -32,6 +33,7 @@ import {
 } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -64,8 +66,14 @@ function principalIcon(kind: string) {
 export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWriteAcl = useAuthStore((s) =>
+    s.hasPermission('admin.acl.write', 'admin.spaces.write', 'admin.spaces.override-acl'),
+  )
   const open = Boolean(space)
   const spaceId = space?.spaceId ?? ''
+  const [pendingPublicPreset, setPendingPublicPreset] = useState<
+    null | 'none' | 'viewer' | 'reader' | 'editor'
+  >(null)
 
   const [principalKind, setPrincipalKind] = useState<adminAPI.ACLPrincipalKind>('team')
   const [principalId, setPrincipalId] = useState('')
@@ -162,6 +170,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
     },
     onSuccess: () => {
       toast.success(t('common.success'))
+      setPendingPublicPreset(null)
       void qc.invalidateQueries({ queryKey: ['target-acl', spaceId, ''] })
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
       void qc.invalidateQueries({ queryKey: ['admin-space-governance-summary'] })
@@ -272,13 +281,14 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
               </div>
               {spaceId && (
                 <Button asChild size='sm' variant='outline' className='h-7 gap-1 text-xs'>
-                  <a
-                    href={`/acl?spaceId=${encodeURIComponent(spaceId)}`}
+                  <Link
+                    to='/acl'
+                    search={{ spaceId }}
                     data-testid='space-access-open-advanced-acl'
                   >
                     <span>{t('spaces.access.openAdvancedAcl')}</span>
                     <ExternalLink className='size-3' />
-                  </a>
+                  </Link>
                 </Button>
               )}
             </div>
@@ -372,12 +382,12 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
                   </div>
                   <select
                     value={currentPublicPreset === 'custom' ? 'viewer' : currentPublicPreset}
-                    disabled={quickPublicMut.isPending || aclQ.isLoading}
-                    onChange={(e) =>
-                      quickPublicMut.mutate(
-                        e.target.value as 'none' | 'viewer' | 'reader' | 'editor',
-                      )
-                    }
+                    disabled={!canWriteAcl || quickPublicMut.isPending || aclQ.isLoading}
+                    onChange={(e) => {
+                      const next = e.target.value as 'none' | 'viewer' | 'reader' | 'editor'
+                      if (next === currentPublicPreset) return
+                      setPendingPublicPreset(next)
+                    }}
                     className='h-8 rounded-md border border-input bg-background px-2.5 text-xs'
                     data-testid='space-access-quick-public-select'
                   >
@@ -391,6 +401,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
             )}
 
             {/* Quick OpenCloud-style Add Access form */}
+            {canWriteAcl && (
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -681,6 +692,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
                 </div>
               )}
             </form>
+            )}
 
             {/* Current rules list */}
             <div className='space-y-2.5'>
@@ -760,17 +772,19 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
                           <p className='text-[11px] text-muted-foreground'>{r.note}</p>
                         )}
                       </div>
-                      <Button
-                        type='button'
-                        size='icon'
-                        variant='ghost'
-                        className='size-7 shrink-0 text-muted-foreground hover:text-destructive'
-                        onClick={() => setDeleteTarget(r)}
-                        aria-label={t('common.delete')}
-                        data-testid={`space-access-delete-${r.ruleId}`}
-                      >
-                        <Trash2 className='size-3.5' />
-                      </Button>
+                      {canWriteAcl && (
+                        <Button
+                          type='button'
+                          size='icon'
+                          variant='ghost'
+                          className='size-7 shrink-0 text-muted-foreground hover:text-destructive'
+                          onClick={() => setDeleteTarget(r)}
+                          aria-label={t('common.delete')}
+                          data-testid={`space-access-delete-${r.ruleId}`}
+                        >
+                          <Trash2 className='size-3.5' />
+                        </Button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -885,6 +899,27 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
         destructive
         isLoading={deleting}
         handleConfirm={() => void handleConfirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={pendingPublicPreset !== null}
+        onOpenChange={(next) => !next && setPendingPublicPreset(null)}
+        title={t('spaces.access.quickPublicConfirmTitle')}
+        desc={t('spaces.access.quickPublicConfirmDesc', {
+          name: space?.name ?? '',
+          level: pendingPublicPreset
+            ? t(`spaces.publicAccess.${pendingPublicPreset}`, {
+                defaultValue: pendingPublicPreset,
+              })
+            : '',
+        })}
+        destructive={pendingPublicPreset === 'editor'}
+        isLoading={quickPublicMut.isPending}
+        handleConfirm={() => {
+          if (pendingPublicPreset !== null) {
+            quickPublicMut.mutate(pendingPublicPreset)
+          }
+        }}
       />
     </>
   )

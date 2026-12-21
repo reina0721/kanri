@@ -720,6 +720,14 @@ func (s *Store) AdminSummary(ctx context.Context) (api.FeedbackSummary, error) {
 				sum.WontFix += b.Count
 			}
 		}
+		unassigned, err := col.Count(ctx, datastore.Or(
+			datastore.Eq("assigneeAccountId", ""),
+			datastore.Exists("assigneeAccountId", false),
+		))
+		if err != nil {
+			return api.FeedbackSummary{}, err
+		}
+		sum.Unassigned = unassigned
 		return sum, nil
 	}
 	docs, err := datastore.FindAll[feedbackDoc](ctx, col, datastore.All())
@@ -729,6 +737,9 @@ func (s *Store) AdminSummary(ctx context.Context) (api.FeedbackSummary, error) {
 	var sum api.FeedbackSummary
 	for _, d := range docs {
 		sum.Total++
+		if strings.TrimSpace(d.AssigneeAccountID) == "" {
+			sum.Unassigned++
+		}
 		switch d.Status {
 		case api.StatusOpen:
 			sum.Open++
@@ -877,15 +888,18 @@ func (s *Store) addReply(ctx context.Context, in api.AddReplyInput, cfg cfgpkg.S
 		UpdatedAt:       now,
 	}
 	if err := st.WithinTx(ctx, func(tx context.Context) error {
-		if err := st.Collection(colReplies).Insert(tx, rDoc); err != nil {
-			return err
-		}
 		upd := datastore.NewUpdate().Set("updatedAt", now)
 		if !in.IsInternal {
 			upd = upd.Inc("replyCount", int64(1)).Set("lastReplyAt", now)
 		}
-		_, err := st.Collection(colItems).UpdateOne(tx, datastore.Eq("feedbackId", id), upd)
-		return err
+		matched, uErr := st.Collection(colItems).UpdateOne(tx, datastore.Eq("feedbackId", id), upd)
+		if uErr != nil {
+			return uErr
+		}
+		if matched == 0 {
+			return api.ErrNotFound
+		}
+		return st.Collection(colReplies).Insert(tx, rDoc)
 	}); err != nil {
 		return api.FeedbackMessage{}, err
 	}
@@ -937,11 +951,11 @@ func (s *Store) AdminUpdate(ctx context.Context, in api.AdminUpdateInput) (api.F
 		upd = upd.Set("status", stVal)
 		switch stVal {
 		case api.StatusResolved:
-			upd = upd.Set("resolvedAt", now)
+			upd = upd.Set("resolvedAt", now).Unset("closedAt")
 		case api.StatusClosed, api.StatusWontFix:
 			upd = upd.Set("closedAt", now)
 		default:
-			upd = upd.Unset("closedAt")
+			upd = upd.Unset("closedAt").Unset("resolvedAt")
 		}
 	}
 	if in.Priority != nil {
@@ -993,7 +1007,12 @@ func (s *Store) AdminUpdate(ctx context.Context, in api.AdminUpdateInput) (api.F
 }
 
 func (s *Store) AdminBulk(ctx context.Context, in api.BulkFeedbackInput) (api.BulkFeedbackResult, error) {
-	if len(in.FeedbackIDs) == 0 || len(in.FeedbackIDs) > maxBulkIDs {
+	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
+	bulkLimit := cfg.AdminBulkMaxItems
+	if bulkLimit <= 0 {
+		bulkLimit = maxBulkIDs
+	}
+	if len(in.FeedbackIDs) == 0 || len(in.FeedbackIDs) > bulkLimit {
 		return api.BulkFeedbackResult{}, api.ErrInvalidInput
 	}
 	ids := make([]string, 0, len(in.FeedbackIDs))
@@ -1009,6 +1028,10 @@ func (s *Store) AdminBulk(ctx context.Context, in api.BulkFeedbackInput) (api.Bu
 	if err != nil {
 		return api.BulkFeedbackResult{}, err
 	}
+	existingDocs, err := datastore.FindAll[feedbackDoc](ctx, st.Collection(colItems), datastore.In("feedbackId", ids...), datastore.WithPrimaryRead())
+	if err != nil {
+		return api.BulkFeedbackResult{}, err
+	}
 	switch strings.ToLower(strings.TrimSpace(in.Action)) {
 	case "delete":
 		var deleted int64
@@ -1020,21 +1043,34 @@ func (s *Store) AdminBulk(ctx context.Context, in api.BulkFeedbackInput) (api.Bu
 			deleted = n
 			return err
 		})
-		return api.BulkFeedbackResult{Affected: deleted}, err
+		if err != nil {
+			return api.BulkFeedbackResult{}, err
+		}
+		if deleted > 0 {
+			for _, doc := range existingDocs {
+				s.emitEvent(ctx, "feedback.deleted", toFeedbackItem(doc), in.ActorAccountID)
+			}
+		}
+		return api.BulkFeedbackResult{Affected: deleted}, nil
 	case "update":
 		now := s.nowMillis()
 		upd := datastore.NewUpdate().Set("updatedAt", now)
 		hasMutation := false
+		var newStatus string
 		if in.Status != nil {
 			stVal := strings.ToLower(strings.TrimSpace(*in.Status))
 			if !validStatus(stVal) {
 				return api.BulkFeedbackResult{}, api.ErrInvalidInput
 			}
+			newStatus = stVal
 			upd = upd.Set("status", stVal)
-			if stVal == api.StatusResolved {
-				upd = upd.Set("resolvedAt", now)
-			} else if stVal == api.StatusClosed || stVal == api.StatusWontFix {
+			switch stVal {
+			case api.StatusResolved:
+				upd = upd.Set("resolvedAt", now).Unset("closedAt")
+			case api.StatusClosed, api.StatusWontFix:
 				upd = upd.Set("closedAt", now)
+			default:
+				upd = upd.Unset("closedAt").Unset("resolvedAt")
 			}
 			hasMutation = true
 		}
@@ -1054,7 +1090,26 @@ func (s *Store) AdminBulk(ctx context.Context, in api.BulkFeedbackInput) (api.Bu
 			return api.BulkFeedbackResult{}, api.ErrInvalidInput
 		}
 		n, err := st.Collection(colItems).UpdateMany(ctx, datastore.In("feedbackId", ids...), upd)
-		return api.BulkFeedbackResult{Affected: n}, err
+		if err != nil {
+			return api.BulkFeedbackResult{}, err
+		}
+		if n > 0 && newStatus != "" {
+			const maxNotifyFanout = 100
+			notified := 0
+			for _, doc := range existingDocs {
+				if doc.Status == newStatus {
+					continue
+				}
+				item := toFeedbackItem(doc)
+				item.Status = newStatus
+				if cfg.NotifyUserOnStatusChange && item.ReporterAccountID != in.ActorAccountID && notified < maxNotifyFanout {
+					s.notifyAccount(ctx, item.ReporterAccountID, "feedback.status_changed", item.TicketCode+": "+item.Title, newStatus, item.FeedbackID, in.ActorAccountID)
+					notified++
+				}
+				s.emitEvent(ctx, "feedback.status_changed", item, in.ActorAccountID)
+			}
+		}
+		return api.BulkFeedbackResult{Affected: n}, nil
 	default:
 		return api.BulkFeedbackResult{}, api.ErrInvalidInput
 	}
@@ -1068,6 +1123,14 @@ func (s *Store) AdminDelete(ctx context.Context, feedbackID string) error {
 	st, err := s.ds()
 	if err != nil {
 		return err
+	}
+	var existing feedbackDoc
+	found, err := st.Collection(colItems).FindOne(ctx, datastore.Eq("feedbackId", id), &existing, datastore.WithOnePrimaryRead())
+	if err != nil {
+		return err
+	}
+	if !found {
+		return api.ErrNotFound
 	}
 	var deleted int64
 	if err := st.WithinTx(ctx, func(tx context.Context) error {
@@ -1083,6 +1146,7 @@ func (s *Store) AdminDelete(ctx context.Context, feedbackID string) error {
 	if deleted == 0 {
 		return api.ErrNotFound
 	}
+	s.emitEvent(ctx, "feedback.deleted", toFeedbackItem(existing), "")
 	return nil
 }
 
@@ -1218,7 +1282,7 @@ func (s *Store) CleanupAccount(ctx context.Context, accountID string) error {
 	return err
 }
 
-// RunRetentionSweep removes closed/wont_fix feedback tickets older than retentionDays.
+// RunRetentionSweep removes resolved/closed/wont_fix feedback tickets older than retentionDays.
 func (s *Store) RunRetentionSweep(ctx context.Context, now int64) (api.RetentionSweepResult, error) {
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	if cfg.RetentionDays <= 0 {
@@ -1233,8 +1297,11 @@ func (s *Store) RunRetentionSweep(ctx context.Context, now int64) (api.Retention
 		ctx,
 		st.Collection(colItems),
 		datastore.And(
-			datastore.In("status", api.StatusClosed, api.StatusWontFix),
-			datastore.Lte("updatedAt", cutoff),
+			datastore.In("status", api.StatusResolved, api.StatusClosed, api.StatusWontFix),
+			datastore.Or(
+				datastore.And(datastore.Exists("closedAt", true), datastore.Lte("closedAt", cutoff)),
+				datastore.And(datastore.Exists("closedAt", false), datastore.Lte("updatedAt", cutoff)),
+			),
 		),
 	)
 	if err != nil || len(expired) == 0 {
@@ -1244,21 +1311,29 @@ func (s *Store) RunRetentionSweep(ctx context.Context, now int64) (api.Retention
 	for _, d := range expired {
 		ids = append(ids, d.FeedbackID)
 	}
+	const chunkSize = 200
 	var res api.RetentionSweepResult
-	err = st.WithinTx(ctx, func(tx context.Context) error {
-		rn, err := st.Collection(colReplies).DeleteMany(tx, datastore.In("feedbackId", ids...))
+	// rtt-guard:bounded chunked <=200-item retention sweep delete
+	for start := 0; start < len(ids); start += chunkSize {
+		chunk := ids[start:min(start+chunkSize, len(ids))]
+		err = st.WithinTx(ctx, func(tx context.Context) error {
+			rn, dErr := st.Collection(colReplies).DeleteMany(tx, datastore.In("feedbackId", chunk...))
+			if dErr != nil {
+				return dErr
+			}
+			tn, dErr := st.Collection(colItems).DeleteMany(tx, datastore.In("feedbackId", chunk...))
+			if dErr != nil {
+				return dErr
+			}
+			res.DeletedReplies += rn
+			res.DeletedTickets += tn
+			return nil
+		})
 		if err != nil {
-			return err
+			return res, err
 		}
-		tn, err := st.Collection(colItems).DeleteMany(tx, datastore.In("feedbackId", ids...))
-		if err != nil {
-			return err
-		}
-		res.DeletedReplies = rn
-		res.DeletedTickets = tn
-		return nil
-	})
-	return res, err
+	}
+	return res, nil
 }
 
 func (s *Store) notifyAdminsOnSubmit(ctx context.Context, cfg cfgpkg.Settings, item api.FeedbackItem) {

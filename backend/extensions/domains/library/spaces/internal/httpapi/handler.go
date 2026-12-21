@@ -259,7 +259,7 @@ func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
 
 func (h Handlers) actorForReq(ctx context.Context, r *http.Request, p access.Principal) api.Actor {
 	super := false
-	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+	if h.PermCheck != nil && p.AccountID != "" && !p.IsScopedToken() {
 		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl"); err == nil && ok {
 			super = true
 		}

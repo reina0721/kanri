@@ -15,6 +15,20 @@ paths:
       operationId: createPersonalAccessToken
       tags: [identity, pats]
       summary: Create a scoped Personal Access Token returning the plaintext secret once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name: { type: string }
+                scopes:
+                  type: array
+                  items: { type: string }
+                expiresInDays: { type: integer }
+                expiresAt: { type: integer, format: int64 }
       responses:
         "201":
           description: Personal Access Token created

@@ -6,5 +6,9 @@
   "passkeys.challenge_invalid": "Passkey challenge is invalid or expired",
   "passkeys.verify_failed": "Passkey verification failed",
   "passkeys.account_banned": "This account is suspended and cannot sign in",
+  "passkeys.account_deleted": "This account has been deleted and cannot sign in",
+  "passkeys.account_deactivating": "This account is frozen pending deactivation and cannot sign in",
+  "passkeys.account_memorialized": "This account is protected in memorial state and cannot sign in",
+  "passkeys.password_change_required": "You must change your password before signing in",
   "passkeys.internal_error": "Internal passkeys service error"
 }

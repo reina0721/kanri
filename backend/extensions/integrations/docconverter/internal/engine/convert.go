@@ -10,7 +10,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"path"
 	"strings"
 	"sync"
 	"time"
@@ -736,7 +735,7 @@ func (e *Engine) doGotenbergConvert(ctx context.Context, cfg docpreview.RuntimeS
 	if filename == "" {
 		filename = "document.bin"
 	}
-	part, err := mw.CreateFormFile("files", path.Base(filename))
+	part, err := mw.CreateFormFile("files", "document"+safeInputExt(filename))
 	if err != nil {
 		return nil, err
 	}

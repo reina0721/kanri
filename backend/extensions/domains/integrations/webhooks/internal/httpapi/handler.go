@@ -71,7 +71,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 }
 
 func (h Handlers) hasAdminPerm(ctx context.Context, p access.Principal, perm string) bool {
-	if h.PermCheck == nil || p.AccountID == "" || p.AuthMethod == access.AuthPAT {
+	if h.PermCheck == nil || p.AccountID == "" || p.IsScopedToken() {
 		return false
 	}
 	ok, err := h.PermCheck.AllowedPermission(ctx, p, perm)

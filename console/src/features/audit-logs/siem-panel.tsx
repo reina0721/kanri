@@ -83,16 +83,16 @@ export function SiemForwardingPanel() {
   const [deleteTarget, setDeleteTarget] = useState<adminAPI.AuditSIEMSink | null>(null)
 
   const sinksQ = useQuery({
-    queryKey: ['admin-audit-siem-sinks', bearerToken],
-    queryFn: () => adminAPI.listAuditSIEMSinks(bearerToken.trim()),
+    queryKey: ['admin-audit-siem-sinks', unlocked],
+    queryFn: () => adminAPI.listAuditSIEMSinks(useAuthStore.getState().bearerToken.trim()),
     enabled: unlocked,
     retry: false,
   })
 
   const dlqQ = useQuery({
-    queryKey: ['admin-audit-siem-dlq', bearerToken, dlqSinkFilter],
+    queryKey: ['admin-audit-siem-dlq', unlocked, dlqSinkFilter],
     queryFn: () =>
-      adminAPI.listAuditSIEMDLQ(bearerToken.trim(), {
+      adminAPI.listAuditSIEMDLQ(useAuthStore.getState().bearerToken.trim(), {
         sinkId: dlqSinkFilter || undefined,
         limit: 100,
       }),

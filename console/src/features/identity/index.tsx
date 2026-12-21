@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AlertCircle, KeyRound, RefreshCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -15,11 +16,32 @@ import { ProvidersTab } from './providers-tab'
 import { RegistrationTab } from './registration-tab'
 import { ServiceAccountsTab } from './service-accounts-tab'
 
-export function IdentityConsolePage() {
+export type IdentityTab =
+  | 'providers'
+  | 'directory-sync'
+  | 'guests'
+  | 'service-accounts'
+  | 'registration'
+
+interface IdentityConsolePageProps {
+  initialTab?: IdentityTab
+  onTabChange?: (tab: IdentityTab) => void
+}
+
+export function IdentityConsolePage({
+  initialTab = 'providers',
+  onTabChange,
+}: IdentityConsolePageProps = {}) {
   const { t } = useTranslation()
   const canWrite = useAuthStore((s) =>
     s.hasPermission('admin.identity.write', 'admin.runtimeconfig.write'),
   )
+  const [activeTab, setActiveTab] = useState<IdentityTab>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<IdentityTab>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
 
   const fedCfgQ = useQuery({
     queryKey: ['rc-namespace', 'identity.federation'],
@@ -76,7 +98,15 @@ export function IdentityConsolePage() {
           </div>
         )}
 
-        <Tabs defaultValue='providers' className='space-y-4'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const next = v as IdentityTab
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
+          className='space-y-4'
+        >
           <TabsList className='flex-wrap'>
             <TabsTrigger value='providers' data-testid='identity-tab-providers'>
               {t('identity.tabs.providers')}

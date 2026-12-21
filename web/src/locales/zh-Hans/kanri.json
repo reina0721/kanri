@@ -63,7 +63,13 @@
     "accountDeactivating": "该账号正在注销冷静期中，暂不可使用。",
     "accountMemorialized": "该账号处于纪念保护状态，无法登录。",
     "passwordChangeRequired": "继续登录前必须先修改您的密码。",
-    "passwordUnchanged": "新密码不能与当前密码相同。"
+    "passwordUnchanged": "新密码不能与当前密码相同。",
+    "totpCodeRequired": "请输入身份验证器中的 6 位动态验证码。",
+    "verificationCodeRequired": "请输入邮箱验证码。",
+    "passwordPolicyFailed": "新密码不符合组织密码安全策略。",
+    "rendererCorruptedArchive": "文件结构可能已损坏或格式不受支持。",
+    "rendererTimeout": "文档预览转换超时，请重试或下载原文件查看。",
+    "rendererConversionFailed": "文档预览转换失败，请稍后重试或下载原文件查看。"
   },
   "auth": {
     "title": "登录 {{brand}}",
@@ -296,7 +302,10 @@
     "sortByLabel": "排序方式",
     "sortAsc": "升序",
     "sortDesc": "降序",
-    "filterNoMatches": "没有符合筛选条件的文件或文件夹。"
+    "filterNoMatches": "没有符合筛选条件的文件或文件夹。",
+    "deleteCurrentFolder": "删除文件夹",
+    "deleteCurrentFolderConfirmTitle": "将文件夹「{{name}}」移至回收站？",
+    "deleteCurrentFolderConfirmDesc": "该文件夹及其全部内容将移至回收站并保留 {{days}} 天。"
   },
   "upload": {
     "uploadFolder": "上传文件夹",
@@ -342,7 +351,16 @@
     "importedTextFile": "已从 {{filename}} 导入内容",
     "uploadedFile": "已上传 {{filename}}",
     "dropTemplateFileHint": "提示：可拖入 .md/.txt 文件自动填充模板内容，或直接粘贴/拖入图片自动上传插入。",
-    "dropZipHint": "可将 .zip 压缩包直接拖拽到此处，或点击上方选择文件。"
+    "dropZipHint": "可将 .zip 压缩包直接拖拽到此处，或点击上方选择文件。",
+    "queued": "排队中",
+    "pauseAll": "全部暂停",
+    "resumeAll": "全部继续",
+    "retryAllFailed": "重试失败项",
+    "cancelAll": "全部取消",
+    "cancelAllConfirmTitle": "取消全部 {{count}} 个未完成的上传？",
+    "cancelAllConfirmDesc": "所有排队中与传输中的任务将立即停止，已完成的文件不受影响。",
+    "fileNotReadable": "无法读取本地文件，文件可能已被移动、修改或被其他程序占用，请重新选择后重试。",
+    "networkInterrupted": "上传过程中网络连接中断，请检查网络后重试。"
   },
   "viewer": {
     "streamDenied": "预览链接已过期或无权访问。",
@@ -492,7 +510,10 @@
     "docInfoSheets": "工作表数",
     "docInfoSlides": "幻灯片数",
     "docInfoEngine": "预览引擎",
-    "previewButton": "预览"
+    "previewButton": "预览",
+    "officeErrorConversionFailedHint": "转换服务未能处理此文件，请重试转换或下载原文件本地查看。",
+    "deleteNodeConfirmTitle": "将「{{name}}」移至回收站？",
+    "deleteNodeConfirmDesc": "该项目将移至回收站并保留 {{days}} 天。"
   },
   "history": {
     "title": "历史版本与动态",
@@ -551,7 +572,11 @@
     "batchPurge": "批量彻底删除",
     "batchPurgeConfirmTitle": "确认彻底删除选中的 {{count}} 个项目？",
     "batchRestoredToast": "已恢复 {{count}} 个项目",
-    "batchPurgedToast": "已彻底删除 {{count}} 个项目"
+    "batchPurgedToast": "已彻底删除 {{count}} 个项目",
+    "emptyTrashButton": "清空回收站",
+    "emptyTrashConfirmTitle": "确定要清空整个回收站吗？",
+    "emptyTrashConfirmDesc": "回收站中的所有项目及其版本历史都将被永久删除，且无法恢复。",
+    "emptiedToast": "已从回收站永久删除 {{count}} 项"
   },
   "acl": {
     "title": "精细权限设置",
@@ -958,7 +983,8 @@
     "zipSkippedWarning": "正在下载压缩包（包含 {{included}} 个文件，已自动跳过 {{skipped}} 个无下载权限的文件）。",
     "deleteConfirmTitle": "将选中的 {{count}} 个项目移入回收站？",
     "deleteConfirmDesc": "所选项目将移入回收站并保留 {{days}} 天。",
-    "deletedToast": "已将 {{count}} 个项目移入回收站"
+    "deletedToast": "已将 {{count}} 个项目移入回收站",
+    "deleteMixedPermissionHint": "所选项目中包含您无权删除的文件或文件夹。"
   },
   "approvals": {
     "workbenchTitle": "审批工作台",

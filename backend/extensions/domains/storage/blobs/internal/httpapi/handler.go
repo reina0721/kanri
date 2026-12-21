@@ -169,6 +169,7 @@ type createUploadRequest struct {
 	ExpectedSHA256 string `json:"expectedSha256,omitempty"`
 	SizeBytes      int64  `json:"sizeBytes"`
 	MIMEType       string `json:"mimeType,omitempty"`
+	Filename       string `json:"filename,omitempty"`
 	Multipart      bool   `json:"multipart,omitempty"`
 }
 
@@ -407,14 +408,25 @@ func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.
 		return
 	}
 	nowMs := clock.Now(h.Clock).UnixMilli()
-	out, err := h.Store.CreateUploadSession(r.Context(), api.CreateUploadInput{
+	uploadIn := api.CreateUploadInput{
 		AccountID:      p.AccountID,
 		ExpectedSHA256: req.ExpectedSHA256,
 		SizeBytes:      req.SizeBytes,
 		MIMEType:       req.MIMEType,
 		Multipart:      req.Multipart,
 		Now:            nowMs,
-	})
+	}
+	var (
+		out api.UploadSessionOut
+		err error
+	)
+	if fnStore, ok := h.Store.(interface {
+		CreateUploadSessionWithFilename(context.Context, api.CreateUploadInput, string) (api.UploadSessionOut, error)
+	}); ok {
+		out, err = fnStore.CreateUploadSessionWithFilename(r.Context(), uploadIn, req.Filename)
+	} else {
+		out, err = h.Store.CreateUploadSession(r.Context(), uploadIn)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -433,7 +445,7 @@ func (h Handlers) createUpload(w http.ResponseWriter, r *http.Request, p access.
 		g := toGrantDTO(*out.UploadGrant)
 		dto.UploadGrant = &g
 		if isExternalGrantURL(out.UploadGrant.URL) {
-			if relayStore, ok := h.Store.(api.RelayUploadStore); ok && relayStore.EffectiveUploadTransportMode(r.Context()) == blobs.UploadTransportAuto {
+			if relayStore, ok := h.Store.(api.RelayUploadStore); ok && h.effectiveUploadTransportModeForSession(r.Context(), relayStore, out.UploadID) == blobs.UploadTransportAuto {
 				if fg, fgErr := relayStore.IssueRelayUploadGrant(r.Context(), p.AccountID, out.UploadID, 0, nowMs); fgErr == nil {
 					fgDTO := toGrantDTO(fg)
 					dto.FallbackGrant = &fgDTO
@@ -512,7 +524,7 @@ func (h Handlers) presignPart(w http.ResponseWriter, r *http.Request, p access.P
 	}
 	dto := toGrantDTO(grant)
 	if isExternalGrantURL(grant.URL) {
-		if relayStore, ok := h.Store.(api.RelayUploadStore); ok && relayStore.EffectiveUploadTransportMode(r.Context()) == blobs.UploadTransportAuto {
+		if relayStore, ok := h.Store.(api.RelayUploadStore); ok && h.effectiveUploadTransportModeForSession(r.Context(), relayStore, uploadID) == blobs.UploadTransportAuto {
 			if fg, fgErr := relayStore.IssueRelayUploadGrant(r.Context(), p.AccountID, uploadID, req.PartNumber, nowMs); fgErr == nil {
 				fgDTO := toGrantDTO(fg)
 				dto.FallbackGrant = &fgDTO
@@ -597,6 +609,27 @@ func (h Handlers) objectStoreForRelay(storeID string) (objectstore.Store, error)
 	return h.objectStore()
 }
 
+func (h Handlers) effectiveUploadTransportModeForSession(ctx context.Context, relayStore api.RelayUploadStore, uploadID string) string {
+	if pinned, ok := h.Store.(interface {
+		EffectiveUploadTransportModeForSession(context.Context, string) string
+	}); ok && pinned != nil {
+		return pinned.EffectiveUploadTransportModeForSession(ctx, uploadID)
+	}
+	return relayStore.EffectiveUploadTransportMode(ctx)
+}
+
+const maxEarlyErrorDrainBytes = 256 << 10
+
+// drainBoundedBody consumes up to 256 KiB of an unread request body before returning a 4xx/413
+// response so Go's HTTP/1.1 server does not reset the TCP connection while the browser or
+// reverse proxy is still flushing a small body (which otherwise surfaces as a raw fetch failure).
+func drainBoundedBody(r *http.Request) {
+	if r == nil || r.Body == nil {
+		return
+	}
+	_, _ = io.CopyN(io.Discard, r.Body, maxEarlyErrorDrainBytes) // Best-effort drain before early error write.
+}
+
 func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
 	h.extendStreamDeadlines(w, r)
 
@@ -607,11 +640,13 @@ func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
 	}
 	localTokens := h.localTokens()
 	if localTokens == nil {
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
 	etag, written, err := localTokens.VerifyAndWriteUpload(r.Context(), token, r.Body, r.ContentLength)
 	if err != nil {
+		drainBoundedBody(r)
 		var se *objectstore.StorageError
 		if errors.As(err, &se) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, api.ErrSizeExceeded) {
 			h.mapErr(w, r, err)
@@ -631,20 +666,24 @@ func (h Handlers) directPut(w http.ResponseWriter, r *http.Request) {
 func (h Handlers) relayDirectPut(w http.ResponseWriter, r *http.Request, token string) {
 	relayStore, ok := h.Store.(api.RelayUploadStore)
 	if !ok || relayStore == nil {
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
 	claims, err := relayStore.VerifyRelayUploadToken(token, clock.Now(h.Clock))
 	if err != nil {
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 		return
 	}
 	if claims.MaxBytes > 0 && r.ContentLength > claims.MaxBytes {
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "blobs.size_exceeded")
 		return
 	}
 	objects, err := h.objectStoreForRelay(claims.StoreID)
 	if err != nil || objects == nil {
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 		return
 	}
@@ -658,15 +697,24 @@ func (h Handlers) relayDirectPut(w http.ResponseWriter, r *http.Request, token s
 		if ct == "" {
 			ct = "application/octet-stream"
 		}
+		hasher := sha256.New()
+		tee := io.TeeReader(bounded, hasher)
 		info, putErr := objects.PutObject(r.Context(), objectstore.PutInput{
 			Key:         claims.Key,
-			Body:        bounded,
+			Body:        tee,
 			Size:        r.ContentLength,
 			ContentType: ct,
 		})
 		if putErr != nil {
+			drainBoundedBody(r)
 			h.mapErr(w, r, putErr)
 			return
+		}
+		if recorder, ok := h.Store.(interface {
+			RecordRelayVerifiedDigest(context.Context, string, string, int64) error
+		}); ok && recorder != nil && claims.UploadID != "" {
+			digest := hex.EncodeToString(hasher.Sum(nil))
+			_ = recorder.RecordRelayVerifiedDigest(r.Context(), claims.UploadID, digest, bounded.n) // Best-effort inline SHA-256 cache for CompleteUploadSession.
 		}
 		cleanETag := strings.Trim(strings.TrimSpace(info.ETag), `"`)
 		if cleanETag != "" {
@@ -679,11 +727,13 @@ func (h Handlers) relayDirectPut(w http.ResponseWriter, r *http.Request, token s
 	case api.RelayActionPart:
 		pu, hasPU := objectstore.AsPartUploader(objects)
 		if !hasPU {
+			drainBoundedBody(r)
 			h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
 			return
 		}
 		etag, upErr := pu.UploadPart(r.Context(), claims.Key, claims.ProviderUploadID, claims.PartNumber, bounded, r.ContentLength)
 		if upErr != nil {
+			drainBoundedBody(r)
 			h.mapErr(w, r, upErr)
 			return
 		}
@@ -696,6 +746,7 @@ func (h Handlers) relayDirectPut(w http.ResponseWriter, r *http.Request, token s
 			"writtenBytes": bounded.n,
 		})
 	default:
+		drainBoundedBody(r)
 		h.writeErr(w, r, http.StatusForbidden, "blobs.invalid_token")
 	}
 }
@@ -1301,6 +1352,49 @@ func (h Handlers) tryGetCachedObject(ctx context.Context, objects objectstore.St
 	return cacher.GetCachedObject(ctx, objects, key)
 }
 
+func extractCASHashFromObjectKey(key string) (string, bool) {
+	if !strings.HasPrefix(key, "blobs/") {
+		return "", false
+	}
+	parts := strings.Split(key, "/")
+	if len(parts) != 4 {
+		return "", false
+	}
+	return blobs.NormalizeSHA256(parts[3])
+}
+
+func (h Handlers) tryPlacementFallbackStream(w http.ResponseWriter, r *http.Request, key string, startPtr, endPtr *int64, contentType, disposition, etag, cacheControl string) bool {
+	if h.BlobRouter == nil {
+		return false
+	}
+	hash, ok := extractCASHashFromObjectKey(key)
+	if !ok {
+		return false
+	}
+	resolver, ok := h.Store.(interface {
+		ResolvePlacementStoreIDs(context.Context, string) []string
+	})
+	if !ok || resolver == nil {
+		return false
+	}
+	for _, altID := range resolver.ResolvePlacementStoreIDs(r.Context(), hash) {
+		alt, found := h.BlobRouter.StoreByID(altID)
+		if !found || alt == nil {
+			continue
+		}
+		out, err := alt.GetObject(r.Context(), objectstore.GetInput{
+			Key:   key,
+			Start: startPtr,
+			End:   endPtr,
+		})
+		if err == nil {
+			h.writeObjectStreamOutput(w, r, out, contentType, disposition, etag, cacheControl)
+			return true
+		}
+	}
+	return false
+}
+
 func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, objects objectstore.Store, key, contentType, disposition, etag, cacheControl string) {
 	if objects == nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "blobs.unavailable")
@@ -1317,6 +1411,9 @@ func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, 
 			return
 		} else if cErr != nil {
 			if errors.Is(cErr, objectstore.ErrNotFound) {
+				if h.tryPlacementFallbackStream(w, r, key, startPtr, endPtr, contentType, disposition, etag, cacheControl) {
+					return
+				}
 				h.logFailure(r, "serveObjectStream.notFound", cErr, "key", key)
 				h.writeErr(w, r, http.StatusNotFound, "blobs.not_found")
 				return
@@ -1332,6 +1429,9 @@ func (h Handlers) serveObjectStreamWith(w http.ResponseWriter, r *http.Request, 
 	})
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
+			if h.tryPlacementFallbackStream(w, r, key, startPtr, endPtr, contentType, disposition, etag, cacheControl) {
+				return
+			}
 			h.logFailure(r, "serveObjectStream.notFound", err, "key", key)
 			h.writeErr(w, r, http.StatusNotFound, "blobs.not_found")
 			return
@@ -1375,12 +1475,31 @@ func (h Handlers) writeObjectStreamOutput(w http.ResponseWriter, r *http.Request
 	}
 }
 
+func asciiFallbackFilename(name string) string {
+	var b strings.Builder
+	b.Grow(len(name))
+	for _, r := range name {
+		if r >= 0x20 && r <= 0x7e && r != '"' && r != '\\' && r != ';' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "download"
+	}
+	return out
+}
+
 func formatDisposition(mode, filename string) string {
 	clean := strings.TrimSpace(strings.NewReplacer("\r", "", "\n", "", `"`, "").Replace(filename))
 	if clean == "" {
 		return mode
 	}
-	return mode + "; filename*=UTF-8''" + url.PathEscape(clean)
+	fallback := asciiFallbackFilename(clean)
+	encoded := strings.ReplaceAll(url.PathEscape(clean), "'", "%27")
+	return mode + `; filename="` + fallback + `"; filename*=UTF-8''` + encoded
 }
 
 func (h Handlers) adminGCStats(w http.ResponseWriter, r *http.Request, _ access.Principal) {

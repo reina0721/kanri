@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dutchcoders/go-clamd"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/ingestion"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -57,41 +57,14 @@ func ProbeAntivirus(ctx context.Context, cfg policy.Settings) AVProbeResult {
 	default:
 		probeCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		c := clamd.NewClamd(cfg.AVEndpoint)
-		pingCh := make(chan error, 1)
-		go func() { pingCh <- c.Ping() }()
-		var pingErr error
-		select {
-		case pingErr = <-pingCh:
-		case <-probeCtx.Done():
-			pingErr = probeCtx.Err()
-		}
-		if pingErr != nil {
+		if pingErr := clamAVPing(probeCtx, cfg.AVEndpoint, timeout); pingErr != nil {
 			res.LatencyMs = time.Since(start).Milliseconds()
 			res.ErrorCode = "clamav_unreachable"
 			return res
 		}
 		ver := "clamd"
-		verCh := make(chan string, 1)
-		go func() {
-			if ch, err := c.Version(); err == nil {
-				for v := range ch {
-					if v != nil && strings.TrimSpace(v.Raw) != "" {
-						select {
-						case verCh <- strings.TrimSpace(v.Raw):
-						default:
-						}
-					}
-				}
-			}
-			close(verCh)
-		}()
-		select {
-		case v, ok := <-verCh:
-			if ok && v != "" {
-				ver = v
-			}
-		case <-probeCtx.Done():
+		if v, vErr := clamAVVersion(probeCtx, cfg.AVEndpoint, timeout); vErr == nil && v != "" {
+			ver = v
 		}
 		res.LatencyMs = time.Since(start).Milliseconds()
 		res.OK = true
@@ -100,52 +73,158 @@ func ProbeAntivirus(ctx context.Context, cfg policy.Settings) AVProbeResult {
 	}
 }
 
-func scanClamAV(ctx context.Context, endpoint string, r io.Reader) (infected bool, signature string, err error) {
-	c := clamd.NewClamd(endpoint)
-	abort := make(chan bool, 1)
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		select {
-		case <-ctx.Done():
-			select {
-			case abort <- true:
-			default:
-			}
-		case <-done:
+func parseClamAVEndpoint(raw string) (network, address string, err error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", "", errors.New("empty clamav endpoint")
+	}
+	if strings.HasPrefix(s, "unix://") {
+		path := strings.TrimPrefix(s, "unix://")
+		if path == "" {
+			return "", "", fmt.Errorf("invalid clamav unix endpoint: %s", raw)
 		}
-	}()
-	ch, err := c.ScanStream(r, abort)
+		return "unix", path, nil
+	}
+	if strings.HasPrefix(s, "/") {
+		return "unix", s, nil
+	}
+	if strings.Contains(s, "://") {
+		u, uErr := url.Parse(s)
+		if uErr != nil || u.Host == "" {
+			return "", "", fmt.Errorf("invalid clamav endpoint: %s", raw)
+		}
+		hostPort := u.Host
+		if !strings.Contains(hostPort, ":") {
+			hostPort += ":3310"
+		}
+		return "tcp", hostPort, nil
+	}
+	if !strings.Contains(s, ":") {
+		s += ":3310"
+	}
+	return "tcp", s, nil
+}
+
+func dialClamAV(ctx context.Context, endpoint string, timeout time.Duration) (net.Conn, func(), error) {
+	network, addr, err := parseClamAVEndpoint(endpoint)
+	if err != nil {
+		return nil, nil, err
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	d := net.Dialer{Timeout: timeout}
+	conn, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline) // Bound all socket I/O to context/configured timeout.
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.SetDeadline(time.Now()) // Unblock in-flight socket read/write on context cancellation.
+		_ = conn.Close()                 // Guarantee connection teardown with zero leaked goroutines.
+	})
+	cleanup := func() {
+		stop()
+		_ = conn.Close() // Best-effort close ClamAV socket on exit.
+	}
+	return conn, cleanup, nil
+}
+
+func readClamAVReply(conn net.Conn) (string, error) {
+	br := bufio.NewReader(io.LimitReader(conn, 64<<10))
+	raw, err := br.ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	reply := strings.TrimSpace(strings.TrimRight(string(raw), "\x00\r\n"))
+	if reply == "" && err != nil {
+		return "", err
+	}
+	return reply, nil
+}
+
+func clamAVPing(ctx context.Context, endpoint string, timeout time.Duration) error {
+	conn, cleanup, err := dialClamAV(ctx, endpoint, timeout)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if _, err := io.WriteString(conn, "nPING\n"); err != nil {
+		return err
+	}
+	reply, err := readClamAVReply(conn)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(reply, "PONG") {
+		return fmt.Errorf("unexpected clamav ping reply: %q", reply)
+	}
+	return nil
+}
+
+func clamAVVersion(ctx context.Context, endpoint string, timeout time.Duration) (string, error) {
+	conn, cleanup, err := dialClamAV(ctx, endpoint, timeout)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	if _, err := io.WriteString(conn, "nVERSION\n"); err != nil {
+		return "", err
+	}
+	return readClamAVReply(conn)
+}
+
+func scanClamAV(ctx context.Context, endpoint string, timeout time.Duration, r io.Reader) (infected bool, signature string, err error) {
+	conn, cleanup, err := dialClamAV(ctx, endpoint, timeout)
 	if err != nil {
 		return false, "", err
 	}
-	var (
-		found    bool
-		sig      string
-		scanErr  error
-	)
-	for res := range ch {
-		if res == nil || found || scanErr != nil {
-			continue
+	defer cleanup()
+	if _, err := io.WriteString(conn, "nINSTREAM\n"); err != nil {
+		return false, "", err
+	}
+	var lenBuf [4]byte
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			binary.BigEndian.PutUint32(lenBuf[:], uint32(n))
+			if _, werr := conn.Write(lenBuf[:]); werr != nil {
+				return false, "", werr
+			}
+			if _, werr := conn.Write(buf[:n]); werr != nil {
+				return false, "", werr
+			}
 		}
-		switch res.Status {
-		case clamd.RES_FOUND:
-			found = true
-			sig = res.Description
-		case clamd.RES_ERROR, clamd.RES_PARSE_ERROR:
-			scanErr = errors.New(res.Raw)
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return false, "", rerr
 		}
 	}
-	if found {
-		return true, sig, nil
+	if _, err := conn.Write([]byte{0, 0, 0, 0}); err != nil {
+		return false, "", err
 	}
-	if scanErr != nil {
-		return false, "", scanErr
+	reply, err := readClamAVReply(conn)
+	if err != nil {
+		return false, "", err
 	}
-	if ctx.Err() != nil {
-		return false, "", ctx.Err()
+	if strings.HasSuffix(reply, " OK") || reply == "OK" {
+		return false, "", nil
 	}
-	return false, "", nil
+	if strings.HasSuffix(reply, " FOUND") {
+		sig := strings.TrimSuffix(reply, " FOUND")
+		if idx := strings.Index(sig, ": "); idx >= 0 {
+			sig = sig[idx+2:]
+		}
+		return true, strings.TrimSpace(sig), nil
+	}
+	return false, "", fmt.Errorf("clamav scan error: %s", reply)
 }
 
 func parseICAPEndpoint(raw string) (hostPort, icapURI string, err error) {
@@ -314,7 +393,7 @@ func (g antivirusGate) Inspect(ctx context.Context, in ingestion.Input) (ingesti
 	case "icap":
 		infected, sig, err = scanICAP(scanCtx, cfg.AVEndpoint, timeout, in.Filename, io.LimitReader(rc, cfg.AVMaxBytes))
 	default:
-		infected, sig, err = scanClamAV(scanCtx, cfg.AVEndpoint, io.LimitReader(rc, cfg.AVMaxBytes))
+		infected, sig, err = scanClamAV(scanCtx, cfg.AVEndpoint, timeout, io.LimitReader(rc, cfg.AVMaxBytes))
 	}
 	if err != nil {
 		return handleAVFailure(ctx, g.st, cfg, in, g.clk, err)

@@ -27,7 +27,14 @@ func CORS(cfg Settings) func(http.Handler) http.Handler {
 				return slices.Contains(cfg.AllowedOrigins, strings.ToLower(origin))
 			}
 			host := strings.ToLower(u.Hostname())
+			reqHost := strings.ToLower(r.Host)
+			if reqHostname, _, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
+				reqHost = reqHostname
+			}
 			if u.Scheme == "https" && (strings.EqualFold(u.Host, r.Host) || cfg.RootDomain != "" && (host == cfg.RootDomain || strings.HasSuffix(host, "."+cfg.RootDomain))) {
+				return true
+			}
+			if cfg.AllowPlainHTTPSameHost && u.Scheme == "http" && host != "" && (strings.EqualFold(u.Host, r.Host) || host == reqHost) {
 				return true
 			}
 			return cfg.Environment == "dev" && (host == "localhost" || net.ParseIP(host).IsLoopback())

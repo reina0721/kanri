@@ -3,6 +3,17 @@ paths:
     post:
       operationId: aiHybridSearch
       summary: Execute ACL-isolated hybrid semantic vector and keyword RRF knowledge base search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string }
+                spaceIds: { type: array, items: { type: string } }
+                topK: { type: integer }
       responses:
         '200':
           description: Authorized hybrid search results
@@ -10,6 +21,17 @@ paths:
     post:
       operationId: aiAskRAG
       summary: Ask a RAG question grounded strictly in ACL-authorized knowledge base documents with citations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string }
+                spaceIds: { type: array, items: { type: string } }
+                topK: { type: integer }
       responses:
         '200':
           description: Grounded answer with source citations and token usage
@@ -17,6 +39,17 @@ paths:
     post:
       operationId: aiEditorAssist
       summary: Summarize, polish, or suggest tags for Markdown editor content with optional PII redaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, content]
+              properties:
+                action: { type: string, enum: [summarize, polish, suggest_tags] }
+                content: { type: string }
+                language: { type: string }
       responses:
         '200':
           description: AI writing assistance result
@@ -38,6 +71,14 @@ paths:
     post:
       operationId: adminProbeAIProviders
       summary: Test live connectivity against configured chat LLM, embedding model, and vector backend
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider: { type: string }
       responses:
         '200':
           description: Provider probe result
@@ -45,6 +86,14 @@ paths:
     post:
       operationId: adminReindexAI
       summary: Trigger full or single-space AI vector reindexing
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                spaceId: { type: string }
       responses:
         '200':
           description: Reindex job queued or completed

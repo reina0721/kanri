@@ -8,6 +8,8 @@ import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as passkeysAPI from '@/lib/api/passkeys'
 import { FactorEnrollment } from './FactorEnrollment'
+import { isPasswordPolicySatisfied } from './passwordPolicy'
+import { PasswordPolicyChecklist } from './PasswordPolicyChecklist'
 import { KanriApiError } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import {
@@ -238,12 +240,8 @@ export default function LoginForm() {
 
   const handleForcedPasswordChange = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (forceNewPassword.length < (siteConfig.auth.passwordMinLength || 8)) {
-      toast.error(
-        t('auth.passwordChangeRequired.tooShort', {
-          min: siteConfig.auth.passwordMinLength || 8,
-        }),
-      )
+    if (!isPasswordPolicySatisfied(forceNewPassword, siteConfig.auth)) {
+      toast.error(t('errors.passwordPolicyFailed'))
       return
     }
     if (forceNewPassword !== forceConfirmPassword) {
@@ -342,6 +340,7 @@ export default function LoginForm() {
                 autoFocus
                 data-testid="web-force-new-password"
               />
+              <PasswordPolicyChecklist password={forceNewPassword} />
             </div>
             <div className="space-y-1.5">
               <label htmlFor="web-force-confirm-pwd" className="text-sm font-medium">
@@ -357,6 +356,11 @@ export default function LoginForm() {
                 required
                 data-testid="web-force-confirm-password"
               />
+              {forceConfirmPassword.length > 0 && forceNewPassword !== forceConfirmPassword && (
+                <p className="text-[11px] text-destructive">
+                  {t('auth.passwordChangeRequired.mismatch')}
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-2">
               <Button

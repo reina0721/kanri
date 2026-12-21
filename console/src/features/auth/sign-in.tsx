@@ -29,7 +29,7 @@ import { SiteFooter } from '@/components/site-branding'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { EnrollFactor } from './enroll-factor'
 
-export function SignInPage() {
+export function SignInPage({ redirectTo }: { redirectTo?: string } = {}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const initialized = useAuthStore((s) => s.initialized)
@@ -100,7 +100,11 @@ export function SignInPage() {
       loggedIn = true
       queryClient.clear()
       await refresh()
-      void navigate({ to: '/', replace: true })
+      const safeRedirect =
+        redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')
+          ? redirectTo
+          : '/'
+      void navigate({ to: safeRedirect as '/', replace: true })
     } catch (err) {
       const parsed = parseAdminError(err)
       if (loggedIn && isSessionCookieRejectedError(parsed)) {

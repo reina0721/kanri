@@ -110,16 +110,6 @@
           "name": "acl.policy-evaluator",
           "version": "1.0.0"
         }
-      ],
-      "contributes": [
-        {
-          "to": "in.ComplianceContributors",
-          "slot": "compliance.report-contributors",
-          "major": 1,
-          "ids": [
-            "permission_review"
-          ]
-        }
       ]
     },
     {
@@ -250,6 +240,14 @@
             "DELETE /api/v1/admin/users/{accountId}/acl-audit",
             "GET /api/v1/admin/teams/{teamId}/acl-summary",
             "GET /api/v1/admin/rbac/roles/{roleName}/acl-summary"
+          ]
+        },
+        {
+          "to": "in.ComplianceContributors",
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "ids": [
+            "permission_review"
           ]
         }
       ]

@@ -6,5 +6,9 @@
   "passkeys.challenge_invalid": "通行密钥挑战无效或已过期，请重试",
   "passkeys.verify_failed": "通行密钥签名校验失败",
   "passkeys.account_banned": "该账号已被停用，无法登录",
+  "passkeys.account_deleted": "该账号已被删除，无法登录",
+  "passkeys.account_deactivating": "该账号正处于注销冷静期冻结状态，无法登录",
+  "passkeys.account_memorialized": "该账号处于永久纪念保护状态，无法登录",
+  "passkeys.password_change_required": "根据安全策略，您必须先修改密码后才能登录",
   "passkeys.internal_error": "通行密钥服务内部错误"
 }

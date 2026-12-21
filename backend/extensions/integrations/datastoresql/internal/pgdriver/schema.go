@@ -14,7 +14,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 const tableColumns = "(id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
 const lockSQL = "SELECT pg_advisory_xact_lock(hashtextextended('kanri.schema:' || $1, 0))"
 
@@ -75,9 +75,9 @@ func indexClause(idx datastore.IndexSpec) (string, error) {
 		case k.Field == "_id":
 			expr = "id"
 		case k.KeyType == datastore.ValueNumber:
-			expr = fmt.Sprintf("((%s)::double precision)", pgTextPath(k.Field))
+			expr = fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'number' THEN (%s)::double precision END)", pgJSONBPath(k.Field), pgTextPath(k.Field))
 		case k.KeyType == datastore.ValueBool:
-			expr = fmt.Sprintf("((%s)::boolean)", pgTextPath(k.Field))
+			expr = fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'boolean' THEN (%s)::boolean END)", pgJSONBPath(k.Field), pgTextPath(k.Field))
 		default:
 			expr = "(" + pgTextPath(k.Field) + ")"
 		}

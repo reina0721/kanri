@@ -37,6 +37,8 @@
   "renderer.cfg_spreadsheet_page_size": "페이지네이션 스프레드시트 미리보기의 기본 페이지당 행 수입니다.",
   "renderer.cfg_watermark_delivery_mode": "워터마크 전달 모드(tiered: 다운로드 허용 일반 미리보기는 캐시된 Range PDF/원본+변조 방지 클라이언트 워터마크 사용, 미리보기 전용·고민감·다운로드는 서버 측 워터마크 유지; server_always: 모든 워터마크 미리보기를 서버에서 생성).",
   "renderer.cfg_zip_preview_max_mb": "인라인 ZIP 디렉터리 미리보기에 허용되는 최대 압축 파일 크기(MB)입니다.",
+  "renderer.conversion_failed": "문서 변환에 실패했습니다. 파일을 확인하거나 잠시 후 다시 시도하세요.",
+  "renderer.corrupted_archive": "문서 아카이브 또는 내부 구조가 손상되어 미리 볼 수 없습니다.",
   "renderer.file_too_large": "이 파일은 온라인 미리보기에 허용된 최대 크기를 초과합니다.",
   "renderer.forbidden": "이 파일을 미리 볼 권한이 없습니다.",
   "renderer.format_disabled": "사이트 정책에 따라 이 파일 형식의 온라인 미리보기가 비활성화되어 있습니다.",
@@ -59,6 +61,7 @@
   "renderer.ocr_cfg_timeout_seconds": "각 OCR 인식 요청의 제한 시간(초)입니다.",
   "renderer.password_protected": "이 문서는 암호로 보호되어 있어 온라인으로 렌더링할 수 없습니다.",
   "renderer.rate_limited": "미리보기 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+  "renderer.timeout": "문서 미리보기 변환 시간이 초과되었습니다. 잠시 후 다시 시도하세요.",
   "renderer.unavailable": "문서 미리보기 서비스를 일시적으로 사용할 수 없습니다.",
   "renderer.unsupported_format": "이 파일 형식은 온라인 미리보기 변환을 지원하지 않습니다."
 }

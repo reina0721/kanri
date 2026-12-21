@@ -11,6 +11,7 @@ import (
 type Settings struct {
 	Environment, RootDomain string
 	AllowedOrigins          []string
+	AllowPlainHTTPSameHost  bool
 	SecurityHSTSHeader      string
 	SecurityFrameOptions    string
 	SecurityReferrerPolicy  string
@@ -26,7 +27,15 @@ func Load(ctx context.Context, s config.Section) (Settings, error) {
 		environment = "dev"
 	}
 	root, _ := s.Lookup("SERVER_ROOT_URL")
-	result := Settings{Environment: environment, RootDomain: strings.ToLower(strings.TrimPrefix(strings.TrimSpace(root), "."))}
+	cookieSecure, _ := s.Lookup("AUTH_SESSION_COOKIE_SECURE")
+	tlsMode, _ := s.Lookup("SERVER_TLS_MODE")
+	allowPlainHTTP := strings.EqualFold(strings.TrimSpace(cookieSecure), "false") &&
+		(strings.TrimSpace(tlsMode) == "" || strings.EqualFold(strings.TrimSpace(tlsMode), "proxy"))
+	result := Settings{
+		Environment:            environment,
+		RootDomain:             strings.ToLower(strings.TrimPrefix(strings.TrimSpace(root), ".")),
+		AllowPlainHTTPSameHost: allowPlainHTTP,
+	}
 	origins, _ := s.Lookup("CORS_ALLOWED_ORIGINS")
 	for item := range strings.SplitSeq(origins, ",") {
 		item = strings.TrimSpace(item)

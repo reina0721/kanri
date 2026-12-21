@@ -3,6 +3,24 @@ paths:
     post:
       operationId: syncCreateAuthSession
       summary: Start an RFC 8252 PKCE browser authorization session for a desktop sync client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceName, codeChallenge]
+              properties:
+                deviceName: { type: string }
+                platform: { type: string }
+                osVersion: { type: string }
+                arch: { type: string }
+                appVersion: { type: string }
+                redirectUri: { type: string }
+                state: { type: string }
+                codeChallenge: { type: string }
+                codeChallengeMethod: { type: string, enum: [S256] }
+                scopes: { type: array, items: { type: string } }
       responses:
         '201':
           description: Created pending desktop authorization session
@@ -49,6 +67,17 @@ paths:
     post:
       operationId: syncExchangeAuthSession
       summary: Atomically redeem a one-time authorization code with PKCE S256 verifier to mint a scoped PAT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, code, codeVerifier]
+              properties:
+                sessionId: { type: string }
+                code: { type: string }
+                codeVerifier: { type: string }
       responses:
         '200':
           description: Issued desktop Personal Access Token returned once
@@ -119,6 +148,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId]
+              properties:
+                spaceId: { type: string }
+                lastRevision: { type: integer, format: int64 }
+                lastAclEpoch: { type: integer, format: int64 }
       responses:
         '200':
           description: Updated sync client cursor
@@ -211,6 +251,18 @@ paths:
     post:
       operationId: syncCreateOfflineSession
       summary: Issue an encrypted mobile offline cache lease gated by download ACL and DLP policy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId]
+              properties:
+                clientId: { type: string }
+                spaceId: { type: string }
+                nodeIds: { type: array, items: { type: string } }
+                keyFingerprint: { type: string }
       responses:
         '201':
           description: Created offline cache lease
@@ -282,6 +334,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, ops]
+              properties:
+                clientId: { type: string }
+                baseRevision: { type: integer, format: int64 }
+                ops: { type: array, items: { type: object, additionalProperties: true } }
       responses:
         '200':
           description: Sync plan with missing blob upload grants, conflicts, and denied operations
@@ -295,6 +358,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, planId]
+              properties:
+                clientId: { type: string }
+                planId: { type: string }
+                summary: { type: string }
       responses:
         '200':
           description: Committed sync batch result

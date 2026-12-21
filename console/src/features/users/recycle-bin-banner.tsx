@@ -107,11 +107,15 @@ export function RecycleBinBanner({
             )}
           </div>
           <p className='text-muted-foreground'>
-            {summary
-              ? summary.autoPurgeEnabled
+            {summaryQ.isError ? (
+              <span className='text-destructive'>{parseAdminError(summaryQ.error).message}</span>
+            ) : summary ? (
+              summary.autoPurgeEnabled
                 ? t('users.recycleBin.policyAuto', { days: summary.retentionDays })
                 : t('users.recycleBin.policyManual', { days: summary.retentionDays })
-              : t('users.recycleBin.loading')}
+            ) : (
+              t('users.recycleBin.loading')
+            )}
           </p>
         </div>
 
@@ -145,7 +149,9 @@ export function RecycleBinBanner({
             >
               <Flame className='size-3.5' />
               <span>
-                {t('users.recycleBin.purgeExpiredBtn', { count: summary?.expiredReadyToPurge ?? 0 })}
+                {summary
+                  ? t('users.recycleBin.purgeExpiredBtn', { count: summary.expiredReadyToPurge })
+                  : t('users.recycleBin.purgeExpiredBtn', { count: '—' as unknown as number })}
               </span>
             </Button>
           )}

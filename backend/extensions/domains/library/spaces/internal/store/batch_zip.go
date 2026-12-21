@@ -435,32 +435,76 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 	if err != nil {
 		return api.BatchOpResult{}, err
 	}
-	if len(docs) != len(ids) {
-		return api.BatchOpResult{}, api.ErrNotFound
-	}
-	targets := make([]ACLNodeTarget, 0, len(docs))
-	fileIDs := make([]string, 0, len(docs))
+	docByID := make(map[string]nodeDoc, len(docs))
 	for _, d := range docs {
-		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
-		if d.Kind == api.NodeKindFile {
-			fileIDs = append(fileIDs, d.NodeID)
+		docByID[d.NodeID] = d
+	}
+	failures := make([]api.BatchItemFailure, 0)
+	var firstErr error
+	recordFailure := func(nodeID string, fErr error) {
+		if firstErr == nil {
+			firstErr = fErr
 		}
+		failures = append(failures, api.BatchItemFailure{
+			NodeID: nodeID,
+			Code:   errorCodeForBatch(fErr),
+			Reason: fErr.Error(),
+		})
+	}
+	for _, id := range ids {
+		if _, ok := docByID[id]; !ok {
+			recordFailure(id, api.ErrNotFound)
+		}
+	}
+	// Deduplicate nested targets: skip any node whose ancestor is already in the target batch
+	// so folder + child in the same batch never double-count logicalUsedBytes/trashUsedBytes.
+	rootDocs := make([]nodeDoc, 0, len(docs))
+	for _, d := range docs {
+		coveredByAncestor := false
+		for _, ancID := range d.AncestorIDs {
+			if _, ok := docByID[ancID]; ok {
+				coveredByAncestor = true
+				break
+			}
+		}
+		if !coveredByAncestor {
+			rootDocs = append(rootDocs, d)
+		}
+	}
+	targets := make([]ACLNodeTarget, 0, len(rootDocs))
+	for _, d := range rootDocs {
+		targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
 	}
 	decisions, err := s.acl.EvaluateBatch(ctx, in.SpaceID, in.Actor.AccountID, in.Actor.SuperAdmin, targets)
 	if err != nil {
 		return api.BatchOpResult{}, err
 	}
-	for _, d := range docs {
+	for _, d := range rootDocs {
 		dec := decisions[d.NodeID]
 		if (!hasCap(dec, capBrowse) && !dec.TraverseOnly) || !hasCap(dec, capDelete) {
-			return api.BatchOpResult{}, api.ErrForbidden
+			recordFailure(d.NodeID, api.ErrForbidden)
+			continue
 		}
-		if err := s.checkRetention(ctx, in.SpaceID, d.NodeID, d.AncestorIDs, d.OwnerAccountID, d.CreatedAt, "delete", in.Actor.SuperAdmin); err != nil {
-			return api.BatchOpResult{}, err
+		if rErr := s.checkRetention(ctx, in.SpaceID, d.NodeID, d.AncestorIDs, d.OwnerAccountID, d.CreatedAt, "delete", in.Actor.SuperAdmin); rErr != nil {
+			recordFailure(d.NodeID, rErr)
+			continue
+		}
+		if lErr := s.checkLocksBatch(ctx, in.SpaceID, []string{d.NodeID}, in.Actor.AccountID); lErr != nil {
+			recordFailure(d.NodeID, lErr)
+			continue
+		}
+		if d.Kind == api.NodeKindFolder {
+			if subErr := s.validateFolderDescendantsForDelete(ctx, st, in.SpaceID, d, in.Actor, false); subErr != nil {
+				recordFailure(d.NodeID, subErr)
+				continue
+			}
 		}
 	}
-	if err := s.checkLocksBatch(ctx, in.SpaceID, fileIDs, in.Actor.AccountID); err != nil {
-		return api.BatchOpResult{}, err
+	if len(failures) > 0 {
+		return api.BatchOpResult{
+			SpaceID:  in.SpaceID,
+			Failures: failures,
+		}, firstErr
 	}
 
 	batchID, err := spaces.NewID(time.UnixMilli(in.Now))
@@ -468,16 +512,18 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 		return api.BatchOpResult{}, err
 	}
 	var revNo int64
-	deletedIDs := make([]string, 0, len(docs))
+	deletedRootIDs := make([]string, 0, len(rootDocs))
+	allDeletedIDs := make([]string, 0, len(rootDocs))
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		nodesCol := st.Collection(colNodes)
-		changes := make([]revisionChangeDoc, 0, len(docs))
-		deletedIDs = deletedIDs[:0]
+		changes := make([]revisionChangeDoc, 0, len(rootDocs))
+		deletedRootIDs = deletedRootIDs[:0]
+		allDeletedIDs = allDeletedIDs[:0]
 		var totalDeletedBytes int64
 		// rtt-guard:bounded atomic batch soft-delete bounded by cfg.BatchMaxItems
-		for _, d := range docs {
+		for _, d := range rootDocs {
 			oldPath := s.buildNodePath(txCtx, in.SpaceID, d)
-			if _, uErr := nodesCol.UpdateOne(txCtx,
+			matched, uErr := nodesCol.UpdateOne(txCtx,
 				datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", d.NodeID), datastore.Exists("deletedAt", false)),
 				datastore.NewUpdate().
 					Set("active", false).
@@ -489,35 +535,48 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 					Set("originalPath", oldPath).
 					Set("updatedBy", in.Actor.AccountID).
 					Set("updatedAt", in.Now),
-			); uErr != nil {
+			)
+			if uErr != nil {
 				return uErr
 			}
-			deletedIDs = append(deletedIDs, d.NodeID)
+			if matched == 0 {
+				continue
+			}
+			deletedRootIDs = append(deletedRootIDs, d.NodeID)
+			allDeletedIDs = append(allDeletedIDs, d.NodeID)
 			if d.Kind == api.NodeKindFile {
 				totalDeletedBytes += max(d.SizeBytes, 0)
 			} else {
-				descFiles, dErr := datastore.FindAll[nodeDoc](txCtx, nodesCol,
-					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.ArrayContains("ancestorIds", d.NodeID), datastore.Eq("kind", api.NodeKindFile), datastore.Exists("deletedAt", false)),
+				descendants, dErr := datastore.FindAll[nodeDoc](txCtx, nodesCol,
+					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.ArrayContains("ancestorIds", d.NodeID), datastore.Exists("deletedAt", false)),
 					datastore.WithPrimaryRead(),
 				)
 				if dErr != nil {
 					return dErr
 				}
-				for _, f := range descFiles {
-					totalDeletedBytes += max(f.SizeBytes, 0)
-				}
-				if _, mErr := nodesCol.UpdateMany(txCtx,
-					datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.ArrayContains("ancestorIds", d.NodeID), datastore.Exists("deletedAt", false)),
-					datastore.NewUpdate().
-						Set("active", false).
-						Inc("shareEpoch", int64(1)).
-						Set("deletedAt", in.Now).
-						Set("deletedBy", in.Actor.AccountID).
-						Set("deleteBatchId", batchID).
-						Set("updatedBy", in.Actor.AccountID).
-						Set("updatedAt", in.Now),
-				); mErr != nil {
-					return mErr
+				// rtt-guard:bounded per-descendant soft-delete preserves each node's originalParentId
+				for _, desc := range descendants {
+					dMatched, mErr := nodesCol.UpdateOne(txCtx,
+						datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", desc.NodeID), datastore.Exists("deletedAt", false)),
+						datastore.NewUpdate().
+							Set("active", false).
+							Inc("shareEpoch", int64(1)).
+							Set("deletedAt", in.Now).
+							Set("deletedBy", in.Actor.AccountID).
+							Set("deleteBatchId", batchID).
+							Set("originalParentId", desc.ParentID).
+							Set("updatedBy", in.Actor.AccountID).
+							Set("updatedAt", in.Now),
+					)
+					if mErr != nil {
+						return mErr
+					}
+					if dMatched > 0 {
+						allDeletedIDs = append(allDeletedIDs, desc.NodeID)
+						if desc.Kind == api.NodeKindFile {
+							totalDeletedBytes += max(desc.SizeBytes, 0)
+						}
+					}
 				}
 			}
 			changes = append(changes, revisionChangeDoc{
@@ -528,6 +587,9 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 				ParentID:    d.ParentID,
 				OldBlobHash: d.BlobHash,
 			})
+		}
+		if len(changes) == 0 {
+			return nil
 		}
 		if err := s.adjustSpaceUsageTx(txCtx, st, in.SpaceID, -totalDeletedBytes, totalDeletedBytes, 0); err != nil {
 			return err
@@ -542,17 +604,19 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 	if err != nil {
 		return api.BatchOpResult{}, err
 	}
-	s.cleanupNodeLinks(ctx, in.SpaceID, deletedIDs)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
-	for _, id := range deletedIDs {
+	s.cleanupNodeLinks(ctx, in.SpaceID, allDeletedIDs)
+	if revNo > 0 {
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+	}
+	for _, id := range allDeletedIDs {
 		s.invalidateNodeName(in.SpaceID, id)
 		s.emitDomainEvent(ctx, "node.deleted", in.SpaceID, id, in.Actor.AccountID, map[string]any{"batch": true})
 	}
 	return api.BatchOpResult{
 		SpaceID:    in.SpaceID,
 		RevisionNo: revNo,
-		Processed:  len(deletedIDs),
-		NodeIDs:    deletedIDs,
+		Processed:  len(deletedRootIDs),
+		NodeIDs:    deletedRootIDs,
 	}, nil
 }
 

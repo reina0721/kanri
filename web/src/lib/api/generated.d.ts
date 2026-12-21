@@ -8300,6 +8300,23 @@ export interface components {
             total: number;
             hasMore: boolean;
         };
+        BindingsRequest: {
+            roles: components["schemas"]["RoleBindings"];
+            bindings?: {
+                [key: string]: components["schemas"]["DomainBinding"];
+            };
+        };
+        BlobGroupSpec: {
+            /** @enum {string} */
+            mode: "single_active" | "active_standby" | "read_fallback";
+            primaryStoreId: string;
+            replicaStoreIds?: string[];
+            fallbackStoreIds?: string[];
+            readFailover?: boolean;
+            /** @enum {string} */
+            replicationMode?: "async" | "sync";
+            writeFenceTimeoutMs?: number;
+        };
         CommentAttachmentInput: {
             blobHash: string;
             filename: string;
@@ -8342,6 +8359,13 @@ export interface components {
             attachments?: components["schemas"]["FeedbackAttachmentInput"][];
             clientContext?: components["schemas"]["FeedbackClientContext"];
         };
+        CreateMobilityJobRequest: {
+            /** @enum {string} */
+            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "cache_switch" | "pubsub_switch";
+            sourceStoreId: string;
+            targetStoreId?: string;
+            options?: components["schemas"]["MobilityJobOptions"];
+        };
         CreateNodeCommentRequest: {
             /** Format: int64 */
             versionNo?: number;
@@ -8350,6 +8374,16 @@ export interface components {
             anchorRef?: string;
             body?: string;
             attachments?: components["schemas"]["CommentAttachmentInput"][];
+        };
+        CreateStoreRequest: {
+            id: string;
+            spec: components["schemas"]["StoreSpec"];
+        };
+        DomainBinding: {
+            datastore?: string;
+            cache?: string;
+            blob?: string;
+            pubsub?: string;
         };
         ErrorBody: {
             code: string;
@@ -8508,6 +8542,8 @@ export interface components {
             closed: number;
             /** Format: int64 */
             wontFix: number;
+            /** Format: int64 */
+            unassigned: number;
         };
         FieldError: {
             field: string;
@@ -8525,6 +8561,91 @@ export interface components {
             accepted: boolean;
             stage: string;
             recipient: string;
+        };
+        MobilityJobOptions: {
+            owners?: string[];
+            bindRole?: string;
+            groupId?: string;
+            redactPii?: boolean;
+            deleteSourceAfter?: boolean;
+            allowSplitTxPartners?: boolean;
+            maxMBps?: number;
+            maxIOPS?: number;
+            concurrency?: number;
+            coldThresholdDays?: number;
+            autoCutover?: boolean;
+        };
+        MobilityJobProgress: {
+            /** Format: int64 */
+            totalItems: number;
+            /** Format: int64 */
+            processedItems: number;
+            /** Format: int64 */
+            skippedItems: number;
+            /** Format: int64 */
+            failedItems: number;
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: int64 */
+            processedBytes: number;
+            /** Format: int64 */
+            verifiedItems: number;
+            /** Format: int64 */
+            healedItems?: number;
+            currentPhase?: string;
+            currentItem?: string;
+            lastCursor?: string;
+            sourceHashes?: {
+                [key: string]: string;
+            };
+            targetHashes?: {
+                [key: string]: string;
+            };
+            corruptKeys?: string[];
+            /** Format: int64 */
+            backoffEvents?: number;
+        };
+        MobilityJobRecord: {
+            jobId: string;
+            /** @enum {string} */
+            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "cache_switch" | "pubsub_switch";
+            /** @enum {string} */
+            status: "queued" | "planning" | "copying" | "catching_up" | "verifying" | "cutting_over" | "draining" | "completed" | "paused" | "failed" | "cancelled" | "rolled_back";
+            sourceStoreId: string;
+            targetStoreId?: string;
+            options: components["schemas"]["MobilityJobOptions"];
+            progress: components["schemas"]["MobilityJobProgress"];
+            actorAccountId?: string;
+            errorMessage?: string;
+            rollbackRoles?: components["schemas"]["RoleBindings"];
+            rollbackBindings?: {
+                [key: string]: components["schemas"]["DomainBinding"];
+            };
+            canPause: boolean;
+            canResume: boolean;
+            canCancel: boolean;
+            canCutover: boolean;
+            canRollback: boolean;
+            /** Format: int64 */
+            createdAt: number;
+            /** Format: int64 */
+            startedAt?: number;
+            /** Format: int64 */
+            updatedAt: number;
+            /** Format: int64 */
+            completedAt?: number;
+        };
+        MobilityPreviewResult: {
+            allowed: boolean;
+            blockedReasons?: string[];
+            warnings?: string[];
+            txPartnerWarnings?: string[];
+            collections?: string[];
+            /** Format: int64 */
+            estimatedItems: number;
+            /** Format: int64 */
+            estimatedBytes: number;
+            recommendedMode?: string;
         };
         NodeComment: {
             commentId: string;
@@ -8569,6 +8690,21 @@ export interface components {
             variant?: string;
             reason?: string;
         };
+        ProbeResult: {
+            ok: boolean;
+            code: string;
+            message: string;
+            /** Format: int64 */
+            latencyMs: number;
+            engineVersion?: string;
+            details?: {
+                [key: string]: unknown;
+            };
+        };
+        ProbeStoreRequest: {
+            storeId?: string;
+            spec: components["schemas"]["StoreSpec"];
+        };
         PutRuntimeConfigRequest: {
             values: {
                 [key: string]: unknown;
@@ -8584,6 +8720,38 @@ export interface components {
         RealtimeTicketRequest: {
             channels?: string[];
         };
+        RedactedStoreSpec: {
+            id: string;
+            /** @enum {string} */
+            kind: "datastore" | "cache" | "blob" | "pubsub";
+            driver: string;
+            label?: string;
+            config?: {
+                [key: string]: unknown;
+            };
+            hasSecrets?: {
+                [key: string]: boolean;
+            };
+            locked?: boolean;
+            lockReason?: string;
+            usedByRoles?: string[];
+            usedByOwners?: string[];
+            /** @enum {string} */
+            lifecycle: "idle" | "syncing" | "migrating" | "replica" | "active" | "draining";
+            /** Format: int64 */
+            budgetBytes?: number;
+            warnThresholdPct?: number;
+            critThresholdPct?: number;
+            health: {
+                /** @enum {string} */
+                state: "ready" | "degraded" | "idle" | "error";
+                message?: string;
+                /** Format: int64 */
+                latencyMs?: number;
+                engineVersion?: string;
+                checkedAt?: string;
+            };
+        };
         RegisterSyncClientRequest: {
             clientId?: string;
             installationId?: string;
@@ -8597,6 +8765,15 @@ export interface components {
             rootPathHint?: string;
             fsCapabilities?: string[];
             spaceIds?: string[];
+        };
+        RoleBindings: {
+            config: string;
+            data: string;
+            audit: string;
+            jobs?: string;
+            cache: string;
+            blob: string;
+            pubsub: string;
         };
         RollbackRuntimeConfigRequest: {
             /** Format: int64 */
@@ -8702,6 +8879,8 @@ export interface components {
                 uploadMultipartThresholdMb: number;
                 uploadChunkSizeMb: number;
                 uploadConcurrency: number;
+                uploadHashConcurrency?: number;
+                uploadMaxTransientRetries?: number;
                 avatarMaxSizeMb: number;
                 avatarAllowedMimeTypes: string[];
                 directorySearchEnabled: boolean;
@@ -8738,6 +8917,8 @@ export interface components {
                 passwordRequireDigit: boolean;
                 passwordRequireSymbol: boolean;
                 requireMfaForAllUsers: boolean;
+                requireEmailVerificationOnPasswordChange?: boolean;
+                requireMfaOnPasswordChange?: boolean;
                 ssoEnabled?: boolean;
                 forceSsoLogin?: boolean;
                 ldapEnabled?: boolean;
@@ -8865,6 +9046,66 @@ export interface components {
                 webPushConfigured?: boolean;
                 mobileOfflineCacheEnabled?: boolean;
             };
+        };
+        StoreSpec: {
+            /** @enum {string} */
+            kind: "datastore" | "cache" | "blob" | "pubsub";
+            driver: string;
+            label?: string;
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        StoreTelemetry: {
+            storeId: string;
+            /** @enum {string} */
+            kind: "datastore" | "cache" | "blob" | "pubsub";
+            driver: string;
+            lifecycle: string;
+            health: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            budgetBytes?: number;
+            /** Format: int64 */
+            usedBytes: number;
+            utilizationPct?: number;
+            warnThresholdPct?: number;
+            critThresholdPct?: number;
+            volume?: {
+                [key: string]: unknown;
+            };
+            engine?: {
+                [key: string]: unknown;
+            };
+            cacheStats?: {
+                [key: string]: unknown;
+            };
+            brokerStats?: {
+                [key: string]: unknown;
+            };
+            composition?: {
+                [key: string]: unknown;
+            };
+            traffic: {
+                /** Format: int64 */
+                ingressBytesTotal: number;
+                /** Format: int64 */
+                egressBytesTotal: number;
+                /** Format: int64 */
+                readOpsTotal: number;
+                /** Format: int64 */
+                writeOpsTotal: number;
+                /** Format: int64 */
+                deleteOpsTotal: number;
+                /** Format: int64 */
+                errorTotal: number;
+                /** Format: int64 */
+                ewmaLatencyMs: number;
+                circuitState?: string;
+            };
+            lastScannedAt?: string;
+            collectedAt: string;
         };
         SyncClient: {
             clientId: string;
@@ -9009,12 +9250,36 @@ export interface components {
             lastFailureReason?: string;
             cachedVersions: string[];
         };
+        TopologySnapshot: {
+            version: number;
+            configuredAt?: string;
+            configPath: string;
+            localKeys?: string[];
+            envOverrides?: string[];
+            roles: components["schemas"]["RoleBindings"];
+            roleLocks?: {
+                [key: string]: boolean;
+            };
+            stores: components["schemas"]["RedactedStoreSpec"][];
+            blobGroups?: {
+                [key: string]: components["schemas"]["BlobGroupSpec"];
+            };
+            domains: {
+                [key: string]: unknown;
+            }[];
+            drivers: {
+                [key: string]: unknown;
+            }[];
+        };
         UploadGrant: {
             /** Format: uri */
             uploadUrl: string;
             assetKey?: string;
             /** Format: date-time */
             expiresAt: string;
+        };
+        UpsertStoreRequest: {
+            spec: components["schemas"]["StoreSpec"];
         };
     };
     responses: {
@@ -9157,7 +9422,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    provider?: string;
+                };
+            };
+        };
         responses: {
             /** @description Provider probe result */
             200: {
@@ -9175,7 +9446,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    spaceId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Reindex job queued or completed */
             200: {
@@ -9603,7 +9880,19 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    questions: {
+                        questionId: string;
+                        prompt: string;
+                        options: string[];
+                        correctIndex: number;
+                        active?: boolean;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Entrance quiz question bank updated */
             200: {
@@ -9759,7 +10048,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    provider?: "clamav" | "icap";
+                    endpoint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Antivirus probe connectivity result */
             200: {
@@ -10455,7 +10752,18 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    nickname?: string;
+                    spaceIds?: string[];
+                    expiryDays?: number;
+                    requireMfa?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Created external guest */
             201: {
@@ -10495,7 +10803,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    spaceIds?: string[];
+                    extendDays?: number;
+                    requireMfa?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Updated external guest */
             200: {
@@ -10549,7 +10865,37 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "oidc" | "saml" | "ldap";
+                    preset?: string;
+                    name: string;
+                    enabled?: boolean;
+                    issuerUrl?: string;
+                    clientId?: string;
+                    /** Format: password */
+                    clientSecret?: string;
+                    scopes?: string[];
+                    redirectUrl?: string;
+                    samlMetadataUrl?: string;
+                    samlIdpCertPem?: string;
+                    samlSsoUrl?: string;
+                    samlEntityId?: string;
+                    ldapUrl?: string;
+                    ldapBindDn?: string;
+                    /** Format: password */
+                    ldapBindPassword?: string;
+                    ldapBaseDn?: string;
+                    ldapUserFilter?: string;
+                    ldapGroupFilter?: string;
+                    ldapUseTls?: boolean;
+                    autoProvision?: boolean;
+                    allowedCidrs?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Created identity provider */
             201: {
@@ -10569,7 +10915,30 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "oidc" | "saml" | "ldap";
+                    preset?: string;
+                    name: string;
+                    enabled?: boolean;
+                    issuerUrl?: string;
+                    clientId?: string;
+                    /** Format: password */
+                    clientSecret?: string;
+                    samlIdpCertPem?: string;
+                    samlSsoUrl?: string;
+                    ldapUrl?: string;
+                    ldapBindDn?: string;
+                    /** Format: password */
+                    ldapBindPassword?: string;
+                    ldapUseTls?: boolean;
+                    autoProvision?: boolean;
+                    allowedCidrs?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Updated identity provider */
             200: {
@@ -10665,7 +11034,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
         responses: {
             /** @description Issued SCIM token (plaintext returned once) */
             201: {
@@ -10721,7 +11096,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    description?: string;
+                    scopes: string[];
+                };
+            };
+        };
         responses: {
             /** @description Created service account (clientSecret returned once) */
             201: {
@@ -12899,7 +13282,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    sessionIds?: string[];
+                    accountIds?: string[];
+                    /** Format: int64 */
+                    inactiveBeforeMs?: number;
+                };
+            };
+        };
         responses: {
             /** @description Bulk revocation summary */
             200: {
@@ -13116,7 +13508,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    slug: string;
+                    description?: string;
+                    icon?: string;
+                    ownerAccountId?: string;
+                    ownerTeamId?: string;
+                    coOwnerTeamIds?: string[];
+                    ownerTeamMemberPreset?: string;
+                    publicAccessPreset?: string;
+                    blueprintId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Space created */
             201: {
@@ -13235,14 +13642,24 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingsRequest"];
+            };
+        };
         responses: {
             /** @description Binding update result and refreshed topology snapshot */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13271,14 +13688,24 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingsRequest"];
+            };
+        };
         responses: {
             /** @description Detailed impact preview including target data state, ACID/Saga transitions, and restart requirements */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13305,7 +13732,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: {
+                                [key: string]: components["schemas"]["BlobGroupSpec"];
+                            };
+                        };
+                    };
+                };
             };
         };
     };
@@ -13318,14 +13753,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlobGroupSpec"];
+            };
+        };
         responses: {
             /** @description Updated topology snapshot */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
             };
         };
     };
@@ -13345,7 +13788,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
             };
         };
     };
@@ -13363,7 +13810,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: {
+                                [key: string]: unknown;
+                            }[];
+                        };
+                    };
+                };
             };
             /** @description Unauthenticated */
             401: {
@@ -13414,7 +13869,17 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["MobilityJobRecord"][];
+                            /** Format: int64 */
+                            total: number;
+                            page?: number;
+                            pageSize?: number;
+                        };
+                    };
+                };
             };
         };
     };
@@ -13425,14 +13890,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMobilityJobRequest"];
+            };
+        };
         responses: {
             /** @description Mobility job created and queued */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13452,7 +13925,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
             /** @description Job not found */
             404: {
@@ -13481,7 +13958,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13501,7 +13982,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13521,7 +14006,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13541,7 +14030,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13561,7 +14054,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityJobRecord"];
+                    };
+                };
             };
         };
     };
@@ -13572,14 +14069,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMobilityJobRequest"];
+            };
+        };
         responses: {
             /** @description Mobility dry-run impact preview including TxPartner warnings and volume estimates */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MobilityPreviewResult"];
+                    };
+                };
             };
         };
     };
@@ -13590,14 +14095,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStoreRequest"];
+            };
+        };
         responses: {
             /** @description Redacted specification of the registered store */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RedactedStoreSpec"];
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13626,14 +14139,22 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeStoreRequest"];
+            };
+        };
         responses: {
             /** @description Probe result including latency and engine version */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ProbeResult"];
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13655,14 +14176,22 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertStoreRequest"];
+            };
+        };
         responses: {
             /** @description Redacted specification of the updated store */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RedactedStoreSpec"];
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13747,7 +14276,19 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            storeId?: string;
+                            /** Format: int64 */
+                            deletedObjects?: number;
+                            /** Format: int64 */
+                            reclaimedBytes?: number;
+                            /** Format: int64 */
+                            abortedMultiparts?: number;
+                        };
+                    };
+                };
             };
             /** @description Store is protected by an active mobility lease */
             409: {
@@ -13778,7 +14319,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
             };
             /** @description Elevated Bearer session required */
             401: {
@@ -13807,7 +14354,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["StoreTelemetry"];
+                    };
+                };
             };
             /** @description Store not found */
             404: {
@@ -13834,7 +14385,11 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
             };
             /** @description Unauthenticated */
             401: {
@@ -15464,7 +16019,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                    commentPolicy?: string;
+                };
+            };
+        };
         responses: {
             /** @description Account transitioned to memorialized state */
             200: {
@@ -15504,7 +16066,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    newPassword: string;
+                    revokeSessions?: boolean;
+                    mustChangePassword?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Password reset completed */
             200: {
@@ -15629,7 +16200,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "muted" | "banned";
+                    /** Format: date-time */
+                    until?: string;
+                    /** Format: int64 */
+                    durationSeconds?: number;
+                    reason?: string;
+                };
+            };
+        };
         responses: {
             /** @description Account restriction updated */
             200: {
@@ -15810,7 +16393,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    url: string;
+                    events: string[];
+                    enabled?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Created global webhook subscription with signing secret */
             201: {
@@ -15868,7 +16460,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    url?: string;
+                    events?: string[];
+                    enabled?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Updated global webhook subscription */
             200: {
@@ -16017,7 +16618,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    question: string;
+                    spaceIds?: string[];
+                    topK?: number;
+                };
+            };
+        };
         responses: {
             /** @description Grounded answer with source citations and token usage */
             200: {
@@ -16035,7 +16644,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "summarize" | "polish" | "suggest_tags";
+                    content: string;
+                    language?: string;
+                };
+            };
+        };
         responses: {
             /** @description AI writing assistance result */
             200: {
@@ -16053,7 +16671,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    query: string;
+                    spaceIds?: string[];
+                    topK?: number;
+                };
+            };
+        };
         responses: {
             /** @description Authorized hybrid search results */
             200: {
@@ -16109,7 +16735,19 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    /** Format: password */
+                    password: string;
+                    username: string;
+                    nickname?: string;
+                    deviceFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Initial administrator created and signed in */
             201: {
@@ -16147,7 +16785,18 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email?: string;
+                    identifier?: string;
+                    /** Format: password */
+                    password: string;
+                    deviceFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Account restored to active and authenticated session issued */
             200: {
@@ -16165,7 +16814,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                    verificationCode?: string;
+                };
+            };
+        };
         responses: {
             /** @description Short-lived elevated Bearer session token minted (returned once, no cookie set) */
             201: {
@@ -16204,7 +16861,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    answers: {
+                        [key: string]: number;
+                    };
+                };
+            };
+        };
         responses: {
             /** @description Quiz grading outcome and optional quiz pass token */
             200: {
@@ -16222,7 +16887,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    providerId?: string;
+                    username: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
         responses: {
             /** @description Authenticated session established */
             200: {
@@ -16240,7 +16914,21 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email?: string;
+                    identifier?: string;
+                    /** Format: password */
+                    password: string;
+                    totpCode?: string;
+                    verificationCode?: string;
+                    cancelDeactivation?: boolean;
+                    deviceFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Authenticated session issued */
             200: {
@@ -16303,7 +16991,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                };
+            };
+        };
         responses: {
             /** @description Magic login link accepted for delivery */
             200: {
@@ -16321,7 +17016,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    cancelDeactivation?: boolean;
+                    deviceFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Authenticated session issued via magic link */
             200: {
@@ -16339,7 +17042,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email?: string;
+                };
+            };
+        };
         responses: {
             /** @description WebAuthn CredentialAssertionOptions and challengeId */
             200: {
@@ -16357,7 +17067,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    challengeId: string;
+                    credential: Record<string, never>;
+                };
+            };
+        };
         responses: {
             /** @description Authenticated session established */
             200: {
@@ -16402,7 +17119,17 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    /** Format: password */
+                    newPassword: string;
+                    verificationCode: string;
+                };
+            };
+        };
         responses: {
             /** @description Password reset completed */
             200: {
@@ -16427,7 +17154,23 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    verificationCode: string;
+                    /** Format: password */
+                    password: string;
+                    passwordHint?: string;
+                    invitationCode?: string;
+                    quizPassToken?: string;
+                    username: string;
+                    nickname?: string;
+                    deviceFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Account registered and session cookie issued */
             201: {
@@ -16966,7 +17709,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    purpose: string;
+                };
+            };
+        };
         responses: {
             /** @description Account-bound verification email accepted for delivery */
             200: {
@@ -17008,7 +17757,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                    verificationCode: string;
+                };
+            };
+        };
         responses: {
             /** @description Email 2FA disabled */
             200: {
@@ -17076,7 +17833,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    otpAuth: string;
+                    totpCode: string;
+                };
+            };
+        };
         responses: {
             /** @description TOTP enabled and recovery credentials issued */
             200: {
@@ -17094,7 +17858,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                    totpCode: string;
+                };
+            };
+        };
         responses: {
             /** @description TOTP disabled */
             200: {
@@ -17234,7 +18006,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                    coolingOffDays?: number;
+                };
+            };
+        };
         responses: {
             /** @description Account deactivation scheduled and all sessions revoked */
             200: {
@@ -17252,7 +18032,20 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    oldEmail: string;
+                    /** Format: email */
+                    newEmail: string;
+                    /** Format: password */
+                    password: string;
+                    oldVerificationCode: string;
+                    newVerificationCode: string;
+                };
+            };
+        };
         responses: {
             /** @description Email updated */
             200: {
@@ -17444,7 +18237,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    challengeId: string;
+                    name?: string;
+                    credential: Record<string, never>;
+                };
+            };
+        };
         responses: {
             /** @description Saved passkey credential summary */
             201: {
@@ -17482,7 +18283,18 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    oldPassword: string;
+                    /** Format: password */
+                    newPassword: string;
+                    /** @description Optional unless 2FA or email verification is required by policy */
+                    verificationCode?: string;
+                };
+            };
+        };
         responses: {
             /** @description Password updated */
             200: {
@@ -17901,7 +18713,17 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    scopes: string[];
+                    expiresInDays?: number;
+                    /** Format: int64 */
+                    expiresAt?: number;
+                };
+            };
+        };
         responses: {
             /** @description Personal Access Token created */
             201: {
@@ -17967,7 +18789,26 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    grant_type: "client_credentials";
+                    client_id?: string;
+                    /** Format: password */
+                    client_secret?: string;
+                    scope?: string;
+                };
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    grant_type: "client_credentials";
+                    client_id?: string;
+                    /** Format: password */
+                    client_secret?: string;
+                    scope?: string;
+                };
+            };
+        };
         responses: {
             /** @description OAuth 2.0 access token response */
             200: {
@@ -18099,7 +18940,17 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    externalId?: string;
+                    displayName: string;
+                    members?: {
+                        value?: string;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Synced SCIM group */
             201: {
@@ -18119,7 +18970,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    displayName?: string;
+                    members?: {
+                        value?: string;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Updated SCIM group */
             200: {
@@ -18159,7 +19019,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    Operations: {
+                        op?: string;
+                        path?: string;
+                        value?: unknown;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Patched SCIM group */
             200: {
@@ -18213,7 +19083,25 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    userName?: string;
+                    displayName?: string;
+                    active?: boolean;
+                    emails?: {
+                        /** Format: email */
+                        value?: string;
+                        primary?: boolean;
+                    }[];
+                };
+                "application/json": {
+                    userName?: string;
+                    displayName?: string;
+                    active?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Provisioned SCIM user */
             201: {
@@ -18253,7 +19141,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    userName?: string;
+                    displayName?: string;
+                    active?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Updated SCIM user */
             200: {
@@ -18293,7 +19189,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    Operations: {
+                        op?: string;
+                        path?: string;
+                        value?: unknown;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Patched SCIM user */
             200: {
@@ -18421,7 +19327,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    challengeId: string;
+                    credential: Record<string, never>;
+                };
+            };
+        };
         responses: {
             /** @description Step-Up verification granted */
             200: {
@@ -18439,7 +19352,18 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    method: "totp" | "email";
+                    code: string;
+                    /** @enum {string} */
+                    scope?: "all" | "download" | "acl_change";
+                    targetId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Step-up verification succeeded and session grant minted */
             200: {
@@ -18857,7 +19781,21 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    slug: string;
+                    description?: string;
+                    icon?: string;
+                    ownerTeamId?: string;
+                    coOwnerTeamIds?: string[];
+                    ownerTeamMemberPreset?: string;
+                    publicAccessPreset?: string;
+                    blueprintId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Space created (with hydrated ownerTeamName */
             201: {
@@ -18938,7 +19876,25 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    description?: string;
+                    icon?: string;
+                    trashRetentionDays?: number;
+                    /** Format: int64 */
+                    maxFileSizeBytes?: number;
+                    /** Format: int64 */
+                    quotaBytes?: number;
+                    quotaWarningPercent?: number;
+                    watermarkEnabled?: boolean;
+                    watermarkOnDownload?: boolean;
+                    watermarkTemplate?: string;
+                    defaultSensitivityLabelId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Updated space metadata */
             200: {
@@ -19248,7 +20204,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                    archiveName?: string;
+                };
+            };
+        };
         responses: {
             /** @description Signed ZIP archive download session */
             200: {
@@ -19289,7 +20252,26 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    parentId?: string;
+                    name: string;
+                    blobHash?: string;
+                    content?: string;
+                    mimeType?: string;
+                    changeNote?: string;
+                    tags?: string[];
+                    sensitivityLabelId?: string;
+                    ownerAccountId?: string;
+                    lifecycleStatus?: string;
+                    reviewCycleDays?: number;
+                    customProperties?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
         responses: {
             /** @description File created */
             201: {
@@ -19310,7 +20292,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    parentId?: string;
+                    name: string;
+                    sensitivityLabelId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Folder created */
             201: {
@@ -19450,7 +20440,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                    targetParentId?: string;
+                };
+            };
+        };
         responses: {
             /** @description Batch copy summary */
             200: {
@@ -19470,7 +20467,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                };
+            };
+        };
         responses: {
             /** @description Batch delete summary */
             200: {
@@ -19490,7 +20493,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                    targetParentId?: string;
+                    moveToRoot?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Batch move summary */
             200: {
@@ -19510,7 +20521,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                    addTags?: string[];
+                    removeTags?: string[];
+                    tags?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Batch tag update summary */
             200: {
@@ -19593,7 +20613,26 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    parentId?: string;
+                    moveToRoot?: boolean;
+                    tags?: string[];
+                    sensitivityLabelId?: string;
+                    ownerAccountId?: string;
+                    lifecycleStatus?: string;
+                    /** Format: date-time */
+                    effectiveAt?: string;
+                    clearEffectiveAt?: boolean;
+                    reviewCycleDays?: number;
+                    customProperties?: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
         responses: {
             /** @description Updated node */
             200: {
@@ -20109,7 +21148,18 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    baseVersionNo?: number;
+                    blobHash?: string;
+                    content?: string;
+                    mimeType?: string;
+                    changeNote?: string;
+                };
+            };
+        };
         responses: {
             /** @description New file version committed */
             200: {
@@ -20131,7 +21181,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    targetParentId?: string;
+                    newName?: string;
+                };
+            };
+        };
         responses: {
             /** @description File copied */
             201: {
@@ -20982,7 +22039,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    clientId: string;
+                    planId: string;
+                    summary?: string;
+                };
+            };
+        };
         responses: {
             /** @description Committed sync batch result */
             200: {
@@ -21022,7 +22087,18 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    clientId: string;
+                    /** Format: int64 */
+                    baseRevision?: number;
+                    ops: {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Sync plan with missing blob upload grants, conflicts, and denied operations */
             200: {
@@ -21166,7 +22242,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                };
+            };
+        };
         responses: {
             /** @description Batch trash purge summary */
             200: {
@@ -21186,7 +22268,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeIds: string[];
+                };
+            };
+        };
         responses: {
             /** @description Batch trash restore summary */
             200: {
@@ -21228,7 +22316,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    targetParentId?: string;
+                    newName?: string;
+                };
+            };
+        };
         responses: {
             /** @description Recovered node */
             200: {
@@ -21329,7 +22424,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    url: string;
+                    events: string[];
+                    enabled?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Created webhook subscription with signing secret */
             201: {
@@ -21371,7 +22475,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    url?: string;
+                    events?: string[];
+                    enabled?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Updated webhook subscription */
             200: {
@@ -21479,7 +22592,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    hashes: string[];
+                };
+            };
+        };
         responses: {
             /** @description Partition of existing and missing blob digests */
             200: {
@@ -21593,7 +22712,18 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedSha256?: string;
+                    /** Format: int64 */
+                    sizeBytes: number;
+                    mimeType?: string;
+                    filename?: string;
+                    multipart?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Upload session opened or existing blob matched */
             201: {
@@ -21655,7 +22785,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    parts?: {
+                        partNumber: number;
+                        etag: string;
+                    }[];
+                };
+            };
+        };
         responses: {
             /** @description Immutable CAS blob metadata */
             200: {
@@ -21676,7 +22815,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    partNumber: number;
+                };
+            };
+        };
         responses: {
             /** @description Presigned part upload grant */
             200: {
@@ -21697,7 +22842,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    etag: string;
+                };
+            };
+        };
         responses: {
             /** @description Part acknowledged */
             204: {
@@ -21717,7 +22868,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    sessionId: string;
+                    code: string;
+                    codeVerifier: string;
+                };
+            };
+        };
         responses: {
             /** @description Issued desktop Personal Access Token returned once */
             200: {
@@ -21735,7 +22894,23 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    deviceName: string;
+                    platform?: string;
+                    osVersion?: string;
+                    arch?: string;
+                    appVersion?: string;
+                    redirectUri?: string;
+                    state?: string;
+                    codeChallenge: string;
+                    /** @enum {string} */
+                    codeChallengeMethod?: "S256";
+                    scopes?: string[];
+                };
+            };
+        };
         responses: {
             /** @description Created pending desktop authorization session */
             201: {
@@ -21886,7 +23061,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    spaceId: string;
+                    /** Format: int64 */
+                    lastRevision?: number;
+                    /** Format: int64 */
+                    lastAclEpoch?: number;
+                };
+            };
+        };
         responses: {
             /** @description Updated sync client cursor */
             200: {
@@ -21922,7 +23107,16 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    clientId?: string;
+                    spaceId: string;
+                    nodeIds?: string[];
+                    keyFingerprint?: string;
+                };
+            };
+        };
         responses: {
             /** @description Created offline cache lease */
             201: {
@@ -22723,7 +23917,15 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    purpose: string;
+                };
+            };
+        };
         responses: {
             /** @description Verification email accepted for delivery */
             200: {

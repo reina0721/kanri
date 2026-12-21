@@ -115,9 +115,25 @@ function normalizeActorFilter(raw: string): string | undefined {
   return `uuid:${trimmed}`
 }
 
-export function AuditLogsPage() {
+export type AuditLogsTab = 'search' | 'siem'
+
+interface AuditLogsPageProps {
+  initialTab?: AuditLogsTab
+  onTabChange?: (tab: AuditLogsTab) => void
+}
+
+export function AuditLogsPage({
+  initialTab = 'search',
+  onTabChange,
+}: AuditLogsPageProps = {}) {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const [activeTab, setActiveTab] = useState<AuditLogsTab>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<AuditLogsTab>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
   const canAuditWrite = useAuthStore((s) => s.hasPermission('admin.audit.write'))
 
   const [action, setAction] = useState('')
@@ -308,7 +324,15 @@ export function AuditLogsPage() {
           onUnlocked={(token) => void handleSearch(undefined, token, 1)}
         />
 
-        <Tabs defaultValue='search' className='space-y-4'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const next: AuditLogsTab = v === 'siem' ? 'siem' : 'search'
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
+          className='space-y-4'
+        >
           <TabsList>
             <TabsTrigger value='search' data-testid='audit-tab-search'>
               {t('auditLogs.tabs.search')}

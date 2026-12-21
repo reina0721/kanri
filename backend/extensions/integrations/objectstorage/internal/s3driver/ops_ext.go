@@ -48,7 +48,7 @@ func (s *Store) UploadPart(ctx context.Context, key, uploadID string, partNumber
 	if err := s.configured(); err != nil {
 		return "", err
 	}
-	seekable, exactSize, cleanup, err := ensureSeekableBody(body, size)
+	seekable, exactSize, cleanup, err := ensureSeekableBody(ctx, body, size)
 	if err != nil {
 		return "", err
 	}

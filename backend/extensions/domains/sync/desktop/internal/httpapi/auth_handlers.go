@@ -250,7 +250,7 @@ func (h Handlers) createAuthSession(w http.ResponseWriter, r *http.Request) {
 
 func (h Handlers) getAuthSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
-	if p.AuthMethod == access.AuthPAT {
+	if p.IsScopedToken() {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
@@ -290,7 +290,7 @@ func (h Handlers) getAuthSession(w http.ResponseWriter, r *http.Request, p acces
 
 func (h Handlers) approveAuthSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
-	if p.AuthMethod == access.AuthPAT {
+	if p.IsScopedToken() {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}
@@ -354,7 +354,7 @@ func (h Handlers) approveAuthSession(w http.ResponseWriter, r *http.Request, p a
 
 func (h Handlers) denyAuthSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
-	if p.AuthMethod == access.AuthPAT {
+	if p.IsScopedToken() {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
 		return
 	}

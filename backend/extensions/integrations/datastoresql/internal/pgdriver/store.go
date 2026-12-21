@@ -3,6 +3,7 @@ package pgdriver
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -458,7 +459,8 @@ func safePGIndexName(tbl, idxName string) string {
 	}, idxName)
 	name := "idx_" + tbl + "_" + clean
 	if len(name) > 60 {
-		name = name[:60]
+		sum := sha256.Sum256([]byte(tbl + ":" + clean))
+		name = name[:51] + "_" + hex.EncodeToString(sum[:4])
 	}
 	return name
 }
@@ -957,7 +959,7 @@ func (c *pgCollection) UpdateMany(ctx context.Context, filter datastore.Filter, 
 				return err
 			}
 			m["_id"] = t.id
-			nextRaw, err := datastore.MarshalCanonicalJSON(m)
+			nextRaw, err := marshalPGJSON(m)
 			if err != nil {
 				return err
 			}
@@ -1017,7 +1019,7 @@ func (c *pgCollection) FindOneAndUpdate(ctx context.Context, filter datastore.Fi
 				newID = randomID()
 			}
 			m["_id"] = newID
-			nextRaw, err := datastore.MarshalCanonicalJSON(m)
+			nextRaw, err := marshalPGJSON(m)
 			if err != nil {
 				return err
 			}
@@ -1042,7 +1044,7 @@ func (c *pgCollection) FindOneAndUpdate(ctx context.Context, filter datastore.Fi
 			return err
 		}
 		m["_id"] = id
-		afterRaw, err := datastore.MarshalCanonicalJSON(m)
+		afterRaw, err := marshalPGJSON(m)
 		if err != nil {
 			return err
 		}
@@ -1361,7 +1363,7 @@ func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
 		p := nextParam(args, escapeLikePG(pre)+"%")
 		return fmt.Sprintf(`(%s ILIKE %s ESCAPE '\')`, pgTextPath(f.Field), p), nil
 	case datastore.OpArrayContains:
-		rawElem, err := datastore.MarshalCanonicalJSON([]any{f.Value})
+		rawElem, err := marshalPGJSON([]any{f.Value})
 		if err != nil {
 			return "", err
 		}
@@ -1373,7 +1375,7 @@ func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
 		}
 		parts := make([]string, 0, len(f.Values))
 		for _, v := range f.Values {
-			rawElem, err := datastore.MarshalCanonicalJSON([]any{v})
+			rawElem, err := marshalPGJSON([]any{v})
 			if err != nil {
 				return "", err
 			}

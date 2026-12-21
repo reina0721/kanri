@@ -12,6 +12,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore/memstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/backup"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/repairrunner"
@@ -181,5 +182,102 @@ func TestCoordinatedBackupAndVerifyRestore(t *testing.T) {
 	verBad, err := svc.VerifyRestore(ctx, rec.BackupID)
 	if err != nil || verBad.Valid || len(verBad.CorruptedArtifacts) != 1 {
 		t.Fatalf("expected VerifyRestore to catch corrupted artifact, got %+v err=%v", verBad, err)
+	}
+}
+
+func TestBackupDomainOverridesPerStorePruneAndEnvelopeEncryption(t *testing.T) {
+	ctx := context.Background()
+	cfgDS := memstore.New("cfg")
+	dataDS := memstore.New("data")
+	overrideDS := memstore.New("audit-override")
+	for _, sc := range repairrunner.Schemas() {
+		if err := cfgDS.EnsureSchema(ctx, sc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = dataDS.Collection("kb_spaces").Insert(ctx, map[string]any{"_id": "s1", "name": "Main"})
+	_ = overrideDS.Collection("audit_logs").Insert(ctx, map[string]any{"_id": "a1", "action": "login"})
+
+	blobPoolA := &memObj{objs: map[string][]byte{}}
+	blobPoolB := &memObj{objs: map[string][]byte{}}
+
+	topo := &stubTopo{
+		doc: storage.TopologyDocument{
+			Version: 2,
+			Stores: map[string]storage.StoreSpec{
+				"cfg":            {Kind: storage.KindDatastore, Driver: "mem"},
+				"data":           {Kind: storage.KindDatastore, Driver: "mem"},
+				"audit-override": {Kind: storage.KindDatastore, Driver: "mem"},
+				"pool-a":         {Kind: storage.KindBlob, Driver: "mem"},
+				"pool-b":         {Kind: storage.KindBlob, Driver: "mem"},
+			},
+			Roles: storage.RoleBindings{Config: "cfg", Data: "data", Audit: "data", Blob: "pool-a"},
+			Bindings: map[string]storage.DomainBinding{
+				"domains.audit": {Datastore: "audit-override"},
+			},
+		},
+		descs: []storage.DomainDescriptor{
+			{OwnerID: "domains.spaces", DefaultRole: storage.RoleData, Needs: []storage.StoreKind{storage.KindDatastore}, Collections: []string{"kb_spaces"}},
+			{OwnerID: "domains.audit", DefaultRole: storage.RoleAudit, Needs: []storage.StoreKind{storage.KindDatastore}, Collections: []string{"audit_logs"}},
+		},
+		opened: map[string]storage.OpenedStore{
+			"cfg":            {ID: "cfg", Kind: storage.KindDatastore, Driver: "mem", Datastore: cfgDS},
+			"data":           {ID: "data", Kind: storage.KindDatastore, Driver: "mem", Datastore: dataDS},
+			"audit-override": {ID: "audit-override", Kind: storage.KindDatastore, Driver: "mem", Datastore: overrideDS},
+			"pool-a":         {ID: "pool-a", Kind: storage.KindBlob, Driver: "mem", Blob: blobPoolA},
+			"pool-b":         {ID: "pool-b", Kind: storage.KindBlob, Driver: "mem", Blob: blobPoolB},
+		},
+	}
+
+	// 1. Create encrypted backup to pool-a; verify per-domain override store is included AND encrypted!
+	keyEntry, err := secrets.ParseKeyEntry("k1:test-backup-master-secret", "k1")
+	if err != nil {
+		t.Fatalf("ParseKeyEntry: %v", err)
+	}
+	envCipher := secrets.NewKeyringCipher(&keyEntry, nil, "test-keyring", nil)
+	svc := backup.NewService(backup.ServiceDeps{
+		Handle:   staticHandle{ds: cfgDS},
+		Topology: topo,
+		Cipher:   envCipher,
+	})
+	rec1, err := svc.CreateBackupWithEncryption(ctx, maintenance.CreateBackupOptions{
+		TargetBlobStoreID: "pool-a",
+		RetentionCount:    1,
+		ActorAccountID:    "admin-1",
+	}, "k1")
+	if err != nil {
+		t.Fatalf("CreateBackupWithEncryption: %v", err)
+	}
+	foundOverride := false
+	for _, art := range rec1.Artifacts {
+		if art.StoreID == "audit-override" {
+			foundOverride = true
+			if art.Format != "ndjson-gzip+enc" || art.DocCount != 1 {
+				t.Fatalf("expected encrypted override artifact with 1 doc, got %+v", art)
+			}
+		}
+	}
+	if !foundOverride {
+		t.Fatalf("expected per-domain override store 'audit-override' in backup artifacts, got %+v", rec1.Artifacts)
+	}
+	if ver, err := svc.VerifyRestore(ctx, rec1.BackupID); err != nil || !ver.Valid {
+		t.Fatalf("VerifyRestore encrypted backup failed: %+v err=%v", ver, err)
+	}
+
+	// 2. Create second backup to pool-b with RetentionCount=1 -> must prune rec1 from pool-a!
+	rec2, err := svc.CreateBackup(ctx, maintenance.CreateBackupOptions{
+		TargetBlobStoreID: "pool-b",
+		RetentionCount:    1,
+		ActorAccountID:    "admin-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateBackup #2: %v", err)
+	}
+	_ = rec2
+	blobPoolA.mu.Lock()
+	leftInA := len(blobPoolA.objs)
+	blobPoolA.mu.Unlock()
+	if leftInA != 0 {
+		t.Fatalf("expected pruneOldBackups to delete stale backup objects from pool-a, remaining=%d", leftInA)
 	}
 }

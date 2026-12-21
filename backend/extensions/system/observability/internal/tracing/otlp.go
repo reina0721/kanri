@@ -2,14 +2,15 @@ package tracing
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"go.opentelemetry.io/otel/attribute"
@@ -76,22 +77,54 @@ func useOTLPProtocol(s Settings) bool {
 	case "zipkin", "legacy":
 		return false
 	default:
-		return strings.HasSuffix(strings.TrimRight(s.Endpoint, "/"), "/v1/traces")
+		if strings.HasSuffix(strings.TrimRight(s.Endpoint, "/"), "/v1/traces") {
+			return true
+		}
+		if u, err := url.Parse(s.Endpoint); err == nil && u.Port() == "4318" {
+			return true
+		}
+		return false
 	}
 }
 
-func newOTLPProvider(s Settings, client *http.Client) (*sdktrace.TracerProvider, error) {
+// dynamicRatioSampler implements sdktrace.Sampler with lock-free atomic ratio updates
+// so runtimeconfig changes to system.observability.sampleRatio take effect without restart.
+type dynamicRatioSampler struct {
+	ratioBits atomic.Uint64
+}
+
+func newDynamicRatioSampler(initial float64) *dynamicRatioSampler {
+	s := &dynamicRatioSampler{}
+	s.SetRatio(initial)
+	return s
+}
+
+func (s *dynamicRatioSampler) SetRatio(ratio float64) {
+	if math.IsNaN(ratio) || ratio < 0 {
+		ratio = 0
+	} else if ratio > 1 {
+		ratio = 1
+	}
+	s.ratioBits.Store(math.Float64bits(ratio))
+}
+
+func (s *dynamicRatioSampler) Ratio() float64 {
+	return math.Float64frombits(s.ratioBits.Load())
+}
+
+func (s *dynamicRatioSampler) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
+	return sdktrace.TraceIDRatioBased(s.Ratio()).ShouldSample(p)
+}
+
+func (s *dynamicRatioSampler) Description() string {
+	return "DynamicTraceIDRatioBased"
+}
+
+func newOTLPProvider(s Settings, client *http.Client, dynSampler *dynamicRatioSampler) (*sdktrace.TracerProvider, error) {
 	opts := []otlptracehttp.Option{
 		otlptracehttp.WithEndpointURL(s.Endpoint),
-		otlptracehttp.WithTimeout(client.Timeout),
+		otlptracehttp.WithHTTPClient(client),
 		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
-	}
-	if u, err := url.Parse(s.Endpoint); err == nil && u.Scheme == "https" {
-		if tr, ok := client.Transport.(*http.Transport); ok && tr.TLSClientConfig != nil {
-			opts = append(opts, otlptracehttp.WithTLSClientConfig(tr.TLSClientConfig.Clone()))
-		} else {
-			opts = append(opts, otlptracehttp.WithTLSClientConfig(&tls.Config{MinVersion: tls.VersionTLS12}))
-		}
 	}
 	exp, err := otlptracehttp.New(context.Background(), opts...)
 	if err != nil {
@@ -107,7 +140,7 @@ func newOTLPProvider(s Settings, client *http.Client) (*sdktrace.TracerProvider,
 			sdktrace.WithExportTimeout(stopBudget),
 		),
 		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(s.SampleRatio))),
+		sdktrace.WithSampler(sdktrace.ParentBased(dynSampler)),
 	)
 	return tp, nil
 }

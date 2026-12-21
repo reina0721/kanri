@@ -102,16 +102,6 @@
           "name": "dlp.stepup-grant",
           "version": "1.0.0"
         }
-      ],
-      "contributes": [
-        {
-          "to": "in.ComplianceContributors",
-          "slot": "compliance.report-contributors",
-          "major": 1,
-          "ids": [
-            "dlp_and_labels"
-          ]
-        }
       ]
     },
     {
@@ -247,6 +237,14 @@
             "GET /api/v1/admin/dlp/quarantine",
             "POST /api/v1/admin/dlp/quarantine/{sha256}/release",
             "DELETE /api/v1/admin/dlp/quarantine/{sha256}"
+          ]
+        },
+        {
+          "to": "in.ComplianceContributors",
+          "slot": "compliance.report-contributors",
+          "major": 1,
+          "ids": [
+            "dlp_and_labels"
           ]
         }
       ]

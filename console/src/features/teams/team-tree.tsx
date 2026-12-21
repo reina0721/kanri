@@ -40,6 +40,7 @@ interface TeamTreeProps {
   collapsedIds: Set<string>
   onToggleCollapse: (teamId: string) => void
   selectedTeamId: string | null
+  canWrite?: boolean
   onSelect: (teamId: string) => void
   onEdit: (team: adminAPI.Team) => void
   onDelete: (team: adminAPI.Team) => void
@@ -52,6 +53,7 @@ interface DraggableTeamRowProps {
   onToggleCollapse: () => void
   selected: boolean
   isDraggingAny: boolean
+  canWrite: boolean
   onSelect: () => void
   onEdit: () => void
   onDelete: () => void
@@ -63,6 +65,7 @@ function DraggableTeamRow({
   onToggleCollapse,
   selected,
   isDraggingAny,
+  canWrite,
   onSelect,
   onEdit,
   onDelete,
@@ -79,6 +82,7 @@ function DraggableTeamRow({
   } = useDraggable({
     id: team.teamId,
     data: { team },
+    disabled: !canWrite,
   })
 
   const { setNodeRef: setDropRef, isOver } = useDroppable({
@@ -169,32 +173,36 @@ function DraggableTeamRow({
       </div>
       <div className='flex shrink-0 items-center gap-0.5'>
         <span className='mr-1 text-xs tabular-nums text-muted-foreground'>{team.memberCount}</span>
-        <Button
-          size='icon'
-          variant='ghost'
-          className='h-6 w-6 text-muted-foreground hover:text-foreground'
-          title={t('common.edit')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onEdit()
-          }}
-          data-testid={`team-edit-${team.slug}`}
-        >
-          <Pencil className='size-3' />
-        </Button>
-        <Button
-          size='icon'
-          variant='ghost'
-          className='h-6 w-6 text-muted-foreground hover:text-destructive'
-          title={t('common.delete')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onDelete()
-          }}
-          data-testid={`team-delete-${team.slug}`}
-        >
-          <Trash2 className='size-3.5' />
-        </Button>
+        {canWrite && (
+          <>
+            <Button
+              size='icon'
+              variant='ghost'
+              className='h-6 w-6 text-muted-foreground hover:text-foreground'
+              title={t('common.edit')}
+              onClick={(e) => {
+                e.stopPropagation()
+                onEdit()
+              }}
+              data-testid={`team-edit-${team.slug}`}
+            >
+              <Pencil className='size-3' />
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              className='h-6 w-6 text-muted-foreground hover:text-destructive'
+              title={t('common.delete')}
+              onClick={(e) => {
+                e.stopPropagation()
+                onDelete()
+              }}
+              data-testid={`team-delete-${team.slug}`}
+            >
+              <Trash2 className='size-3.5' />
+            </Button>
+          </>
+        )}
       </div>
     </div>
   )
@@ -228,6 +236,7 @@ export function TeamTree({
   collapsedIds,
   onToggleCollapse,
   selectedTeamId,
+  canWrite = true,
   onSelect,
   onEdit,
   onDelete,
@@ -275,6 +284,7 @@ export function TeamTree({
             onToggleCollapse={() => onToggleCollapse(node.team.teamId)}
             selected={selectedTeamId === node.team.teamId}
             isDraggingAny={activeTeam !== null}
+            canWrite={canWrite}
             onSelect={() => onSelect(node.team.teamId)}
             onEdit={() => onEdit(node.team)}
             onDelete={() => onDelete(node.team)}
@@ -295,7 +305,7 @@ export function TeamTree({
           </div>
         ) : null}
       </DragOverlay>
-      {nodes.length > 1 && (
+      {canWrite && nodes.length > 1 && (
         <p className='mt-3 text-[11px] text-muted-foreground'>{t('teams.dragHint')}</p>
       )}
     </DndContext>

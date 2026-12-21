@@ -63,7 +63,13 @@
     "accountDeactivating": "This account is currently scheduled for deactivation.",
     "accountMemorialized": "This account is under memorial protection and cannot be signed into.",
     "passwordChangeRequired": "You must change your password before signing in.",
-    "passwordUnchanged": "The new password must be different from your current password."
+    "passwordUnchanged": "The new password must be different from your current password.",
+    "totpCodeRequired": "Please enter the 6-digit code from your authenticator app.",
+    "verificationCodeRequired": "Please enter the email verification code.",
+    "passwordPolicyFailed": "The new password does not meet the organization password policy.",
+    "rendererCorruptedArchive": "The file appears damaged or uses an unsupported archive structure.",
+    "rendererTimeout": "Document preview conversion timed out. Please retry or download the file.",
+    "rendererConversionFailed": "Document preview conversion failed. Please try again or download the file."
   },
   "auth": {
     "title": "Sign in to {{brand}}",
@@ -296,7 +302,10 @@
     "sortByLabel": "Sort by",
     "sortAsc": "Ascending",
     "sortDesc": "Descending",
-    "filterNoMatches": "No items match the current filter."
+    "filterNoMatches": "No items match the current filter.",
+    "deleteCurrentFolder": "Delete Folder",
+    "deleteCurrentFolderConfirmTitle": "Move folder \"{{name}}\" to Trash?",
+    "deleteCurrentFolderConfirmDesc": "This folder and its contents will be moved to Trash and kept for {{days}} days."
   },
   "upload": {
     "uploadFolder": "Upload Folder",
@@ -342,7 +351,16 @@
     "importedTextFile": "Loaded content from {{filename}}",
     "uploadedFile": "Uploaded {{filename}}",
     "dropTemplateFileHint": "Tip: Drop a .md/.txt file here to fill content, or paste/drop an image to embed it.",
-    "dropZipHint": "Drag & drop a .zip archive here, or click above to browse."
+    "dropZipHint": "Drag & drop a .zip archive here, or click above to browse.",
+    "queued": "Queued",
+    "pauseAll": "Pause all",
+    "resumeAll": "Resume all",
+    "retryAllFailed": "Retry failed",
+    "cancelAll": "Cancel all",
+    "cancelAllConfirmTitle": "Cancel {{count}} active uploads?",
+    "cancelAllConfirmDesc": "All queued and in-progress uploads will be stopped immediately. Completed uploads will remain.",
+    "fileNotReadable": "Could not read the local file. It may have been moved, modified, or locked by another app. Please re-select the file and retry.",
+    "networkInterrupted": "Network connection was interrupted during upload. Check your connection and retry."
   },
   "viewer": {
     "streamDenied": "The preview link expired or access was denied.",
@@ -492,7 +510,10 @@
     "docInfoSheets": "Sheets",
     "docInfoSlides": "Slides",
     "docInfoEngine": "Preview Engine",
-    "previewButton": "Preview"
+    "previewButton": "Preview",
+    "officeErrorConversionFailedHint": "The converter could not process this file. Retry conversion or download the original file.",
+    "deleteNodeConfirmTitle": "Move \"{{name}}\" to Trash?",
+    "deleteNodeConfirmDesc": "This item will be moved to Trash and kept for {{days}} days."
   },
   "history": {
     "title": "Version History & Activity",
@@ -551,7 +572,11 @@
     "batchPurge": "Delete Selected Permanently",
     "batchPurgeConfirmTitle": "Permanently delete {{count}} selected items?",
     "batchRestoredToast": "Restored {{count}} items",
-    "batchPurgedToast": "Permanently deleted {{count}} items"
+    "batchPurgedToast": "Permanently deleted {{count}} items",
+    "emptyTrashButton": "Empty Trash",
+    "emptyTrashConfirmTitle": "Empty the entire Trash?",
+    "emptyTrashConfirmDesc": "All items in Trash and their version history will be permanently removed and cannot be recovered.",
+    "emptiedToast": "Permanently deleted {{count}} items from Trash"
   },
   "acl": {
     "title": "Fine-Grained Permissions",
@@ -958,7 +983,8 @@
     "zipSkippedWarning": "Downloading ZIP archive ({{included}} files included; {{skipped}} restricted files were skipped).",
     "deleteConfirmTitle": "Move {{count}} items to Trash?",
     "deleteConfirmDesc": "Selected items will be moved to Trash and kept for {{days}} days.",
-    "deletedToast": "Moved {{count}} items to Trash"
+    "deletedToast": "Moved {{count}} items to Trash",
+    "deleteMixedPermissionHint": "Some selected items cannot be deleted with your current permissions."
   },
   "approvals": {
     "workbenchTitle": "Approvals Workbench",

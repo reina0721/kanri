@@ -126,12 +126,14 @@ type FederatedProvisionInput = struct {
 
 // FederatedAccount is an unnamed struct alias exposed via accounts.provisioning@1.
 type FederatedAccount = struct {
-	AccountID string
-	UID       int64
-	Email     string
-	Roles     []string
-	Created   bool
-	Banned    bool
+	AccountID          string
+	UID                int64
+	Email              string
+	Roles              []string
+	Created            bool
+	Banned             bool
+	LifecycleState     string
+	MustChangePassword bool
 }
 
 // FederatedSession is an unnamed struct alias exposed via accounts.provisioning@1.

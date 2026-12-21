@@ -21,6 +21,7 @@ type Settings struct {
 	SyncDeniedCIDRs                  []string
 	TrustedInternalCIDRs             []string
 	StepUpTTLMinutes                 int
+	StepUpEmailCooldownSeconds       int
 	RequireStepUpOnACLChange         bool
 	RequireStepUpOnSensitiveDownload bool
 	SensitivityLabelsEnabled         bool
@@ -79,6 +80,7 @@ type rawSettings struct {
 	SyncDeniedCIDRs                  flexibleCIDRList `json:"syncDeniedCidrs"`
 	TrustedInternalCIDRs             flexibleCIDRList `json:"trustedInternalCidrs"`
 	StepUpTTLMinutes                 int              `json:"stepUpTtlMinutes"`
+	StepUpEmailCooldownSeconds       int              `json:"stepUpEmailCooldownSeconds"`
 	RequireStepUpOnACLChange         bool             `json:"requireStepUpOnAclChange"`
 	RequireStepUpOnSensitiveDownload bool             `json:"requireStepUpOnSensitiveDownload"`
 	SensitivityLabelsEnabled         bool             `json:"sensitivityLabelsEnabled"`
@@ -109,6 +111,7 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "syncDeniedCidrs", Type: runtimecfg.TypeStringList, Default: []string{}, HotReload: true},
 			{Key: "trustedInternalCidrs", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "stepUpTtlMinutes", Type: runtimecfg.TypeInt, Default: 15, Min: floatPtr(1), Max: floatPtr(120), HotReload: true},
+			{Key: "stepUpEmailCooldownSeconds", Type: runtimecfg.TypeInt, Default: 60, Min: floatPtr(15), Max: floatPtr(300), HotReload: true},
 			{Key: "requireStepUpOnAclChange", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
 			{Key: "requireStepUpOnSensitiveDownload", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 			{Key: "sensitivityLabelsEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
@@ -140,6 +143,7 @@ func Load(ctx context.Context, cfg runtimecfg.Reader) Settings {
 func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 	defaults := rawSettings{
 		StepUpTTLMinutes:                 15,
+		StepUpEmailCooldownSeconds:       60,
 		RequireStepUpOnACLChange:         false,
 		RequireStepUpOnSensitiveDownload: true,
 		SensitivityLabelsEnabled:         true,
@@ -161,6 +165,10 @@ func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 	ttl := loaded.StepUpTTLMinutes
 	if ttl < 1 || ttl > 120 {
 		ttl = 15
+	}
+	emailCooldown := loaded.StepUpEmailCooldownSeconds
+	if emailCooldown < 15 || emailCooldown > 300 {
+		emailCooldown = 60
 	}
 	contentMode := strings.ToLower(strings.TrimSpace(loaded.ContentScanMode))
 	if contentMode != "alert" && contentMode != "block" && contentMode != "quarantine" {
@@ -207,6 +215,7 @@ func Read(ctx context.Context, cfg runtimecfg.Reader) (Settings, error) {
 		SyncDeniedCIDRs:                  []string(loaded.SyncDeniedCIDRs),
 		TrustedInternalCIDRs:             []string(loaded.TrustedInternalCIDRs),
 		StepUpTTLMinutes:                 ttl,
+		StepUpEmailCooldownSeconds:       emailCooldown,
 		RequireStepUpOnACLChange:         loaded.RequireStepUpOnACLChange,
 		RequireStepUpOnSensitiveDownload: loaded.RequireStepUpOnSensitiveDownload,
 		SensitivityLabelsEnabled:         loaded.SensitivityLabelsEnabled,

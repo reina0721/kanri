@@ -56,6 +56,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
+import { hasRouteAccess } from '@/components/layout/data/sidebar-data'
 import { Main } from '@/components/layout/main'
 import { ActiveSessionsSheet } from './active-sessions-sheet'
 
@@ -134,6 +135,9 @@ async function loadDashboardSummary(): Promise<adminAPI.DashboardSummary> {
 
 export function Dashboard() {
   const { t } = useTranslation()
+  const permissions = useAuthStore((s) => s.permissions)
+  const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin)
+  const canAccess = (path: string) => hasRouteAccess(path, permissions, isSuperAdmin)
   const canReadStorage = useAuthStore((s) => s.hasPermission('admin.storage.read'))
   const canReadUsers = useAuthStore((s) => s.hasPermission('admin.users.read'))
   const canReadSpaces = useAuthStore((s) => s.hasPermission('admin.spaces.read'))
@@ -916,9 +920,11 @@ export function Dashboard() {
                   <HardDrive className='size-4 text-primary' />
                   <span>{t('dashboard.storageSummaryTitle')}</span>
                 </span>
-                <Button asChild variant='ghost' size='sm' className='h-7 text-xs'>
-                  <Link to='/storage'>{t('nav.storage')}</Link>
-                </Button>
+                {canAccess('/storage') && (
+                  <Button asChild variant='ghost' size='sm' className='h-7 text-xs'>
+                    <Link to='/storage'>{t('nav.storage')}</Link>
+                  </Button>
+                )}
               </CardTitle>
             </CardHeader>
             <CardContent className='space-y-3 text-sm'>
@@ -943,21 +949,31 @@ export function Dashboard() {
                 </div>
               </div>
               <div className='flex flex-wrap gap-2 pt-1'>
-                <Button asChild variant='outline' size='sm'>
-                  <Link to='/users'>{t('users.createUser')}</Link>
-                </Button>
-                <Button asChild variant='outline' size='sm'>
-                  <Link to='/teams'>{t('teams.createTeam')}</Link>
-                </Button>
-                <Button asChild variant='outline' size='sm'>
-                  <Link to='/spaces'>{t('spaces.createSpace')}</Link>
-                </Button>
-                <Button asChild variant='outline' size='sm'>
-                  <Link to='/acl'>{t('nav.acl')}</Link>
-                </Button>
-                <Button asChild variant='outline' size='sm'>
-                  <Link to='/audit-logs'>{t('nav.auditLogs')}</Link>
-                </Button>
+                {canAccess('/users') && (
+                  <Button asChild variant='outline' size='sm'>
+                    <Link to='/users'>{t('users.createUser')}</Link>
+                  </Button>
+                )}
+                {canAccess('/teams') && (
+                  <Button asChild variant='outline' size='sm'>
+                    <Link to='/teams'>{t('teams.createTeam')}</Link>
+                  </Button>
+                )}
+                {canAccess('/spaces') && (
+                  <Button asChild variant='outline' size='sm'>
+                    <Link to='/spaces'>{t('spaces.createSpace')}</Link>
+                  </Button>
+                )}
+                {canAccess('/acl') && (
+                  <Button asChild variant='outline' size='sm'>
+                    <Link to='/acl'>{t('nav.acl')}</Link>
+                  </Button>
+                )}
+                {canAccess('/audit-logs') && (
+                  <Button asChild variant='outline' size='sm'>
+                    <Link to='/audit-logs'>{t('nav.auditLogs')}</Link>
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -971,19 +987,27 @@ export function Dashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent className='flex flex-wrap gap-2'>
-            <Button asChild variant='outline' size='sm'>
-              <Link to='/storage'>{t('nav.storage')}</Link>
-            </Button>
-            <Button asChild variant='outline' size='sm'>
-              <Link to='/system'>{t('nav.system')}</Link>
-            </Button>
-            <Button asChild variant='outline' size='sm'>
-              <Link to='/rbac'>{t('nav.rbac')}</Link>
-            </Button>
-            <Button asChild variant='outline' size='sm'>
-              <Link to='/sync-clients'>{t('nav.syncClients')}</Link>
-            </Button>
-            {canReadRetention && (
+            {canAccess('/storage') && (
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/storage'>{t('nav.storage')}</Link>
+              </Button>
+            )}
+            {canAccess('/system') && (
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/system'>{t('nav.system')}</Link>
+              </Button>
+            )}
+            {canAccess('/rbac') && (
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/rbac'>{t('nav.rbac')}</Link>
+              </Button>
+            )}
+            {canAccess('/sync-clients') && (
+              <Button asChild variant='outline' size='sm'>
+                <Link to='/sync-clients'>{t('nav.syncClients')}</Link>
+              </Button>
+            )}
+            {(canReadRetention || canAccess('/compliance')) && (
               <Button asChild variant='outline' size='sm' className='gap-1.5'>
                 <Link to='/compliance'>
                   <Scale className='size-3.5' />

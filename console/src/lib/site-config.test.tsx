@@ -28,7 +28,7 @@ it('loads the public contract before login and reapplies the branding after inva
   await expect.element(screen.getByRole('link', { name: fixture.data.supportEmail })).toHaveAttribute('href', 'mailto:' + fixture.data.supportEmail)
   expect(client.getQueryData(publicSiteConfigQuery.queryKey)).toEqual(fixture.data)
   expect(document.title).toContain(fixture.data.siteName)
-  expect(getConsoleLocale()).toBe('ja')
+  await expect.poll(() => getConsoleLocale()).toBe('ja')
   expect(localStorage.getItem('kanri-console-locale')).toBeNull()
   localStorage.setItem('kanri-console-locale', 'ko')
   response = { data: { ...fixture.data, siteName: 'Restored Library', faviconUrl: '' } }

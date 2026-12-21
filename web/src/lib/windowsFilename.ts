@@ -13,10 +13,29 @@ export type FilenameValidationError =
   | 'reservedName'
   | 'dotSegment'
 
+const utf8Encoder = new TextEncoder()
+
+export function utf8ByteLength(str: string): number {
+  return utf8Encoder.encode(str).length
+}
+
+function truncateToUtf8Bytes(str: string, maxBytes: number): string {
+  if (utf8ByteLength(str) <= maxBytes) return str
+  let out = ''
+  let bytes = 0
+  for (const ch of str) {
+    const chBytes = utf8Encoder.encode(ch).length
+    if (bytes + chBytes > maxBytes) break
+    out += ch
+    bytes += chBytes
+  }
+  return out
+}
+
 export function validateWindowsFilename(name: string): FilenameValidationError | null {
   if (!name || name.trim().length === 0) return 'empty'
   if (name === '.' || name === '..') return 'dotSegment'
-  if (name.length > 255) return 'tooLong'
+  if (utf8ByteLength(name) > 255) return 'tooLong'
   if (/[<>:"/\\|?*]/.test(name)) return 'illegalChar'
   for (let i = 0; i < name.length; i++) {
     if (name.charCodeAt(i) < 32) return 'illegalChar'
@@ -43,14 +62,16 @@ export function sanitizeFilename(raw: string): string {
   if (WINDOWS_RESERVED_NAMES.has(stem)) {
     clean = `_${clean}`
   }
-  if (clean.length > 255) {
+  if (utf8ByteLength(clean) > 255) {
     const dot = clean.lastIndexOf('.')
-    if (dot > 0 && clean.length - dot <= 20) {
-      const ext = clean.slice(dot)
-      clean = `${clean.slice(0, 255 - ext.length)}${ext}`
+    const ext = dot > 0 ? clean.slice(dot) : ''
+    const extBytes = utf8ByteLength(ext)
+    if (dot > 0 && extBytes <= 40 && extBytes < 255) {
+      clean = `${truncateToUtf8Bytes(clean.slice(0, dot), 255 - extBytes)}${ext}`
     } else {
-      clean = clean.slice(0, 255)
+      clean = truncateToUtf8Bytes(clean, 255)
     }
+    clean = clean.replace(/[. ]+$/, '') || 'file'
   }
   return clean
 }

@@ -482,6 +482,7 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.storage.write'))
 
   const [kindFilter, setKindFilter] = useState<'all' | StorageKind>('all')
   const [editorOpen, setEditorOpen] = useState(false)
@@ -608,15 +609,17 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
           })}
         </div>
 
-        <Button
-          type='button'
-          size='sm'
-          onClick={openAdd}
-          data-testid='add-store-btn'
-        >
-          <Plus className='mr-1.5 size-4' />
-          {t('storage.stores.addBtn')}
-        </Button>
+        {canWrite && (
+          <Button
+            type='button'
+            size='sm'
+            onClick={openAdd}
+            data-testid='add-store-btn'
+          >
+            <Plus className='mr-1.5 size-4' />
+            {t('storage.stores.addBtn')}
+          </Button>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -789,61 +792,65 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
                         <span>{t('storage.telemetry.openBtn')}</span>
                       </Button>
 
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='ghost'
-                        className='h-7 gap-1 text-xs'
-                        onClick={() => openClone(store)}
-                        data-testid={`store-clone-${store.id}`}
-                      >
-                        <Copy className='size-3.5' />
-                        <span>{t('storage.stores.cloneBtn')}</span>
-                      </Button>
+                      {canWrite && (
+                        <>
+                          <Button
+                            type='button'
+                            size='sm'
+                            variant='ghost'
+                            className='h-7 gap-1 text-xs'
+                            onClick={() => openClone(store)}
+                            data-testid={`store-clone-${store.id}`}
+                          >
+                            <Copy className='size-3.5' />
+                            <span>{t('storage.stores.cloneBtn')}</span>
+                          </Button>
 
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span>
-                            <Button
-                              type='button'
-                              size='sm'
-                              variant='outline'
-                              className='h-7 gap-1 text-xs'
-                              disabled={store.locked}
-                              onClick={() => openEdit(store)}
-                              data-testid={`store-edit-${store.id}`}
-                            >
-                              <Pencil className='size-3.5' />
-                              <span>{t('common.edit')}</span>
-                            </Button>
-                          </span>
-                        </TooltipTrigger>
-                        {store.locked && (
-                          <TooltipContent>
-                            {store.lockReason || t('storage.stores.lockedTooltip')}
-                          </TooltipContent>
-                        )}
-                      </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='outline'
+                                  className='h-7 gap-1 text-xs'
+                                  disabled={store.locked}
+                                  onClick={() => openEdit(store)}
+                                  data-testid={`store-edit-${store.id}`}
+                                >
+                                  <Pencil className='size-3.5' />
+                                  <span>{t('common.edit')}</span>
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            {store.locked && (
+                              <TooltipContent>
+                                {store.lockReason || t('storage.stores.lockedTooltip')}
+                              </TooltipContent>
+                            )}
+                          </Tooltip>
 
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span>
-                            <Button
-                              type='button'
-                              size='sm'
-                              variant='ghost'
-                              className='h-7 gap-1 text-xs text-destructive hover:text-destructive'
-                              disabled={deleteDisabled}
-                              onClick={() => setDeletingStore(store)}
-                              data-testid={`store-delete-${store.id}`}
-                            >
-                              <Trash2 className='size-3.5' />
-                              <span>{t('common.delete')}</span>
-                            </Button>
-                          </span>
-                        </TooltipTrigger>
-                        {deleteReason && <TooltipContent>{deleteReason}</TooltipContent>}
-                      </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span>
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='ghost'
+                                  className='h-7 gap-1 text-xs text-destructive hover:text-destructive'
+                                  disabled={deleteDisabled}
+                                  onClick={() => setDeletingStore(store)}
+                                  data-testid={`store-delete-${store.id}`}
+                                >
+                                  <Trash2 className='size-3.5' />
+                                  <span>{t('common.delete')}</span>
+                                </Button>
+                              </span>
+                            </TooltipTrigger>
+                            {deleteReason && <TooltipContent>{deleteReason}</TooltipContent>}
+                          </Tooltip>
+                        </>
+                      )}
                     </div>
                   </div>
                 </CardContent>

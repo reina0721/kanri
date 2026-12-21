@@ -136,7 +136,7 @@ func oidcExchangeAndVerify(ctx context.Context, safe SafeHTTPClient, p api.Provi
 	if err != nil {
 		return oidcClaims{}, fmt.Errorf("%w: id_token verification failed: %v", api.ErrUnauthorized, err)
 	}
-	if expectedNonce != "" && idToken.Nonce != "" && idToken.Nonce != expectedNonce {
+	if expectedNonce != "" && idToken.Nonce != expectedNonce {
 		return oidcClaims{}, fmt.Errorf("%w: oidc nonce mismatch", api.ErrUnauthorized)
 	}
 	raw := map[string]any{}

@@ -291,17 +291,46 @@ func (f *fakeSyncWiper) WipeAllClientsForAccount(_ context.Context, id string, r
 	return nil
 }
 
-type fakeTeams struct{ removed []string }
+type fakeTeams struct {
+	removed []string
+	groups  []api.ExternalTeamSummary
+}
 
-func (f *fakeTeams) UpsertExternalTeam(_ context.Context, _ api.ExternalTeamInput) (string, error) {
-	return "team-1", nil
+func (f *fakeTeams) UpsertExternalTeam(_ context.Context, in api.ExternalTeamInput) (string, error) {
+	id := "team-1"
+	f.groups = append(f.groups, api.ExternalTeamSummary{
+		TeamID:     id,
+		ExternalID: in.ExternalID,
+		Source:     in.Source,
+		Name:       in.Name,
+		Kind:       in.Kind,
+	})
+	return id, nil
 }
 func (f *fakeTeams) SyncExternalMembers(_ context.Context, _ string, _ []string, _ string, _ int64) error {
+	return nil
+}
+func (f *fakeTeams) EnsureExternalMember(_ context.Context, _, _, _ string, _ int64) error {
+	return nil
+}
+func (f *fakeTeams) SyncReportingManager(_ context.Context, _, _, _ string, _ int64) error {
 	return nil
 }
 func (f *fakeTeams) RemoveAccountFromSource(_ context.Context, accountID, _ string, _ int64) error {
 	f.removed = append(f.removed, accountID)
 	return nil
+}
+func (f *fakeTeams) ListExternalTeams(_ context.Context, _ string, startIndex, count int) ([]api.ExternalTeamSummary, int64, error) {
+	total := int64(len(f.groups))
+	if startIndex < 1 {
+		startIndex = 1
+	}
+	start := startIndex - 1
+	if start >= len(f.groups) {
+		return []api.ExternalTeamSummary{}, total, nil
+	}
+	end := min(start+count, len(f.groups))
+	return f.groups[start:end], total, nil
 }
 
 type fakeResponder struct{}

@@ -320,6 +320,7 @@ func (r *Registry) UpsertBlobGroup(ctx context.Context, groupID string, spec sto
 		nextDoc.BlobGroups = make(map[string]storage.BlobGroupSpec)
 	}
 	nextDoc.BlobGroups[groupID] = spec.Clone()
+	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
 	if err := nextDoc.Validate(); err != nil {
 		return storage.TopologySnapshot{}, err
@@ -428,6 +429,7 @@ func (r *Registry) DeleteBlobGroup(ctx context.Context, groupID string) (storage
 	}
 
 	delete(nextDoc.BlobGroups, groupID)
+	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
 	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
 		return storage.TopologySnapshot{}, err
@@ -445,6 +447,7 @@ func (r *Registry) DeleteBlobGroup(ctx context.Context, groupID string) (storage
 			r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
 		}
 	}
+	broker := r.resolvePubSubLocked("")
 	r.mu.Unlock()
 
 	for _, st := range unreferenced {
@@ -452,6 +455,18 @@ func (r *Registry) DeleteBlobGroup(ctx context.Context, groupID string) (storage
 			// Best-effort close of unreferenced blob store after blob group deletion.
 			_ = st.Close(ctx)
 		}
+	}
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":      "storage.blob_group.deleted",
+			"instanceId": r.instanceID,
+			"groupId":    groupID,
+			"revision":   nextDoc.Revision,
+			"at":         nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
 	}
 	return r.Snapshot(ctx)
 }
@@ -511,7 +526,10 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 		return err
 	}
 	if sharedDoc, ok := r.loadSharedTopologyFromConfigStore(ctx); ok {
-		if docPtr == nil || sharedDoc.ConfiguredAt > docPtr.ConfiguredAt {
+		isNewer := docPtr == nil ||
+			sharedDoc.Revision > docPtr.Revision ||
+			(sharedDoc.Revision == docPtr.Revision && sharedDoc.ConfiguredAt > docPtr.ConfiguredAt)
+		if isNewer {
 			docPtr = sharedDoc
 			// Best-effort mirror to local topology.json so restarts stay consistent too.
 			_ = r.topoStore.Save(ctx, *sharedDoc)
@@ -569,12 +587,40 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 		newlyOpened = append(newlyOpened, id)
 	}
 
+	// Ensure newly bound target datastores have schemas ready before swapping peer handles.
+	var reloadPrep []boundDescriptor
+	for _, desc := range descs {
+		if !slices.Contains(desc.Needs, storage.KindDatastore) {
+			continue
+		}
+		targetID, _, _ := nextDoc.ResolveStoreID(desc.OwnerID, desc.DefaultRole, storage.KindDatastore)
+		if !slices.Contains(newlyOpened, targetID) {
+			continue
+		}
+		r.mu.RLock()
+		target, okStore := r.opened[targetID]
+		r.mu.RUnlock()
+		if okStore && target.Datastore != nil {
+			reloadPrep = append(reloadPrep, boundDescriptor{desc, targetID, target.Datastore})
+		}
+	}
+	if len(reloadPrep) > 0 {
+		if err := prepareBindings(ctx, reloadPrep); err != nil {
+			r.closeMany(context.Background(), newlyOpened)
+			return fmt.Errorf("reload prepare bindings: %w", err)
+		}
+	}
+
+	settings := r.CurrentRuntimeSettings(ctx)
+	cacheGrace := time.Duration(settings.Mobility.CacheDrainGraceSeconds) * time.Second
+
 	var switchCBs []func()
 	var oldBroker, newBroker realtime.Broker
 	var oldPubSubStore *storage.OpenedStore
 	nextPubSubID := nextDoc.Roles.Get(storage.RolePubSub)
 
 	r.mu.Lock()
+	prevDoc := r.doc
 	r.doc = nextDoc
 	for ownerID, h := range r.dsHandles {
 		role := storage.RoleData
@@ -587,7 +633,30 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 		}
 	}
 	r.refreshBlobHandlesLocked()
-	r.refreshCacheHandlesLocked(nil, 0)
+	drainingByOwner := map[string]drainingCacheRef{}
+	keepDrainingCache := map[string]bool{}
+	var drainUntilNano int64
+	if cacheGrace > 0 {
+		drainUntilNano = time.Now().Add(cacheGrace).UnixNano()
+		cacheOwners := make([]string, 0, len(r.cacheHandles)+1)
+		cacheOwners = append(cacheOwners, "")
+		for ownerID := range r.cacheHandles {
+			if ownerID != "" {
+				cacheOwners = append(cacheOwners, ownerID)
+			}
+		}
+		for _, ownerID := range cacheOwners {
+			oldID, _, _ := prevDoc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
+			newID, _, _ := nextDoc.ResolveStoreID(ownerID, storage.RoleCache, storage.KindCache)
+			if oldID != "" && oldID != newID {
+				if oldOpened, ok := r.opened[oldID]; ok && oldOpened.Cache != nil {
+					drainingByOwner[ownerID] = drainingCacheRef{storeID: oldID, store: oldOpened.Cache}
+					keepDrainingCache[oldID] = true
+				}
+			}
+		}
+	}
+	r.refreshCacheHandlesLocked(drainingByOwner, drainUntilNano)
 
 	if prevPubSubID != nextPubSubID {
 		if prev, ok := r.opened[prevPubSubID]; ok {
@@ -608,8 +677,12 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 	var unreferenced []storage.OpenedStore
 	for id, st := range r.opened {
 		if !slices.Contains(neededIDs, id) {
-			unreferenced = append(unreferenced, st)
 			delete(r.opened, id)
+			if keepDrainingCache[id] {
+				r.scheduleDrainingCloseLocked(id, st, cacheGrace)
+				continue
+			}
+			unreferenced = append(unreferenced, st)
 			r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
 		}
 	}

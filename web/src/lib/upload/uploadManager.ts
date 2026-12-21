@@ -37,6 +37,7 @@ export interface UploadTask {
   spaceId: string
   rootParentId?: string
   targetParentId?: string
+  dirResolved?: boolean
   relativeDir: string
   file: File
   filename: string
@@ -65,13 +66,55 @@ interface UploadQueueStore {
   resumeTask: (id: string) => void
   cancelTask: (id: string) => void
   retryTask: (id: string) => void
+  pauseAll: () => void
+  resumeAll: () => void
+  retryAllFailed: () => void
+  cancelAll: () => void
   resolveConflictOverwrite: (id: string) => Promise<void>
   resolveConflictRename: (id: string, newFilename: string) => Promise<void>
   clearCompleted: () => void
   clearAll: () => void
 }
 
+const MICRO_BATCH_SIZE = 25
+const PROGRESS_THROTTLE_MS = 100
+
 const controllers = new Map<string, AbortController>()
+const activeBatchControllers = new Set<AbortController>()
+const lastProgressAt = new Map<string, number>()
+
+function isRunningStatus(status: UploadTaskStatus): boolean {
+  return (
+    status === 'queued' ||
+    status === 'hashing' ||
+    status === 'uploading' ||
+    status === 'completing'
+  )
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError'
+}
+
+function createLinkedController(parentSignal?: AbortSignal): {
+  controller: AbortController
+  cleanup: () => void
+} {
+  const controller = new AbortController()
+  if (!parentSignal) {
+    return { controller, cleanup: () => {} }
+  }
+  if (parentSignal.aborted) {
+    controller.abort()
+    return { controller, cleanup: () => {} }
+  }
+  const onParentAbort = () => controller.abort()
+  parentSignal.addEventListener('abort', onParentAbort, { once: true })
+  return {
+    controller,
+    cleanup: () => parentSignal.removeEventListener('abort', onParentAbort),
+  }
+}
 
 type FsEntry = {
   isFile: boolean
@@ -150,15 +193,20 @@ async function findChildNodeByName(
   parentId: string | undefined,
   kind: 'folder' | 'file',
   name: string,
+  signal?: AbortSignal,
 ) {
   const target = name.toLowerCase()
   let page = 1
   const maxPages = 50
   while (page <= maxPages) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
     const res = await nodesAPI.listTree(spaceId, {
       parentId,
       page,
       pageSize: 100,
+      signal,
     })
     const match = res.items.find((n) => n.kind === kind && n.name.toLowerCase() === target)
     if (match) return match
@@ -168,12 +216,19 @@ async function findChildNodeByName(
   return null
 }
 
+interface FolderHierarchyResult {
+  dirToNodeId: Map<string, string | undefined>
+  invalidDirs: Map<string, string>
+}
+
 async function ensureFolderHierarchy(
   spaceId: string,
   rootParentId: string | undefined,
   relativeDirs: string[],
-): Promise<Map<string, string | undefined>> {
+  signal?: AbortSignal,
+): Promise<FolderHierarchyResult> {
   const dirToNodeId = new Map<string, string | undefined>()
+  const invalidDirs = new Map<string, string>()
   dirToNodeId.set('', rootParentId)
 
   const uniquePaths = new Set<string>()
@@ -192,22 +247,41 @@ async function ensureFolderHierarchy(
   )
 
   for (const fullPath of ordered) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
     const parts = fullPath.split('/')
     const name = parts[parts.length - 1]!
     const parentPath = parts.slice(0, -1).join('/')
-    const parentId = dirToNodeId.get(parentPath)
-    if (validateWindowsFilename(name)) {
+
+    const parentInvalid = invalidDirs.get(parentPath)
+    if (parentInvalid) {
+      invalidDirs.set(fullPath, parentInvalid)
       continue
     }
+
+    const nameErr = validateWindowsFilename(name)
+    if (nameErr) {
+      const msg = i18next.t(`tree.filenameError.${nameErr}`, { ns: 'kanri' })
+      invalidDirs.set(fullPath, msg)
+      continue
+    }
+
+    const parentId = dirToNodeId.get(parentPath)
     try {
       const created = await nodesAPI.createFolder(spaceId, { parentId, name })
       dirToNodeId.set(fullPath, created.nodeId)
       useTreeStore.getState().upsertNode(created)
     } catch (err) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
       if (isConflictError(err)) {
-        const match = await findChildNodeByName(spaceId, parentId, 'folder', name)
+        const match = await findChildNodeByName(spaceId, parentId, 'folder', name, signal)
         if (match) {
           dirToNodeId.set(fullPath, match.nodeId)
+        } else {
+          invalidDirs.set(fullPath, mapApiError(err).message)
         }
       } else {
         throw err
@@ -215,7 +289,11 @@ async function ensureFolderHierarchy(
     }
   }
 
-  return dirToNodeId
+  return { dirToNodeId, invalidDirs }
+}
+
+function normalizeRelativeDir(dir: string): string {
+  return dir.split('/').filter(Boolean).join('/')
 }
 
 export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
@@ -225,12 +303,45 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
     }))
   }
 
-  const runSingleTask = async (id: string, preExistingHashes?: Set<string>) => {
+  const updateTasksBatch = (patches: Map<string, Partial<UploadTask>>) => {
+    if (patches.size === 0) return
+    set((s) => ({
+      tasks: s.tasks.map((t) => {
+        const p = patches.get(t.id)
+        return p ? { ...t, ...p } : t
+      }),
+    }))
+  }
+
+  const updateTaskProgressThrottled = (
+    id: string,
+    progress: number,
+    status?: UploadTaskStatus,
+  ) => {
+    const existing = get().tasks.find((t) => t.id === id)
+    if (!existing) return
+    const now = Date.now()
+    const statusChanged = status !== undefined && existing.status !== status
+    const isBoundary = progress <= 0 || progress >= 100
+    const last = lastProgressAt.get(id) ?? 0
+    if (!statusChanged && !isBoundary && now - last < PROGRESS_THROTTLE_MS) {
+      return
+    }
+    lastProgressAt.set(id, now)
+    updateTask(id, status ? { progress, status } : { progress })
+  }
+
+  const runSingleTask = async (
+    id: string,
+    preExistingHashes?: Set<string>,
+    batchSignal?: AbortSignal,
+  ) => {
+    if (batchSignal?.aborted) return
     const task = get().tasks.find((t) => t.id === id)
     if (!task || task.status === 'paused' || task.status === 'done' || task.status === 'dedup') {
       return
     }
-    const ctrl = new AbortController()
+    const { controller: ctrl, cleanup } = createLinkedController(batchSignal)
     controllers.set(id, ctrl)
 
     const portal = useSiteConfigStore.getState().config.portal
@@ -247,23 +358,20 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
           multipartThresholdBytes: portal.uploadMultipartThresholdMb * 1024 * 1024,
           partSizeBytes: portal.uploadChunkSizeMb * 1024 * 1024,
           concurrency: portal.uploadConcurrency,
+          maxTransientRetries: portal.uploadMaxTransientRetries ?? 3,
           precomputedSha256: sha256,
           resumeUploadId: task.uploadId,
           signal: ctrl.signal,
           abortOnCancel: false,
           onUploadId: (uploadId) => updateTask(id, { uploadId }),
           onProgress: (percent, phase) => {
-            updateTask(id, {
-              progress: percent,
-              status:
-                phase === 'hashing'
-                  ? 'hashing'
-                  : phase === 'dedup'
-                    ? 'completing'
-                    : phase === 'completing'
-                      ? 'completing'
-                      : 'uploading',
-            })
+            const nextStatus: UploadTaskStatus =
+              phase === 'hashing'
+                ? 'hashing'
+                : phase === 'dedup' || phase === 'completing'
+                  ? 'completing'
+                  : 'uploading'
+            updateTaskProgressThrottled(id, percent, nextStatus)
           },
         })
         sha256 = res.sha256
@@ -272,7 +380,7 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
       }
 
       const latest = get().tasks.find((t) => t.id === id)
-      if (!latest || ctrl.signal.aborted) return
+      if (!latest || ctrl.signal.aborted || batchSignal?.aborted) return
 
       const created = await nodesAPI.createFile(latest.spaceId, {
         parentId: latest.targetParentId,
@@ -289,9 +397,9 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
         error: undefined,
       })
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (isAbortError(err)) {
         const current = get().tasks.find((t) => t.id === id)
-        if (current && current.status !== 'paused') {
+        if (current && current.status !== 'paused' && !batchSignal?.aborted) {
           updateTask(id, { status: 'paused' })
         }
         return
@@ -319,7 +427,34 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
         error: mapped.message,
       })
     } finally {
+      cleanup()
       controllers.delete(id)
+      lastProgressAt.delete(id)
+    }
+  }
+
+  const resolveTaskDirIfNeeded = async (task: UploadTask, signal?: AbortSignal): Promise<boolean> => {
+    const cleanDir = normalizeRelativeDir(task.relativeDir)
+    if (!cleanDir || task.dirResolved) return true
+    try {
+      const { dirToNodeId, invalidDirs } = await ensureFolderHierarchy(
+        task.spaceId,
+        task.rootParentId,
+        [cleanDir],
+        signal,
+      )
+      const invalidMsg = invalidDirs.get(cleanDir)
+      if (invalidMsg) {
+        updateTask(task.id, { status: 'failed', error: invalidMsg })
+        return false
+      }
+      updateTask(task.id, { targetParentId: dirToNodeId.get(cleanDir), dirResolved: true })
+      return true
+    } catch (err) {
+      if (!isAbortError(err)) {
+        updateTask(task.id, { status: 'failed', error: mapApiError(err).message })
+      }
+      return false
     }
   }
 
@@ -345,13 +480,15 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
           : tooLarge
             ? i18next.t('upload.tooLarge', { ns: 'kanri', maxSize: formatBytes(limitBytes) })
             : undefined
+        const cleanDir = normalizeRelativeDir(entry.relativeDir)
 
         createdTasks.push({
           id,
           spaceId,
           rootParentId: parentId,
           targetParentId: parentId,
-          relativeDir: entry.relativeDir,
+          dirResolved: !cleanDir,
+          relativeDir: cleanDir,
           file: entry.file,
           filename: entry.file.name,
           sizeBytes: entry.file.size,
@@ -371,64 +508,144 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
       const runnable = createdTasks.filter((t) => t.status === 'queued')
       if (runnable.length === 0) return
 
-      // Ensure nested folder hierarchy if directories were dropped
-      const hasDirs = runnable.some((t) => Boolean(t.relativeDir))
-      if (hasDirs) {
-        try {
-          const dirMap = await ensureFolderHierarchy(
-            spaceId,
-            parentId,
-            runnable.map((t) => t.relativeDir),
-          )
-          for (const task of runnable) {
-            const resolvedParent = dirMap.get(task.relativeDir)
-            updateTask(task.id, { targetParentId: resolvedParent })
-          }
-        } catch (err) {
-          const msg = mapApiError(err).message
-          for (const task of runnable) {
-            updateTask(task.id, { status: 'failed', error: msg })
-          }
-          return
-        }
-      }
+      const batchCtrl = new AbortController()
+      activeBatchControllers.add(batchCtrl)
 
-      // Batch streaming SHA-256 + dedup check for multi-file batches
-      const existingHashes = new Set<string>()
-      if (runnable.length > 1) {
-        const hashLimit = pLimit(2)
-        const hashes: string[] = []
-        await Promise.all(
-          runnable.map((t) =>
-            hashLimit(async () => {
-              try {
-                updateTask(t.id, { status: 'hashing', progress: 3 })
-                const digest = await computeFileSHA256(t.file, (pct) => {
-                  updateTask(t.id, { progress: Math.max(3, Math.round(pct * 0.14)) })
-                })
-                updateTask(t.id, { sha256: digest })
-                hashes.push(digest)
-              } catch {
-                // Individual task will retry hashing
-              }
-            }),
-          ),
-        )
-        if (hashes.length > 0) {
+      try {
+        // Step 1: Ensure nested folder hierarchy if directories were dropped
+        let validRunnable = runnable
+        const hasDirs = runnable.some((t) => Boolean(t.relativeDir))
+        if (hasDirs) {
           try {
-            const check = await checkBlobs(hashes)
-            for (const h of Object.keys(check.existing ?? {})) {
-              existingHashes.add(h)
+            const { dirToNodeId, invalidDirs } = await ensureFolderHierarchy(
+              spaceId,
+              parentId,
+              runnable.map((t) => t.relativeDir),
+              batchCtrl.signal,
+            )
+            if (batchCtrl.signal.aborted) return
+
+            const dirPatches = new Map<string, Partial<UploadTask>>()
+            const stillValid: UploadTask[] = []
+            for (const task of runnable) {
+              const invalidMsg = task.relativeDir ? invalidDirs.get(task.relativeDir) : undefined
+              if (invalidMsg) {
+                dirPatches.set(task.id, { status: 'failed', error: invalidMsg })
+              } else {
+                const resolvedParent = task.relativeDir
+                  ? dirToNodeId.get(task.relativeDir)
+                  : parentId
+                dirPatches.set(task.id, { targetParentId: resolvedParent, dirResolved: true })
+                stillValid.push(task)
+              }
             }
-          } catch {
-            // Fall through to per-file session check
+            updateTasksBatch(dirPatches)
+            validRunnable = stillValid
+          } catch (err) {
+            if (isAbortError(err) || batchCtrl.signal.aborted) return
+            const msg = mapApiError(err).message
+            const failPatches = new Map<string, Partial<UploadTask>>()
+            for (const task of runnable) {
+              failPatches.set(task.id, { status: 'failed', error: msg })
+            }
+            updateTasksBatch(failPatches)
+            return
           }
         }
-      }
 
-      const fileConcurrency = Math.max(1, Math.min(4, cfg.portal.uploadConcurrency || 3))
-      const limit = pLimit(fileConcurrency)
-      await Promise.all(runnable.map((t) => limit(() => runSingleTask(t.id, existingHashes))))
+        if (validRunnable.length === 0 || batchCtrl.signal.aborted) return
+
+        // Step 2: Streaming micro-batch pipeline (hash -> checkBlobs -> immediately enqueue upload workers)
+        const fileConcurrency = Math.max(1, Math.min(4, cfg.portal.uploadConcurrency || 3))
+        const hashConcurrency = Math.max(1, Math.min(8, cfg.portal.uploadHashConcurrency ?? 4))
+        const uploadLimit = pLimit(fileConcurrency)
+        const hashLimit = pLimit(hashConcurrency)
+        const uploadPromises: Promise<void>[] = []
+
+        for (let start = 0; start < validRunnable.length; start += MICRO_BATCH_SIZE) {
+          if (batchCtrl.signal.aborted) break
+
+          const slice = validRunnable.slice(start, start + MICRO_BATCH_SIZE)
+          const activeSlice = slice.filter((t) => {
+            const cur = get().tasks.find((x) => x.id === t.id)
+            return cur && cur.status === 'queued'
+          })
+          if (activeSlice.length === 0) continue
+
+          const existingHashes = new Set<string>()
+          if (activeSlice.length > 1 || validRunnable.length > 1) {
+            const hashStartPatches = new Map<string, Partial<UploadTask>>()
+            for (const t of activeSlice) {
+              hashStartPatches.set(t.id, { status: 'hashing', progress: 3 })
+            }
+            updateTasksBatch(hashStartPatches)
+
+            const batchHashes: string[] = []
+            const digestPatches = new Map<string, Partial<UploadTask>>()
+
+            await Promise.all(
+              activeSlice.map((t) =>
+                hashLimit(async () => {
+                  if (batchCtrl.signal.aborted) return
+                  const cur = get().tasks.find((x) => x.id === t.id)
+                  if (!cur || cur.status === 'paused') return
+
+                  const { controller: taskCtrl, cleanup } = createLinkedController(batchCtrl.signal)
+                  controllers.set(t.id, taskCtrl)
+                  try {
+                    const digest = await computeFileSHA256(
+                      t.file,
+                      (pct) => {
+                        updateTaskProgressThrottled(t.id, Math.max(3, Math.round(pct * 0.14)))
+                      },
+                      taskCtrl.signal,
+                    )
+                    digestPatches.set(t.id, { sha256: digest })
+                    batchHashes.push(digest)
+                  } catch (err) {
+                    if (isAbortError(err)) return
+                    // Individual task will retry hashing or report readable error in runSingleTask
+                  } finally {
+                    cleanup()
+                    controllers.delete(t.id)
+                    lastProgressAt.delete(t.id)
+                  }
+                }),
+              ),
+            )
+
+            updateTasksBatch(digestPatches)
+
+            if (batchCtrl.signal.aborted) break
+
+            if (batchHashes.length > 0) {
+              try {
+                const check = await checkBlobs(batchHashes, batchCtrl.signal)
+                for (const h of Object.keys(check.existing ?? {})) {
+                  existingHashes.add(h)
+                }
+              } catch (err) {
+                if (isAbortError(err) || batchCtrl.signal.aborted) break
+                // Fall through to per-file session check
+              }
+            }
+          }
+
+          if (batchCtrl.signal.aborted) break
+
+          for (const t of activeSlice) {
+            const cur = get().tasks.find((x) => x.id === t.id)
+            if (!cur || cur.status === 'paused') continue
+            uploadPromises.push(
+              uploadLimit(() => runSingleTask(t.id, existingHashes, batchCtrl.signal)),
+            )
+          }
+        }
+
+        await Promise.all(uploadPromises)
+      } finally {
+        activeBatchControllers.delete(batchCtrl)
+      }
     },
 
     pauseTask: (id) => {
@@ -437,22 +654,145 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
     },
 
     resumeTask: (id) => {
+      const task = get().tasks.find((t) => t.id === id)
+      if (!task) return
       updateTask(id, { status: 'queued', error: undefined })
-      void runSingleTask(id)
+      void resolveTaskDirIfNeeded(task).then((ok) => {
+        if (ok) void runSingleTask(id)
+      })
     },
 
     cancelTask: (id) => {
       const task = get().tasks.find((t) => t.id === id)
       controllers.get(id)?.abort()
+      controllers.delete(id)
+      lastProgressAt.delete(id)
       if (task?.uploadId) {
         void abortUploadSession(task.uploadId).catch(() => {})
       }
-      set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) }))
+      set((s) => {
+        const nextTasks = s.tasks.filter((t) => t.id !== id)
+        return { tasks: nextTasks, open: nextTasks.length > 0 ? s.open : false }
+      })
     },
 
     retryTask: (id) => {
-      updateTask(id, { status: 'queued', error: undefined, progress: 0 })
-      void runSingleTask(id)
+      const task = get().tasks.find((t) => t.id === id)
+      if (!task) return
+      const nameErr = validateWindowsFilename(task.filename)
+      if (nameErr) {
+        updateTask(id, {
+          status: 'failed',
+          error: i18next.t(`tree.filenameError.${nameErr}`, { ns: 'kanri' }),
+        })
+        return
+      }
+      updateTask(id, {
+        status: 'queued',
+        error: undefined,
+        progress: 0,
+        uploadId: undefined,
+      })
+      void resolveTaskDirIfNeeded(task).then((ok) => {
+        if (ok) void runSingleTask(id)
+      })
+    },
+
+    pauseAll: () => {
+      const patches = new Map<string, Partial<UploadTask>>()
+      const idsToAbort: string[] = []
+      for (const task of get().tasks) {
+        if (isRunningStatus(task.status)) {
+          patches.set(task.id, { status: 'paused' })
+          idsToAbort.push(task.id)
+        }
+      }
+      updateTasksBatch(patches)
+      for (const id of idsToAbort) {
+        controllers.get(id)?.abort()
+      }
+    },
+
+    resumeAll: () => {
+      const pausedTasks = get().tasks.filter((t) => t.status === 'paused')
+      if (pausedTasks.length === 0) return
+      const patches = new Map<string, Partial<UploadTask>>()
+      for (const t of pausedTasks) {
+        patches.set(t.id, { status: 'queued', error: undefined })
+      }
+      updateTasksBatch(patches)
+      const cfg = useSiteConfigStore.getState().config
+      const limit = pLimit(Math.max(1, Math.min(4, cfg.portal.uploadConcurrency || 3)))
+      const batchCtrl = new AbortController()
+      activeBatchControllers.add(batchCtrl)
+      void Promise.all(
+        pausedTasks.map((t) =>
+          limit(async () => {
+            if (batchCtrl.signal.aborted) return
+            const ok = await resolveTaskDirIfNeeded(t, batchCtrl.signal)
+            if (ok && !batchCtrl.signal.aborted) {
+              await runSingleTask(t.id, undefined, batchCtrl.signal)
+            }
+          }),
+        ),
+      ).finally(() => {
+        activeBatchControllers.delete(batchCtrl)
+      })
+    },
+
+    retryAllFailed: () => {
+      const retryable = get().tasks.filter(
+        (t) => t.status === 'failed' && validateWindowsFilename(t.filename) === null,
+      )
+      if (retryable.length === 0) return
+      const patches = new Map<string, Partial<UploadTask>>()
+      for (const t of retryable) {
+        patches.set(t.id, {
+          status: 'queued',
+          error: undefined,
+          progress: 0,
+          uploadId: undefined,
+        })
+      }
+      updateTasksBatch(patches)
+      const cfg = useSiteConfigStore.getState().config
+      const limit = pLimit(Math.max(1, Math.min(4, cfg.portal.uploadConcurrency || 3)))
+      const batchCtrl = new AbortController()
+      activeBatchControllers.add(batchCtrl)
+      void Promise.all(
+        retryable.map((t) =>
+          limit(async () => {
+            if (batchCtrl.signal.aborted) return
+            const ok = await resolveTaskDirIfNeeded(t, batchCtrl.signal)
+            if (ok && !batchCtrl.signal.aborted) {
+              await runSingleTask(t.id, undefined, batchCtrl.signal)
+            }
+          }),
+        ),
+      ).finally(() => {
+        activeBatchControllers.delete(batchCtrl)
+      })
+    },
+
+    cancelAll: () => {
+      for (const batchCtrl of activeBatchControllers) {
+        batchCtrl.abort()
+      }
+      activeBatchControllers.clear()
+      for (const ctrl of controllers.values()) {
+        ctrl.abort()
+      }
+      controllers.clear()
+      lastProgressAt.clear()
+
+      const currentTasks = get().tasks
+      for (const task of currentTasks) {
+        if (task.status !== 'done' && task.status !== 'dedup' && task.uploadId) {
+          void abortUploadSession(task.uploadId).catch(() => {})
+        }
+      }
+      const remaining = currentTasks.filter((t) => t.status === 'done' || t.status === 'dedup')
+      set({ tasks: remaining, open: remaining.length > 0 })
     },
 
     resolveConflictOverwrite: async (id) => {
@@ -508,13 +848,26 @@ export const useUploadQueueStore = create<UploadQueueStore>((set, get) => {
     },
 
     clearCompleted: () =>
-      set((s) => ({
-        tasks: s.tasks.filter((t) => t.status !== 'done' && t.status !== 'dedup'),
-      })),
+      set((s) => {
+        const nextTasks = s.tasks.filter((t) => t.status !== 'done' && t.status !== 'dedup')
+        return { tasks: nextTasks, open: nextTasks.length > 0 ? s.open : false }
+      }),
 
     clearAll: () => {
-      for (const ctrl of controllers.values()) ctrl.abort()
+      for (const batchCtrl of activeBatchControllers) {
+        batchCtrl.abort()
+      }
+      activeBatchControllers.clear()
+      for (const ctrl of controllers.values()) {
+        ctrl.abort()
+      }
       controllers.clear()
+      lastProgressAt.clear()
+      for (const task of get().tasks) {
+        if (task.status !== 'done' && task.status !== 'dedup' && task.uploadId) {
+          void abortUploadSession(task.uploadId).catch(() => {})
+        }
+      }
       set({ tasks: [], open: false })
     },
   }

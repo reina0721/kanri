@@ -142,6 +142,60 @@ func TestPGFilterAndPartialTranslation(t *testing.T) {
 	}
 }
 
+func TestPGDialectHardeningIndexCollisionNULAndTypedGuards(t *testing.T) {
+	// 1. safePGIndexName >60 char collision hash prevents silent truncation collisions.
+	longTable := "col_very_long_collection_name_for_governance_records"
+	a := safePGIndexName(longTable, "tenantId_1_spaceId_1_createdAt_desc_alpha")
+	b := safePGIndexName(longTable, "tenantId_1_spaceId_1_createdAt_desc_beta")
+	if len(a) > 60 || len(b) > 60 {
+		t.Fatalf("expected index names <= 60 chars, got len(a)=%d len(b)=%d", len(a), len(b))
+	}
+	if a == b {
+		t.Fatalf("expected distinct hashed index names for long colliding inputs, both=%q", a)
+	}
+	if a[51] != '_' || len(a) != 60 {
+		t.Fatalf("expected 51-char prefix + '_' + 8-char sha256 hex, got %q (len=%d)", a, len(a))
+	}
+
+	// 2. PG JSONB NUL stripping removes U+0000 escapes while preserving literal \\u0000 text.
+	raw, err := marshalPGJSON(map[string]any{
+		"clean":   "hello\x00world\x00!",
+		"literal": `\u0000keep`,
+		"nested":  map[string]any{"x": "a\x00b"},
+	})
+	if err != nil {
+		t.Fatalf("marshalPGJSON: %v", err)
+	}
+	var decoded map[string]any
+	if err := datastore.DecodeJSON(raw, &decoded); err != nil {
+		t.Fatalf("sanitized JSON must decode cleanly: %v (raw=%s)", err, string(raw))
+	}
+	if decoded["clean"] != "helloworld!" {
+		t.Fatalf("expected NUL bytes stripped from clean string, got %q", decoded["clean"])
+	}
+	if decoded["literal"] != `\u0000keep` {
+		t.Fatalf("expected literal escaped backslash sequence preserved, got %q", decoded["literal"])
+	}
+	if decoded["nested"].(map[string]any)["x"] != "ab" {
+		t.Fatalf("expected nested NUL stripped, got %v", decoded["nested"])
+	}
+
+	// 3. Numeric and boolean expression indexes are guarded with jsonb_typeof CASE expressions.
+	clause, err := indexClause(datastore.IndexSpec{
+		Name: "typed_idx",
+		Keys: []datastore.IndexKey{
+			{Field: "orderNo", KeyType: datastore.ValueNumber},
+			{Field: "enabled", KeyType: datastore.ValueBool},
+		},
+	})
+	if err != nil {
+		t.Fatalf("indexClause: %v", err)
+	}
+	if !strings.Contains(clause, "CASE WHEN jsonb_typeof(") || !strings.Contains(clause, "= 'number'") || !strings.Contains(clause, "= 'boolean'") {
+		t.Fatalf("expected guarded jsonb_typeof CASE expressions in indexClause, got %q", clause)
+	}
+}
+
 func TestPostgresConformanceSuite(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("KANRI_TEST_POSTGRES_DSN"))
 	if dsn == "" {

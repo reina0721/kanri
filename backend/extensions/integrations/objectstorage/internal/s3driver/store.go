@@ -123,13 +123,34 @@ func New(opts Options) *Store {
 		headerTimeout = defaultResponseHeaderTimeout
 	}
 	rt := opts.HTTPClient.Transport
-	if baseTr, ok := rt.(*http.Transport); ok && baseTr != nil {
-		cloned := baseTr.Clone()
-		if cloned.ResponseHeaderTimeout == 0 || cloned.ResponseHeaderTimeout < headerTimeout {
-			cloned.ResponseHeaderTimeout = headerTimeout
+	applyTimeout := func(tr *http.Transport) {
+		if tr.ResponseHeaderTimeout == 0 || tr.ResponseHeaderTimeout < headerTimeout {
+			tr.ResponseHeaderTimeout = headerTimeout
 		}
-		st.clonedTransport = cloned
-		rt = cloned
+	}
+	if cloner, ok := rt.(interface {
+		CloneTransport(func(*http.Transport)) (http.RoundTripper, *http.Transport, bool)
+	}); ok {
+		if wrapped, cloned, clonedOK := cloner.CloneTransport(applyTimeout); clonedOK {
+			st.clonedTransport = cloned
+			rt = wrapped
+		}
+	} else {
+		cur := rt
+		for cur != nil {
+			if baseTr, ok := cur.(*http.Transport); ok && baseTr != nil {
+				cloned := baseTr.Clone()
+				applyTimeout(cloned)
+				st.clonedTransport = cloned
+				rt = cloned
+				break
+			}
+			u, ok := cur.(interface{ Unwrap() http.RoundTripper })
+			if !ok {
+				break
+			}
+			cur = u.Unwrap()
+		}
 	}
 	httpClient := &http.Client{
 		Transport: rt,
@@ -207,7 +228,7 @@ func (s *Store) PutObject(ctx context.Context, in objectstore.PutInput) (objects
 		return objectstore.ObjectInfo{}, err
 	}
 
-	body, exactSize, cleanup, err := ensureSeekableBody(in.Body, in.Size)
+	body, exactSize, cleanup, err := ensureSeekableBody(ctx, in.Body, in.Size)
 	if err != nil {
 		return objectstore.ObjectInfo{}, err
 	}
@@ -685,11 +706,26 @@ func (g *gatedReadCloser) Close() error {
 	return err
 }
 
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
+}
+
 // ensureSeekableBody guarantees an io.ReadSeeker with an exact byte length so AWS SDK v2
 // can always compute standard SigV4 payload hashes over both HTTP and HTTPS and retry safely.
 // Bodies <= 4 MiB buffer in memory; larger or unknown-length streams spill to a self-cleaning temp file.
-func ensureSeekableBody(body io.Reader, size int64) (io.ReadSeeker, int64, func(), error) {
+func ensureSeekableBody(ctx context.Context, body io.Reader, size int64) (io.ReadSeeker, int64, func(), error) {
 	noop := func() {}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, noop, err
+	}
 	if body == nil {
 		return bytes.NewReader(nil), 0, noop, nil
 	}
@@ -705,7 +741,8 @@ func ensureSeekableBody(body io.Reader, size int64) (io.ReadSeeker, int64, func(
 			}
 		}
 	}
-	head, err := io.ReadAll(io.LimitReader(body, maxInMemorySpoolBytes+1))
+	src := ctxReader{ctx: ctx, r: body}
+	head, err := io.ReadAll(io.LimitReader(src, maxInMemorySpoolBytes+1))
 	if err != nil {
 		return nil, 0, noop, err
 	}
@@ -725,7 +762,7 @@ func ensureSeekableBody(body io.Reader, size int64) (io.ReadSeeker, int64, func(
 		cleanup()
 		return nil, 0, noop, err
 	}
-	rest, err := io.Copy(tmp, body)
+	rest, err := io.Copy(tmp, src)
 	if err != nil {
 		cleanup()
 		return nil, 0, noop, err

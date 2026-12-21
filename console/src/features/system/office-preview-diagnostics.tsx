@@ -713,7 +713,10 @@ export function OfficePreviewDiagnosticsExtras({
                           {item.errorCode || 'conversion_failed'}
                         </Badge>
                       </TableCell>
-                      <TableCell className='max-w-xs truncate py-1.5 text-xs text-muted-foreground'>
+                      <TableCell
+                        className='max-w-md break-words py-1.5 text-xs text-muted-foreground'
+                        title={item.errorDetail || undefined}
+                      >
                         {item.errorDetail || '—'}
                       </TableCell>
                       <TableCell className='py-1.5 font-mono text-[11px] text-muted-foreground'>

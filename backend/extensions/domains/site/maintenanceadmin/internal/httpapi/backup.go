@@ -6,16 +6,26 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
+	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/maintenanceadmin/internal/locales"
 )
 
-const BackupPolicyNamespace = "system.backup"
+const (
+	BackupPolicyNamespace     = "system.backup"
+	HandlerIDScheduledBackup  = "backup.scheduled"
+	ScheduleIDScheduledBackup = "backup.scheduled-schedule"
+)
+
+type encryptedBackupCreator interface {
+	CreateBackupWithEncryption(ctx context.Context, opts maintenance.CreateBackupOptions, encryptionKeyRef string) (maintenance.BackupRecord, error)
+}
 
 var (
 	auditBackupCreate  = audit.Define("maintenance.backup.create")
@@ -31,13 +41,79 @@ func LoadBackupPolicy(ctx context.Context, reader runtimecfg.Reader) maintenance
 	if err != nil {
 		return def
 	}
-	if loaded.BackupIntervalHours <= 0 {
+	if loaded.BackupIntervalHours < 0 {
 		loaded.BackupIntervalHours = def.BackupIntervalHours
 	}
 	if loaded.RetentionCount <= 0 {
 		loaded.RetentionCount = def.RetentionCount
 	}
 	return loaded
+}
+
+// RegisterBackupWorker registers the periodic "backup.scheduled" heavy job handler and dynamic
+// schedule driven by system.backup.backupIntervalHours (> 0).
+func RegisterBackupWorker(handlers jobs.HandlerSink, schedules jobs.ScheduleSink, backup maintenance.BackupService, reader runtimecfg.Reader) error {
+	if handlers == nil || schedules == nil {
+		return errors.New("maintenanceadmin backup worker requires handler and schedule sinks")
+	}
+	if err := handlers.AddHandler(jobs.HandlerSpec{
+		ID:    HandlerIDScheduledBackup,
+		Queue: jobs.QueueHeavy,
+		Kind:  HandlerIDScheduledBackup,
+		Lease: 30 * time.Minute,
+		Handle: func(ctx context.Context, job jobs.JobContext) error {
+			if backup == nil {
+				return nil
+			}
+			policy := LoadBackupPolicy(ctx, reader)
+			if policy.BackupIntervalHours <= 0 {
+				return nil
+			}
+			opts := maintenance.CreateBackupOptions{
+				TargetBlobStoreID: strings.TrimSpace(policy.TargetBlobStoreID),
+				IncludeBlobs:      policy.IncludeBlobs,
+				RetentionCount:    policy.RetentionCount,
+				ActorAccountID:    "system",
+			}
+			var (
+				rec maintenance.BackupRecord
+				err error
+			)
+			if enc, ok := backup.(encryptedBackupCreator); ok && strings.TrimSpace(policy.EncryptionKeyRef) != "" {
+				rec, err = enc.CreateBackupWithEncryption(ctx, opts, policy.EncryptionKeyRef)
+			} else {
+				rec, err = backup.CreateBackup(ctx, opts)
+			}
+			if err != nil {
+				return err
+			}
+			if job.SetResult != nil {
+				_ = job.SetResult(ctx, map[string]any{
+					"backupId":   rec.BackupID,
+					"status":     rec.Status,
+					"totalBytes": rec.TotalBytes,
+					"artifacts":  len(rec.Artifacts),
+				})
+			}
+			return nil
+		},
+	}); err != nil {
+		return err
+	}
+
+	return schedules.AddSchedule(jobs.ScheduleSpec{
+		ID:       ScheduleIDScheduledBackup,
+		Queue:    jobs.QueueHeavy,
+		Kind:     HandlerIDScheduledBackup,
+		Interval: 24 * time.Hour,
+		IntervalProvider: func(ctx context.Context) time.Duration {
+			policy := LoadBackupPolicy(ctx, reader)
+			if policy.BackupIntervalHours <= 0 {
+				return 0
+			}
+			return time.Duration(policy.BackupIntervalHours) * time.Hour
+		},
+	})
 }
 
 type createBackupRequest struct {
@@ -47,6 +123,8 @@ type createBackupRequest struct {
 
 func (h Handlers) createBackup(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	// Extend write deadline so large multi-store backups never time out at the default 20s request budget.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
 	if h.Backup == nil {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "maintenanceadmin.unavailable", nil)
 		return
@@ -75,12 +153,21 @@ func (h Handlers) createBackup(w http.ResponseWriter, r *http.Request, p access.
 	}
 	defer func() { audit.Emit(r.Context(), h.Audit, ev) }()
 
-	rec, err := h.Backup.CreateBackup(r.Context(), maintenance.CreateBackupOptions{
+	opts := maintenance.CreateBackupOptions{
 		TargetBlobStoreID: targetID,
 		IncludeBlobs:      includeBlobs,
 		RetentionCount:    policy.RetentionCount,
 		ActorAccountID:    p.AccountID,
-	})
+	}
+	var (
+		rec maintenance.BackupRecord
+		err error
+	)
+	if enc, ok := h.Backup.(encryptedBackupCreator); ok && strings.TrimSpace(policy.EncryptionKeyRef) != "" {
+		rec, err = enc.CreateBackupWithEncryption(r.Context(), opts, policy.EncryptionKeyRef)
+	} else {
+		rec, err = h.Backup.CreateBackup(r.Context(), opts)
+	}
 	if err != nil {
 		ev.Outcome = audit.WriteFailure(err)
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "maintenanceadmin.backup_failed", nil)
@@ -121,6 +208,7 @@ type verifyRestoreRequest struct {
 
 func (h Handlers) verifyRestore(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	w.Header().Set("Cache-Control", "no-store")
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
 	if h.Backup == nil {
 		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "maintenanceadmin.unavailable", nil)
 		return

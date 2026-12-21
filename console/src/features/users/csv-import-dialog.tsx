@@ -442,9 +442,12 @@ export function CsvImportDialog({ open, onOpenChange, onCompleted }: CsvImportDi
                               {t('common.success')}
                             </span>
                           ) : r.status === 'failed' || r.validationError ? (
-                            <span className='inline-flex items-center gap-1 text-destructive'>
-                              <XCircle className='size-3.5 shrink-0' />
-                              <span className='truncate'>{r.resultError || r.validationError}</span>
+                            <span
+                              className='inline-flex items-start gap-1 text-destructive'
+                              title={r.resultError || r.validationError}
+                            >
+                              <XCircle className='mt-0.5 size-3.5 shrink-0' />
+                              <span className='break-words'>{r.resultError || r.validationError}</span>
                             </span>
                           ) : (
                             <span className='text-muted-foreground'>{t('users.csv.ready')}</span>

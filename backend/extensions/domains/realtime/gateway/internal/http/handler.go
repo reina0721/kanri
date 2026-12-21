@@ -74,7 +74,7 @@ func (h Handlers) issueTicket(w http.ResponseWriter, r *http.Request, p access.P
 	}
 
 	superAdmin := false
-	if h.PermCheck != nil && p.AuthMethod != access.AuthPAT {
+	if h.PermCheck != nil && !p.IsScopedToken() {
 		if ok, err := h.PermCheck.AllowedPermission(r.Context(), p, "admin.spaces.override-acl"); err == nil && ok {
 			superAdmin = true
 		}

@@ -83,8 +83,10 @@ func (h Handlers) probeAntivirus(w http.ResponseWriter, r *http.Request, _ acces
 		Provider string `json:"provider"`
 		Endpoint string `json:"endpoint"`
 	}
-	if r.Body != nil {
-		_ = h.Responder.Decode(w, r, &override)
+	if r.Body != nil && r.ContentLength != 0 {
+		if !h.Responder.Decode(w, r, &override) {
+			return
+		}
 	}
 	if strings.TrimSpace(override.Provider) != "" {
 		cfg.AVProvider = strings.ToLower(strings.TrimSpace(override.Provider))

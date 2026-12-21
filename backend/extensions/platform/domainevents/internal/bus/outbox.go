@@ -42,6 +42,8 @@ type outboxDocument struct {
 	ActorAccountID     string     `ds:"actorAccountId,omitempty" json:"actorAccountId,omitempty"`
 	OccurredAt         int64      `ds:"occurredAt" json:"occurredAt"`
 	PayloadJSON        string     `ds:"payloadJson,omitempty" json:"payloadJson,omitempty"`
+	ProfileScope       string     `ds:"profileScope,omitempty" json:"profileScope,omitempty"`
+	ExpectedListeners  []string   `ds:"expectedListeners,omitempty" json:"expectedListeners,omitempty"`
 	Status             string     `ds:"status" json:"status"`
 	Attempts           int        `ds:"attempts" json:"attempts"`
 	MaxAttempts        int        `ds:"maxAttempts" json:"maxAttempts"`
@@ -172,7 +174,7 @@ func normalizeOutboxSettings(in domainevents.OutboxSettings) domainevents.Outbox
 	if in.RetentionDays > 365 {
 		in.RetentionDays = 365
 	}
-	if in.DeadLetterMaxKeep < 100 {
+	if in.DeadLetterMaxKeep < 1 {
 		in.DeadLetterMaxKeep = def.DeadLetterMaxKeep
 	}
 	return in
@@ -204,6 +206,18 @@ func (b *Bus) publishWakeNotice(ctx context.Context) {
 	}
 }
 
+func (b *Bus) matchingListenerIDs(eventType string) []string {
+	listeners := b.listeners.snapshot()
+	var ids []string
+	for _, l := range listeners {
+		if len(l.EventTypes) > 0 && !slices.Contains(l.EventTypes, eventType) {
+			continue
+		}
+		ids = append(ids, l.ID)
+	}
+	return ids
+}
+
 func (b *Bus) persistOutbox(ctx context.Context, evt domainevents.Event, cfg domainevents.OutboxSettings) error {
 	st, err := b.handle.Store()
 	if err != nil {
@@ -219,19 +233,21 @@ func (b *Bus) persistOutbox(ctx context.Context, evt domainevents.Event, cfg dom
 	}
 	now := clock.Now(b.clock).UTC()
 	doc := outboxDocument{
-		EventID:        evt.ID,
-		EventType:      evt.Type,
-		SpaceID:        evt.SpaceID,
-		NodeID:         evt.NodeID,
-		ActorAccountID: evt.ActorAccountID,
-		OccurredAt:     evt.OccurredAt,
-		PayloadJSON:    payloadJSON,
-		Status:         outboxStatusPending,
-		Attempts:       0,
-		MaxAttempts:    cfg.MaxAttempts,
-		NextAttemptAt:  now,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		EventID:           evt.ID,
+		EventType:         evt.Type,
+		SpaceID:           evt.SpaceID,
+		NodeID:            evt.NodeID,
+		ActorAccountID:    evt.ActorAccountID,
+		OccurredAt:        evt.OccurredAt,
+		PayloadJSON:       payloadJSON,
+		ProfileScope:      b.profileScope,
+		ExpectedListeners: b.matchingListenerIDs(evt.Type),
+		Status:            outboxStatusPending,
+		Attempts:          0,
+		MaxAttempts:       cfg.MaxAttempts,
+		NextAttemptAt:     now,
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 	if err := st.Collection(OutboxCollection).Insert(ctx, doc); err != nil {
 		if errors.Is(err, datastore.ErrDuplicateKey) {
@@ -241,10 +257,14 @@ func (b *Bus) persistOutbox(ctx context.Context, evt domainevents.Event, cfg dom
 	}
 	if st.InTx(ctx) {
 		datastore.AfterCommit(ctx, func() {
-			b.publishWakeNotice(context.Background())
+			wakeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			b.publishWakeNotice(wakeCtx)
 		})
 	} else {
-		b.publishWakeNotice(ctx)
+		wakeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		b.publishWakeNotice(wakeCtx)
 	}
 	if b.observer != nil {
 		b.observer.Record(ctx, telemetry.Sample{
@@ -294,12 +314,24 @@ func (b *Bus) FlushOnce(ctx context.Context) (int, error) {
 	}
 
 	processed := 0
+	leaseDur := b.leaseDuration
+	if leaseDur <= 0 {
+		leaseDur = defaultOutboxLease
+	}
 	for _, candidate := range docs {
 		if ctx.Err() != nil {
 			break
 		}
+		// Skip events scoped exclusively to another profile.
+		if candidate.ProfileScope != "" && b.profileScope != "" && candidate.ProfileScope != b.profileScope {
+			continue
+		}
+		// Skip claiming if this process has no pending local listeners for an event that still awaits other listeners.
+		if !b.hasActionableListeners(candidate) {
+			continue
+		}
 		claimTime := clock.Now(b.clock).UTC()
-		leaseUntil := claimTime.Add(defaultOutboxLease)
+		leaseUntil := claimTime.Add(leaseDur)
 		var claimed outboxDocument
 		ok, claimErr := col.FindOneAndUpdate(
 			ctx,
@@ -321,6 +353,90 @@ func (b *Bus) FlushOnce(ctx context.Context) (int, error) {
 	return processed, nil
 }
 
+func (b *Bus) hasActionableListeners(doc outboxDocument) bool {
+	localIDs := b.matchingListenerIDs(doc.EventType)
+	// If any local listener hasn't delivered this event yet, this process can make progress.
+	for _, id := range localIDs {
+		if !slices.Contains(doc.DeliveredListeners, id) {
+			return true
+		}
+	}
+	// If expected listeners exist and some are still missing locally, do not claim & prematurely close!
+	for _, expID := range doc.ExpectedListeners {
+		if !slices.Contains(doc.DeliveredListeners, expID) {
+			return false
+		}
+	}
+	// If profile scope is explicitly set and does not match this process, leave for target profile.
+	if doc.ProfileScope != "" && doc.ProfileScope != b.profileScope {
+		return false
+	}
+	return true
+}
+
+func (b *Bus) startLeaseHeartbeat(ctx context.Context, col datastore.Collection, eventID string) func() {
+	leaseDur := b.leaseDuration
+	if leaseDur <= 0 {
+		leaseDur = defaultOutboxLease
+	}
+	interval := max(leaseDur/2, 5*time.Millisecond)
+	hbCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				now := clock.Now(b.clock).UTC()
+				_, _ = col.UpdateOne(hbCtx,
+					datastore.And(datastore.Eq("eventId", eventID), datastore.Eq("status", outboxStatusProcessing)),
+					datastore.NewUpdate().Set("leaseUntil", now.Add(leaseDur)).Set("updatedAt", now),
+				)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
+func (b *Bus) pruneDeadLetters(ctx context.Context, col datastore.Collection, maxKeep int) {
+	if maxKeep <= 0 {
+		return
+	}
+	total, err := col.Count(ctx, datastore.Eq("status", outboxStatusDeadLetter))
+	if err != nil || total <= int64(maxKeep) {
+		return
+	}
+	excess := min(total-int64(maxKeep), 500)
+	oldest, err := datastore.FindAll[outboxDocument](
+		ctx,
+		col,
+		datastore.Eq("status", outboxStatusDeadLetter),
+		datastore.WithSort(datastore.Asc("updatedAt"), datastore.Asc("createdAt")),
+		datastore.WithLimit(excess),
+		datastore.WithProjection("eventId"),
+		datastore.WithPrimaryRead(),
+	)
+	if err != nil || len(oldest) == 0 {
+		return
+	}
+	ids := make([]any, 0, len(oldest))
+	for _, item := range oldest {
+		if item.EventID != "" {
+			ids = append(ids, item.EventID)
+		}
+	}
+	if len(ids) > 0 {
+		_, _ = col.DeleteMany(ctx, datastore.In("eventId", ids...))
+	}
+}
+
 func (b *Bus) dispatchOutboxDoc(ctx context.Context, col datastore.Collection, doc outboxDocument, cfg domainevents.OutboxSettings) {
 	started := clock.Now(b.clock)
 	evt := domainevents.Event{
@@ -338,6 +454,7 @@ func (b *Bus) dispatchOutboxDoc(ctx context.Context, col datastore.Collection, d
 		}
 	}
 
+	stopHeartbeat := b.startLeaseHeartbeat(ctx, col, doc.EventID)
 	listeners := b.listeners.snapshot()
 	delivered := slices.Clone(doc.DeliveredListeners)
 	var firstErr error
@@ -358,10 +475,20 @@ func (b *Bus) dispatchOutboxDoc(ctx context.Context, col datastore.Collection, d
 		}
 		delivered = append(delivered, listener.ID)
 	}
+	stopHeartbeat()
+
+	// Verify all expected listeners (if declared) are satisfied before marking delivered.
+	allExpectedDone := true
+	for _, expID := range doc.ExpectedListeners {
+		if !slices.Contains(delivered, expID) {
+			allExpectedDone = false
+			break
+		}
+	}
 
 	now := clock.Now(b.clock).UTC()
 	outcome := "ok"
-	if failedCount == 0 {
+	if failedCount == 0 && allExpectedDone {
 		exp := now.Add(time.Duration(cfg.RetentionDays) * 24 * time.Hour)
 		_, updErr := col.UpdateOne(ctx, datastore.Eq("eventId", doc.EventID),
 			datastore.NewUpdate().
@@ -374,6 +501,23 @@ func (b *Bus) dispatchOutboxDoc(ctx context.Context, col datastore.Collection, d
 		)
 		if updErr != nil && b.logger != nil {
 			b.logger.WarnContext(ctx, "domainevents outbox mark delivered failed", slog.String("event_id", doc.EventID), slog.String("error", updErr.Error()))
+		}
+	} else if failedCount == 0 && !allExpectedDone {
+		// Local listeners succeeded, but another profile still owns undelivered expected listeners.
+		// Release back to pending without burning retry attempts.
+		outcome = "partial"
+		prevAttempts := max(doc.Attempts-1, 0)
+		_, updErr := col.UpdateOne(ctx, datastore.Eq("eventId", doc.EventID),
+			datastore.NewUpdate().
+				Set("status", outboxStatusPending).
+				Set("attempts", prevAttempts).
+				Set("deliveredListeners", delivered).
+				Set("nextAttemptAt", now.Add(2*time.Second)).
+				Unset("leaseUntil").
+				Set("updatedAt", now),
+		)
+		if updErr != nil && b.logger != nil {
+			b.logger.WarnContext(ctx, "domainevents outbox partial release failed", slog.String("event_id", doc.EventID), slog.String("error", updErr.Error()))
 		}
 	} else {
 		limit := doc.MaxAttempts
@@ -397,6 +541,9 @@ func (b *Bus) dispatchOutboxDoc(ctx context.Context, col datastore.Collection, d
 		_, updErr := col.UpdateOne(ctx, datastore.Eq("eventId", doc.EventID), upd)
 		if updErr != nil && b.logger != nil {
 			b.logger.WarnContext(ctx, "domainevents outbox failure update failed", slog.String("event_id", doc.EventID), slog.String("error", updErr.Error()))
+		}
+		if outcome == "dead_letter" {
+			b.pruneDeadLetters(ctx, col, cfg.DeadLetterMaxKeep)
 		}
 	}
 	if b.observer != nil {

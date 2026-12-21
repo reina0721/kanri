@@ -11,5 +11,6 @@
   "feedback.service_unavailable": "意見回饋服務暫時無法使用。",
   "feedback.submitted": "收到新的使用者意見回饋。",
   "feedback.replied": "意見回饋收到新回覆。",
-  "feedback.status_changed": "意見回饋處理狀態已更新。"
+  "feedback.status_changed": "意見回饋處理狀態已更新。",
+  "feedback.deleted": "意見回饋工單已刪除。"
 }

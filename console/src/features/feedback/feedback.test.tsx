@@ -58,14 +58,14 @@ describe('FeedbackPage triage workbench', () => {
       permissions: ['admin.feedback.read', 'admin.feedback.write'],
     })
     mockSummary.mockResolvedValue({
-      total: 4,
-      openCount: 2,
-      triagingCount: 1,
-      inProgressCount: 0,
-      resolvedCount: 1,
-      closedCount: 0,
-      wontFixCount: 0,
-      unassignedCount: 2,
+      total: 5,
+      open: 2,
+      triaging: 1,
+      inProgress: 1,
+      resolved: 1,
+      closed: 0,
+      wontFix: 0,
+      unassigned: 2,
     } satisfies AdminAPI.AdminFeedbackSummary)
     mockList.mockResolvedValue({
       items: [sampleItem],
@@ -98,7 +98,17 @@ describe('FeedbackPage triage workbench', () => {
     )
 
     await expect.element(screen.getByTestId('feedback-kpi-open')).toHaveTextContent('2')
+    await expect.element(screen.getByTestId('feedback-kpi-triaging')).toHaveTextContent('1')
+    await expect.element(screen.getByTestId('feedback-kpi-in-progress')).toHaveTextContent('1')
+    await expect.element(screen.getByTestId('feedback-kpi-resolved')).toHaveTextContent('1')
+    await expect.element(screen.getByTestId('feedback-kpi-total')).toHaveTextContent('5')
     await expect.element(screen.getByTestId('feedback-table-row-fb_101')).toBeVisible()
+
+    // Clicking Triaging vs In Progress KPI cards filters distinctly
+    await userEvent.click(screen.getByTestId('feedback-kpi-triaging'))
+    expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'triaging' }))
+    await userEvent.click(screen.getByTestId('feedback-kpi-in-progress'))
+    expect(mockList).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'in_progress' }))
 
     await userEvent.click(screen.getByTestId('feedback-table-row-fb_101'))
     await expect.element(screen.getByTestId('feedback-detail-sheet')).toBeVisible()
@@ -117,5 +127,21 @@ describe('FeedbackPage triage workbench', () => {
       isInternal: true,
       attachments: undefined,
     })
+  })
+
+  it('renders honest em-dash KPIs on summary error and shows list error banner with retry', async () => {
+    mockSummary.mockRejectedValueOnce(new Error('summary 500'))
+    mockList.mockRejectedValueOnce(new Error('list backend unavailable'))
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={qc}>
+        <FeedbackPage />
+      </QueryClientProvider>,
+    )
+
+    await expect.element(screen.getByTestId('feedback-kpi-open')).toHaveTextContent('—')
+    await expect.element(screen.getByTestId('feedback-kpi-triaging')).toHaveTextContent('—')
+    await expect.element(screen.getByText('list backend unavailable')).toBeVisible()
   })
 })

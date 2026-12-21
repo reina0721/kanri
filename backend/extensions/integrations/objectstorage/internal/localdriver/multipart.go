@@ -21,7 +21,10 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 )
 
-const maxPartNumber int32 = 10000
+const (
+	maxPartNumber                int32 = 10000
+	defaultMultipartPartMaxBytes int64 = 256 << 20 // 256 MiB cap per local multipart chunk token
+)
 
 var (
 	ErrInvalidUploadID = errors.New("invalid multipart upload id")
@@ -111,6 +114,7 @@ func (s *Store) PresignUploadPart(ctx context.Context, key, uploadID string, par
 		Key:        key,
 		UploadID:   uploadID,
 		PartNumber: partNumber,
+		MaxBytes:   defaultMultipartPartMaxBytes,
 		ExpiresAt:  expiresAt.Unix(),
 	})
 	if err != nil {

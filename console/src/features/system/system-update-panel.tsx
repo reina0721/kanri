@@ -646,7 +646,10 @@ export function SystemUpdatePanel() {
                           {opStatusLabel(op.status)}
                         </Badge>
                       </TableCell>
-                      <TableCell className='max-w-[240px] truncate text-xs text-muted-foreground'>
+                      <TableCell
+                        className='max-w-[320px] break-words text-xs text-muted-foreground'
+                        title={op.failureReason || undefined}
+                      >
                         {op.failureReason || '—'}
                       </TableCell>
                     </TableRow>

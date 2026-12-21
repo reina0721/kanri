@@ -10,6 +10,17 @@ paths:
     post:
       operationId: passkeyRegisterFinish
       summary: Verify attestation and save a new passkey credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId: { type: string }
+                name: { type: string }
+                credential: { type: object }
       responses:
         '201':
           description: Saved passkey credential summary
@@ -36,6 +47,14 @@ paths:
     post:
       operationId: passkeyLoginBegin
       summary: Begin passwordless WebAuthn passkey sign-in challenge
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: { type: string, format: email }
       responses:
         '200':
           description: WebAuthn CredentialAssertionOptions and challengeId
@@ -43,6 +62,16 @@ paths:
     post:
       operationId: passkeyLoginFinish
       summary: Verify WebAuthn assertion and establish interactive user session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId: { type: string }
+                credential: { type: object }
       responses:
         '200':
           description: Authenticated session established
@@ -57,6 +86,16 @@ paths:
     post:
       operationId: passkeyStepUpFinish
       summary: Verify biometric passkey Step-Up assertion and issue DLP Step-Up grant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId: { type: string }
+                credential: { type: object }
       responses:
         '200':
           description: Step-Up verification granted

@@ -87,12 +87,24 @@ function deliveryStatusVariant(
   return 'outline'
 }
 
-export function WebhooksPage() {
+export type WebhooksTab = 'global' | 'space'
+
+interface WebhooksPageProps {
+  initialTab?: WebhooksTab
+  onTabChange?: (tab: WebhooksTab) => void
+}
+
+export function WebhooksPage({ initialTab = 'global', onTabChange }: WebhooksPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) => s.hasPermission('admin.webhooks.write'))
 
-  const [activeTab, setActiveTab] = useState<'global' | 'space'>('global')
+  const [activeTab, setActiveTab] = useState<WebhooksTab>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<WebhooksTab>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
   const [selectedSpaceId, setSelectedSpaceId] = useState('')
   const [selectedSpaceLabel, setSelectedSpaceLabel] = useState('')
 
@@ -298,6 +310,7 @@ export function WebhooksPage() {
         )
       }
       invalidateCurrent()
+      void qc.invalidateQueries({ queryKey: ['webhook-deliveries'] })
     } catch (err) {
       toast.error(parseAdminError(err).message)
     } finally {
@@ -387,7 +400,10 @@ export function WebhooksPage() {
                     {sub.url}
                   </div>
                   {sub.lastError && (
-                    <div className='mt-0.5 max-w-sm truncate text-[11px] text-destructive'>
+                    <div
+                      className='mt-0.5 max-w-sm break-words text-[11px] text-destructive'
+                      title={sub.lastError}
+                    >
                       {sub.lastError}
                     </div>
                   )}
@@ -545,7 +561,11 @@ export function WebhooksPage() {
 
         <Tabs
           value={activeTab}
-          onValueChange={(v) => setActiveTab(v === 'space' ? 'space' : 'global')}
+          onValueChange={(v) => {
+            const next: WebhooksTab = v === 'space' ? 'space' : 'global'
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
           className='space-y-4'
         >
           <TabsList>

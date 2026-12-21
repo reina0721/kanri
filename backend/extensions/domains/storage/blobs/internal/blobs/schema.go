@@ -23,45 +23,48 @@ const (
 	DefaultUploadTimeoutSeconds        = 600
 	DefaultStreamGrantTTLSeconds       = 300
 	DefaultUploadSessionTTLSeconds     = 7200
-	DefaultPartURLTTLSeconds           = 1800
-	DefaultCASReadCacheMaxMB           = 64
-	DefaultCASReadCacheMaxObjectKB     = 8192
+	DefaultPartURLTTLSeconds              = 1800
+	DefaultCASReadCacheMaxMB              = 64
+	DefaultCASReadCacheMaxObjectKB        = 8192
+	DefaultS3ResponseHeaderTimeoutSeconds = 180
 )
 
 type QuotaSettings struct {
-	GlobalQuotaBytes            int64
-	GlobalWarningPercent        int
-	DefaultSpaceQuotaBytes      int64
-	GlobalMaxFileBytes          int64
-	GCGraceHours                int
-	GCSweepIntervalHours        int
-	TrashPurgeIntervalHours     int
-	UsageReconcileIntervalHours int
-	UploadTransportMode         string
-	UploadTimeoutSeconds        int
-	StreamGrantTTLSeconds       int
-	UploadSessionTTLSeconds     int
-	PartURLTTLSeconds           int
-	CASReadCacheMaxMB           int
-	CASReadCacheMaxObjectKB     int
+	GlobalQuotaBytes               int64
+	GlobalWarningPercent           int
+	DefaultSpaceQuotaBytes         int64
+	GlobalMaxFileBytes             int64
+	GCGraceHours                   int
+	GCSweepIntervalHours           int
+	TrashPurgeIntervalHours        int
+	UsageReconcileIntervalHours    int
+	UploadTransportMode            string
+	UploadTimeoutSeconds           int
+	StreamGrantTTLSeconds          int
+	UploadSessionTTLSeconds        int
+	PartURLTTLSeconds              int
+	CASReadCacheMaxMB              int
+	CASReadCacheMaxObjectKB        int
+	S3ResponseHeaderTimeoutSeconds int
 }
 
 type rawQuotaSettings struct {
-	GlobalQuotaBytes            int64  `json:"globalQuotaBytes"`
-	GlobalWarningPercent        int    `json:"globalWarningPercent"`
-	DefaultSpaceQuotaBytes      int64  `json:"defaultSpaceQuotaBytes"`
-	GlobalMaxFileBytes          int64  `json:"globalMaxFileBytes"`
-	GCGraceHours                int    `json:"gcGraceHours"`
-	GCSweepIntervalHours        int    `json:"gcSweepIntervalHours"`
-	TrashPurgeIntervalHours     int    `json:"trashPurgeIntervalHours"`
-	UsageReconcileIntervalHours int    `json:"usageReconcileIntervalHours"`
-	UploadTransportMode         string `json:"uploadTransportMode"`
-	UploadTimeoutSeconds        int    `json:"uploadTimeoutSeconds"`
-	StreamGrantTTLSeconds       int    `json:"streamGrantTtlSeconds"`
-	UploadSessionTTLSeconds     int    `json:"uploadSessionTtlSeconds"`
-	PartURLTTLSeconds           int    `json:"partUrlTtlSeconds"`
-	CASReadCacheMaxMB           int    `json:"casReadCacheMaxMb"`
-	CASReadCacheMaxObjectKB     int    `json:"casReadCacheMaxObjectKb"`
+	GlobalQuotaBytes               int64  `json:"globalQuotaBytes"`
+	GlobalWarningPercent           int    `json:"globalWarningPercent"`
+	DefaultSpaceQuotaBytes         int64  `json:"defaultSpaceQuotaBytes"`
+	GlobalMaxFileBytes             int64  `json:"globalMaxFileBytes"`
+	GCGraceHours                   int    `json:"gcGraceHours"`
+	GCSweepIntervalHours           int    `json:"gcSweepIntervalHours"`
+	TrashPurgeIntervalHours        int    `json:"trashPurgeIntervalHours"`
+	UsageReconcileIntervalHours    int    `json:"usageReconcileIntervalHours"`
+	UploadTransportMode            string `json:"uploadTransportMode"`
+	UploadTimeoutSeconds           int    `json:"uploadTimeoutSeconds"`
+	StreamGrantTTLSeconds          int    `json:"streamGrantTtlSeconds"`
+	UploadSessionTTLSeconds        int    `json:"uploadSessionTtlSeconds"`
+	PartURLTTLSeconds              int    `json:"partUrlTtlSeconds"`
+	CASReadCacheMaxMB              int    `json:"casReadCacheMaxMb"`
+	CASReadCacheMaxObjectKB        int    `json:"casReadCacheMaxObjectKb"`
+	S3ResponseHeaderTimeoutSeconds int    `json:"s3ResponseHeaderTimeoutSeconds"`
 }
 
 func NormalizeUploadTransportMode(raw string) string {
@@ -93,6 +96,8 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 	maxCacheMB := 1024.0
 	minCacheObjKB := 64.0
 	maxCacheObjKB := 65536.0
+	minS3RespTimeout := 15.0
+	maxS3RespTimeout := 600.0
 	return runtimecfg.SchemaSpec{
 		Namespace: StorageQuotasNamespace,
 		Owner:     "domains.blobs",
@@ -112,6 +117,7 @@ func StorageQuotasSchema() runtimecfg.SchemaSpec {
 			{Key: "partUrlTtlSeconds", Type: runtimecfg.TypeInt, Default: DefaultPartURLTTLSeconds, Min: &minPartTTL, Max: &maxPartTTL, HotReload: true},
 			{Key: "casReadCacheMaxMb", Type: runtimecfg.TypeInt, Default: DefaultCASReadCacheMaxMB, Min: &minZero, Max: &maxCacheMB, HotReload: true},
 			{Key: "casReadCacheMaxObjectKb", Type: runtimecfg.TypeInt, Default: DefaultCASReadCacheMaxObjectKB, Min: &minCacheObjKB, Max: &maxCacheObjKB, HotReload: true},
+			{Key: "s3ResponseHeaderTimeoutSeconds", Type: runtimecfg.TypeInt, Default: DefaultS3ResponseHeaderTimeoutSeconds, Min: &minS3RespTimeout, Max: &maxS3RespTimeout, HotReload: true},
 		},
 	}
 }
@@ -122,37 +128,42 @@ func LoadQuotaSettings(ctx context.Context, cfg runtimecfg.Reader, fallbackMaxFi
 		maxFile = DefaultMaxFileBytes
 	}
 	defaults := rawQuotaSettings{
-		GlobalWarningPercent:        80,
-		GlobalMaxFileBytes:          maxFile,
-		GCGraceHours:                DefaultGCGraceHours,
-		GCSweepIntervalHours:        DefaultGCSweepIntervalHours,
-		TrashPurgeIntervalHours:     DefaultTrashPurgeIntervalHours,
-		UsageReconcileIntervalHours: DefaultUsageReconcileIntervalHours,
-		UploadTransportMode:         UploadTransportProxy,
-		UploadTimeoutSeconds:        DefaultUploadTimeoutSeconds,
-		StreamGrantTTLSeconds:       DefaultStreamGrantTTLSeconds,
-		UploadSessionTTLSeconds:     DefaultUploadSessionTTLSeconds,
-		PartURLTTLSeconds:           DefaultPartURLTTLSeconds,
-		CASReadCacheMaxMB:           DefaultCASReadCacheMaxMB,
-		CASReadCacheMaxObjectKB:     DefaultCASReadCacheMaxObjectKB,
+		GlobalWarningPercent:           80,
+		GlobalMaxFileBytes:             maxFile,
+		GCGraceHours:                   DefaultGCGraceHours,
+		GCSweepIntervalHours:           DefaultGCSweepIntervalHours,
+		TrashPurgeIntervalHours:        DefaultTrashPurgeIntervalHours,
+		UsageReconcileIntervalHours:    DefaultUsageReconcileIntervalHours,
+		UploadTransportMode:            UploadTransportProxy,
+		UploadTimeoutSeconds:           DefaultUploadTimeoutSeconds,
+		StreamGrantTTLSeconds:          DefaultStreamGrantTTLSeconds,
+		UploadSessionTTLSeconds:        DefaultUploadSessionTTLSeconds,
+		PartURLTTLSeconds:              DefaultPartURLTTLSeconds,
+		CASReadCacheMaxMB:              DefaultCASReadCacheMaxMB,
+		CASReadCacheMaxObjectKB:        DefaultCASReadCacheMaxObjectKB,
+		S3ResponseHeaderTimeoutSeconds: DefaultS3ResponseHeaderTimeoutSeconds,
 	}
 	loaded, _, _ := runtimecfg.Load(ctx, cfg, StorageQuotasNamespace, defaults)
 	out := QuotaSettings{
-		GlobalQuotaBytes:            max(loaded.GlobalQuotaBytes, 0),
-		GlobalWarningPercent:        loaded.GlobalWarningPercent,
-		DefaultSpaceQuotaBytes:      max(loaded.DefaultSpaceQuotaBytes, 0),
-		GlobalMaxFileBytes:          loaded.GlobalMaxFileBytes,
-		GCGraceHours:                loaded.GCGraceHours,
-		GCSweepIntervalHours:        loaded.GCSweepIntervalHours,
-		TrashPurgeIntervalHours:     loaded.TrashPurgeIntervalHours,
-		UsageReconcileIntervalHours: loaded.UsageReconcileIntervalHours,
-		UploadTransportMode:         NormalizeUploadTransportMode(loaded.UploadTransportMode),
-		UploadTimeoutSeconds:        loaded.UploadTimeoutSeconds,
-		StreamGrantTTLSeconds:       loaded.StreamGrantTTLSeconds,
-		UploadSessionTTLSeconds:     loaded.UploadSessionTTLSeconds,
-		PartURLTTLSeconds:           loaded.PartURLTTLSeconds,
-		CASReadCacheMaxMB:           loaded.CASReadCacheMaxMB,
-		CASReadCacheMaxObjectKB:     loaded.CASReadCacheMaxObjectKB,
+		GlobalQuotaBytes:               max(loaded.GlobalQuotaBytes, 0),
+		GlobalWarningPercent:           loaded.GlobalWarningPercent,
+		DefaultSpaceQuotaBytes:         max(loaded.DefaultSpaceQuotaBytes, 0),
+		GlobalMaxFileBytes:             loaded.GlobalMaxFileBytes,
+		GCGraceHours:                   loaded.GCGraceHours,
+		GCSweepIntervalHours:           loaded.GCSweepIntervalHours,
+		TrashPurgeIntervalHours:        loaded.TrashPurgeIntervalHours,
+		UsageReconcileIntervalHours:    loaded.UsageReconcileIntervalHours,
+		UploadTransportMode:            NormalizeUploadTransportMode(loaded.UploadTransportMode),
+		UploadTimeoutSeconds:           loaded.UploadTimeoutSeconds,
+		StreamGrantTTLSeconds:          loaded.StreamGrantTTLSeconds,
+		UploadSessionTTLSeconds:        loaded.UploadSessionTTLSeconds,
+		PartURLTTLSeconds:              loaded.PartURLTTLSeconds,
+		CASReadCacheMaxMB:              loaded.CASReadCacheMaxMB,
+		CASReadCacheMaxObjectKB:        loaded.CASReadCacheMaxObjectKB,
+		S3ResponseHeaderTimeoutSeconds: loaded.S3ResponseHeaderTimeoutSeconds,
+	}
+	if out.S3ResponseHeaderTimeoutSeconds < 15 || out.S3ResponseHeaderTimeoutSeconds > 600 {
+		out.S3ResponseHeaderTimeoutSeconds = DefaultS3ResponseHeaderTimeoutSeconds
 	}
 	if out.CASReadCacheMaxMB < 0 || out.CASReadCacheMaxMB > 1024 {
 		out.CASReadCacheMaxMB = DefaultCASReadCacheMaxMB

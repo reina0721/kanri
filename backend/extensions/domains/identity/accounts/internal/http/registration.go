@@ -6,7 +6,6 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/credentials"
-	"github.com/reina0721/kanri/backend/extensions/domains/identity/accounts/internal/session"
 )
 
 func (e endpoints) bootstrapStatus() stdhttp.HandlerFunc {
@@ -50,7 +49,7 @@ func (e endpoints) bootstrapAdmin() stdhttp.HandlerFunc {
 		case api.AccountRegistered:
 			w.Header().Set("Cache-Control", "no-store")
 			if e.cookies != nil {
-				e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
+				e.cookies.SetSessionForRequest(w, r, res.Token, sessionCookieTTL(res.ExpiresAt))
 			}
 			var uid int64
 			if res.UID != nil {
@@ -164,7 +163,7 @@ func (e endpoints) register() stdhttp.HandlerFunc {
 		case api.AccountRegistered:
 			w.Header().Set("Cache-Control", "no-store")
 			if e.cookies != nil {
-				e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
+				e.cookies.SetSessionForRequest(w, r, res.Token, sessionCookieTTL(res.ExpiresAt))
 			}
 			var uid int64
 			if res.UID != nil {

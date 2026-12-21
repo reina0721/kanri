@@ -3,9 +3,11 @@ package mobility
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -14,7 +16,13 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+)
+
+const (
+	defaultChangeLogFlushBatchSize = 500
+	defaultWriteFenceTimeoutMs     = 5000
 )
 
 type EngineDeps struct {
@@ -23,35 +31,94 @@ type EngineDeps struct {
 	Inventory  BlobInventory
 	Enqueuer   jobs.Enqueuer
 	Clock      clock.Source
+	RuntimeCfg runtimecfg.Reader
 }
 
 type Engine struct {
-	handle     datastore.Handle
-	manager    storage.TopologyManager
-	coord      storage.MobilityCoordinator
-	blobGroups storage.BlobGroupManager
-	inv        BlobInventory
-	enqueuer   jobs.Enqueuer
-	clk        clock.Source
+	handle       datastore.Handle
+	manager      storage.TopologyManager
+	coord        storage.MobilityCoordinator
+	captureCoord storage.DatastoreCaptureCoordinator
+	blobGroups   storage.BlobGroupManager
+	inv          BlobInventory
+	enqueuer     jobs.Enqueuer
+	clk          clock.Source
+	runtimeCfg   runtimecfg.Reader
+
+	capMu    sync.Mutex
+	captures map[string]storage.DatastoreCaptureSession
 }
 
 func NewEngine(deps EngineDeps) *Engine {
 	e := &Engine{
-		handle:   deps.Handle,
-		manager:  deps.Manager,
-		inv:      deps.Inventory,
-		enqueuer: deps.Enqueuer,
-		clk:      deps.Clock,
+		handle:     deps.Handle,
+		manager:    deps.Manager,
+		inv:        deps.Inventory,
+		enqueuer:   deps.Enqueuer,
+		clk:        deps.Clock,
+		runtimeCfg: deps.RuntimeCfg,
+		captures:   make(map[string]storage.DatastoreCaptureSession),
 	}
 	if deps.Manager != nil {
 		if c, ok := deps.Manager.(storage.MobilityCoordinator); ok {
 			e.coord = c
+		}
+		if cc, ok := deps.Manager.(storage.DatastoreCaptureCoordinator); ok {
+			e.captureCoord = cc
 		}
 		if bg, ok := deps.Manager.(storage.BlobGroupManager); ok {
 			e.blobGroups = bg
 		}
 	}
 	return e
+}
+
+func (e *Engine) storeCapture(jobID string, sess storage.DatastoreCaptureSession) {
+	if sess == nil {
+		return
+	}
+	e.capMu.Lock()
+	if prev, ok := e.captures[jobID]; ok && prev != nil && prev != sess {
+		prev.Close()
+	}
+	e.captures[jobID] = sess
+	e.capMu.Unlock()
+}
+
+func (e *Engine) takeCapture(jobID string) storage.DatastoreCaptureSession {
+	e.capMu.Lock()
+	sess := e.captures[jobID]
+	delete(e.captures, jobID)
+	e.capMu.Unlock()
+	return sess
+}
+
+func (e *Engine) closeCapture(jobID string) {
+	if sess := e.takeCapture(jobID); sess != nil {
+		sess.Close()
+	}
+}
+
+func (e *Engine) mobilityExtraSettings(ctx context.Context) (flushBatchSize int, writeFenceTimeout time.Duration) {
+	flushBatchSize = defaultChangeLogFlushBatchSize
+	fenceMs := defaultWriteFenceTimeoutMs
+	if e.runtimeCfg != nil {
+		var wire struct {
+			ChangeLogFlushBatchSize int `json:"changeLogFlushBatchSize"`
+			WriteFenceTimeoutMs     int `json:"writeFenceTimeoutMs"`
+		}
+		wire.ChangeLogFlushBatchSize = flushBatchSize
+		wire.WriteFenceTimeoutMs = fenceMs
+		if loaded, _, err := runtimecfg.Load(ctx, e.runtimeCfg, "storage.mobility", wire); err == nil {
+			if loaded.ChangeLogFlushBatchSize >= 50 && loaded.ChangeLogFlushBatchSize <= 5000 {
+				flushBatchSize = loaded.ChangeLogFlushBatchSize
+			}
+			if loaded.WriteFenceTimeoutMs >= 500 && loaded.WriteFenceTimeoutMs <= 30000 {
+				fenceMs = loaded.WriteFenceTimeoutMs
+			}
+		}
+	}
+	return flushBatchSize, time.Duration(fenceMs) * time.Millisecond
 }
 
 func (e *Engine) nowMs() int64 {
@@ -284,7 +351,7 @@ func (e *Engine) resolveDatastoreScope(doc storage.TopologyDocument, sourceStore
 	var cols []string
 	for _, d := range selected {
 		for _, c := range d.Collections {
-			if c != "" && !colSeen[c] {
+			if c != "" && c != JobsCollection && !colSeen[c] {
 				colSeen[c] = true
 				cols = append(cols, c)
 			}
@@ -434,7 +501,7 @@ func (e *Engine) saveJob(ctx context.Context, rec *JobRecord) error {
 
 func (e *Engine) checkControlSignal(ctx context.Context, jobID string) (JobStatus, error) {
 	if ctx.Err() != nil {
-		return StatusCancelled, ctx.Err()
+		return "", ctx.Err()
 	}
 	rec, found, err := e.GetJob(ctx, jobID)
 	if err != nil || !found {
@@ -513,6 +580,7 @@ func (e *Engine) CancelJob(ctx context.Context, jobID string) (JobRecord, error)
 	if err := e.saveJob(ctx, &rec); err != nil {
 		return JobRecord{}, err
 	}
+	e.closeCapture(rec.JobID)
 	if e.coord != nil {
 		e.coord.SetStoreLifecycle(rec.SourceStoreID, "")
 		e.coord.SetStoreLifecycle(rec.TargetStoreID, "")
@@ -532,7 +600,15 @@ func (e *Engine) CutoverJob(ctx context.Context, jobID string) (JobRecord, error
 	if rec.Status != StatusVerifying && rec.Status != StatusPaused && rec.Status != StatusCuttingOver {
 		return JobRecord{}, fmt.Errorf("%w: job must be in verifying/paused/cutting_over state to cutover (got %q)", ErrInvalidTransition, rec.Status)
 	}
-	if err := e.performBindingCutover(ctx, &rec); err != nil {
+	switch rec.Kind {
+	case KindDatastoreOnlineMigrate:
+		err = e.cutoverDatastoreOnlineMigrate(ctx, &rec)
+	case KindBlobOnlineMigrate:
+		err = e.finalizeBlobOnlineMigrateCutover(ctx, &rec)
+	default:
+		err = e.performBindingCutover(ctx, &rec)
+	}
+	if err != nil {
 		return JobRecord{}, err
 	}
 	now := e.nowMs()
@@ -635,12 +711,29 @@ func (e *Engine) ExecuteJob(ctx context.Context, jobID string, jobCtx jobs.JobCo
 		execErr = fmt.Errorf("%w: unsupported kind %q", ErrInvalidJob, rec.Kind)
 	}
 
-	// Re-check if job was explicitly paused or cancelled mid-flight.
+	// 1. Re-check if job was explicitly paused or cancelled by the operator in DB.
 	if sig, _ := e.checkControlSignal(context.Background(), rec.JobID); sig == StatusPaused || sig == StatusCancelled {
+		if sig == StatusCancelled {
+			e.closeCapture(rec.JobID)
+		}
 		return nil
 	}
 
+	// 2. Worker shutdown / lease expiry: NEVER mark a half-copied job completed or failed.
+	// Persist the latest checkpoint and return ctx error so system.jobs requeues/resumes cleanly.
+	if ctx.Err() != nil || errors.Is(execErr, context.Canceled) || errors.Is(execErr, context.DeadlineExceeded) {
+		e.closeCapture(rec.JobID)
+		saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = e.checkpoint(saveCtx, &rec, jobCtx)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return execErr
+	}
+
 	if execErr != nil {
+		e.closeCapture(rec.JobID)
 		rec.Status = StatusFailed
 		rec.ErrorMessage = execErr.Error()
 		rec.Progress.CurrentPhase = "failed"
@@ -651,11 +744,16 @@ func (e *Engine) ExecuteJob(ctx context.Context, jobID string, jobCtx jobs.JobCo
 	}
 
 	awaitingCutover := rec.Status == StatusVerifying && rec.Progress.CurrentPhase == "awaiting_cutover"
+	if !awaitingCutover {
+		e.closeCapture(rec.JobID)
+	}
 	if rec.Status != StatusCompleted && rec.Status != StatusPaused && !awaitingCutover {
 		done := e.nowMs()
 		rec.Status = StatusCompleted
 		rec.CompletedAt = &done
-		rec.Progress.CurrentPhase = "completed"
+		if rec.Kind != KindCacheSwitch && rec.Kind != KindPubSubSwitch {
+			rec.Progress.CurrentPhase = "completed"
+		}
 	}
 	if err := e.saveJob(context.Background(), &rec); err != nil {
 		return err

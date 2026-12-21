@@ -1,6 +1,7 @@
 package pgdriver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,67 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 )
+
+var jsonNULEscape = []byte(`\u0000`)
+
+// stripPGJSONNUL strips JSON-escaped NUL sequences (\u0000) and raw NUL bytes from JSON
+// payloads before writing into PostgreSQL JSONB columns (which reject U+0000 with SQLSTATE 22P05),
+// while preserving escaped literal backslashes (e.g. \\u0000).
+func stripPGJSONNUL(raw []byte) []byte {
+	if !bytes.Contains(raw, jsonNULEscape) && bytes.IndexByte(raw, 0) < 0 {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	inString := false
+	for i := 0; i < len(raw); {
+		b := raw[i]
+		if !inString {
+			if b == '"' {
+				inString = true
+			}
+			if b != 0 {
+				out = append(out, b)
+			}
+			i++
+			continue
+		}
+		if b == '\\' {
+			if i+5 < len(raw) &&
+				(raw[i+1] == 'u' || raw[i+1] == 'U') &&
+				raw[i+2] == '0' && raw[i+3] == '0' && raw[i+4] == '0' && raw[i+5] == '0' {
+				i += 6
+				continue
+			}
+			if i+1 < len(raw) {
+				out = append(out, b, raw[i+1])
+				i += 2
+				continue
+			}
+			out = append(out, b)
+			i++
+			continue
+		}
+		if b == '"' {
+			inString = false
+			out = append(out, b)
+			i++
+			continue
+		}
+		if b != 0 {
+			out = append(out, b)
+		}
+		i++
+	}
+	return out
+}
+
+func marshalPGJSON(v any) ([]byte, error) {
+	raw, err := datastore.MarshalCanonicalJSON(v)
+	if err != nil {
+		return nil, err
+	}
+	return stripPGJSONNUL(raw), nil
+}
 
 // pgProjectionExpr returns the SQL SELECT expression for doc when Projection is specified.
 // Top-level field names are projected losslessly (preserving explicit JSON null values inside
@@ -62,7 +124,7 @@ func buildPGUpdateExpr(baseDocExpr string, upd datastore.Update, args *[]any) (s
 		if len(pendingSet) == 0 {
 			return nil
 		}
-		raw, err := datastore.MarshalCanonicalJSON(pendingSet)
+		raw, err := marshalPGJSON(pendingSet)
 		if err != nil {
 			return err
 		}
@@ -255,7 +317,7 @@ func (c *pgCollection) replaceFast(ctx context.Context, tbl string, filter datas
 	if err != nil {
 		return 0, err
 	}
-	updRaw, err := datastore.MarshalCanonicalJSON(m)
+	updRaw, err := marshalPGJSON(m)
 	if err != nil {
 		return 0, err
 	}
@@ -290,7 +352,7 @@ FROM target WHERE t.id = target.id`, qTbl, whereSQL, updParam)
 		id = randomID()
 	}
 	insMap["_id"] = id
-	insRaw, err := datastore.MarshalCanonicalJSON(insMap)
+	insRaw, err := marshalPGJSON(insMap)
 	if err != nil {
 		return 0, err
 	}
@@ -429,7 +491,7 @@ RETURNING %[5]s`, qTbl, whereSQL, orderSQL, updExpr, retCol)
 		newID = randomID()
 	}
 	m["_id"] = newID
-	insRaw, err := datastore.MarshalCanonicalJSON(m)
+	insRaw, err := marshalPGJSON(m)
 	if err != nil {
 		return false, true, err
 	}

@@ -24,6 +24,8 @@
   "accounts.cfg_default_team_ids": "신규 계정 생성 시 별도 지정이 없을 때 기본으로 소속될 조직 또는 부서 팀 ID 목록입니다.",
   "accounts.cfg_default_user_roles": "신규 계정 생성 시 역할이 지정되지 않은 경우 기본으로 부여할 RBAC 역할 목록입니다.",
   "accounts.cfg_password_max_age_days": "다음 로그인 시 비밀번호 변경을 강제하기 전 최대 사용 기간(일, 0은 만료 없음)입니다.",
+  "accounts.cfg_require_email_verification_on_password_change": "2단계 인증이 설정되지 않은 계정에서도 비밀번호 변경 시 이메일 인증 코드를 필수로 요구합니다.",
+  "accounts.cfg_require_mfa_on_password_change": "TOTP 또는 이메일 2단계 인증이 활성화된 계정에서 비밀번호 변경 시 2단계 인증 코드를 필수로 요구합니다.",
   "accounts.cfg_require_password_change_on_admin_create": "관리자가 새 계정을 생성할 때 첫 로그인 시 비밀번호 변경을 기본으로 요구합니다.",
   "accounts.cfg_require_password_change_on_admin_reset": "관리자가 비밀번호를 초기화할 때 다음 로그인 시 비밀번호 변경을 기본으로 요구합니다.",
   "accounts.cfg_require_soft_delete_before_hard_delete": "영구 물리 삭제를 수행하기 전에 먼저 소프트 삭제 상태여야 하는지 여부를 설정합니다.",
@@ -70,8 +72,10 @@
   "accounts.session_not_found": "지정된 세션을 찾을 수 없거나 이미 만료되었습니다.",
   "accounts.soft_delete_required": "영구 삭제하기 전에 먼저 이 계정을 소프트 삭제해야 합니다.",
   "accounts.team_required": "이 계정을 생성하려면 조직 또는 부서를 하나 이상 선택해야 합니다.",
+  "accounts.totp_code_required": "비밀번호를 변경하려면 6자리 인증 앱(TOTP) 코드가 필요합니다.",
   "accounts.totp_invalid": "TOTP 인증 코드가 올바르지 않습니다.",
   "accounts.totp_required": "로그인을 완료하려면 TOTP 인증 코드가 필요합니다.",
   "accounts.username_taken": "이미 사용 중인 사용자 이름입니다.",
+  "accounts.verification_code_required": "비밀번호를 변경하려면 6자리 이메일 인증 코드가 필요합니다.",
   "accounts.verification_failed": "인증 코드가 유효하지 않거나 만료되었습니다."
 }

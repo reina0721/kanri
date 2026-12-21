@@ -157,7 +157,7 @@ func (s *Sender) sendCode(ctx context.Context, in action.Input, bound, enrollmen
 					resp.Code = action.OtherFactor
 					return resp
 				}
-				if a.Email == "" || (!enrollment && a.Type == "") {
+				if a.Email == "" {
 					resp.Code = action.MailAccountIncomplete
 					return resp
 				}

@@ -134,7 +134,7 @@ func (h Handlers) nowMs() int64 {
 }
 
 func (h Handlers) isSuperAdmin(ctx context.Context, p access.Principal) bool {
-	if h.PermCheck == nil || p.AccountID == "" || p.AuthMethod == access.AuthPAT {
+	if h.PermCheck == nil || p.AccountID == "" || p.IsScopedToken() {
 		return false
 	}
 	ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl")

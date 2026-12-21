@@ -166,6 +166,7 @@ type feedbackSummaryDTO struct {
 	Resolved   int64 `json:"resolved"`
 	Closed     int64 `json:"closed"`
 	WontFix    int64 `json:"wontFix"`
+	Unassigned int64 `json:"unassigned"`
 }
 
 type feedbackListDTO struct {
@@ -392,6 +393,7 @@ func toSummaryDTO(s api.FeedbackSummary) feedbackSummaryDTO {
 		Resolved:   s.Resolved,
 		Closed:     s.Closed,
 		WontFix:    s.WontFix,
+		Unassigned: s.Unassigned,
 	}
 }
 

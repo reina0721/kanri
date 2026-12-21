@@ -44,6 +44,18 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, code]
+              properties:
+                method: { type: string, enum: [totp, email] }
+                code: { type: string }
+                scope: { type: string, enum: [all, download, acl_change] }
+                targetId: { type: string }
       responses:
         "200":
           description: Step-up verification succeeded and session grant minted
@@ -294,6 +306,15 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider: { type: string, enum: [clamav, icap] }
+                endpoint: { type: string }
       responses:
         "200":
           description: Antivirus probe connectivity result

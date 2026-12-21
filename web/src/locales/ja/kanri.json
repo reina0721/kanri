@@ -63,7 +63,13 @@
     "accountDeactivating": "このアカウントは現在無効化処理中です。",
     "accountMemorialized": "このアカウントは追悼保護状態のためサインインできません。",
     "passwordChangeRequired": "サインインする前にパスワードを変更する必要があります。",
-    "passwordUnchanged": "新しいパスワードは現在のパスワードと異なるものを設定してください。"
+    "passwordUnchanged": "新しいパスワードは現在のパスワードと異なるものを設定してください。",
+    "totpCodeRequired": "認証アプリの 6 桁コードを入力してください。",
+    "verificationCodeRequired": "メール認証コードを入力してください。",
+    "passwordPolicyFailed": "新しいパスワードが組織のパスワードポリシーを満たしていません。",
+    "rendererCorruptedArchive": "ファイルが破損しているか、サポートされていない構造です。",
+    "rendererTimeout": "プレビュー変換がタイムアウトしました。再試行するか、ファイルをダウンロードしてください。",
+    "rendererConversionFailed": "プレビュー変換に失敗しました。再試行するか、ファイルをダウンロードしてください。"
   },
   "auth": {
     "title": "{{brand}} にサインイン",
@@ -296,7 +302,10 @@
     "sortByLabel": "並び替え",
     "sortAsc": "昇順",
     "sortDesc": "降順",
-    "filterNoMatches": "条件に一致する項目がありません。"
+    "filterNoMatches": "条件に一致する項目がありません。",
+    "deleteCurrentFolder": "フォルダを削除",
+    "deleteCurrentFolderConfirmTitle": "フォルダ「{{name}}」をゴミ箱に移動しますか？",
+    "deleteCurrentFolderConfirmDesc": "このフォルダとすべての内容はゴミ箱に移動され、{{days}} 日間保持されます。"
   },
   "upload": {
     "uploadFolder": "フォルダーをアップロード",
@@ -342,7 +351,16 @@
     "importedTextFile": "{{filename}} の内容を読み込みました",
     "uploadedFile": "{{filename}} をアップロードしました",
     "dropTemplateFileHint": "ヒント: .md/.txt をドロップして本文を読み込んだり、画像を貼り付け/ドロップして挿入できます。",
-    "dropZipHint": ".zip アーカイブをここにドラッグ＆ドロップするか、上からファイルを選択してください。"
+    "dropZipHint": ".zip アーカイブをここにドラッグ＆ドロップするか、上からファイルを選択してください。",
+    "queued": "待機中",
+    "pauseAll": "すべて一時停止",
+    "resumeAll": "すべて再開",
+    "retryAllFailed": "失敗を再試行",
+    "cancelAll": "すべてキャンセル",
+    "cancelAllConfirmTitle": "未完了のアップロード {{count}} 件をキャンセルしますか？",
+    "cancelAllConfirmDesc": "待機中および進行中のアップロードは直ちに停止されます。完了済みのファイルはそのまま残ります。",
+    "fileNotReadable": "ローカルファイルを読み込めませんでした。移動・変更されたか、別のアプリでロックされている可能性があります。ファイルを選択し直して再試行してください。",
+    "networkInterrupted": "アップロード中にネットワーク接続が中断されました。接続を確認して再試行してください。"
   },
   "viewer": {
     "streamDenied": "プレビューリンクの期限が切れたか、アクセスが拒否されました。",
@@ -492,7 +510,10 @@
     "docInfoSheets": "シート数",
     "docInfoSlides": "スライド数",
     "docInfoEngine": "プレビューエンジン",
-    "previewButton": "プレビュー"
+    "previewButton": "プレビュー",
+    "officeErrorConversionFailedHint": "変換サービスがこのファイルを処理できませんでした。再試行するか、元のファイルをダウンロードして確認してください。",
+    "deleteNodeConfirmTitle": "「{{name}}」をゴミ箱に移動しますか？",
+    "deleteNodeConfirmDesc": "この項目はゴミ箱に移動され、{{days}} 日間保持されます。"
   },
   "history": {
     "title": "バージョン履歴とアクティビティ",
@@ -551,7 +572,11 @@
     "batchPurge": "選択項目を完全に削除",
     "batchPurgeConfirmTitle": "選択した {{count}} 件を完全に削除しますか？",
     "batchRestoredToast": "{{count}} 件を復元しました",
-    "batchPurgedToast": "{{count}} 件を完全に削除しました"
+    "batchPurgedToast": "{{count}} 件を完全に削除しました",
+    "emptyTrashButton": "ゴミ箱を空にする",
+    "emptyTrashConfirmTitle": "ゴミ箱を完全に空にしますか？",
+    "emptyTrashConfirmDesc": "ゴミ箱内のすべての項目とバージョン履歴が完全に削除され、復元できなくなります。",
+    "emptiedToast": "ゴミ箱から {{count}} 件を完全に削除しました"
   },
   "acl": {
     "title": "きめ細かなアクセス権限",
@@ -958,7 +983,8 @@
     "zipSkippedWarning": "ZIP アーカイブをダウンロード中（{{included}} 件を含み、権限のない {{skipped}} 件をスキップしました）。",
     "deleteConfirmTitle": "{{count}} 件をゴミ箱へ移動しますか？",
     "deleteConfirmDesc": "選択した項目はゴミ箱へ移動され、{{days}} 日間保持されます。",
-    "deletedToast": "{{count}} 件をゴミ箱へ移動しました"
+    "deletedToast": "{{count}} 件をゴミ箱へ移動しました",
+    "deleteMixedPermissionHint": "選択した項目の中に、削除権限のないファイルまたはフォルダが含まれています。"
   },
   "approvals": {
     "workbenchTitle": "承認ワークベンチ",

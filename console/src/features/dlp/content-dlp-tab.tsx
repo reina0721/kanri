@@ -35,16 +35,19 @@ export function ContentDlpTab({
   const qc = useQueryClient()
 
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
+  const [maxMbDraft, setMaxMbDraft] = useState<string | null>(null)
   const [scannerFilter, setScannerFilter] = useState('')
   const [actionFilter, setActionFilter] = useState('')
+  const [scanPage, setScanPage] = useState(1)
+  const [scanPageSize, setScanPageSize] = useState(20)
 
   const scansQ = useQuery({
-    queryKey: ['admin-dlp-scans', scannerFilter, actionFilter],
+    queryKey: ['admin-dlp-scans', scannerFilter, actionFilter, scanPage, scanPageSize],
     queryFn: () =>
       adminAPI.listDlpScanEvents({
         scanner: scannerFilter || undefined,
         action: actionFilter || undefined,
-        limit: 50,
+        limit: Math.min(500, scanPage * scanPageSize + 1),
       }),
   })
 
@@ -69,23 +72,34 @@ export function ContentDlpTab({
           throw new Error(t('dlp.contentScan.invalidCustomRulesJson'))
         }
       }
+      const payload: Record<string, unknown> = { ...effective }
+      if (maxMbDraft !== null) {
+        const parsedMb = Number.parseInt(maxMbDraft, 10)
+        const clampedMb = Number.isFinite(parsedMb) ? Math.min(100, Math.max(1, parsedMb)) : 20
+        payload.contentScanMaxBytes = clampedMb * 1024 * 1024
+      }
       return adminAPI.putRuntimeConfigNamespace(
         'security.dlp',
-        effective,
+        payload,
         t('dlp.contentScan.changeNote'),
       )
     },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'security.dlp'], saved)
       setDraft(null)
+      setMaxMbDraft(null)
       toast.success(t('dlp.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'security.dlp'] })
+      void qc.invalidateQueries({ queryKey: ['admin-dlp-status'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
   const maxMb = Math.round(Number(effective.contentScanMaxBytes ?? 20971520) / (1024 * 1024))
-  const events = scansQ.data ?? []
+  const allFetchedEvents = scansQ.data ?? []
+  const startIdx = (scanPage - 1) * scanPageSize
+  const events = allFetchedEvents.slice(startIdx, startIdx + scanPageSize)
+  const hasMoreEvents = allFetchedEvents.length > startIdx + scanPageSize
 
   return (
     <div className='space-y-4'>
@@ -173,10 +187,14 @@ export function ContentDlpTab({
                 type='number'
                 min={1}
                 max={100}
-                value={maxMb}
-                onChange={(e) => {
-                  const mb = Math.min(100, Math.max(1, Number(e.target.value) || 20))
+                value={maxMbDraft ?? String(maxMb)}
+                onChange={(e) => setMaxMbDraft(e.target.value)}
+                onBlur={() => {
+                  if (maxMbDraft === null) return
+                  const parsed = Number.parseInt(maxMbDraft, 10)
+                  const mb = Number.isFinite(parsed) ? Math.min(100, Math.max(1, parsed)) : 20
                   setDraft({ ...effective, contentScanMaxBytes: mb * 1024 * 1024 })
+                  setMaxMbDraft(null)
                 }}
                 className='font-mono text-sm'
               />
@@ -223,6 +241,36 @@ export function ContentDlpTab({
               </Button>
             </div>
           )}
+          <div className='mt-3 flex items-center justify-between text-xs'>
+            <span className='text-muted-foreground'>
+              {t('common.paginationSummary', {
+                page: scanPage,
+                total: hasMoreEvents
+                  ? `${startIdx + events.length}+`
+                  : startIdx + events.length,
+              })}
+            </span>
+            <div className='flex gap-1.5'>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={scanPage <= 1}
+                onClick={() => setScanPage((p) => Math.max(1, p - 1))}
+              >
+                {t('common.prevPage')}
+              </Button>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={!hasMoreEvents}
+                onClick={() => setScanPage((p) => p + 1)}
+              >
+                {t('common.nextPage')}
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -236,7 +284,10 @@ export function ContentDlpTab({
           <div className='flex flex-wrap items-center gap-2'>
             <select
               value={scannerFilter}
-              onChange={(e) => setScannerFilter(e.target.value)}
+              onChange={(e) => {
+                setScannerFilter(e.target.value)
+                setScanPage(1)
+              }}
               className='h-8 rounded-md border border-input bg-background px-2 text-xs'
             >
               <option value=''>{t('dlp.contentScan.allScanners')}</option>
@@ -245,13 +296,29 @@ export function ContentDlpTab({
             </select>
             <select
               value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
+              onChange={(e) => {
+                setActionFilter(e.target.value)
+                setScanPage(1)
+              }}
               className='h-8 rounded-md border border-input bg-background px-2 text-xs'
             >
               <option value=''>{t('dlp.contentScan.allActions')}</option>
               <option value='alert'>alert</option>
               <option value='block'>block</option>
               <option value='quarantine'>quarantine</option>
+            </select>
+            <select
+              value={String(scanPageSize)}
+              onChange={(e) => {
+                setScanPageSize(Number(e.target.value) || 20)
+                setScanPage(1)
+              }}
+              aria-label={t('common.pageSize')}
+              className='h-8 rounded-md border border-input bg-background px-2 text-xs'
+            >
+              <option value='20'>20</option>
+              <option value='50'>50</option>
+              <option value='100'>100</option>
             </select>
             <Button type='button' size='sm' variant='outline' onClick={() => void scansQ.refetch()}>
               <RefreshCw className='mr-1.5 size-3.5' />
@@ -331,6 +398,36 @@ export function ContentDlpTab({
                 )}
               </TableBody>
             </Table>
+          </div>
+          <div className='mt-3 flex items-center justify-between text-xs'>
+            <span className='text-muted-foreground'>
+              {t('common.paginationSummary', {
+                page: scanPage,
+                total: hasMoreEvents
+                  ? `${startIdx + events.length}+`
+                  : startIdx + events.length,
+              })}
+            </span>
+            <div className='flex gap-1.5'>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={scanPage <= 1}
+                onClick={() => setScanPage((p) => Math.max(1, p - 1))}
+              >
+                {t('common.prevPage')}
+              </Button>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={!hasMoreEvents}
+                onClick={() => setScanPage((p) => p + 1)}
+              >
+                {t('common.nextPage')}
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

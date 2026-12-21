@@ -114,6 +114,7 @@ type FeedbackSummary struct {
 	Resolved   int64
 	Closed     int64
 	WontFix    int64
+	Unassigned int64
 }
 
 // StreamGrant represents a short-lived HMAC preview or download URL for an attachment.

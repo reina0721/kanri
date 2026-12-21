@@ -176,16 +176,6 @@
           "name": "locks.store",
           "version": "2.0.0"
         }
-      ],
-      "contributes": [
-        {
-          "to": "in.Drain",
-          "slot": "realtime.drain",
-          "major": 1,
-          "ids": [
-            "collab-locks"
-          ]
-        }
       ]
     },
     {
@@ -252,6 +242,14 @@
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws"
+          ]
+        },
+        {
+          "to": "in.Drain",
+          "slot": "realtime.drain",
+          "major": 1,
+          "ids": [
+            "collab-locks"
           ]
         }
       ]

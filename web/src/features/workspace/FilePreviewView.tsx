@@ -1,4 +1,15 @@
+import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -59,6 +70,7 @@ import {
   Shield,
   Star,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -307,6 +319,7 @@ export function FilePreviewView({
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const upsertNode = useTreeStore((s) => s.upsertNode)
+  const removeNode = useTreeStore((s) => s.removeNode)
   const parentKey = node.parentId || ROOT_KEY
   const siblingNodes = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_SIBLINGS)
   const retention = useSpaceRetentionStatus(space.spaceId)
@@ -329,6 +342,8 @@ export function FilePreviewView({
   const [tags, setTags] = useState<string[]>(node.tags ?? [])
   const [tagDraft, setTagDraft] = useState('')
   const [savingTags, setSavingTags] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const handledCommentLinkRef = useRef<string | null>(null)
 
@@ -339,6 +354,7 @@ export function FilePreviewView({
   const canShare = hasCapability(node.effectiveCapabilities, 'share')
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
   const canEdit = hasCapability(node.effectiveCapabilities, 'edit')
+  const canDelete = hasCapability(node.effectiveCapabilities, 'delete')
 
   const openCommentsQ = useQuery({
     queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
@@ -403,6 +419,36 @@ export function FilePreviewView({
       })
     return () => controller.abort()
   }, [space.spaceId, node.nodeId, node.currentVersionNo, t])
+
+  const handleDeleteNode = async () => {
+    setDeleteOpen(false)
+    setDeleting(true)
+    try {
+      await nodesAPI.deleteNodeToTrash(space.spaceId, node.nodeId)
+      removeNode(node.nodeId)
+      toast.success(
+        t('viewer.deletedWithRetention', {
+          name: node.name,
+          days: space.trashRetentionDays || 30,
+        }),
+        {
+          action: {
+            label: t('viewer.viewTrash'),
+            onClick: () => navigate(`/s/${space.spaceId}/trash`),
+          },
+        },
+      )
+      navigate(
+        node.parentId
+          ? `/s/${space.spaceId}/node/${node.parentId}`
+          : `/s/${space.spaceId}`,
+      )
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const handleDownload = async () => {
     try {
@@ -760,6 +806,25 @@ export function FilePreviewView({
               <span>{t('tree.permissions')}</span>
             </Button>
           )}
+          {canDelete && (
+            <TooltipWrapper
+              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
+            >
+              <span className="inline-flex">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={deleting || retention.isDeleteProtected}
+                  onClick={() => setDeleteOpen(true)}
+                  className="gap-1.5 text-destructive hover:text-destructive"
+                  data-testid="file-delete-btn"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>{t('common.delete')}</span>
+                </Button>
+              </span>
+            </TooltipWrapper>
+          )}
         </div>
       </div>
 
@@ -1041,6 +1106,30 @@ export function FilePreviewView({
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Delete File Confirmation */}
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('viewer.deleteNodeConfirmTitle', { name: node.name })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('viewer.deleteNodeConfirmDesc', { days: space.trashRetentionDays || 30 })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void handleDeleteNode()}
+              data-testid="file-delete-confirm"
+            >
+              {t('tree.moveToTrash')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

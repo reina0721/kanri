@@ -14,15 +14,23 @@ func (e *Engine) execEphemeralSwitch(ctx context.Context, rec *JobRecord, _ stor
 	if e.coord == nil || e.manager == nil {
 		return errors.New("mobility coordinator unavailable")
 	}
+	if sig, sigErr := e.checkControlSignal(ctx, rec.JobID); sigErr != nil {
+		return sigErr
+	} else if sig == StatusPaused || sig == StatusCancelled {
+		return nil
+	}
 	doc := e.coord.TopologyDocumentCopy()
-	origRoles := doc.Roles
-	origBindings := doc.Clone().Bindings
-	rec.RollbackRoles = &origRoles
-	rec.RollbackBindings = origBindings
+	if rec.RollbackRoles == nil {
+		origRoles := doc.Roles
+		origBindings := doc.Clone().Bindings
+		rec.RollbackRoles = &origRoles
+		rec.RollbackBindings = origBindings
+	}
 
 	if err := e.performBindingCutover(ctx, rec); err != nil {
 		return err
 	}
+	rec.Progress.TotalItems = 1
 	rec.Progress.ProcessedItems = 1
 	rec.Progress.VerifiedItems = 1
 	rec.Progress.CurrentPhase = "draining_grace_active"

@@ -114,6 +114,7 @@ describe('AiConsolePage', () => {
     )
 
     await userEvent.click(screen.getByTestId('ai-reindex-btn'))
+    await userEvent.click(screen.getByRole('button', { name: 'Trigger Reindex' }).last())
     expect(mockReindex).toHaveBeenCalled()
   })
 })

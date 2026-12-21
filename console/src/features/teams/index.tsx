@@ -23,6 +23,7 @@ import { capabilityLabel, effectLabel } from '@/lib/acl-i18n'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-pickers'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -76,6 +77,7 @@ function formatMemberPrimaryName(m: adminAPI.TeamMember, fallbackLabel?: string)
 export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: TeamsPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.teams.write'))
 
   const [selectedTeamId, setSelectedTeamIdState] = useState<string | null>(initialTeamId ?? null)
   const [activeTab, setActiveTabState] = useState<TeamTab>(initialTab ?? 'members')
@@ -476,10 +478,12 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
             <h1 className='text-2xl font-bold tracking-tight'>{t('teams.title')}</h1>
             <p className='text-sm text-muted-foreground'>{t('teams.subtitle')}</p>
           </div>
-          <Button onClick={openCreate} className='gap-1.5' data-testid='teams-create-btn'>
-            <Plus className='size-4' />
-            <span>{t('teams.createTeam')}</span>
-          </Button>
+          {canWrite && (
+            <Button onClick={openCreate} className='gap-1.5' data-testid='teams-create-btn'>
+              <Plus className='size-4' />
+              <span>{t('teams.createTeam')}</span>
+            </Button>
+          )}
         </div>
 
         <AccessModelBanner active='teams' />
@@ -535,6 +539,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                   collapsedIds={collapsedIds}
                   onToggleCollapse={toggleCollapse}
                   selectedTeamId={selectedTeamId}
+                  canWrite={canWrite}
                   onSelect={(id) => {
                     setSelectedTeamId(id)
                     setSelectedMemberIds([])
@@ -585,7 +590,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                     </CardDescription>
                   )}
                 </div>
-                {selectedTeam && (
+                {selectedTeam && canWrite && (
                   <div className='flex items-center gap-1.5'>
                     <Button size='sm' variant='outline' onClick={() => openEdit(selectedTeam)}>
                       <Pencil className='mr-1.5 size-3.5' />
@@ -637,50 +642,52 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
 
                   {/* TAB 1: MEMBERS */}
                   <TabsContent value='members' className='space-y-4'>
-                    <form
-                      onSubmit={(e) => void handleAddMember(e)}
-                      className='flex flex-wrap items-center gap-2'
-                    >
-                      <RemoteEntityCombobox
-                        queryKeyPrefix='teams-add-member-users'
-                        fetchPage={fetchAdminUserOptions}
-                        value={addAccountId}
-                        selectedLabel={addAccountLabel}
-                        placeholder={t('teams.selectUser')}
-                        searchPlaceholder={t('combobox.searchUsers')}
-                        className='min-w-[200px] flex-1'
-                        testId='team-add-member-select'
-                        onChange={(val, opt) => {
-                          setAddAccountId(val)
-                          setAddAccountLabel(opt?.label ?? '')
-                          if (val && opt?.label) {
-                            setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
-                          }
-                        }}
-                      />
-                      <Select value={addRole} onValueChange={setAddRole}>
-                        <SelectTrigger className='h-9 w-[130px]' aria-label={t('teams.memberRole')}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {MEMBER_ROLES.map((r) => (
-                            <SelectItem key={r} value={r}>
-                              {t(`teams.memberRoles.${r}`)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <Button
-                        type='submit'
-                        size='sm'
-                        disabled={!addAccountId}
-                        className='gap-1.5'
-                        data-testid='team-add-member-btn'
+                    {canWrite && (
+                      <form
+                        onSubmit={(e) => void handleAddMember(e)}
+                        className='flex flex-wrap items-center gap-2'
                       >
-                        <UserPlus className='size-4' />
-                        <span>{t('teams.addMember')}</span>
-                      </Button>
-                    </form>
+                        <RemoteEntityCombobox
+                          queryKeyPrefix='teams-add-member-users'
+                          fetchPage={fetchAdminUserOptions}
+                          value={addAccountId}
+                          selectedLabel={addAccountLabel}
+                          placeholder={t('teams.selectUser')}
+                          searchPlaceholder={t('combobox.searchUsers')}
+                          className='min-w-[200px] flex-1'
+                          testId='team-add-member-select'
+                          onChange={(val, opt) => {
+                            setAddAccountId(val)
+                            setAddAccountLabel(opt?.label ?? '')
+                            if (val && opt?.label) {
+                              setUserLabelsById((prev) => ({ ...prev, [val]: opt.label }))
+                            }
+                          }}
+                        />
+                        <Select value={addRole} onValueChange={setAddRole}>
+                          <SelectTrigger className='h-9 w-[130px]' aria-label={t('teams.memberRole')}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {MEMBER_ROLES.map((r) => (
+                              <SelectItem key={r} value={r}>
+                                {t(`teams.memberRoles.${r}`)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          type='submit'
+                          size='sm'
+                          disabled={!addAccountId}
+                          className='gap-1.5'
+                          data-testid='team-add-member-btn'
+                        >
+                          <UserPlus className='size-4' />
+                          <span>{t('teams.addMember')}</span>
+                        </Button>
+                      </form>
+                    )}
 
                     <div className='flex flex-wrap items-center justify-between gap-2'>
                       <Input
@@ -707,7 +714,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                       </label>
                     </div>
 
-                    {selectedMemberIds.length > 0 && (
+                    {canWrite && selectedMemberIds.length > 0 && (
                       <div className='flex items-center justify-between rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs'>
                         <span>
                           {t('teams.selectedMembersCount', { count: selectedMemberIds.length })}
@@ -735,16 +742,16 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                             m,
                             userLabelsById[m.accountId],
                           )
-                          const isDirect = !m.sourceTeamId || m.sourceTeamId === selectedTeam.teamId
+                          const isDirect = m.teamId === selectedTeam.teamId
                           const checked = selectedMemberIds.includes(m.accountId)
                           return (
                             <div
-                              key={`${m.sourceTeamId || m.teamId}:${m.accountId}`}
+                              key={`${m.teamId}:${m.accountId}`}
                               className='flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm'
                               data-testid={`team-member-row-${m.accountId}`}
                             >
                               <div className='flex items-center gap-2.5'>
-                                {isDirect && (
+                                {canWrite && isDirect && (
                                   <Checkbox
                                     checked={checked}
                                     onCheckedChange={() =>
@@ -766,9 +773,13 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                       </Badge>
                                     ) : null}
                                     {!isDirect && (
-                                      <Badge variant='secondary' className='text-[10px]'>
+                                      <Badge
+                                        variant='secondary'
+                                        className='text-[10px]'
+                                        data-testid={`team-subteam-badge-${m.accountId}`}
+                                      >
                                         {t('teams.fromTeam', {
-                                          team: m.sourceTeamName || m.sourceTeamId || '',
+                                          team: m.fromTeamName || teamsById[m.teamId]?.name || m.teamId,
                                         })}
                                       </Badge>
                                     )}
@@ -780,7 +791,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                 </div>
                               </div>
                               <div className='flex items-center gap-2'>
-                                {isDirect ? (
+                                {canWrite && isDirect ? (
                                   <>
                                     <Select
                                       value={m.role || 'member'}
@@ -885,46 +896,48 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                           </span>
                         </Badge>
                       </div>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <RemoteEntityCombobox
-                          queryKeyPrefix='team-reporting-lead'
-                          fetchPage={fetchAdminUserOptions}
-                          value={reportingLeadId || selectedTeam.leadAccountId || ''}
-                          selectedLabel={
-                            reportingLeadLabel ||
-                            (leadMember ? formatMemberPrimaryName(leadMember) : selectedTeam.leadAccountId || '')
-                          }
-                          placeholder={t('teams.leadPlaceholder')}
-                          searchPlaceholder={t('combobox.searchUsers')}
-                          className='min-w-[200px] flex-1'
-                          onChange={(val, opt) => {
-                            setReportingLeadId(val)
-                            setReportingLeadLabel(opt?.label ?? '')
-                          }}
-                        />
-                        <Button
-                          size='sm'
-                          disabled={saveLeadMut.isPending}
-                          onClick={() => saveLeadMut.mutate(reportingLeadId)}
-                          data-testid='team-save-lead-btn'
-                        >
-                          {t('teams.setLeadBtn')}
-                        </Button>
-                        {selectedTeam.leadAccountId && (
+                      {canWrite && (
+                        <div className='flex flex-wrap items-center gap-2'>
+                          <RemoteEntityCombobox
+                            queryKeyPrefix='team-reporting-lead'
+                            fetchPage={fetchAdminUserOptions}
+                            value={reportingLeadId || selectedTeam.leadAccountId || ''}
+                            selectedLabel={
+                              reportingLeadLabel ||
+                              (leadMember ? formatMemberPrimaryName(leadMember) : selectedTeam.leadAccountId || '')
+                            }
+                            placeholder={t('teams.leadPlaceholder')}
+                            searchPlaceholder={t('combobox.searchUsers')}
+                            className='min-w-[200px] flex-1'
+                            onChange={(val, opt) => {
+                              setReportingLeadId(val)
+                              setReportingLeadLabel(opt?.label ?? '')
+                            }}
+                          />
                           <Button
                             size='sm'
-                            variant='outline'
                             disabled={saveLeadMut.isPending}
-                            onClick={() => {
-                              setReportingLeadId('')
-                              setReportingLeadLabel('')
-                              saveLeadMut.mutate('')
-                            }}
+                            onClick={() => saveLeadMut.mutate(reportingLeadId)}
+                            data-testid='team-save-lead-btn'
                           >
-                            {t('teams.clearLead')}
+                            {t('teams.setLeadBtn')}
                           </Button>
-                        )}
-                      </div>
+                          {selectedTeam.leadAccountId && (
+                            <Button
+                              size='sm'
+                              variant='outline'
+                              disabled={saveLeadMut.isPending}
+                              onClick={() => {
+                                setReportingLeadId('')
+                                setReportingLeadLabel('')
+                                saveLeadMut.mutate('')
+                              }}
+                            >
+                              {t('teams.clearLead')}
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </TabsContent>
 
@@ -976,10 +989,10 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                 )}
                               </div>
                               <Button asChild size='sm' variant='ghost' className='h-6 gap-1 px-2 text-[11px]'>
-                                <a href={`/acl?spaceId=${encodeURIComponent(sp.spaceId)}`}>
+                                <Link to='/acl' search={{ spaceId: sp.spaceId }}>
                                   <span>{t('spaces.access.openBtn')}</span>
                                   <ExternalLink className='size-3' />
-                                </a>
+                                </Link>
                               </Button>
                             </div>
                           ))}
@@ -1017,12 +1030,13 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                 >
                                   {effectLabel(t, r.effect)}
                                 </Badge>
-                                <a
-                                  href={`/acl?spaceId=${encodeURIComponent(r.spaceId)}`}
+                                <Link
+                                  to='/acl'
+                                  search={{ spaceId: r.spaceId }}
                                   className='font-medium text-foreground underline-offset-2 hover:underline'
                                 >
                                   {r.spaceName || r.spaceId}
-                                </a>
+                                </Link>
                                 <Badge variant='outline' className='text-[10px]'>
                                   {r.targetKind === 'space'
                                     ? t('acl.spaceLevel')
@@ -1059,12 +1073,13 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                                   >
                                     {effectLabel(t, r.effect)}
                                   </Badge>
-                                  <a
-                                    href={`/acl?spaceId=${encodeURIComponent(r.spaceId)}`}
+                                  <Link
+                                    to='/acl'
+                                    search={{ spaceId: r.spaceId }}
                                     className='font-medium text-foreground underline-offset-2 hover:underline'
                                   >
                                     {r.spaceName || r.spaceId}
-                                  </a>
+                                  </Link>
                                   <Badge variant='outline' className='text-[10px]'>
                                     {t('teams.fromTeam', {
                                       team:

@@ -1,12 +1,17 @@
-// Package backup coordinates consistent multi-store snapshots (config, data, audit, jobs)
-// and optional blob inventory manifests with SHA-256 verification and retention pruning.
+// Package backup coordinates consistent multi-store snapshots (config, data, audit, jobs,
+// plus per-domain override datastores) and optional blob inventory manifests with SHA-256
+// verification, optional envelope encryption, and per-store retention pruning.
 package backup
 
 import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,33 +28,42 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/entropy"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/system/maintenance/internal/repairrunner"
 )
 
+const backupEncMagic = "KBAK1"
+
 type ServiceDeps struct {
-	Handle     datastore.Handle
-	Topology   storage.TopologyManager
-	BlobRouter objectstore.Router
-	Clock      clock.Source
+	Handle           datastore.Handle
+	Topology         storage.TopologyManager
+	BlobRouter       objectstore.Router
+	Clock            clock.Source
+	Cipher           secrets.EnvelopeCipher
+	EncryptionKeyRef string
 }
 
 type Service struct {
-	handle     datastore.Handle
-	topology   storage.TopologyManager
-	coord      storage.MobilityCoordinator
-	blobRouter objectstore.Router
-	clk        clock.Source
+	handle           datastore.Handle
+	topology         storage.TopologyManager
+	coord            storage.MobilityCoordinator
+	blobRouter       objectstore.Router
+	clk              clock.Source
+	cipher           secrets.EnvelopeCipher
+	encryptionKeyRef string
 }
 
 var _ maintenance.BackupService = (*Service)(nil)
 
 func NewService(deps ServiceDeps) *Service {
 	s := &Service{
-		handle:     deps.Handle,
-		topology:   deps.Topology,
-		blobRouter: deps.BlobRouter,
-		clk:        deps.Clock,
+		handle:           deps.Handle,
+		topology:         deps.Topology,
+		blobRouter:       deps.BlobRouter,
+		clk:              deps.Clock,
+		cipher:           deps.Cipher,
+		encryptionKeyRef: strings.TrimSpace(deps.EncryptionKeyRef),
 	}
 	if deps.Topology != nil {
 		if c, ok := deps.Topology.(storage.MobilityCoordinator); ok {
@@ -95,13 +109,195 @@ func (s *Service) resolveTargetBlobStore(ctx context.Context, requestedID string
 	return "", nil, nil, objectstore.ErrUnavailable
 }
 
+func (s *Service) resolveEnvelopeCipher(encryptionKeyRef string) (secrets.EnvelopeCipher, string, error) {
+	ref := strings.TrimSpace(encryptionKeyRef)
+	if ref == "" {
+		ref = s.encryptionKeyRef
+	}
+	if ref == "" {
+		return nil, "", nil
+	}
+	if s.cipher != nil && s.cipher.Enabled() {
+		return s.cipher, ref, nil
+	}
+	return nil, "", fmt.Errorf("backup encryptionKeyRef %q configured but system envelope keyring is not enabled", ref)
+}
+
+// encryptFileEnvelope streams plaintext from srcPath into a chunked AES-256-GCM envelope file
+// whose 32-byte DEK is wrapped by cipher.WrapDEK, returning the encrypted temp file path.
+func encryptFileEnvelope(srcPath string, envCipher secrets.EnvelopeCipher, aad string) (string, error) {
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		// Best-effort close of read-only plaintext source after encryption finishes or aborts.
+		_ = in.Close()
+	}()
+
+	var dek [32]byte
+	if _, err := io.ReadFull(rand.Reader, dek[:]); err != nil {
+		return "", err
+	}
+	wrappedDEK, _, err := envCipher.WrapDEK(dek[:], []byte(aad))
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(dek[:])
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := os.CreateTemp("", "kanri-backup-enc-*")
+	if err != nil {
+		return "", err
+	}
+	outPath := out.Name()
+	cleanup := true
+	defer func() {
+		// Best-effort close and cleanup of temporary encrypted output when returning early on error.
+		_ = out.Close()
+		if cleanup {
+			// Best-effort removal of incomplete encrypted temp file on error.
+			_ = os.Remove(outPath)
+		}
+	}()
+
+	// Header: magic (5B) + uint16 wrappedDEKLen + wrappedDEK bytes
+	if _, err := out.Write([]byte(backupEncMagic)); err != nil {
+		return "", err
+	}
+	if len(wrappedDEK) > 0xFFFF {
+		return "", errors.New("wrapped DEK exceeds header limit")
+	}
+	var hdrLen [2]byte
+	binary.BigEndian.PutUint16(hdrLen[:], uint16(len(wrappedDEK)))
+	if _, err := out.Write(hdrLen[:]); err != nil {
+		return "", err
+	}
+	if _, err := out.Write([]byte(wrappedDEK)); err != nil {
+		return "", err
+	}
+
+	const chunkSize = 64 * 1024
+	buf := make([]byte, chunkSize)
+	var chunkIdx uint64
+	for {
+		n, rErr := io.ReadFull(in, buf)
+		if n > 0 {
+			nonce, nErr := secrets.DeriveChunkNonce(dek[:], aad, chunkIdx)
+			if nErr != nil {
+				return "", nErr
+			}
+			ct := gcm.Seal(nil, nonce[:], buf[:n], []byte(aad))
+			var clen [4]byte
+			binary.BigEndian.PutUint32(clen[:], uint32(len(ct)))
+			if _, wErr := out.Write(clen[:]); wErr != nil {
+				return "", wErr
+			}
+			if _, wErr := out.Write(ct); wErr != nil {
+				return "", wErr
+			}
+			chunkIdx++
+		}
+		if errors.Is(rErr, io.EOF) || errors.Is(rErr, io.ErrUnexpectedEOF) {
+			break
+		}
+		if rErr != nil {
+			return "", rErr
+		}
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	cleanup = false
+	return outPath, nil
+}
+
+// DecryptEnvelopeStream decrypts a KBAK1 chunked envelope stream created by encryptFileEnvelope.
+func DecryptEnvelopeStream(r io.Reader, w io.Writer, envCipher secrets.EnvelopeCipher, aad string) error {
+	if envCipher == nil || !envCipher.Enabled() {
+		return secrets.ErrCipherDisabled
+	}
+	var magic [5]byte
+	if _, err := io.ReadFull(r, magic[:]); err != nil {
+		return err
+	}
+	if string(magic[:]) != backupEncMagic {
+		return secrets.ErrInvalidEnvelope
+	}
+	var hdrLen [2]byte
+	if _, err := io.ReadFull(r, hdrLen[:]); err != nil {
+		return err
+	}
+	wrapped := make([]byte, binary.BigEndian.Uint16(hdrLen[:]))
+	if _, err := io.ReadFull(r, wrapped); err != nil {
+		return err
+	}
+	dek, err := envCipher.UnwrapDEK(string(wrapped), []byte(aad))
+	if err != nil {
+		return err
+	}
+	block, err := aes.NewCipher(dek)
+	if err != nil {
+		return err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return err
+	}
+	var chunkIdx uint64
+	var clen [4]byte
+	for {
+		_, rErr := io.ReadFull(r, clen[:])
+		if errors.Is(rErr, io.EOF) {
+			return nil
+		}
+		if rErr != nil {
+			return rErr
+		}
+		sz := binary.BigEndian.Uint32(clen[:])
+		if sz > 16*1024*1024 {
+			return secrets.ErrInvalidEnvelope
+		}
+		ct := make([]byte, sz)
+		if _, err := io.ReadFull(r, ct); err != nil {
+			return err
+		}
+		nonce, err := secrets.DeriveChunkNonce(dek, aad, chunkIdx)
+		if err != nil {
+			return err
+		}
+		plain, err := gcm.Open(nil, nonce[:], ct, []byte(aad))
+		if err != nil {
+			return secrets.ErrDecryptFailed
+		}
+		if _, err := w.Write(plain); err != nil {
+			return err
+		}
+		chunkIdx++
+	}
+}
+
 func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBackupOptions) (maintenance.BackupRecord, error) {
+	return s.CreateBackupWithEncryption(ctx, opts, "")
+}
+
+func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenance.CreateBackupOptions, encryptionKeyRef string) (maintenance.BackupRecord, error) {
 	metaDS, err := s.metaStore()
 	if err != nil {
 		return maintenance.BackupRecord{}, err
 	}
 	if s.coord == nil {
 		return maintenance.BackupRecord{}, errors.New("backup requires storage mobility coordinator")
+	}
+	envCipher, activeKeyRef, err := s.resolveEnvelopeCipher(encryptionKeyRef)
+	if err != nil {
+		return maintenance.BackupRecord{}, err
 	}
 	targetID, targetBlob, releaseBlob, err := s.resolveTargetBlobStore(ctx, opts.TargetBlobStoreID)
 	if err != nil {
@@ -127,12 +323,22 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 	doc := s.coord.TopologyDocumentCopy()
 	descs := s.coord.Descriptors()
 
-	// Collect distinct active datastores covering config, data, audit, and jobs roles.
+	// Collect distinct active datastores covering global roles AND per-domain override bindings!
 	rolesByStore := map[string][]string{}
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs} {
 		sid := doc.Roles.Get(role)
 		if sid != "" && !slices.Contains(rolesByStore[sid], string(role)) {
 			rolesByStore[sid] = append(rolesByStore[sid], string(role))
+		}
+	}
+	for owner, binding := range doc.Bindings {
+		sid := strings.TrimSpace(binding.Datastore)
+		if sid == "" {
+			continue
+		}
+		tag := "binding:" + owner
+		if !slices.Contains(rolesByStore[sid], tag) {
+			rolesByStore[sid] = append(rolesByStore[sid], tag)
 		}
 	}
 	colsByStore := map[string][]string{}
@@ -144,6 +350,9 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 		if sid == "" {
 			continue
 		}
+		if _, known := rolesByStore[sid]; !known {
+			rolesByStore[sid] = []string{"binding:" + d.OwnerID}
+		}
 		for _, c := range d.Collections {
 			if c != "" && !slices.Contains(colsByStore[sid], c) {
 				colsByStore[sid] = append(colsByStore[sid], c)
@@ -152,6 +361,7 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 	}
 	storeIDs := make([]string, 0, len(rolesByStore))
 	for sid := range rolesByStore {
+		sort.Strings(rolesByStore[sid])
 		storeIDs = append(storeIDs, sid)
 	}
 	sort.Strings(storeIDs)
@@ -169,7 +379,7 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 		}
 		cols := append([]string(nil), colsByStore[sid]...)
 		sort.Strings(cols)
-		art, snapErr := snapshotDatastore(ctx, opened.Datastore, sid, rolesByStore[sid], cols, targetBlob, prefix)
+		art, snapErr := snapshotDatastore(ctx, opened.Datastore, sid, rolesByStore[sid], cols, targetBlob, prefix, envCipher)
 		rel()
 		if snapErr != nil {
 			rec.Status = "failed"
@@ -180,13 +390,27 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 		rec.TotalBytes += art.SizeBytes
 	}
 
-	// Optional blob CAS inventory manifest.
+	// Optional blob CAS inventory manifest (paginated, errors surfaced cleanly).
 	if rec.Status == "completed" && opts.IncludeBlobs {
-		if dataStoreID := doc.Roles.Get(storage.RoleData); dataStoreID != "" {
-			if opened, rel, oErr := s.coord.OpenStoreTransient(ctx, dataStoreID); oErr == nil && opened.Datastore != nil {
-				art, bErr := writeBlobInventoryManifest(ctx, opened.Datastore, targetBlob, prefix)
+		dataStoreID := doc.Roles.Get(storage.RoleData)
+		if dataStoreID == "" {
+			rec.Status = "failed"
+			rec.ErrorMessage = "blob inventory manifest requires configured data datastore"
+		} else {
+			opened, rel, oErr := s.coord.OpenStoreTransient(ctx, dataStoreID)
+			if oErr != nil || opened.Datastore == nil {
+				if rel != nil {
+					rel()
+				}
+				rec.Status = "failed"
+				rec.ErrorMessage = fmt.Sprintf("open data store for blob manifest: %v", oErr)
+			} else {
+				art, bErr := writeBlobInventoryManifest(ctx, opened.Datastore, targetBlob, prefix, envCipher)
 				rel()
-				if bErr == nil {
+				if bErr != nil {
+					rec.Status = "failed"
+					rec.ErrorMessage = fmt.Sprintf("write blob inventory manifest: %v", bErr)
+				} else {
 					rec.Artifacts = append(rec.Artifacts, art)
 					rec.TotalBytes += art.SizeBytes
 				}
@@ -198,7 +422,7 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 	if rec.Status == "completed" {
 		doneAt := clock.Now(s.clk).UTC()
 		rec.CompletedAt = &doneAt
-		manifestBytes, _ := json.MarshalIndent(map[string]any{
+		manifestDoc := map[string]any{
 			"backupId":          rec.BackupID,
 			"createdAt":         rec.CreatedAt,
 			"completedAt":       doneAt,
@@ -206,7 +430,12 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 			"includeBlobs":      rec.IncludeBlobs,
 			"artifacts":         rec.Artifacts,
 			"totalBytes":        rec.TotalBytes,
-		}, "", "  ")
+		}
+		if envCipher != nil && activeKeyRef != "" {
+			manifestDoc["encrypted"] = true
+			manifestDoc["encryptionKeyRef"] = activeKeyRef
+		}
+		manifestBytes, _ := json.MarshalIndent(manifestDoc, "", "  ")
 		sum := sha256.Sum256(manifestBytes)
 		rec.ManifestKey = prefix + "manifest.json"
 		rec.ManifestSHA256 = hex.EncodeToString(sum[:])
@@ -227,7 +456,7 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 
 	if rec.Status == "completed" && opts.RetentionCount > 0 {
 		// Best-effort retention pruning after new backup is durable.
-		_ = s.pruneOldBackups(ctx, metaDS, targetBlob, opts.RetentionCount)
+		_ = s.pruneOldBackups(ctx, metaDS, targetID, targetBlob, opts.RetentionCount)
 	}
 	if rec.Status == "failed" {
 		return rec, errors.New(rec.ErrorMessage)
@@ -235,49 +464,79 @@ func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBacku
 	return rec, nil
 }
 
-func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, roles, cols []string, targetBlob objectstore.Store, prefix string) (maintenance.BackupStoreArtifact, error) {
+func uploadFileArtifact(ctx context.Context, path, key, contentType string, targetBlob objectstore.Store, envCipher secrets.EnvelopeCipher) (finalKey string, size int64, digest string, encrypted bool, err error) {
+	uploadPath := path
+	finalKey = key
+	if envCipher != nil && envCipher.Enabled() {
+		finalKey = key + ".enc"
+		encPath, encErr := encryptFileEnvelope(path, envCipher, finalKey)
+		if encErr != nil {
+			return "", 0, "", false, encErr
+		}
+		defer func() {
+			// Best-effort removal of temporary encrypted backup artifact after upload.
+			_ = os.Remove(encPath)
+		}()
+		uploadPath = encPath
+		contentType = "application/octet-stream"
+		encrypted = true
+	}
+	f, err := os.Open(uploadPath)
+	if err != nil {
+		return "", 0, "", encrypted, err
+	}
+	defer func() {
+		// Best-effort close of read-only backup artifact file after upload finishes.
+		_ = f.Close()
+	}()
+	hasher := sha256.New()
+	sz, err := io.Copy(hasher, f)
+	if err != nil {
+		return "", 0, "", encrypted, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", 0, "", encrypted, err
+	}
+	if _, err := targetBlob.PutObject(ctx, objectstore.PutInput{
+		Key:         finalKey,
+		Body:        f,
+		Size:        sz,
+		ContentType: contentType,
+	}); err != nil {
+		return "", 0, "", encrypted, err
+	}
+	return finalKey, sz, hex.EncodeToString(hasher.Sum(nil)), encrypted, nil
+}
+
+func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, roles, cols []string, targetBlob objectstore.Store, prefix string, envCipher secrets.EnvelopeCipher) (maintenance.BackupStoreArtifact, error) {
 	// Fast path: SQLite consistent online snapshot via VACUUM INTO.
 	if sc, ok := datastore.AsSnapshotCopier(ds); ok {
 		tmpDir, err := os.MkdirTemp("", "kanri-backup-*")
 		if err == nil {
 			defer func() {
-				// Best-effort cleanup of temp snapshot directory after upload finishes.
+				// Best-effort cleanup of temporary SQLite snapshot directory after upload.
 				_ = os.RemoveAll(tmpDir)
 			}()
 			snapPath := filepath.Join(tmpDir, storeID+".sqlite")
 			if snapErr := sc.CopySnapshotTo(ctx, snapPath); snapErr == nil {
-				f, openErr := os.Open(snapPath)
-				if openErr == nil {
-					defer func() {
-						// Best-effort close of temporary snapshot file.
-						_ = f.Close()
-					}()
-					hasher := sha256.New()
-					snapSize, hashErr := io.Copy(hasher, f)
-					if hashErr == nil {
-						if _, seekErr := f.Seek(0, io.SeekStart); seekErr == nil {
-							key := prefix + storeID + ".sqlite"
-							if _, putErr := targetBlob.PutObject(ctx, objectstore.PutInput{
-								Key:         key,
-								Body:        f,
-								Size:        snapSize,
-								ContentType: "application/x-sqlite3",
-							}); putErr != nil {
-								return maintenance.BackupStoreArtifact{}, putErr
-							}
-							return maintenance.BackupStoreArtifact{
-								Roles:       roles,
-								StoreID:     storeID,
-								Driver:      ds.Driver(),
-								Format:      "sqlite-snapshot",
-								Key:         key,
-								SizeBytes:   snapSize,
-								SHA256:      hex.EncodeToString(hasher.Sum(nil)),
-								Collections: cols,
-							}, nil
-						}
-					}
+				finalKey, snapSize, digest, enc, upErr := uploadFileArtifact(ctx, snapPath, prefix+storeID+".sqlite", "application/x-sqlite3", targetBlob, envCipher)
+				if upErr != nil {
+					return maintenance.BackupStoreArtifact{}, upErr
 				}
+				format := "sqlite-snapshot"
+				if enc {
+					format = "sqlite-snapshot+enc"
+				}
+				return maintenance.BackupStoreArtifact{
+					Roles:       roles,
+					StoreID:     storeID,
+					Driver:      ds.Driver(),
+					Format:      format,
+					Key:         finalKey,
+					SizeBytes:   snapSize,
+					SHA256:      digest,
+					Collections: cols,
+				}, nil
 			}
 		}
 	}
@@ -288,14 +547,14 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 	if err != nil {
 		return maintenance.BackupStoreArtifact{}, err
 	}
+	spoolPath := spool.Name()
 	defer func() {
-		// Best-effort temp spool close; uploaded backup artifact is already persisted or error returned.
+		// Best-effort close of temporary backup spool file after upload or error.
 		_ = spool.Close()
-		// Best-effort temp spool removal; orphaned temp files do not corrupt backup state.
-		_ = os.Remove(spool.Name())
+		// Best-effort cleanup of temporary backup spool file after upload or error.
+		_ = os.Remove(spoolPath)
 	}()
-	hasher := sha256.New()
-	gz := gzip.NewWriter(io.MultiWriter(spool, hasher))
+	gz := gzip.NewWriter(spool)
 	enc := json.NewEncoder(gz)
 	var docCount int64
 	const pageSize = int64(250)
@@ -321,7 +580,7 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 				docs, err = datastore.FindAll[map[string]any](ctx, col, datastore.All(), datastore.WithSkip(skip), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
 			}
 			if err != nil {
-				// Best-effort close of partial gzip stream on datastore read failure.
+				// Best-effort close of gzip writer before returning primary datastore read error.
 				_ = gz.Close()
 				return maintenance.BackupStoreArtifact{}, fmt.Errorf("dump %s: %w", colName, err)
 			}
@@ -330,7 +589,7 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 			}
 			for _, d := range docs {
 				if err := enc.Encode(map[string]any{"collection": colName, "doc": d}); err != nil {
-					// Best-effort close of partial gzip stream on JSON encode failure.
+					// Best-effort close of gzip writer before returning primary JSON encode error.
 					_ = gz.Close()
 					return maintenance.BackupStoreArtifact{}, err
 				}
@@ -350,69 +609,127 @@ func snapshotDatastore(ctx context.Context, ds datastore.Store, storeID string, 
 	if err := gz.Close(); err != nil {
 		return maintenance.BackupStoreArtifact{}, err
 	}
-	stat, err := spool.Stat()
+	if err := spool.Close(); err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+	finalKey, sz, digest, encrypted, err := uploadFileArtifact(ctx, spoolPath, prefix+storeID+".ndjson.gz", "application/gzip", targetBlob, envCipher)
 	if err != nil {
 		return maintenance.BackupStoreArtifact{}, err
 	}
-	if _, err := spool.Seek(0, io.SeekStart); err != nil {
-		return maintenance.BackupStoreArtifact{}, err
-	}
-	key := prefix + storeID + ".ndjson.gz"
-	if _, err := targetBlob.PutObject(ctx, objectstore.PutInput{
-		Key:         key,
-		Body:        spool,
-		Size:        stat.Size(),
-		ContentType: "application/gzip",
-	}); err != nil {
-		return maintenance.BackupStoreArtifact{}, err
+	format := "ndjson-gzip"
+	if encrypted {
+		format = "ndjson-gzip+enc"
 	}
 	return maintenance.BackupStoreArtifact{
 		Roles:       roles,
 		StoreID:     storeID,
 		Driver:      ds.Driver(),
-		Format:      "ndjson-gzip",
-		Key:         key,
-		SizeBytes:   stat.Size(),
-		SHA256:      hex.EncodeToString(hasher.Sum(nil)),
+		Format:      format,
+		Key:         finalKey,
+		SizeBytes:   sz,
+		SHA256:      digest,
 		Collections: cols,
 		DocCount:    docCount,
 	}, nil
 }
 
-func writeBlobInventoryManifest(ctx context.Context, dataDS datastore.Store, targetBlob objectstore.Store, prefix string) (maintenance.BackupStoreArtifact, error) {
+func writeBlobInventoryManifest(ctx context.Context, dataDS datastore.Store, targetBlob objectstore.Store, prefix string, envCipher secrets.EnvelopeCipher) (maintenance.BackupStoreArtifact, error) {
 	type blobRow struct {
-		SHA256    string `json:"sha256"`
-		ObjectKey string `json:"objectKey"`
-		SizeBytes int64  `json:"sizeBytes"`
+		ID        any    `ds:"_id" json:"-"`
+		SHA256    string `ds:"sha256" json:"sha256"`
+		ObjectKey string `ds:"objectKey" json:"objectKey"`
+		SizeBytes int64  `ds:"sizeBytes" json:"sizeBytes"`
 	}
-	rows, err := datastore.FindAll[blobRow](ctx, dataDS.Collection("storage_blobs"), datastore.Ne("status", "gc_deleting"), datastore.WithPrimaryRead())
+	spool, err := os.CreateTemp("", "kanri-backup-blobs-*.json")
 	if err != nil {
 		return maintenance.BackupStoreArtifact{}, err
 	}
-	raw, _ := json.Marshal(rows)
-	sum := sha256.Sum256(raw)
-	key := prefix + "blobs-manifest.json"
-	if _, err := targetBlob.PutObject(ctx, objectstore.PutInput{
-		Key:         key,
-		Body:        bytes.NewReader(raw),
-		Size:        int64(len(raw)),
-		ContentType: "application/json",
-	}); err != nil {
+	spoolPath := spool.Name()
+	defer func() {
+		// Best-effort close of temporary backup spool file after upload or error.
+		_ = spool.Close()
+		// Best-effort cleanup of temporary backup spool file after upload or error.
+		_ = os.Remove(spoolPath)
+	}()
+
+	if _, err := spool.WriteString("["); err != nil {
 		return maintenance.BackupStoreArtifact{}, err
+	}
+
+	col := dataDS.Collection("storage_blobs")
+	const pageSize = int64(500)
+	var (
+		lastID   any
+		docCount int64
+	)
+	// rtt-guard:bounded paginated blob inventory manifest stream
+	for {
+		filter := datastore.Ne("status", "gc_deleting")
+		if lastID != nil {
+			filter = datastore.And(filter, datastore.Gt("_id", lastID))
+		}
+		page, err := datastore.FindAll[blobRow](
+			ctx,
+			col,
+			filter,
+			datastore.WithSort(datastore.Asc("_id")),
+			datastore.WithLimit(pageSize),
+			datastore.WithPrimaryRead(),
+		)
+		if err != nil {
+			return maintenance.BackupStoreArtifact{}, err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, row := range page {
+			if docCount > 0 {
+				if _, wErr := spool.WriteString(","); wErr != nil {
+					return maintenance.BackupStoreArtifact{}, wErr
+				}
+			}
+			raw, mErr := json.Marshal(row)
+			if mErr != nil {
+				return maintenance.BackupStoreArtifact{}, mErr
+			}
+			if _, wErr := spool.Write(raw); wErr != nil {
+				return maintenance.BackupStoreArtifact{}, wErr
+			}
+			docCount++
+			lastID = row.ID
+		}
+		if int64(len(page)) < pageSize || lastID == nil {
+			break
+		}
+	}
+	if _, err := spool.WriteString("]"); err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+	if err := spool.Close(); err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+
+	finalKey, sz, digest, encrypted, err := uploadFileArtifact(ctx, spoolPath, prefix+"blobs-manifest.json", "application/json", targetBlob, envCipher)
+	if err != nil {
+		return maintenance.BackupStoreArtifact{}, err
+	}
+	format := "blob-manifest"
+	if encrypted {
+		format = "blob-manifest+enc"
 	}
 	return maintenance.BackupStoreArtifact{
 		Roles:     []string{"blob"},
 		StoreID:   "cas-manifest",
 		Driver:    "manifest",
-		Format:    "blob-manifest",
-		Key:       key,
-		SizeBytes: int64(len(raw)),
-		SHA256:    hex.EncodeToString(sum[:]),
-		DocCount:  int64(len(rows)),
+		Format:    format,
+		Key:       finalKey,
+		SizeBytes: sz,
+		SHA256:    digest,
+		DocCount:  docCount,
 	}, nil
 }
 
-func (s *Service) pruneOldBackups(ctx context.Context, metaDS datastore.Store, targetBlob objectstore.Store, retentionCount int) error {
+func (s *Service) pruneOldBackups(ctx context.Context, metaDS datastore.Store, currentTargetID string, currentTargetBlob objectstore.Store, retentionCount int) error {
 	all, err := datastore.FindAll[maintenance.BackupRecord](
 		ctx,
 		metaDS.Collection(repairrunner.BackupsCollection),
@@ -425,15 +742,59 @@ func (s *Service) pruneOldBackups(ctx context.Context, metaDS datastore.Store, t
 	}
 	stale := all[retentionCount:]
 	staleIDs := make([]string, 0, len(stale))
+
+	// Resolve each record's own TargetBlobStoreID so backups written to earlier pools are properly pruned.
+	type openedPool struct {
+		store   objectstore.Store
+		release func()
+	}
+	pools := map[string]openedPool{
+		currentTargetID: {store: currentTargetBlob, release: func() {}},
+	}
+	defer func() {
+		for _, p := range pools {
+			if p.release != nil {
+				p.release()
+			}
+		}
+	}()
+
+	getBlobPool := func(storeID string) objectstore.Store {
+		sid := strings.TrimSpace(storeID)
+		if sid == "" || sid == currentTargetID {
+			return currentTargetBlob
+		}
+		if p, ok := pools[sid]; ok {
+			return p.store
+		}
+		lookupID := sid
+		if lookupID == "default" {
+			lookupID = ""
+		}
+		_, st, rel, rErr := s.resolveTargetBlobStore(ctx, lookupID)
+		if rErr != nil || st == nil {
+			if rel != nil {
+				rel()
+			}
+			return currentTargetBlob
+		}
+		pools[sid] = openedPool{store: st, release: rel}
+		return st
+	}
+
 	for _, b := range stale {
 		staleIDs = append(staleIDs, b.BackupID)
+		pool := getBlobPool(b.TargetBlobStoreID)
+		if pool == nil {
+			continue
+		}
 		for _, a := range b.Artifacts {
-			// Best-effort delete of expired backup artifact object.
-			_ = targetBlob.DeleteObject(ctx, a.Key)
+			// Best-effort delete of expired backup artifact object on its owning blob store.
+			_ = pool.DeleteObject(ctx, a.Key)
 		}
 		if b.ManifestKey != "" {
-			// Best-effort delete of expired backup manifest object.
-			_ = targetBlob.DeleteObject(ctx, b.ManifestKey)
+			// Best-effort delete of expired backup manifest object on its owning blob store.
+			_ = pool.DeleteObject(ctx, b.ManifestKey)
 		}
 	}
 	_, err = metaDS.Collection(repairrunner.BackupsCollection).DeleteMany(ctx, datastore.In("backupId", staleIDs...))
@@ -510,7 +871,7 @@ func (s *Service) VerifyRestore(ctx context.Context, backupID string) (maintenan
 		}
 		h := sha256.New()
 		_, cErr := io.Copy(h, out.Body)
-		// Best-effort close of verified backup stream after digest check completes.
+		// Best-effort close of object stream after streaming SHA-256 verification completes.
 		_ = out.Body.Close()
 		if cErr != nil || hex.EncodeToString(h.Sum(nil)) != expectedSHA {
 			res.Valid = false

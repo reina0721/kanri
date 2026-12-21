@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
+import { isPasswordPolicySatisfied } from '@/features/auth/passwordPolicy'
+import { PasswordPolicyChecklist } from '@/features/auth/PasswordPolicyChecklist'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -38,7 +40,8 @@ export default function ForgotPasswordPage() {
   const brandName = siteConfig.siteName?.trim() || t('brand')
   const allowReset = siteConfig.auth.allowPasswordReset
   const minLen = siteConfig.auth.passwordMinLength || 8
-  const passwordsMatch = newPassword.length >= minLen && newPassword === confirmPassword
+  const policySatisfied = isPasswordPolicySatisfied(newPassword, siteConfig.auth)
+  const passwordsMatch = policySatisfied && newPassword === confirmPassword
 
   const handleSendCode = async () => {
     const clean = email.trim()
@@ -191,6 +194,7 @@ export default function ForgotPasswordPage() {
                 autoComplete="new-password"
                 data-testid="fp-new-password-input"
               />
+              <PasswordPolicyChecklist password={newPassword} />
             </div>
 
             <div className="space-y-1">

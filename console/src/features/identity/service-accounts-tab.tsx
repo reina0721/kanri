@@ -46,6 +46,7 @@ export function ServiceAccountsTab({
   const qc = useQueryClient()
 
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
+  const [ttlDraft, setTtlDraft] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -54,6 +55,7 @@ export function ServiceAccountsTab({
     clientId?: string
     clientSecret: string
   } | null>(null)
+  const [rotateTarget, setRotateTarget] = useState<adminAPI.ServiceAccount | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<adminAPI.ServiceAccount | null>(null)
 
   const saQ = useQuery({
@@ -71,15 +73,20 @@ export function ServiceAccountsTab({
       if (!federationReady) {
         return Promise.reject(new Error(t('common.loadError')))
       }
+      const rawTtl = ttlDraft !== null ? Number(ttlDraft) : Number(effectiveCfg.oauthTokenTtlSeconds ?? 3600)
+      const clampedTtl = Number.isFinite(rawTtl)
+        ? Math.min(86400, Math.max(300, Math.trunc(rawTtl)))
+        : 3600
       return adminAPI.putRuntimeConfigNamespace(
         'identity.federation',
-        effectiveCfg,
+        { ...effectiveCfg, oauthTokenTtlSeconds: clampedTtl },
         t('identity.changeNoteServiceAccounts'),
       )
     },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.federation'], saved)
       setDraft(null)
+      setTtlDraft(null)
       toast.success(t('identity.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.federation'] })
       void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
@@ -115,6 +122,7 @@ export function ServiceAccountsTab({
         clientSecret: res.clientSecret,
       })),
     onSuccess: (res) => {
+      setRotateTarget(null)
       setRevealedSecret(res)
       toast.success(t('identity.saRotatedToast'))
       void qc.invalidateQueries({ queryKey: ['admin-identity-service-accounts'] })
@@ -167,13 +175,17 @@ export function ServiceAccountsTab({
                 type='number'
                 min={300}
                 max={86400}
-                value={Number(effectiveCfg.oauthTokenTtlSeconds ?? 3600)}
-                onChange={(e) =>
-                  setDraft({
-                    ...effectiveCfg,
-                    oauthTokenTtlSeconds: Math.min(86400, Math.max(300, Number(e.target.value) || 3600)),
-                  })
-                }
+                value={ttlDraft ?? String(effectiveCfg.oauthTokenTtlSeconds ?? 3600)}
+                onChange={(e) => setTtlDraft(e.target.value)}
+                onBlur={() => {
+                  if (ttlDraft === null) return
+                  const n = Number(ttlDraft)
+                  const clamped = Number.isFinite(n)
+                    ? Math.min(86400, Math.max(300, Math.trunc(n)))
+                    : 3600
+                  setDraft({ ...effectiveCfg, oauthTokenTtlSeconds: clamped })
+                  setTtlDraft(null)
+                }}
                 className='h-8 font-mono text-xs'
               />
             </div>
@@ -320,7 +332,7 @@ export function ServiceAccountsTab({
                               variant='outline'
                               className='h-7 text-xs'
                               disabled={rotateMut.isPending}
-                              onClick={() => rotateMut.mutate(sa)}
+                              onClick={() => setRotateTarget(sa)}
                               data-testid={`identity-rotate-sa-${sa.serviceAccountId}`}
                             >
                               <RotateCw className='mr-1 size-3' />
@@ -404,6 +416,22 @@ export function ServiceAccountsTab({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(rotateTarget)}
+        onOpenChange={(v) => {
+          if (!v) setRotateTarget(null)
+        }}
+        title={t('identity.rotateSaTitle')}
+        desc={t('identity.rotateSaDesc', { name: rotateTarget?.name || '' })}
+        confirmText={t('identity.rotateSecretBtn')}
+        cancelBtnText={t('common.cancel')}
+        destructive
+        isLoading={rotateMut.isPending}
+        handleConfirm={() => {
+          if (rotateTarget) rotateMut.mutate(rotateTarget)
+        }}
+      />
 
       <ConfirmDialog
         open={Boolean(revokeTarget)}

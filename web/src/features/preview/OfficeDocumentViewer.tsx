@@ -88,7 +88,8 @@ function mapOfficeErrorMessage(
   fallbackError: string | null,
   t: (key: string) => string,
 ): { title: string; hint?: string; retryable: boolean; icon: 'lock' | 'warn' } {
-  if (timedOut || errorCode === 'timeout') {
+  const normalizedCode = errorCode?.replace(/^renderer\./, '')
+  if (timedOut || normalizedCode === 'timeout') {
     return {
       title: t('viewer.officeTimeout'),
       hint: t('viewer.officeErrorTimeoutHint'),
@@ -96,7 +97,7 @@ function mapOfficeErrorMessage(
       icon: 'warn',
     }
   }
-  switch (errorCode) {
+  switch (normalizedCode) {
     case 'password_protected':
       return {
         title: t('viewer.officeErrorPasswordProtected'),
@@ -129,6 +130,13 @@ function mapOfficeErrorMessage(
       return {
         title: t('viewer.officeErrorConverterUnavailable'),
         hint: t('viewer.officeErrorConverterUnavailableHint'),
+        retryable: true,
+        icon: 'warn',
+      }
+    case 'conversion_failed':
+      return {
+        title: t('viewer.officeRenderFailed'),
+        hint: t('viewer.officeErrorConversionFailedHint'),
         retryable: true,
         icon: 'warn',
       }
@@ -192,7 +200,7 @@ export function OfficeDocumentViewer({
     isSheet &&
       loadSpreadsheetMeta &&
       loadSpreadsheetRows &&
-      ['xlsx', 'xlsm', 'xltx', 'xls', 'ods'].includes(ext),
+      ['xlsx', 'xlsm', 'xltx', 'xls', 'ods', 'et'].includes(ext),
   )
 
   const secureRasterForcedByConfig =
@@ -223,7 +231,10 @@ export function OfficeDocumentViewer({
 
   const defaultMode: OfficeViewMode = useMemo(() => {
     if (supportsSpreadsheetGrid && !secureRasterForcedByConfig) {
-      return previewCfg.defaultSpreadsheetView === 'pdf' ? 'pdf' : 'grid'
+      return previewCfg.defaultSpreadsheetView === 'pdf' && previewCfg.enabled ? 'pdf' : 'grid'
+    }
+    if (!previewCfg.enabled && allowClientNative) {
+      return 'native'
     }
     if (isDeck) {
       return previewCfg.defaultPresentationView === 'pdf' ? 'pdf' : 'slides'
@@ -234,6 +245,8 @@ export function OfficeDocumentViewer({
     secureRasterForcedByConfig,
     previewCfg.defaultSpreadsheetView,
     previewCfg.defaultPresentationView,
+    previewCfg.enabled,
+    allowClientNative,
     isDeck,
   ])
 
@@ -245,6 +258,7 @@ export function OfficeDocumentViewer({
 
   const abortRef = useRef<AbortController | null>(null)
   const pollStartedAtRef = useRef<number>(0)
+  const autoNativeFallbackKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     setViewMode(defaultMode)
@@ -256,6 +270,22 @@ export function OfficeDocumentViewer({
       setViewMode('pdf')
     }
   }, [viewMode, allowClientNative])
+
+  // Auto-fallback to DocxNativeViewer when server preview is disabled or fails on a client-native-eligible Word/RTF file.
+  useEffect(() => {
+    if (!allowClientNative || viewMode !== 'pdf') return
+    const fallbackKey = `${filename}:${sizeBytes ?? ''}`
+    if (autoNativeFallbackKeyRef.current === fallbackKey) return
+    const normalizedErr = artifact?.errorCode?.replace(/^renderer\./, '')
+    const nonFallbackErrors = new Set(['password_protected', 'format_disabled', 'file_too_large'])
+    const shouldAutoFallback =
+      !previewCfg.enabled ||
+      (artifact?.status === 'failed' && (!normalizedErr || !nonFallbackErrors.has(normalizedErr)))
+    if (shouldAutoFallback) {
+      autoNativeFallbackKeyRef.current = fallbackKey
+      setViewMode('native')
+    }
+  }, [allowClientNative, viewMode, previewCfg.enabled, artifact, filename, sizeBytes])
 
   const needsServerPdfArtifact = viewMode === 'pdf' || viewMode === 'slides'
 
@@ -279,11 +309,16 @@ export function OfficeDocumentViewer({
         if (!ctrl.signal.aborted) {
           const mapped = mapApiError(err, t('viewer.officeRenderFailed'))
           setRenderError(mapped.message)
+          const derivedCode = mapped.code?.startsWith('renderer.')
+            ? mapped.code
+            : mapped.code?.includes('format')
+              ? 'format_disabled'
+              : undefined
           const failed: PreviewArtifactStatus = {
             sourceSha256: '',
             status: 'failed',
             pageCount: 0,
-            errorCode: mapped.code?.includes('format') ? 'format_disabled' : undefined,
+            errorCode: derivedCode,
           }
           setArtifact(failed)
           onArtifactChange?.(failed)
@@ -586,6 +621,8 @@ export function OfficeDocumentViewer({
             loadMeta={loadSpreadsheetMeta}
             loadRows={loadSpreadsheetRows}
             initialQuery={initialSearchQuery}
+            onFallbackPdf={previewCfg.enabled ? () => setViewMode('pdf') : undefined}
+            onDownload={onDownload}
           />
         </Suspense>
       ) : viewMode === 'native' && allowClientNative && rawStreamUrl ? (
@@ -694,6 +731,18 @@ export function OfficeDocumentViewer({
               >
                 <FileSpreadsheet className="size-3.5" />
                 {t('viewer.officeModeGrid')}
+              </Button>
+            )}
+            {allowClientNative && viewMode !== 'native' && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setViewMode('native')}
+                className="gap-1.5"
+                data-testid="office-preview-fallback-native-btn"
+              >
+                <Sparkles className="size-3.5" />
+                {t('viewer.officeModeNative')}
               </Button>
             )}
             {canDownload && onDownload && (

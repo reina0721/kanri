@@ -5,6 +5,7 @@ import { uploadBlobWithDedup } from '@/lib/api/storage'
 import { formatBytes } from '@/lib/config'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'
 import { isFileTypeAllowed, useFileDropPaste } from '@/lib/upload/fileDropPaste'
+import { sanitizeFilename, validateWindowsFilename } from '@/lib/windowsFilename'
 import { cn } from '@/lib/utils'
 import { useDialogsStore } from '@/stores/dialogs'
 import { useSiteConfigStore } from '@/stores/siteConfig'
@@ -124,7 +125,14 @@ export const AttachmentDropComposer = forwardRef<
       }
 
       const valid: File[] = []
-      for (const f of sliced) {
+      for (const rawFile of sliced) {
+        const f =
+          validateWindowsFilename(rawFile.name) !== null
+            ? new File([rawFile], sanitizeFilename(rawFile.name), {
+                type: rawFile.type,
+                lastModified: rawFile.lastModified,
+              })
+            : rawFile
         if (allowedMimeTypes.length > 0 && !isFileTypeAllowed(f, allowedMimeTypes)) {
           toast.error(t('upload.unsupportedType', { filename: f.name }))
           continue

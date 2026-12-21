@@ -78,6 +78,35 @@ func (d DomainDescriptor) WithSchemas(specs []datastore.SchemaSpec, seed func(co
 	return d
 }
 
+// EnsureTablesOnly idempotently creates empty collections/tables declared by d without
+// building secondary/unique indexes or running startup seed callbacks. This is used by
+// data mobility before bulk copy so seeded documents never collide with copied source rows.
+func (d DomainDescriptor) EnsureTablesOnly(ctx context.Context, ds datastore.Store) error {
+	if d.SchemaPlan == nil || len(d.SchemaPlan.Schemas) == 0 {
+		return nil
+	}
+	emptySpecs := make([]datastore.SchemaSpec, 0, len(d.SchemaPlan.Schemas))
+	for _, spec := range d.SchemaPlan.Schemas {
+		emptySpecs = append(emptySpecs, datastore.SchemaSpec{
+			Collection: spec.Collection,
+		})
+	}
+	return datastore.EnsureSchemas(ctx, ds, emptySpecs)
+}
+
+// EnsureIndexesOnly builds all declared indexes on ds without executing startup seed callbacks.
+// Used after bulk copy during data mobility so secondary/unique indexes are created once over
+// the copied dataset and never race with domain seeders.
+func (d DomainDescriptor) EnsureIndexesOnly(ctx context.Context, ds datastore.Store) error {
+	if d.SchemaPlan != nil && len(d.SchemaPlan.Schemas) > 0 {
+		return datastore.EnsureSchemas(ctx, ds, d.SchemaPlan.Schemas)
+	}
+	if d.Prepare != nil {
+		return d.Prepare(ctx, ds)
+	}
+	return nil
+}
+
 // DescriptorSink accepts passive DomainDescriptor contributions ("storage.descriptors@1").
 type DescriptorSink interface {
 	AddDescriptor(DomainDescriptor) error

@@ -24,6 +24,8 @@
   "accounts.cfg_default_team_ids": "新建账号未指定组织或部门时默认加入的团队 ID 列表。",
   "accounts.cfg_default_user_roles": "新建账号未指定角色时默认授予的 RBAC 角色列表。",
   "accounts.cfg_password_max_age_days": "密码最长有效天数，超期将在下次登录强制改密（0 表示永不过期）。",
+  "accounts.cfg_require_email_verification_on_password_change": "即使账号未开启两步验证，修改密码时也强制要求提供邮箱验证码。",
+  "accounts.cfg_require_mfa_on_password_change": "当账号已开启 TOTP 或邮箱两步验证时，修改密码要求提供两步验证码。",
   "accounts.cfg_require_password_change_on_admin_create": "后台新建员工账号时默认要求首次登录强制修改密码。",
   "accounts.cfg_require_password_change_on_admin_reset": "管理员重置员工密码时默认要求下次登录强制修改密码。",
   "accounts.cfg_require_soft_delete_before_hard_delete": "执行永久硬删除前是否要求账号先进入软删除状态。",
@@ -70,8 +72,10 @@
   "accounts.session_not_found": "未找到指定会话或该会话已过期。",
   "accounts.soft_delete_required": "必须先对该账号执行软删除，才允许彻底物理清除。",
   "accounts.team_required": "创建该账号时必须至少选择一个组织或部门。",
+  "accounts.totp_code_required": "修改密码需要提供 6 位身份验证器（TOTP）动态码。",
   "accounts.totp_invalid": "TOTP 验证码无效。",
   "accounts.totp_required": "需要提供 TOTP 验证码以完成登录。",
   "accounts.username_taken": "该用户名已被占用。",
+  "accounts.verification_code_required": "修改密码需要提供 6 位邮箱验证码。",
   "accounts.verification_failed": "验证码无效或已过期。"
 }

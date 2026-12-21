@@ -117,6 +117,19 @@ func (s *Store) ListScanEvents(ctx context.Context, scannerFilter, actionFilter 
 
 // IssueStepUpGrant implements dlp.stepup-grant@1 for passkeys and biometric step-up verification.
 func (s *Store) IssueStepUpGrant(ctx context.Context, accountID, method string) (api.StepUpGrantResult, error) {
+	return s.issueStepUpGrantForSession(ctx, accountID, "*", method)
+}
+
+// IssueSessionStepUpGrant binds a Passkey/biometric step-up grant strictly to a single active session.
+func (s *Store) IssueSessionStepUpGrant(ctx context.Context, accountID, sessionID, method string) (api.StepUpGrantResult, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return api.StepUpGrantResult{}, api.ErrInvalidInput
+	}
+	return s.issueStepUpGrantForSession(ctx, accountID, sessionID, method)
+}
+
+func (s *Store) issueStepUpGrantForSession(ctx context.Context, accountID, sessionID, method string) (api.StepUpGrantResult, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return api.StepUpGrantResult{}, api.ErrInvalidInput
@@ -131,7 +144,7 @@ func (s *Store) IssueStepUpGrant(ctx context.Context, accountID, method string) 
 	cfg := policy.Load(ctx, s.runtimeCfg)
 	now := clock.Now(s.clock)
 	expiresAt := now.Add(time.Duration(cfg.StepUpTTLMinutes) * time.Minute).UnixMilli()
-	grantKey := accountID + "|*|" + api.ScopeAll + "|"
+	grantKey := accountID + "|" + sessionID + "|" + api.ScopeAll + "|"
 	var out grantDoc
 	_, err = st.Collection(colGrants).FindOneAndUpdate(
 		ctx,
@@ -139,7 +152,7 @@ func (s *Store) IssueStepUpGrant(ctx context.Context, accountID, method string) 
 		datastore.NewUpdate().
 			Set("grantKey", grantKey).
 			Set("accountId", accountID).
-			Set("sessionId", "*").
+			Set("sessionId", sessionID).
 			Set("scope", api.ScopeAll).
 			Set("targetId", "").
 			Set("method", method).

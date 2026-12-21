@@ -91,7 +91,6 @@ type StoreInputs struct {
 	RuntimeCfg    runtimecfg.Reader
 	Clock         clock.Source
 	Checker       api.Checker
-	Drain         realtime.DrainSink
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
@@ -113,16 +112,6 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		Clock:         in.Clock,
 		Checker:       in.Checker,
 	})
-	if in.Drain != nil {
-		if err := in.Drain.AddDrainHook(realtime.DrainHook{
-			ID: "collab-locks",
-			Drain: func(ctx context.Context, grace time.Duration) error {
-				return st.Drain(ctx, grace)
-			},
-		}); err != nil {
-			return nil, err
-		}
-	}
 	return st, nil
 }
 
@@ -135,9 +124,24 @@ type HTTPInputs struct {
 	Audit     audit.Recorder
 	Admission admission.Policy
 	Clock     clock.Source
+	Drain     realtime.DrainSink
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	if in.Drain != nil {
+		if drainer, ok := in.Store.(interface {
+			Drain(context.Context, time.Duration) error
+		}); ok {
+			if err := in.Drain.AddDrainHook(realtime.DrainHook{
+				ID: "collab-locks",
+				Drain: func(ctx context.Context, grace time.Duration) error {
+					return drainer.Drain(ctx, grace)
+				},
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	return httpapi.Handlers{
 		Store:     in.Store,
 		PermCheck: in.PermCheck,

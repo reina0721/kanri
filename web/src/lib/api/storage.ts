@@ -1,4 +1,4 @@
-import { createSHA256 } from 'hash-wasm'
+import { createSHA256, type IHasher } from 'hash-wasm'
 import pLimit from 'p-limit'
 import i18next from '@/lib/i18n'
 import { inferBrowserMimeType } from '@/lib/capabilities'
@@ -47,51 +47,208 @@ export interface UploadSessionDetail {
 }
 
 const HASH_SLICE_BYTES = 4 * 1024 * 1024 // 4 MiB streaming slice
+const SMALL_UPLOAD_BUFFER_MAX_BYTES = 4 * 1024 * 1024 // 4 MiB buffer cap for safe retries
+const CHECK_BLOBS_CHUNK_SIZE = 400 // stays strictly below backend's 500-hash cap
+const MAX_HASHER_POOL_SIZE = 8
+const DEFAULT_MAX_TRANSIENT_RETRIES = 3
+const DEFAULT_RETRY_BASE_DELAY_MS = 250
+
+const sha256HasherPool: IHasher[] = []
+
+async function acquireSHA256Hasher(): Promise<IHasher> {
+  const cached = sha256HasherPool.pop()
+  if (cached) {
+    cached.init()
+    return cached
+  }
+  const fresh = await createSHA256()
+  fresh.init()
+  return fresh
+}
+
+function releaseSHA256Hasher(hasher: IHasher): void {
+  if (sha256HasherPool.length < MAX_HASHER_POOL_SIZE) {
+    sha256HasherPool.push(hasher)
+  }
+}
+
+function isFileNotReadableError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'NotReadableError') return true
+  if (err instanceof Error && err.name === 'NotReadableError') return true
+  return false
+}
+
+function toFriendlyFileReadError(): Error {
+  return new Error(
+    i18next.t('upload.fileNotReadable', {
+      ns: 'kanri',
+      defaultValue:
+        'Could not read the local file. It may have been moved, modified, or locked by another app. Please re-select the file and try again.',
+    }),
+  )
+}
+
+function toFriendlyNetworkError(): Error {
+  return new Error(
+    i18next.t('upload.networkInterrupted', {
+      ns: 'kanri',
+      defaultValue:
+        'Network connection was interrupted during upload. Check your connection and retry.',
+    }),
+  )
+}
+
+async function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
+  }
+  if (ms <= 0) return
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function isTransientStatus(status: number | undefined): boolean {
+  return status === 408 || status === 429 || status === 502 || status === 503 || status === 504
+}
+
+function isRetryableTransientError(err: unknown): boolean {
+  if (isAbortError(err) || isStoragePolicyRejection(err) || isFileNotReadableError(err)) {
+    return false
+  }
+  if (err instanceof KanriApiError) {
+    return isTransientStatus(err.status)
+  }
+  if (err instanceof TypeError) {
+    return true
+  }
+  if (err instanceof Error && 'transient' in err && Boolean((err as { transient?: boolean }).transient)) {
+    return true
+  }
+  return false
+}
+
+async function runWithTransientRetry<T>(
+  fn: () => Promise<T>,
+  opts: {
+    maxRetries?: number
+    baseDelayMs?: number
+    signal?: AbortSignal
+  },
+): Promise<T> {
+  const maxRetries = Math.max(0, opts.maxRetries ?? DEFAULT_MAX_TRANSIENT_RETRIES)
+  const baseDelayMs = Math.max(0, opts.baseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS)
+  let attempt = 0
+  while (true) {
+    if (opts.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    try {
+      return await fn()
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableTransientError(err)) {
+        throw err
+      }
+      const backoff = baseDelayMs * 2 ** attempt
+      const jitter = baseDelayMs > 0 ? Math.round(Math.random() * Math.min(100, baseDelayMs)) : 0
+      attempt += 1
+      await sleepWithAbort(backoff + jitter, opts.signal)
+    }
+  }
+}
 
 export async function computeFileSHA256(
   file: Blob,
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,
 ): Promise<string> {
-  const hasher = await createSHA256()
-  hasher.init()
-  const total = file.size
-  if (total === 0) {
-    onProgress?.(100)
-    return hasher.digest('hex')
-  }
-  let offset = 0
-  while (offset < total) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError')
+  const hasher = await acquireSHA256Hasher()
+  try {
+    const total = file.size
+    if (total === 0) {
+      onProgress?.(100)
+      return hasher.digest('hex')
     }
-    const end = Math.min(total, offset + HASH_SLICE_BYTES)
-    const buf = await file.slice(offset, end).arrayBuffer()
-    hasher.update(new Uint8Array(buf))
-    offset = end
-    onProgress?.(Math.min(100, Math.round((offset / total) * 100)))
+    let offset = 0
+    while (offset < total) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError')
+      }
+      const end = Math.min(total, offset + HASH_SLICE_BYTES)
+      let buf: ArrayBuffer
+      try {
+        buf = await file.slice(offset, end).arrayBuffer()
+      } catch (err) {
+        if (isFileNotReadableError(err)) {
+          throw toFriendlyFileReadError()
+        }
+        throw err
+      }
+      hasher.update(new Uint8Array(buf))
+      offset = end
+      onProgress?.(Math.min(100, Math.round((offset / total) * 100)))
+    }
+    return hasher.digest('hex')
+  } finally {
+    releaseSHA256Hasher(hasher)
   }
-  return hasher.digest('hex')
 }
 
 export async function checkBlobs(
   hashes: string[],
+  signal?: AbortSignal,
 ): Promise<{ existing: Record<string, BlobMeta>; missing: string[] }> {
-  return apiRequest('/api/v1/storage/blobs/check', {
-    method: 'POST',
-    body: { hashes },
-  })
+  const unique = Array.from(new Set(hashes.filter(Boolean)))
+  if (unique.length === 0) {
+    return { existing: {}, missing: [] }
+  }
+  const mergedExisting: Record<string, BlobMeta> = {}
+  const mergedMissing: string[] = []
+  for (let i = 0; i < unique.length; i += CHECK_BLOBS_CHUNK_SIZE) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError')
+    }
+    const chunk = unique.slice(i, i + CHECK_BLOBS_CHUNK_SIZE)
+    const res = await apiRequest<{ existing?: Record<string, BlobMeta>; missing?: string[] }>(
+      '/api/v1/storage/blobs/check',
+      {
+        method: 'POST',
+        body: { hashes: chunk },
+        signal,
+      },
+    )
+    if (res.existing) {
+      Object.assign(mergedExisting, res.existing)
+    }
+    if (res.missing) {
+      mergedMissing.push(...res.missing)
+    }
+  }
+  return { existing: mergedExisting, missing: mergedMissing }
 }
 
-export async function createUploadSession(payload: {
-  expectedSha256?: string
-  sizeBytes: number
-  mimeType?: string
-  multipart?: boolean
-}): Promise<UploadSession> {
+export async function createUploadSession(
+  payload: {
+    expectedSha256?: string
+    sizeBytes: number
+    mimeType?: string
+    filename?: string
+    multipart?: boolean
+  },
+  signal?: AbortSignal,
+): Promise<UploadSession> {
   return apiRequest<UploadSession>('/api/v1/storage/uploads', {
     method: 'POST',
     body: payload,
+    signal,
   })
 }
 
@@ -151,6 +308,8 @@ export interface UploadBlobOptions {
   multipartThresholdBytes?: number
   partSizeBytes?: number
   concurrency?: number
+  maxTransientRetries?: number
+  retryBaseDelayMs?: number
   precomputedSha256?: string
   resumeUploadId?: string
   signal?: AbortSignal
@@ -436,19 +595,39 @@ async function parseUploadFailure(
     )
   }
   if (res.status === 504 || res.status === 408) {
-    return new Error(
+    const err = new Error(
       i18next.t('upload.storageTimeout', {
         ns: 'kanri',
         defaultValue:
           'Upload timed out on the gateway or file storage server. Retry or increase the upload timeout in Admin Console.',
       }),
-    )
+    ) as Error & { transient?: boolean }
+    err.transient = true
+    return err
   }
 
   const label = opts.partNumber
     ? `Part ${opts.partNumber} upload failed (${res.status})`
     : `Blob upload failed (${res.status})`
-  return new Error(label)
+  const err = new Error(label) as Error & { transient?: boolean }
+  if (isTransientStatus(res.status)) {
+    err.transient = true
+  }
+  return err
+}
+
+async function materializeSmallBody(body: Blob): Promise<Blob | ArrayBuffer> {
+  if (body.size > SMALL_UPLOAD_BUFFER_MAX_BYTES) {
+    return body
+  }
+  try {
+    return await body.arrayBuffer()
+  } catch (err) {
+    if (isFileNotReadableError(err)) {
+      throw toFriendlyFileReadError()
+    }
+    throw err
+  }
 }
 
 async function executeGrantPut(
@@ -460,8 +639,12 @@ async function executeGrantPut(
     signal?: AbortSignal
     requireEtag?: boolean
     partNumber?: number
+    maxTransientRetries?: number
+    retryBaseDelayMs?: number
   },
 ): Promise<{ etag: string }> {
+  const payloadBody = await materializeSmallBody(body)
+
   const runOnce = async (activeGrant: UploadGrant, isFallback: boolean): Promise<{ etag: string }> => {
     const targetUrl = resolveApiUrl(activeGrant.url)
     const externalOrigin = extractExternalOrigin(activeGrant.url)
@@ -469,7 +652,7 @@ async function executeGrantPut(
     const putRes = await fetch(targetUrl, {
       method: activeGrant.method || 'PUT',
       headers,
-      body,
+      body: payloadBody,
       credentials: activeGrant.url.startsWith('/') ? 'include' : 'omit',
       signal: opts.signal,
     })
@@ -492,11 +675,27 @@ async function executeGrantPut(
     return { etag: opts.partNumber ? `part-${opts.partNumber}` : '' }
   }
 
+  const runRelayWithRetry = (activeGrant: UploadGrant, isFallback: boolean) =>
+    runWithTransientRetry(() => runOnce(activeGrant, isFallback), {
+      maxRetries: opts.maxTransientRetries,
+      baseDelayMs: opts.retryBaseDelayMs,
+      signal: opts.signal,
+    }).catch((err) => {
+      if (err instanceof TypeError) {
+        throw toFriendlyNetworkError()
+      }
+      throw err
+    })
+
   const externalOrigin = extractExternalOrigin(grant.url)
   const effectiveFallback = fallbackGrant?.url ? fallbackGrant : grant.fallbackGrant
 
   if (externalOrigin && effectiveFallback?.url && blockedDirectUploadOrigins.has(externalOrigin)) {
-    return runOnce(effectiveFallback, true)
+    return runRelayWithRetry(effectiveFallback, true)
+  }
+
+  if (!externalOrigin) {
+    return runRelayWithRetry(grant, false)
   }
 
   try {
@@ -505,29 +704,27 @@ async function executeGrantPut(
     if (isAbortError(err) || isStoragePolicyRejection(err)) {
       throw err
     }
-    if (externalOrigin && effectiveFallback?.url) {
+    if (effectiveFallback?.url) {
       blockedDirectUploadOrigins.add(externalOrigin)
-      return runOnce(effectiveFallback, true)
+      return runRelayWithRetry(effectiveFallback, true)
     }
-    if (externalOrigin) {
-      if (err instanceof Error && err.message === 'DIRECT_UPLOAD_MISSING_ETAG') {
-        throw new Error(
-          i18next.t('upload.directMissingEtag', {
-            ns: 'kanri',
-            defaultValue:
-              'Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or enable ETag in S3 CORS.',
-          }),
-        )
-      }
-      if (err instanceof TypeError) {
-        throw new Error(
-          i18next.t('upload.directCorsError', {
-            ns: 'kanri',
-            defaultValue:
-              'Direct upload to object storage was blocked by CORS or network policy. Switch upload transport mode to proxy/auto in Admin Console or configure S3 bucket CORS.',
-          }),
-        )
-      }
+    if (err instanceof Error && err.message === 'DIRECT_UPLOAD_MISSING_ETAG') {
+      throw new Error(
+        i18next.t('upload.directMissingEtag', {
+          ns: 'kanri',
+          defaultValue:
+            'Direct object storage upload did not expose the ETag header (CORS ExposeHeaders: ETag missing). Switch upload transport mode to proxy/auto in Admin Console or enable ETag in S3 CORS.',
+        }),
+      )
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        i18next.t('upload.directCorsError', {
+          ns: 'kanri',
+          defaultValue:
+            'Direct upload to object storage was blocked by CORS or network policy. Switch upload transport mode to proxy/auto in Admin Console or configure S3 bucket CORS.',
+        }),
+      )
     }
     throw err
   }
@@ -548,6 +745,8 @@ export async function uploadBlobWithDedup(
     multipartThresholdBytes = DEFAULT_MULTIPART_THRESHOLD,
     partSizeBytes = DEFAULT_PART_SIZE,
     concurrency = DEFAULT_CONCURRENCY,
+    maxTransientRetries = DEFAULT_MAX_TRANSIENT_RETRIES,
+    retryBaseDelayMs = DEFAULT_RETRY_BASE_DELAY_MS,
     signal,
     abortOnCancel = true,
     onProgress,
@@ -594,11 +793,22 @@ export async function uploadBlobWithDedup(
 
   if (!uploadId) {
     const useMultipart = file.size > multipartThresholdBytes
-    const session = await createUploadSession({
-      expectedSha256: sha256,
-      sizeBytes: file.size,
-      mimeType,
-      multipart: useMultipart,
+    const session = await runWithTransientRetry(
+      () =>
+        createUploadSession(
+          {
+            expectedSha256: sha256,
+            sizeBytes: file.size,
+            mimeType,
+            filename: file.name,
+            multipart: useMultipart,
+          },
+          signal,
+        ),
+      { maxRetries: maxTransientRetries, baseDelayMs: retryBaseDelayMs, signal },
+    ).catch((err) => {
+      if (err instanceof TypeError) throw toFriendlyNetworkError()
+      throw err
     })
 
     if (session.alreadyExists) {
@@ -651,11 +861,16 @@ export async function uploadBlobWithDedup(
               i * safePartSize,
               Math.min(file.size, (i + 1) * safePartSize),
             )
-            const grant = await presignUploadPart(activeUploadId, partNumber)
+            const grant = await runWithTransientRetry(
+              () => presignUploadPart(activeUploadId, partNumber),
+              { maxRetries: maxTransientRetries, baseDelayMs: retryBaseDelayMs, signal },
+            )
             const { etag } = await executeGrantPut(grant, grant.fallbackGrant, chunk, {
               signal,
               requireEtag: true,
               partNumber,
+              maxTransientRetries,
+              retryBaseDelayMs,
             })
             const finalEtag = etag || `part-${partNumber}`
             uploadedPartsMap.set(partNumber, finalEtag)
@@ -673,7 +888,13 @@ export async function uploadBlobWithDedup(
         .map(([partNumber, etag]) => ({ partNumber, etag }))
 
       onProgress?.(95, 'completing')
-      const blob = await completeUploadSession(activeUploadId, parts)
+      const blob = await runWithTransientRetry(
+        () => completeUploadSession(activeUploadId, parts),
+        { maxRetries: maxTransientRetries, baseDelayMs: retryBaseDelayMs, signal },
+      ).catch((err) => {
+        if (err instanceof TypeError) throw toFriendlyNetworkError()
+        throw err
+      })
       onProgress?.(100, 'completing')
       return {
         sha256: blob.sha256,
@@ -684,11 +905,22 @@ export async function uploadBlobWithDedup(
     } else {
       if (!uploadGrant?.url) {
         // Session was resumed as single-part; recreate a fresh single-part session
-        const fresh = await createUploadSession({
-          expectedSha256: sha256,
-          sizeBytes: file.size,
-          mimeType,
-          multipart: false,
+        const fresh = await runWithTransientRetry(
+          () =>
+            createUploadSession(
+              {
+                expectedSha256: sha256,
+                sizeBytes: file.size,
+                mimeType,
+                filename: file.name,
+                multipart: false,
+              },
+              signal,
+            ),
+          { maxRetries: maxTransientRetries, baseDelayMs: retryBaseDelayMs, signal },
+        ).catch((err) => {
+          if (err instanceof TypeError) throw toFriendlyNetworkError()
+          throw err
         })
         if (fresh.alreadyExists) {
           onProgress?.(100, 'dedup')
@@ -711,9 +943,17 @@ export async function uploadBlobWithDedup(
       await executeGrantPut(uploadGrant, fallbackGrant, file, {
         contentType: mimeType,
         signal,
+        maxTransientRetries,
+        retryBaseDelayMs,
       })
       onProgress?.(92, 'completing')
-      const blob = await completeUploadSession(activeUploadId)
+      const blob = await runWithTransientRetry(
+        () => completeUploadSession(activeUploadId),
+        { maxRetries: maxTransientRetries, baseDelayMs: retryBaseDelayMs, signal },
+      ).catch((err) => {
+        if (err instanceof TypeError) throw toFriendlyNetworkError()
+        throw err
+      })
       onProgress?.(100, 'completing')
       return {
         sha256: blob.sha256,

@@ -40,6 +40,8 @@ import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 import { toast } from 'sonner'
 
+const BATCH_TRASH_CHUNK_SIZE = 200
+
 export function TrashPage() {
   const { t, i18n } = useTranslation('kanri')
   const { spaceId } = useParams()
@@ -59,6 +61,7 @@ export function TrashPage() {
   const [restoreFolderTarget, setRestoreFolderTarget] = useState<SpaceNode | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [batchPurgeOpen, setBatchPurgeOpen] = useState(false)
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
 
   const retention = useSpaceRetentionStatus(targetSpaceId)
@@ -148,14 +151,24 @@ export function TrashPage() {
     const ids = Array.from(selectedIds)
     if (ids.length === 0) return
     setBatchBusy(true)
+    const doneSet = new Set<string>()
+    let totalProcessed = 0
     try {
-      const res = await trashAPI.batchRestoreTrash(targetSpaceId, ids)
-      const doneSet = new Set(res.nodeIds.length > 0 ? res.nodeIds : ids)
+      for (let i = 0; i < ids.length; i += BATCH_TRASH_CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + BATCH_TRASH_CHUNK_SIZE)
+        const res = await trashAPI.batchRestoreTrash(targetSpaceId, chunk)
+        const restored = res.nodeIds.length > 0 ? res.nodeIds : chunk
+        for (const id of restored) doneSet.add(id)
+        totalProcessed += res.processed || restored.length
+      }
       setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
       setSelectedIds(new Set())
       await reloadAllLoaded(targetSpaceId)
-      toast.success(t('trash.batchRestoredToast', { count: res.processed || doneSet.size }))
+      toast.success(t('trash.batchRestoredToast', { count: totalProcessed || doneSet.size }))
     } catch (err) {
+      if (doneSet.size > 0) {
+        setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
+      }
       toast.error(mapApiError(err, t('common.unknownError')).message)
     } finally {
       setBatchBusy(false)
@@ -167,14 +180,63 @@ export function TrashPage() {
     setBatchPurgeOpen(false)
     if (ids.length === 0) return
     setBatchBusy(true)
+    const doneSet = new Set<string>()
+    let totalProcessed = 0
     try {
-      const res = await trashAPI.batchPurgeTrash(targetSpaceId, ids)
-      const doneSet = new Set(res.nodeIds.length > 0 ? res.nodeIds : ids)
+      for (let i = 0; i < ids.length; i += BATCH_TRASH_CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + BATCH_TRASH_CHUNK_SIZE)
+        const res = await trashAPI.batchPurgeTrash(targetSpaceId, chunk)
+        const purged = res.nodeIds.length > 0 ? res.nodeIds : chunk
+        for (const id of purged) doneSet.add(id)
+        totalProcessed += res.processed || purged.length
+      }
       setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
       setSelectedIds(new Set())
-      toast.success(t('trash.batchPurgedToast', { count: res.processed || doneSet.size }))
+      toast.success(t('trash.batchPurgedToast', { count: totalProcessed || doneSet.size }))
+    } catch (err) {
+      if (doneSet.size > 0) {
+        setItems((prev) => prev.filter((n) => !doneSet.has(n.nodeId)))
+      }
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const executeEmptyTrash = async () => {
+    setEmptyTrashOpen(false)
+    if (!targetSpaceId) return
+    setBatchBusy(true)
+    let totalPurged = 0
+    try {
+      const allIds: string[] = []
+      if (!hasMore) {
+        for (const it of items) allIds.push(it.nodeId)
+      } else {
+        let nextPage = 1
+        while (nextPage <= 200) {
+          const res = await trashAPI.listSpaceTrash(targetSpaceId, {
+            page: nextPage,
+            pageSize: 100,
+          })
+          for (const it of res.items) allIds.push(it.nodeId)
+          if (!res.page?.hasMore || res.items.length === 0) break
+          nextPage += 1
+        }
+      }
+      const uniqueIds = Array.from(new Set(allIds))
+      for (let i = 0; i < uniqueIds.length; i += BATCH_TRASH_CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(i, i + BATCH_TRASH_CHUNK_SIZE)
+        const res = await trashAPI.batchPurgeTrash(targetSpaceId, chunk)
+        totalPurged += res.processed || res.nodeIds.length || chunk.length
+      }
+      setItems([])
+      setHasMore(false)
+      setSelectedIds(new Set())
+      toast.success(t('trash.emptiedToast', { count: totalPurged }))
     } catch (err) {
       toast.error(mapApiError(err, t('common.unknownError')).message)
+      void loadTrash(1, false)
     } finally {
       setBatchBusy(false)
     }
@@ -195,13 +257,39 @@ export function TrashPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8">
-      <div className="space-y-1 border-b pb-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Trash2 className="size-5 text-primary" />
-          <h1 className="text-2xl font-semibold tracking-tight">{t('trash.title')}</h1>
-          <RetentionBadges status={retention.status} />
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Trash2 className="size-5 text-primary" />
+            <h1 className="text-2xl font-semibold tracking-tight">{t('trash.title')}</h1>
+            <RetentionBadges status={retention.status} />
+          </div>
+          <p className="text-sm text-muted-foreground">{t('trash.subtitle')}</p>
         </div>
-        <p className="text-sm text-muted-foreground">{t('trash.subtitle')}</p>
+        {canPurgeSpace && items.length > 0 && (
+          <TooltipWrapper
+            label={retention.isDeleteProtected ? t('retention.purgeDisabledTip') : ''}
+          >
+            <span className="inline-flex">
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive"
+                disabled={batchBusy || retention.isDeleteProtected}
+                onClick={() => setEmptyTrashOpen(true)}
+                className="gap-1.5"
+                data-testid="trash-empty-all-btn"
+              >
+                {batchBusy ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="size-3.5" />
+                )}
+                <span>{t('trash.emptyTrashButton')}</span>
+              </Button>
+            </span>
+          </TooltipWrapper>
+        )}
       </div>
 
       {retention.isDeleteProtected && (
@@ -500,6 +588,26 @@ export function TrashPage() {
               data-testid="trash-batch-purge-confirm"
             >
               {t('trash.batchPurge')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Empty Trash Confirmation */}
+      <AlertDialog open={emptyTrashOpen} onOpenChange={setEmptyTrashOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('trash.emptyTrashConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('trash.emptyTrashConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => void executeEmptyTrash()}
+              data-testid="trash-empty-all-confirm"
+            >
+              {t('trash.emptyTrashButton')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

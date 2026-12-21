@@ -15,6 +15,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/federation/api"
@@ -82,6 +83,7 @@ type StoreInputs struct {
 	Router     datastore.Router
 	RuntimeCfg runtimecfg.Reader
 	Clock      clock.Source
+	Cipher     secrets.EnvelopeCipher
 }
 
 type StoreOutputs struct {
@@ -93,7 +95,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if in.Router == nil {
 		return StoreOutputs{}, errors.New("domains.federation.store requires datastore router")
 	}
-	st := store.New(in.Router.For(store.OwnerID))
+	st := store.NewWithCipher(in.Router.For(store.OwnerID), in.Cipher)
 	h := httpapi.Handlers{Store: st, RuntimeCfg: in.RuntimeCfg, Clock: in.Clock}
 	return StoreOutputs{
 		Store:      st,

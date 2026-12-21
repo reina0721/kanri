@@ -25,7 +25,15 @@ const router = createRouter({
 
 registerAuth401Handler(() => {
   useAuthStore.getState().auth.reset()
-  void router.navigate({ to: '/sign-in' })
+  const loc = router.state.location
+  const redirect =
+    loc.pathname && loc.pathname !== '/sign-in'
+      ? `${loc.pathname}${loc.searchStr || ''}`
+      : undefined
+  void router.navigate({
+    to: '/sign-in',
+    search: redirect ? { redirect } : undefined,
+  })
 })
 
 registerBearer401Handler(() => {

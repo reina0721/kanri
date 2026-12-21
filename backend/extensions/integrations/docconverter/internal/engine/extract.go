@@ -17,7 +17,6 @@ import (
 
 	dpdf "github.com/dslipak/pdf"
 	"github.com/emersion/go-message/mail"
-	"github.com/extrame/xls"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/richardlehane/mscfb"
 	"github.com/xuri/excelize/v2"
@@ -46,6 +45,12 @@ func ExtractText(data []byte, mimeType, filename string) (string, error) {
 	case ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || strings.Contains(mt, "spreadsheetml"):
 		return extractXLSXText(data)
 	case ext == ".xls" || mt == "application/vnd.ms-excel":
+		if isZIPMagic(data) {
+			return extractXLSXText(data)
+		}
+		if isHTMLOrXMLDocument(data) {
+			return trimRunes(extractHTMLOrXMLText(data), maxExtractedRunes), nil
+		}
 		return extractXLSText(data)
 	case ext == ".docx" || ext == ".docm" || ext == ".dotx" || strings.Contains(mt, "wordprocessingml"):
 		return extractDOCXText(data)
@@ -60,6 +65,15 @@ func ExtractText(data []byte, mimeType, filename string) (string, error) {
 	case ext == ".rtf" || mt == "application/rtf" || mt == "text/rtf":
 		return extractRTFText(data), nil
 	case ext == ".doc" || mt == "application/msword":
+		if isZIPMagic(data) {
+			return extractDOCXText(data)
+		}
+		if isHTMLOrXMLDocument(data) {
+			return trimRunes(extractHTMLOrXMLText(data), maxExtractedRunes), nil
+		}
+		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{\\rtf")) {
+			return extractRTFText(data), nil
+		}
 		return extractLegacyOLEText(data, "worddocument")
 	case ext == ".ppt" || mt == "application/vnd.ms-powerpoint":
 		return extractLegacyOLEText(data, "powerpoint document")
@@ -179,7 +193,7 @@ func extractXLSText(data []byte) (out string, retErr error) {
 			retErr = fmt.Errorf("%w: legacy xls parser recovered", docpreview.ErrCorruptedArchive)
 		}
 	}()
-	wb, err := xls.OpenReader(bytes.NewReader(data), "utf-8")
+	wb, err := openXLSWorkbook(data)
 	if err != nil || wb == nil {
 		return "", fmt.Errorf("%w: %v", docpreview.ErrCorruptedArchive, err)
 	}
@@ -193,7 +207,7 @@ func extractXLSText(data []byte) (out string, retErr error) {
 			sb.WriteString("\n\n")
 		}
 		sb.WriteString("# ")
-		sb.WriteString(sheet.Name)
+		sb.WriteString(normalizeXLSString(sheet.Name))
 		sb.WriteByte('\n')
 		maxRow := int(sheet.MaxRow)
 		for r := 0; r <= maxRow; r++ {
@@ -208,7 +222,7 @@ func extractXLSText(data []byte) (out string, retErr error) {
 			}
 			cells := make([]string, 0, lastCol-firstCol+1)
 			for c := firstCol; c <= lastCol; c++ {
-				cells = append(cells, strings.TrimSpace(row.Col(c)))
+				cells = append(cells, strings.TrimSpace(normalizeXLSString(row.Col(c))))
 			}
 			line := strings.TrimSpace(strings.Join(cells, "\t"))
 			if line != "" {

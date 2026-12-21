@@ -121,6 +121,7 @@ function ConsistencyBadge({
 export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
   const { t } = useTranslation()
   const bearerToken = useAuthStore((s) => s.bearerToken)
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.storage.write'))
 
   const [draftRoles, setDraftRoles] = useState<RoleBindings>(() => ({ ...snapshot.roles }))
   const [draftBindings, setDraftBindings] = useState<Record<string, DomainBinding>>(() =>
@@ -278,7 +279,7 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                     <select
                       aria-label={t('storage.bindings.roleSelectAria', { role })}
                       value={currentExplicit}
-                      disabled={locked}
+                      disabled={locked || !canWrite}
                       onChange={(e) => handleRoleChange(role, e.target.value)}
                       className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs disabled:opacity-60'
                       data-testid={`role-select-${role}`}
@@ -517,7 +518,7 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                                           kind,
                                         })}
                                         value={overrideValue}
-                                        disabled={domain.locked}
+                                        disabled={domain.locked || !canWrite}
                                         onChange={(e) =>
                                           handleDomainOverrideChange(
                                             domain.ownerId,
@@ -558,7 +559,7 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
       </Card>
 
       {/* Sticky Save Bar */}
-      {pendingCount > 0 && (
+      {canWrite && pendingCount > 0 && (
         <div
           className='sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-background/95 px-4 py-3 shadow-lg backdrop-blur supports-[backdrop-filter]:bg-background/85'
           data-testid='bindings-sticky-bar'

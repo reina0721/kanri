@@ -20,7 +20,6 @@ import { KanriAdminError, parseAdminError } from '@/lib/api-client'
 import {
   fetchAdminSpaceOptions,
   fetchAdminUserOptions,
-  formatUserOptionLabel,
 } from '@/lib/entity-pickers'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -95,10 +94,26 @@ function diffLineStyle(op: string): { prefix: string; className: string } {
   }
 }
 
-export function GovernancePage() {
+export type GovernanceTab = 'approvals' | 'locks'
+
+interface GovernancePageProps {
+  initialTab?: GovernanceTab
+  onTabChange?: (tab: GovernanceTab) => void
+}
+
+export function GovernancePage({ initialTab = 'approvals', onTabChange }: GovernancePageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
+  const canReadUsers = useAuthStore((s) =>
+    s.hasPermission('admin.users.read', 'admin.users.write'),
+  )
+  const [activeTab, setActiveTab] = useState<GovernanceTab>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<GovernanceTab>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
 
   // Approval Supervision filters
   const [approvalSpaceId, setApprovalSpaceId] = useState('')
@@ -116,6 +131,7 @@ export function GovernancePage() {
   const [delegateToId, setDelegateToId] = useState('')
   const [delegateToLabel, setDelegateToLabel] = useState('')
   const [delegateReason, setDelegateReason] = useState('')
+  const [cachedUserLabels, setCachedUserLabels] = useState<Record<string, string>>({})
 
   // Document Locks filters & actions
   const [lockSpaceId, setLockSpaceId] = useState('')
@@ -128,18 +144,19 @@ export function GovernancePage() {
   const [unlockReason, setUnlockReason] = useState('')
 
   const usersLookupQ = useQuery({
-    queryKey: ['admin-users-lookup-governance'],
-    queryFn: () => adminAPI.listAdminUsers({ page: 1, pageSize: 100 }),
+    queryKey: ['admin-users-picker-cache', 'governance'],
+    queryFn: () => fetchAdminUserOptions({ q: '', page: 1, pageSize: 50 }),
+    enabled: canReadUsers,
     staleTime: 60_000,
   })
 
   const userNameById = useMemo(() => {
-    const map: Record<string, string> = {}
-    for (const u of usersLookupQ.data?.items ?? []) {
-      map[u.accountId] = formatUserOptionLabel(u)
+    const map: Record<string, string> = { ...cachedUserLabels }
+    for (const opt of usersLookupQ.data?.items ?? []) {
+      map[opt.value] = opt.label
     }
     return map
-  }, [usersLookupQ.data])
+  }, [usersLookupQ.data, cachedUserLabels])
 
   const approvalsQ = useQuery({
     queryKey: [
@@ -185,6 +202,7 @@ export function GovernancePage() {
       await adminAPI.remindAdminApproval(item.requestId)
       toast.success(t('governance.approvals.remindedToast'))
       void qc.invalidateQueries({ queryKey: ['admin-approvals'] })
+      void qc.invalidateQueries({ queryKey: ['admin-approvals-summary'] })
     } catch (err) {
       const parsed = parseAdminError(err)
       if (parsed instanceof KanriAdminError && parsed.status === 429) {
@@ -223,6 +241,7 @@ export function GovernancePage() {
       toast.success(t('governance.approvals.delegatedToast'))
       setDelegateTarget(null)
       void qc.invalidateQueries({ queryKey: ['admin-approvals'] })
+      void qc.invalidateQueries({ queryKey: ['admin-approvals-summary'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
   })
@@ -270,7 +289,15 @@ export function GovernancePage() {
           <p className='text-sm text-muted-foreground'>{t('governance.subtitle')}</p>
         </div>
 
-        <Tabs defaultValue='approvals' className='space-y-4'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const next: GovernanceTab = v === 'locks' ? 'locks' : 'approvals'
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
+          className='space-y-4'
+        >
           <TabsList>
             <TabsTrigger value='approvals' data-testid='governance-tab-approvals'>
               {t('governance.tabs.approvals')}
@@ -464,6 +491,7 @@ export function GovernancePage() {
                           const reqVotes = stage?.requiredApprovals ?? item.requiredApprovals ?? 1
                           const submitterLabel =
                             userNameById[item.submitterAccountId] ||
+                            item.submitterAccountId ||
                             t('governance.unknownUser')
                           const isPending = item.status === 'pending'
                           return (
@@ -667,6 +695,9 @@ export function GovernancePage() {
                       onChange={(val, opt) => {
                         setLockHolderId(val)
                         setLockHolderLabel(opt?.label ?? '')
+                        if (val && opt?.label) {
+                          setCachedUserLabels((prev) => ({ ...prev, [val]: opt.label }))
+                        }
                         setLockPage(1)
                       }}
                       placeholder={t('governance.locks.allHolders')}
@@ -725,7 +756,9 @@ export function GovernancePage() {
                       ) : (
                         locks.map((lock) => {
                           const holderLabel =
-                            userNameById[lock.holderId] || t('governance.unknownUser')
+                            userNameById[lock.holderId] ||
+                            lock.holderId ||
+                            t('governance.unknownUser')
                           return (
                             <TableRow
                               key={`${lock.spaceId}-${lock.nodeId}`}
@@ -909,7 +942,7 @@ export function GovernancePage() {
                   >
                     {delegateStageReviewers.map((uid) => (
                       <option key={uid} value={uid}>
-                        {userNameById[uid] || t('governance.unknownUser')}
+                        {userNameById[uid] || uid || t('governance.unknownUser')}
                       </option>
                     ))}
                   </select>
@@ -926,6 +959,9 @@ export function GovernancePage() {
                   onChange={(val, opt) => {
                     setDelegateToId(val)
                     setDelegateToLabel(opt?.label ?? '')
+                    if (val && opt?.label) {
+                      setCachedUserLabels((prev) => ({ ...prev, [val]: opt.label }))
+                    }
                   }}
                   placeholder={t('governance.approvals.delegateToPlaceholder')}
                   searchPlaceholder={t('combobox.searchUsers')}

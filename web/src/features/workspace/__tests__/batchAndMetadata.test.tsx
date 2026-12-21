@@ -1,4 +1,5 @@
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { TrashPage } from '@/features/trash/TrashPage'
 import { DocumentMetadataBar } from '@/features/workspace/DocumentMetadataBar'
 import { FolderView } from '@/features/workspace/FolderView'
 import {
@@ -10,12 +11,14 @@ import {
 } from '@/features/workspace/metadataUtils'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as retentionAPI from '@/lib/api/retention'
+import * as trashAPI from '@/lib/api/trash'
 import type { Space, SpaceNode } from '@/lib/api/types'
 import '@/lib/i18n'
+import { useSpacesStore } from '@/stores/spaces'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,6 +31,17 @@ vi.mock('@/lib/api/nodes', async (importOriginal) => {
     updateNode: vi.fn(),
     markNodeReviewed: vi.fn(),
     createZipArchiveSession: vi.fn(),
+    batchDeleteNodes: vi.fn(),
+    deleteNodeToTrash: vi.fn(),
+  }
+})
+
+vi.mock('@/lib/api/trash', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/api/trash')>()
+  return {
+    ...actual,
+    listSpaceTrash: vi.fn(),
+    batchPurgeTrash: vi.fn(),
   }
 })
 
@@ -249,5 +263,154 @@ describe('Metadata helpers, DocumentMetadataBar, and FolderView batch & retentio
 
     openSpy.mockRestore()
     warnSpy.mockRestore()
+  })
+
+  it('auto-chunks FolderView batch delete >200 items and refills emptied page when hasMore is true', async () => {
+    const space: Space = {
+      spaceId: 'sp1',
+      slug: 'eng',
+      name: 'Engineering',
+      headRevision: 1,
+      aclEpoch: 1,
+      trashRetentionDays: 30,
+      watermarkEnabled: false,
+      ownerAccountId: 'u1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      effectiveCapabilities: ['browse', 'preview', 'delete'],
+    }
+    const items: SpaceNode[] = Array.from({ length: 205 }, (_, i) => ({
+      nodeId: `n-${i}`,
+      spaceId: 'sp1',
+      ancestorIds: [],
+      name: `Doc-${i}.md`,
+      kind: 'file',
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      traverseOnly: false,
+      effectiveCapabilities: ['browse', 'preview', 'delete'],
+    }))
+
+    vi.mocked(retentionAPI.getSpaceRetentionStatus).mockResolvedValue({
+      spaceId: 'sp1',
+      hasLegalHold: false,
+      hasWorm: false,
+      holds: [],
+      wormPolicies: [],
+    })
+    vi.mocked(nodesAPI.listTree).mockResolvedValue({
+      items,
+      page: { page: 1, pageSize: 100, hasMore: true, total: 250 },
+    })
+    vi.mocked(nodesAPI.batchDeleteNodes).mockImplementation(async (sp, ids) => ({
+      spaceId: sp,
+      revisionNo: 2,
+      processed: ids.length,
+      nodeIds: ids,
+      failures: [],
+    }))
+
+    const loadMoreMock = vi.fn().mockResolvedValue(undefined)
+    useTreeStore.setState({
+      spaceId: 'sp1',
+      childrenByParent: { [ROOT_KEY]: items },
+      nodesById: Object.fromEntries(items.map((it) => [it.nodeId, it])),
+      hasMoreByParent: { [ROOT_KEY]: true },
+      loadMoreChildren: loadMoreMock,
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <FolderView space={space} folder={null} breadcrumbs={[]} />
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(screen.getByTestId('folder-select-all'))
+    fireEvent.click(screen.getByTestId('batch-delete-btn'))
+    fireEvent.click(await screen.findByTestId('batch-delete-confirm'))
+
+    await waitFor(() => {
+      expect(nodesAPI.batchDeleteNodes).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(nodesAPI.batchDeleteNodes).mock.calls[0]?.[1]).toHaveLength(200)
+      expect(vi.mocked(nodesAPI.batchDeleteNodes).mock.calls[1]?.[1]).toHaveLength(5)
+      expect(loadMoreMock).toHaveBeenCalledWith('sp1', undefined)
+    })
+  })
+
+  it('supports Empty Trash in TrashPage with automatic >200 chunking', async () => {
+    const space: Space = {
+      spaceId: 'sp1',
+      slug: 'eng',
+      name: 'Engineering',
+      headRevision: 1,
+      aclEpoch: 1,
+      trashRetentionDays: 30,
+      watermarkEnabled: false,
+      ownerAccountId: 'u1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      effectiveCapabilities: ['browse', 'history_restore', 'manage_acl'],
+    }
+    const trashItems: SpaceNode[] = Array.from({ length: 210 }, (_, i) => ({
+      nodeId: `t-${i}`,
+      spaceId: 'sp1',
+      ancestorIds: [],
+      name: `Old-${i}.md`,
+      kind: 'file',
+      tags: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      deletedAt: '2026-12-01T00:00:00Z',
+      traverseOnly: false,
+      effectiveCapabilities: ['history_restore', 'manage_acl'],
+    }))
+
+    useSpacesStore.setState({ spaces: [space], activeSpaceId: 'sp1', loading: false, error: null })
+    vi.mocked(retentionAPI.getSpaceRetentionStatus).mockResolvedValue({
+      spaceId: 'sp1',
+      hasLegalHold: false,
+      hasWorm: false,
+      holds: [],
+      wormPolicies: [],
+    })
+    vi.mocked(trashAPI.listSpaceTrash).mockResolvedValue({
+      items: trashItems,
+      page: { page: 1, pageSize: 210, hasMore: false, total: 210 },
+    })
+    vi.mocked(trashAPI.batchPurgeTrash).mockImplementation(async (sp, ids) => ({
+      spaceId: sp,
+      revisionNo: 2,
+      processed: ids.length,
+      nodeIds: ids,
+      failures: [],
+    }))
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={['/s/sp1/trash']}>
+            <Routes>
+              <Route path="/s/:spaceId/trash" element={<TrashPage />} />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByTestId('trash-empty-all-btn'))
+    fireEvent.click(await screen.findByTestId('trash-empty-all-confirm'))
+
+    await waitFor(() => {
+      expect(trashAPI.batchPurgeTrash).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(trashAPI.batchPurgeTrash).mock.calls[0]?.[1]).toHaveLength(200)
+      expect(vi.mocked(trashAPI.batchPurgeTrash).mock.calls[1]?.[1]).toHaveLength(10)
+    })
   })
 })

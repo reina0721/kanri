@@ -10,6 +10,14 @@ paths:
       responses:
         "200":
           description: Redacted storage topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
         "401":
           description: Unauthenticated
           content:
@@ -33,6 +41,21 @@ paths:
       responses:
         "200":
           description: Registered storage drivers metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: true
         "401":
           description: Unauthenticated
           content:
@@ -46,9 +69,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeStoreRequest'
       responses:
         "200":
           description: Probe result including latency and engine version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProbeResult'
         "401":
           description: Elevated Bearer session required
           content:
@@ -62,9 +99,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoreRequest'
       responses:
         "200":
           description: Redacted specification of the registered store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RedactedStoreSpec'
         "401":
           description: Elevated Bearer session required
           content:
@@ -90,9 +141,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertStoreRequest'
       responses:
         "200":
           description: Redacted specification of the updated store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RedactedStoreSpec'
         "401":
           description: Elevated Bearer session required
           content:
@@ -145,9 +210,24 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingsRequest'
       responses:
         "200":
           description: Detailed impact preview including target data state, ACID/Saga transitions, and restart requirements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -161,9 +241,24 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingsRequest'
       responses:
         "200":
           description: Binding update result and refreshed topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -193,6 +288,14 @@ paths:
       responses:
         "200":
           description: Node telemetry snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StoreTelemetry'
         "404":
           description: Store not found
           content:
@@ -220,6 +323,15 @@ paths:
       responses:
         "200":
           description: Scan job queued or completed composition result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -242,6 +354,26 @@ paths:
       responses:
         "200":
           description: Reclaimed object counts and bytes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      storeId:
+                        type: string
+                      deletedObjects:
+                        type: integer
+                        format: int64
+                      reclaimedBytes:
+                        type: integer
+                        format: int64
+                      abortedMultiparts:
+                        type: integer
+                        format: int64
         "409":
           description: Store is protected by an active mobility lease
           content:
@@ -259,6 +391,20 @@ paths:
       responses:
         "200":
           description: Map of configured blob groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: object
+                        additionalProperties:
+                          $ref: '#/components/schemas/BlobGroupSpec'
   /api/v1/admin/storage/blob-groups/{groupId}:
     put:
       operationId: upsertAdminStorageBlobGroup
@@ -272,9 +418,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlobGroupSpec'
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
     delete:
       operationId: deleteAdminStorageBlobGroup
       summary: Delete an unreferenced object storage group
@@ -290,6 +450,14 @@ paths:
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
   /api/v1/admin/storage/mobility/preview:
     post:
       operationId: previewAdminStorageMobility
@@ -297,9 +465,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMobilityJobRequest'
       responses:
         "200":
           description: Mobility dry-run impact preview including TxPartner warnings and volume estimates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityPreviewResult'
   /api/v1/admin/storage/mobility/jobs:
     get:
       operationId: listAdminStorageMobilityJobs
@@ -328,15 +510,50 @@ paths:
       responses:
         "200":
           description: Paginated mobility jobs list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MobilityJobRecord'
+                      total:
+                        type: integer
+                        format: int64
+                      page:
+                        type: integer
+                      pageSize:
+                        type: integer
     post:
       operationId: createAdminStorageMobilityJob
       summary: Start a rate-limited, checkpointed background data mobility job
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMobilityJobRequest'
       responses:
         "201":
           description: Mobility job created and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}:
     get:
       operationId: getAdminStorageMobilityJob
@@ -354,6 +571,14 @@ paths:
       responses:
         "200":
           description: Mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
         "404":
           description: Job not found
           content:
@@ -376,6 +601,14 @@ paths:
       responses:
         "200":
           description: Updated mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/resume:
     post:
       operationId: resumeAdminStorageMobilityJob
@@ -392,6 +625,14 @@ paths:
       responses:
         "200":
           description: Updated mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/cancel:
     post:
       operationId: cancelAdminStorageMobilityJob
@@ -408,6 +649,14 @@ paths:
       responses:
         "200":
           description: Cancelled mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/cutover:
     post:
       operationId: cutoverAdminStorageMobilityJob
@@ -424,6 +673,14 @@ paths:
       responses:
         "200":
           description: Completed mobility job record after live cutover
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/rollback:
     post:
       operationId: rollbackAdminStorageMobilityJob
@@ -440,3 +697,476 @@ paths:
       responses:
         "200":
           description: Rolled-back mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
+
+components:
+  schemas:
+    StoreSpec:
+      type: object
+      required: [kind, driver]
+      properties:
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        label:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+    RedactedStoreSpec:
+      type: object
+      required: [id, kind, driver, lifecycle, health]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        label:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+        hasSecrets:
+          type: object
+          additionalProperties:
+            type: boolean
+        locked:
+          type: boolean
+        lockReason:
+          type: string
+        usedByRoles:
+          type: array
+          items:
+            type: string
+        usedByOwners:
+          type: array
+          items:
+            type: string
+        lifecycle:
+          type: string
+          enum: [idle, syncing, migrating, replica, active, draining]
+        budgetBytes:
+          type: integer
+          format: int64
+        warnThresholdPct:
+          type: integer
+        critThresholdPct:
+          type: integer
+        health:
+          type: object
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [ready, degraded, idle, error]
+            message:
+              type: string
+            latencyMs:
+              type: integer
+              format: int64
+            engineVersion:
+              type: string
+            checkedAt:
+              type: string
+    ProbeStoreRequest:
+      type: object
+      required: [spec]
+      properties:
+        storeId:
+          type: string
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
+    ProbeResult:
+      type: object
+      required: [ok, code, message, latencyMs]
+      properties:
+        ok:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        latencyMs:
+          type: integer
+          format: int64
+        engineVersion:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    CreateStoreRequest:
+      type: object
+      required: [id, spec]
+      properties:
+        id:
+          type: string
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
+    UpsertStoreRequest:
+      type: object
+      required: [spec]
+      properties:
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
+    RoleBindings:
+      type: object
+      required: [config, data, audit, cache, blob, pubsub]
+      properties:
+        config:
+          type: string
+        data:
+          type: string
+        audit:
+          type: string
+        jobs:
+          type: string
+        cache:
+          type: string
+        blob:
+          type: string
+        pubsub:
+          type: string
+    DomainBinding:
+      type: object
+      properties:
+        datastore:
+          type: string
+        cache:
+          type: string
+        blob:
+          type: string
+        pubsub:
+          type: string
+    BindingsRequest:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          $ref: '#/components/schemas/RoleBindings'
+        bindings:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DomainBinding'
+    BlobGroupSpec:
+      type: object
+      required: [mode, primaryStoreId]
+      properties:
+        mode:
+          type: string
+          enum: [single_active, active_standby, read_fallback]
+        primaryStoreId:
+          type: string
+        replicaStoreIds:
+          type: array
+          items:
+            type: string
+        fallbackStoreIds:
+          type: array
+          items:
+            type: string
+        readFailover:
+          type: boolean
+        replicationMode:
+          type: string
+          enum: [async, sync]
+        writeFenceTimeoutMs:
+          type: integer
+    TopologySnapshot:
+      type: object
+      required: [version, configPath, roles, stores, domains, drivers]
+      properties:
+        version:
+          type: integer
+        configuredAt:
+          type: string
+        configPath:
+          type: string
+        localKeys:
+          type: array
+          items:
+            type: string
+        envOverrides:
+          type: array
+          items:
+            type: string
+        roles:
+          $ref: '#/components/schemas/RoleBindings'
+        roleLocks:
+          type: object
+          additionalProperties:
+            type: boolean
+        stores:
+          type: array
+          items:
+            $ref: '#/components/schemas/RedactedStoreSpec'
+        blobGroups:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/BlobGroupSpec'
+        domains:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        drivers:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    StoreTelemetry:
+      type: object
+      required: [storeId, kind, driver, lifecycle, health, usedBytes, traffic, collectedAt]
+      properties:
+        storeId:
+          type: string
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        lifecycle:
+          type: string
+        health:
+          type: object
+          additionalProperties: true
+        budgetBytes:
+          type: integer
+          format: int64
+        usedBytes:
+          type: integer
+          format: int64
+        utilizationPct:
+          type: number
+        warnThresholdPct:
+          type: integer
+        critThresholdPct:
+          type: integer
+        volume:
+          type: object
+          additionalProperties: true
+        engine:
+          type: object
+          additionalProperties: true
+        cacheStats:
+          type: object
+          additionalProperties: true
+        brokerStats:
+          type: object
+          additionalProperties: true
+        composition:
+          type: object
+          additionalProperties: true
+        traffic:
+          type: object
+          required: [ingressBytesTotal, egressBytesTotal, readOpsTotal, writeOpsTotal, deleteOpsTotal, errorTotal, ewmaLatencyMs]
+          properties:
+            ingressBytesTotal:
+              type: integer
+              format: int64
+            egressBytesTotal:
+              type: integer
+              format: int64
+            readOpsTotal:
+              type: integer
+              format: int64
+            writeOpsTotal:
+              type: integer
+              format: int64
+            deleteOpsTotal:
+              type: integer
+              format: int64
+            errorTotal:
+              type: integer
+              format: int64
+            ewmaLatencyMs:
+              type: integer
+              format: int64
+            circuitState:
+              type: string
+        lastScannedAt:
+          type: string
+        collectedAt:
+          type: string
+    MobilityJobOptions:
+      type: object
+      properties:
+        owners:
+          type: array
+          items:
+            type: string
+        bindRole:
+          type: string
+        groupId:
+          type: string
+        redactPii:
+          type: boolean
+        deleteSourceAfter:
+          type: boolean
+        allowSplitTxPartners:
+          type: boolean
+        maxMBps:
+          type: integer
+        maxIOPS:
+          type: integer
+        concurrency:
+          type: integer
+        coldThresholdDays:
+          type: integer
+        autoCutover:
+          type: boolean
+    CreateMobilityJobRequest:
+      type: object
+      required: [kind, sourceStoreId]
+      properties:
+        kind:
+          type: string
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+        sourceStoreId:
+          type: string
+        targetStoreId:
+          type: string
+        options:
+          $ref: '#/components/schemas/MobilityJobOptions'
+    MobilityPreviewResult:
+      type: object
+      required: [allowed, estimatedItems, estimatedBytes]
+      properties:
+        allowed:
+          type: boolean
+        blockedReasons:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        txPartnerWarnings:
+          type: array
+          items:
+            type: string
+        collections:
+          type: array
+          items:
+            type: string
+        estimatedItems:
+          type: integer
+          format: int64
+        estimatedBytes:
+          type: integer
+          format: int64
+        recommendedMode:
+          type: string
+    MobilityJobProgress:
+      type: object
+      required: [totalItems, processedItems, skippedItems, failedItems, totalBytes, processedBytes, verifiedItems]
+      properties:
+        totalItems:
+          type: integer
+          format: int64
+        processedItems:
+          type: integer
+          format: int64
+        skippedItems:
+          type: integer
+          format: int64
+        failedItems:
+          type: integer
+          format: int64
+        totalBytes:
+          type: integer
+          format: int64
+        processedBytes:
+          type: integer
+          format: int64
+        verifiedItems:
+          type: integer
+          format: int64
+        healedItems:
+          type: integer
+          format: int64
+        currentPhase:
+          type: string
+        currentItem:
+          type: string
+        lastCursor:
+          type: string
+        sourceHashes:
+          type: object
+          additionalProperties:
+            type: string
+        targetHashes:
+          type: object
+          additionalProperties:
+            type: string
+        corruptKeys:
+          type: array
+          items:
+            type: string
+        backoffEvents:
+          type: integer
+          format: int64
+    MobilityJobRecord:
+      type: object
+      required: [jobId, kind, status, sourceStoreId, options, progress, canPause, canResume, canCancel, canCutover, canRollback, createdAt, updatedAt]
+      properties:
+        jobId:
+          type: string
+        kind:
+          type: string
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+        status:
+          type: string
+          enum: [queued, planning, copying, catching_up, verifying, cutting_over, draining, completed, paused, failed, cancelled, rolled_back]
+        sourceStoreId:
+          type: string
+        targetStoreId:
+          type: string
+        options:
+          $ref: '#/components/schemas/MobilityJobOptions'
+        progress:
+          $ref: '#/components/schemas/MobilityJobProgress'
+        actorAccountId:
+          type: string
+        errorMessage:
+          type: string
+        rollbackRoles:
+          $ref: '#/components/schemas/RoleBindings'
+        rollbackBindings:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DomainBinding'
+        canPause:
+          type: boolean
+        canResume:
+          type: boolean
+        canCancel:
+          type: boolean
+        canCutover:
+          type: boolean
+        canRollback:
+          type: boolean
+        createdAt:
+          type: integer
+          format: int64
+        startedAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+        completedAt:
+          type: integer
+          format: int64

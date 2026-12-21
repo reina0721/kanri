@@ -59,6 +59,44 @@ func (s *Store) ByAccountID(ctx context.Context, accountID string) (api.Credenti
 	return api.Credentials(account), nil
 }
 
+// ListAccountsPaginated returns a deterministic paginated slice of accounts for SCIM 2.0 listing.
+func (s *Store) ListAccountsPaginated(ctx context.Context, offset, limit int) ([]api.Credentials, int64, error) {
+	col, err := s.col(ColUserAuths)
+	if err != nil {
+		return nil, 0, err
+	}
+	filter := datastore.Nin("lifecycleState", access.LifecycleAnonymized)
+	total, err := col.Count(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := datastore.FindAll[document](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.SortKey{Field: "uid"}),
+		datastore.WithSkip(int64(offset)),
+		datastore.WithLimit(int64(limit)),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]api.Credentials, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, api.Credentials(r))
+	}
+	return out, total, nil
+}
+
 type directoryView struct{ store *Store }
 
 func (s *Store) Directory() api.Directory { return directoryView{store: s} }

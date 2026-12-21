@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -101,20 +102,72 @@ func (h Handlers) GetPublicPasskeyInfo(ctx context.Context) (api.PublicPasskeyIn
 	}, nil
 }
 
-func buildWebAuthnFromRequest(cfg cfgpkg.Settings, r *http.Request) (*webauthn.WebAuthn, error) {
-	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
-	if host == "" {
-		host = r.Host
+func (h Handlers) trustedPublicOrigin(ctx context.Context) string {
+	if h.RuntimeCfg == nil {
+		return ""
 	}
-	scheme := "https"
-	if r.TLS == nil {
-		if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); fwd != "" {
-			scheme = fwd
-		} else {
-			scheme = "http"
+	var branding struct {
+		PublicBaseURL string `json:"publicBaseUrl"`
+	}
+	if loaded, _, err := runtimecfg.Load(ctx, h.RuntimeCfg, "site.branding", branding); err == nil {
+		if raw := strings.TrimRight(strings.TrimSpace(loaded.PublicBaseURL), "/"); raw != "" {
+			if u, pErr := url.Parse(raw); pErr == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+				return u.Scheme + "://" + u.Host
+			}
 		}
 	}
-	return service.BuildWebAuthn(cfg, host, strings.TrimSpace(r.Header.Get("Origin")), scheme)
+	return ""
+}
+
+func (h Handlers) buildWebAuthnFromRequest(ctx context.Context, cfg cfgpkg.Settings, r *http.Request) (*webauthn.WebAuthn, error) {
+	// Prefer server-configured site.branding.publicBaseUrl and never trust client-supplied
+	// Origin, X-Forwarded-Host, or X-Forwarded-Proto headers for WebAuthn RP origin derivation.
+	trustedOrigin := h.trustedPublicOrigin(ctx)
+	host := strings.TrimSpace(r.Host)
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return service.BuildWebAuthn(cfg, trustedOrigin, host, scheme)
+}
+
+func checkPasskeyLoginAccount(acc api.FederatedAccount) (errCode string, allowed bool) {
+	if acc.Banned {
+		return "passkeys.account_banned", false
+	}
+	switch acc.LifecycleState {
+	case access.LifecycleSoftDeleted, access.LifecycleAnonymized:
+		return "passkeys.account_deleted", false
+	case access.LifecycleDeactivating:
+		return "passkeys.account_deactivating", false
+	case access.LifecycleMemorialized:
+		return "passkeys.account_memorialized", false
+	}
+	if acc.MustChangePassword {
+		return "passkeys.password_change_required", false
+	}
+	return "", true
+}
+
+func (h Handlers) grantPasskeyStepUp(ctx context.Context, principal access.Principal, fallbackExpiresAt int64) (expiresAt int64, ok bool) {
+	expiresAt = fallbackExpiresAt
+	if h.StepUpGrant == nil {
+		return expiresAt, true
+	}
+	sessionID := strings.TrimSpace(principal.SessionID)
+	if sessGranter, isSess := h.StepUpGrant.(api.SessionStepUpGranter); isSess {
+		if sessionID == "" {
+			return 0, false
+		}
+		if res, gerr := sessGranter.IssueSessionStepUpGrant(ctx, principal.AccountID, sessionID, "passkey"); gerr == nil && res.Granted {
+			expiresAt = res.ExpiresAt
+		}
+		return expiresAt, true
+	}
+	if res, gerr := h.StepUpGrant.IssueStepUpGrant(ctx, principal.AccountID, "passkey"); gerr == nil && res.Granted {
+		expiresAt = res.ExpiresAt
+	}
+	return expiresAt, true
 }
 
 func (h Handlers) loadUser(ctx context.Context, accountID string) (service.WebAuthnUser, error) {
@@ -146,7 +199,7 @@ func (h Handlers) registerBegin(w http.ResponseWriter, r *http.Request, principa
 		h.writeErr(w, r, http.StatusConflict, "passkeys.limit_reached")
 		return
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -199,7 +252,7 @@ func (h Handlers) registerFinish(w http.ResponseWriter, r *http.Request, princip
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -287,7 +340,7 @@ func (h Handlers) loginBegin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -334,7 +387,7 @@ func (h Handlers) loginFinish(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusBadRequest, "passkeys.challenge_invalid")
 		return
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -367,8 +420,8 @@ func (h Handlers) loginFinish(w http.ResponseWriter, r *http.Request) {
 		h.writeErr(w, r, http.StatusUnauthorized, "passkeys.verify_failed")
 		return
 	}
-	if acc.Banned {
-		h.writeErr(w, r, http.StatusForbidden, "passkeys.account_banned")
+	if errCode, allowed := checkPasskeyLoginAccount(acc); !allowed {
+		h.writeErr(w, r, http.StatusForbidden, errCode)
 		return
 	}
 	_ = h.Store.UpdateCredentialUsage(r.Context(), credID, signCount, h.now().UnixMilli())
@@ -411,7 +464,7 @@ func (h Handlers) stepUpBegin(w http.ResponseWriter, r *http.Request, principal 
 		h.writeErr(w, r, http.StatusNotFound, "passkeys.not_found")
 		return
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -463,7 +516,7 @@ func (h Handlers) stepUpFinish(w http.ResponseWriter, r *http.Request, principal
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
 	}
-	wa, err := buildWebAuthnFromRequest(cfg, r)
+	wa, err := h.buildWebAuthnFromRequest(r.Context(), cfg, r)
 	if err != nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "passkeys.internal_error")
 		return
@@ -475,11 +528,10 @@ func (h Handlers) stepUpFinish(w http.ResponseWriter, r *http.Request, principal
 	}
 	_ = h.Store.UpdateCredentialUsage(r.Context(), credID, signCount, h.now().UnixMilli())
 
-	expiresAt := h.now().Add(15 * time.Minute).UnixMilli()
-	if h.StepUpGrant != nil {
-		if res, gerr := h.StepUpGrant.IssueStepUpGrant(r.Context(), principal.AccountID, "passkey"); gerr == nil && res.Granted {
-			expiresAt = res.ExpiresAt
-		}
+	expiresAt, ok := h.grantPasskeyStepUp(r.Context(), principal, h.now().Add(15*time.Minute).UnixMilli())
+	if !ok {
+		h.writeErr(w, r, http.StatusUnauthorized, "passkeys.verify_failed")
+		return
 	}
 	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
 		Action:  auditPasskeyStepUp,

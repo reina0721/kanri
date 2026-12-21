@@ -28,7 +28,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 保存时携带 `baseVersionNo` 与可选修改说明；遇到 `409 Conflict` 时自动打开左右对比合并弹窗（`ConflictMergeModal`）。
 - [x] **拖拽上传、剪贴板粘贴上传、文件夹上传与断点续传**
   - 目录视图（`FolderView`）支持多文件与本地整个文件夹拖拽（`webkitGetAsEntry()`）、全局 `Ctrl+V` 粘贴截图/文件直传当前目录（自动跳过输入框与弹窗聚焦）及目录选择器上传（`uploadManager` + `UploadQueuePanel`），自动递归创建缺失目录层级并在 `window.blur`/`dragend` 复位拖拽遮罩；模板管理弹窗（`ManageTemplatesDialog`）支持拖入 `.md`/`.txt` 自动填充及粘贴/拖入图片自动上传嵌入；外部知识库导入向导（`ImportWizardDialog`）支持 `.zip` 拖拽上传；个人设置页（`SettingsPage`）支持头像区域拖拽或粘贴图片直接更换头像。
-  - 前端使用 `hash-wasm` 流式计算文件摘要并批量调用 `POST /api/v1/storage/blobs/check` 实现去重秒传；按文件名后缀精确推断 MIME 避免 `application/octet-stream` 污染；大文件依据 `site.portal` 动态配置的分片阈值、分片大小与并发数通过 `p-limit` 分片上传，并对接 `GET /api/v1/storage/uploads/{uploadId}` 与 `POST .../parts/{partNumber}/ack` 支持暂停、恢复、重试与断点续传；上传队列完整解析后端 JSON、S3 XML 及 HTTP 413/504/507 策略拒收错误并多行呈现清晰文案与控制台诊断日志。
+  - 前端使用池化 `hash-wasm` 流式计算文件摘要、按 `<=400` 分批调用 `POST /api/v1/storage/blobs/check` 实现去重秒传，并以 25 文件流式微批调度海量小文件上传（支持单文件与「全部取消」`AbortController` 立即中止哈希与传输、瞬态网络错误指数退避自动重试、小文件 `ArrayBuffer` 规避连接重置及 UTF-8 255 字节文件名校验）；虚拟滚动上传队列面板（`UploadQueuePanel`、`@tanstack/react-virtual`）支持暂停、恢复、重试、全部取消与断点续传，并完整解析后端 JSON、S3 XML 及 HTTP 413/504/507 策略拒收错误。
   - 遇到同名文件冲突时，有覆盖权限者可选择覆盖或重命名，仅可上传（`contributor_append`）用户收到明确提示并直接重命名上传。
 - [x] **目录整理与跨平台文件名校验**
   - 支持新建文件夹、在线新建文档、重命名、基于目录选择弹窗（`FolderPickerDialog`）或拖拽移动（含防成环检测与根目录放置区）及复制文件（`POST /folders`、`PATCH /nodes/{id}`、`POST /nodes/{id}/copy`）。
@@ -63,7 +63,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 接入全量后端 OpenAPI 3.1 → TypeScript 契约类型生成（`pnpm run api:generate` / `api:check`）、TanStack Query（`QueryClientProvider`）、路由与重型查看器/编辑器（`MarkdownEditor`、`PdfCanvasViewer`）`React.lazy` 代码分割与动态五语种按需加载，清理未使用依赖。
   - 实现基于 IndexedDB（含 `localStorage` 回退）的本地草稿自动保存与恢复横幅；修复树索引 `flatPages` 双链自动补全、标题快捷切换重复叠加 `#`、单片续传会话 ID、超百条目录分页查找、登出清空上传队列、未登录主题切换误发远端 PATCH、`<1280px` 移动端 TOC 下拉入口、可下载水印文档打印恢复（`data-print-protected`）以及分享文本预览跨源凭据（`credentials: 'include'`）。
 - [x] **个人中心、通知偏好、Web Push 与账号自助能力**
-  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属组织/部门/项目组列表查看（完整区分 `organization` / `department` / `group`）、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态密码策略修改密码。
+  - 个人设置页（`SettingsPage`）支持头像上传与实时预览、账号注册时间本地化展示（`profile.createdAt`）、昵称/个人邮箱修改（双验证码校验）、所属组织/部门/项目组列表查看（完整区分 `organization` / `department` / `group`）、5 语种切换、三态主题、时区、强调色、减少动效与默认编辑器布局偏好实时生效，以及按动态 `security.login` 策略三模式修改密码（直接改密 / TOTP 或邮箱 2FA / 邮箱验证码，配备共享实时 `<PasswordPolicyChecklist>` 校验清单）。
   - 账号安全页支持验证器/邮箱两步验证登记与关闭、个人 DLP 与当前 IP 状态查看、活跃会话受信任设备标记与单条/全设备一键登出（可选保留当前会话）。 [登记组件](../../../web/src/features/auth/FactorEnrollment.tsx)
   - 个人访问令牌（`kr_pat_`）按界面语言展示作用域说明并受后台白名单与有效期上限约束；同步设备页支持桌面/移动同步终端解绑、展示已挂载空间名称与同步修订号、在管理员配置 `desktopDownloadUrl` 时呈现「下载 Windows 安装包」一键按钮，并支持移动端离线加密缓存租约管理（受 `mobileOfflineCacheEnabled` 控制）；通知偏好页（受 `notificationsEnabled` 控制）支持站内/邮件/推送开关、静音类型、免打扰时段、汇总频率与浏览器 Web Push（`/sw-push.js`）订阅、测试推送及设备管理。
 - [x] **文档评论、版本批注、CAS 附件与 `@提及`（`features/comments`）**
@@ -79,8 +79,8 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 顶栏通知铃铛与未读计数徽标（受 `notificationsEnabled` 控制）展开通知抽屉，集中展示提及、评论回复、审批结果、锁变更与权限变动并支持单条/全部已读及点击跳转。
   - `RealtimeClient` 支持 WebSocket 优先与 SSE 自动降级及指数退避重连，在空间过滤前优先路由用户级通知事件（`notification.created`/`notification.read`）并向锁/评论/审批状态树分发实时变更事件，受 `site.portal.realtimeEnabled` 与 `realtimeAutoRefresh` 控制。
 - [x] **批量节点操作与流式 ZIP 打包下载**
-  - 目录视图（`FolderView`）支持列表/网格多选复选框、全选与底部浮动批量工具栏，提供批量移动、批量复制、批量标签编辑（`BatchTagsDialog`）、批量删除与流式 ZIP 打包下载（含 Step-Up 二次验证支持与跳过无权文件提示）。
-  - 回收站（`TrashPage`）支持多选批量还原与批量彻底清除；文件夹分享落地页（`ShareLandingPage`）支持在具备下载权限时一键打包下载整个分享目录为 ZIP。
+  - 目录视图（`FolderView`）支持列表/网格多选复选框、全选与底部浮动批量工具栏（`z-40` 避让上传队列），提供批量移动、批量复制、批量标签编辑（`BatchTagsDialog`）、按 `<=200` 自动分片执行的批量删除（含清空当前页自动回填下一页）与流式 ZIP 打包下载（含 Step-Up 二次验证支持与跳过无权文件提示），并在文件预览页、文档页与目录顶栏提供直观的一键删除入口。
+  - 回收站（`TrashPage`）支持多选分片批量还原、批量彻底清除及带确认的一键「清空回收站」；文件夹分享落地页（`ShareLandingPage`）支持在具备下载权限时一键打包下载整个分享目录为 ZIP。
 - [x] **多级审批提交与审核工作台（`features/approvals`）**
   - 在启用 `approvalRequired` 的目录编辑保存时自动捕获 `spaces.approval_required` 并弹出审批提交向导（`SubmitApprovalModal`），支持配置单级或多级串行审批链（审核人、会签人数、SLA 小时数）。
   - 顶栏与侧边栏内置审批抽屉入口（含待审批计数徽标，`ApprovalsDrawer`），支持“待我审批 / 我提交的 / 空间审批”筛选；审批详情弹窗（`ApprovalDetailModal`）展示多级进度步进条、超时升级状态、行级红绿 Diff 对比以及批准、驳回、撤回与委派转交操作。
@@ -93,8 +93,8 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 
 ## Office 全家桶只读在线浏览、协作与伴随格式（纯只读、零在线编辑）
 
-- [x] **电子表格交互式只读阅读器（`SpreadsheetPreviewViewer`，`.xlsx`/`.xlsm`/`.xltx`/`.xls`/`.ods`）**
-  - 对接后端分页结构化电子表格预览接口，基于 `@tanstack/react-virtual` 实现大表虚拟滚动只读浏览：支持底部多工作表标签切换、冻结首行、列宽还原、隐藏工作表脱敏提示、选中单元格只读内容与公式栏（遵循后台脱敏策略）、表内实时搜索与按列筛选、分页加载更多，并支持在「表格视图」与「PDF 视图」间一键切换（遵循 `defaultSpreadsheetView`）。
+- [x] **电子表格交互式只读阅读器（`SpreadsheetPreviewViewer`，`.xlsx`/`.xlsm`/`.xltx`/`.xls`/`.ods`/`.et`）**
+  - 对接后端分页结构化电子表格预览接口，基于 `@tanstack/react-virtual` 实现大表虚拟滚动只读浏览：支持底部多工作表标签切换、冻结首行、列宽还原、隐藏工作表脱敏提示、选中单元格只读内容与公式栏（遵循后台脱敏策略）、表内实时搜索与按列筛选、分页加载更多，并支持在「表格视图」与「PDF 视图」间一键切换（遵循 `defaultSpreadsheetView`，异常时提供 PDF/下载平滑降级）；`PdfCanvasViewer` 采用 Vite `?worker&url` 同源打包 `.js` Worker（配合 Nginx `.mjs` MIME 与 `/static/` `=404` 边界）彻底消除动态导入失败。
   - 全程挂载 `WatermarkShield` 保护层，`preview_only` 模式禁用复制并隐藏复制操作，零原始二进制下载泄露。
 - [x] **演示文稿只读放映阅读器（`PresentationSlideViewer`，`.pptx`/`.pptm`/`.ppsx`/`.potx`/`.ppt`/`.odp`/`.dps`）**
   - 提供独立只读放映界面：左侧幻灯片胶片栏 + 自适应 16:9 / 4:3 主舞台 + 键盘翻页（`←`/`→`/`Space`/`Home`/`End`/`G`/`N`/`F`）+ `IntersectionObserver` 懒加载缩略图总览网格 + 可折叠演讲者备注面板（对接 `/preview/slides/meta`）+ 全屏演示模式（全屏根节点内部持续保留 `WatermarkShield` 水印与防下载保护），支持 Range 整本共享文档与缩放/网络请求解耦（缩放 0 重复拉取），并支持「幻灯片视图 / PDF 视图」切换（遵循 `defaultPresentationView`）。

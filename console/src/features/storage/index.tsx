@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import * as adminAPI from '@/lib/admin-api'
 import type { BindingApplyResult } from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -28,11 +29,29 @@ import { MobilityPanel } from './mobility-panel'
 import { StoresPanel } from './stores-panel'
 import { TopologyGraph } from './topology-graph'
 
-export function StorageTopologyPage() {
+export type StorageTabId = 'stores' | 'bindings' | 'topology' | 'mobility' | 'capacity'
+
+interface StorageTopologyPageProps {
+  initialTab?: StorageTabId
+  onTabChange?: (tab: StorageTabId) => void
+}
+
+export function StorageTopologyPage({
+  initialTab = 'stores',
+  onTabChange,
+}: StorageTopologyPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.storage.write'))
+  const [activeTab, setActiveTab] = useState<StorageTabId>(initialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<StorageTabId>(initialTab)
   const [restartBanner, setRestartBanner] = useState(false)
   const [bindingsRevision, setBindingsRevision] = useState(0)
+
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(initialTab)
+  }
 
   const topologyQ = useQuery({
     queryKey: ['admin-storage-topology'],
@@ -43,8 +62,8 @@ export function StorageTopologyPage() {
   const snapshot = topologyQ.data
 
   const kpis = useMemo(() => {
-    if (!snapshot) {
-      return { totalStores: 0, healthyStores: 0, domainsBound: 0, customOverrides: 0 }
+    if (!snapshot || topologyQ.isLoading || topologyQ.isError) {
+      return null
     }
     const totalStores = snapshot.stores.length
     const healthyStores = snapshot.stores.filter((s) => s.health.state === 'ready').length
@@ -56,7 +75,7 @@ export function StorageTopologyPage() {
       }
     }
     return { totalStores, healthyStores, domainsBound, customOverrides }
-  }, [snapshot])
+  }, [snapshot, topologyQ.isLoading, topologyQ.isError])
 
   const handleBindingsApplied = (result: BindingApplyResult) => {
     if (result.requiresRestart) {
@@ -109,7 +128,7 @@ export function StorageTopologyPage() {
                   {t('storage.kpi.totalStores')}
                 </p>
                 <p className='mt-1 text-2xl font-bold' data-testid='kpi-total-stores'>
-                  {kpis.totalStores}
+                  {kpis ? kpis.totalStores : '—'}
                 </p>
               </div>
               <div className='flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary'>
@@ -125,7 +144,7 @@ export function StorageTopologyPage() {
                   {t('storage.kpi.healthyStores')}
                 </p>
                 <p className='mt-1 text-2xl font-bold' data-testid='kpi-healthy-stores'>
-                  {kpis.healthyStores} / {kpis.totalStores}
+                  {kpis ? `${kpis.healthyStores} / ${kpis.totalStores}` : '—'}
                 </p>
               </div>
               <div className='flex size-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'>
@@ -141,7 +160,7 @@ export function StorageTopologyPage() {
                   {t('storage.kpi.domainsBound')}
                 </p>
                 <p className='mt-1 text-2xl font-bold' data-testid='kpi-domains-bound'>
-                  {kpis.domainsBound}
+                  {kpis ? kpis.domainsBound : '—'}
                 </p>
               </div>
               <div className='flex size-9 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400'>
@@ -157,7 +176,7 @@ export function StorageTopologyPage() {
                   {t('storage.kpi.customOverrides')}
                 </p>
                 <p className='mt-1 text-2xl font-bold' data-testid='kpi-custom-overrides'>
-                  {kpis.customOverrides}
+                  {kpis ? kpis.customOverrides : '—'}
                 </p>
               </div>
               <div className='flex size-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400'>
@@ -168,7 +187,7 @@ export function StorageTopologyPage() {
         </div>
 
         {/* Elevated Bearer Bar */}
-        <ElevatedBearerBar description={t('storage.elevatedDesc')} />
+        {canWrite && <ElevatedBearerBar description={t('storage.elevatedDesc')} />}
 
         {/* Banners: localKeys, envOverrides, restartNotice */}
         {snapshot && (snapshot.localKeys?.length ?? 0) > 0 && (
@@ -243,7 +262,15 @@ export function StorageTopologyPage() {
             </CardContent>
           </Card>
         ) : (
-          <Tabs defaultValue='stores' className='space-y-4'>
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => {
+              const next = v as StorageTabId
+              setActiveTab(next)
+              onTabChange?.(next)
+            }}
+            className='space-y-4'
+          >
             <TabsList className='flex-wrap'>
               <TabsTrigger value='stores' data-testid='tab-stores'>
                 {t('storage.tabs.stores')} ({snapshot.stores.length})

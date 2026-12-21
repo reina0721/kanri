@@ -71,6 +71,25 @@ func (h Handlers) adminListGuests(w http.ResponseWriter, r *http.Request, _ acce
 	h.Responder.OK(w, r, map[string]any{"items": items})
 }
 
+func normalizeGuestSpaceIDs(raw []string) ([]string, bool) {
+	if len(raw) > 100 {
+		return nil, false
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" || len(trimmed) > 128 || strings.ContainsAny(trimmed, " \t\r\n") {
+			return nil, false
+		}
+		if _, dup := seen[trimmed]; !dup {
+			seen[trimmed] = struct{}{}
+			out = append(out, trimmed)
+		}
+	}
+	return out, true
+}
+
 func (h Handlers) adminCreateGuest(w http.ResponseWriter, r *http.Request, principal access.Principal) {
 	cfg := h.cfg(r.Context())
 	if !cfg.GuestsEnabled {
@@ -93,6 +112,11 @@ func (h Handlers) adminCreateGuest(w http.ResponseWriter, r *http.Request, princ
 		h.writeErr(w, r, http.StatusBadRequest, "federation.invalid_input")
 		return
 	}
+	spaceIDs, okSpaces := normalizeGuestSpaceIDs(req.SpaceIDs)
+	if !okSpaces {
+		h.writeErr(w, r, http.StatusBadRequest, "federation.invalid_input")
+		return
+	}
 	if !isAllowedGuestDomain(dom, cfg.GuestAllowedDomains) {
 		h.writeErr(w, r, http.StatusForbidden, "federation.guest_domain_denied")
 		return
@@ -102,8 +126,8 @@ func (h Handlers) adminCreateGuest(w http.ResponseWriter, r *http.Request, princ
 		days = cfg.GuestMaxExpiryDays
 	}
 	requireMFA := cfg.GuestRequireMFA
-	if req.RequireMFA != nil && !cfg.GuestRequireMFA {
-		requireMFA = *req.RequireMFA
+	if req.RequireMFA != nil {
+		requireMFA = *req.RequireMFA || cfg.GuestRequireMFA
 	}
 	if h.Accounts == nil {
 		h.writeErr(w, r, http.StatusInternalServerError, "federation.internal_error")
@@ -112,7 +136,7 @@ func (h Handlers) adminCreateGuest(w http.ResponseWriter, r *http.Request, princ
 	acc, err := h.Accounts.EnsureFederatedAccount(r.Context(), api.FederatedProvisionInput{
 		Email:       email,
 		Nickname:    strings.TrimSpace(req.Nickname),
-		Roles:       []string{"guest"},
+		Roles:       []string{"user"},
 		ActorID:     principal.AccountID,
 		AllowCreate: true,
 	})
@@ -128,7 +152,7 @@ func (h Handlers) adminCreateGuest(w http.ResponseWriter, r *http.Request, princ
 		Domain:     dom,
 		Nickname:   strings.TrimSpace(req.Nickname),
 		InvitedBy:  principal.AccountID,
-		SpaceIDs:   req.SpaceIDs,
+		SpaceIDs:   spaceIDs,
 		RequireMFA: requireMFA,
 		Status:     api.GuestStatusActive,
 		ExpiresAt:  now.Add(time.Duration(days) * 24 * time.Hour).UnixMilli(),
@@ -169,8 +193,17 @@ func (h Handlers) adminUpdateGuest(w http.ResponseWriter, r *http.Request, princ
 	}
 	cfg := h.cfg(r.Context())
 	now := h.now()
+	if guest.Status == api.GuestStatusRevoked {
+		h.writeErr(w, r, http.StatusConflict, "federation.invalid_input")
+		return
+	}
 	if req.SpaceIDs != nil {
-		guest.SpaceIDs = req.SpaceIDs
+		spaceIDs, okSpaces := normalizeGuestSpaceIDs(req.SpaceIDs)
+		if !okSpaces {
+			h.writeErr(w, r, http.StatusBadRequest, "federation.invalid_input")
+			return
+		}
+		guest.SpaceIDs = spaceIDs
 	}
 	if req.ExtendDays > 0 {
 		days := req.ExtendDays
@@ -179,12 +212,15 @@ func (h Handlers) adminUpdateGuest(w http.ResponseWriter, r *http.Request, princ
 		}
 		guest.ExpiresAt = now.Add(time.Duration(days) * 24 * time.Hour).UnixMilli()
 		if guest.Status == api.GuestStatusExpired && h.Accounts != nil {
+			// Best-effort account reactivation when extending an expired guest window.
 			_ = h.Accounts.ReactivateAccount(r.Context(), guest.AccountID, principal.AccountID)
 			guest.Status = api.GuestStatusActive
 		}
 	}
 	if req.RequireMFA != nil {
 		guest.RequireMFA = *req.RequireMFA || cfg.GuestRequireMFA
+	} else if cfg.GuestRequireMFA {
+		guest.RequireMFA = true
 	}
 	guest.UpdatedAt = now.UnixMilli()
 	updated, err := h.Store.UpdateGuest(r.Context(), guest)

@@ -126,7 +126,7 @@ func TestRegisterSchemaAndOCRBridgeAndWorkerQueues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("locales.Catalog().Validate() failed: %v", err)
 	}
-	if len(keys) != 62 {
-		t.Fatalf("expected 62 locale keys, got %d: %v", len(keys), keys)
+	if len(keys) != 65 {
+		t.Fatalf("expected 65 locale keys, got %d: %v", len(keys), keys)
 	}
 }

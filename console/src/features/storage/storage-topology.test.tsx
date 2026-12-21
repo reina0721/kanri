@@ -298,6 +298,8 @@ describe('StorageTopologyPage', () => {
     vi.clearAllMocks()
     await i18n.changeLanguage('en')
     useAuthStore.setState({
+      isSuperAdmin: true,
+      permissions: ['admin.storage.read', 'admin.storage.write'],
       bearerToken: 'test-elevated-bearer',
       bearerExpiresAt: null,
     })
@@ -596,5 +598,124 @@ describe('StorageTopologyPage', () => {
       'test-elevated-bearer',
       expect.objectContaining({ kind: 'blob_bitrot_scrub', sourceStoreId: 'local-blobs' }),
     )
+  })
+
+  it('enforces FB-0006 mobility status/progress/rollback gating, detail dialog, and telemetry contracts', async () => {
+    const snap = buildMockSnapshot()
+    snap.blobGroups = {
+      'grp-media': {
+        mode: 'active_standby',
+        primaryStoreId: 'local-blobs',
+        replicaStoreIds: ['s3-dr'],
+        fallbackStoreIds: [],
+        readFailover: true,
+        replicationMode: 'async',
+        writeFenceTimeoutMs: 5000,
+      },
+    }
+    mockGetTopology.mockResolvedValue(snap)
+
+    const longErr =
+      'datastore copy aborted: replica handshake timed out after 30s on collection space_nodes cursor #42'
+    mockListMobilityJobs.mockResolvedValue({
+      items: [
+        {
+          jobId: 'mob-scrub-done',
+          kind: 'blob_bitrot_scrub',
+          status: 'completed',
+          sourceStoreId: 'local-blobs',
+          options: {},
+          progress: {
+            totalItems: 0,
+            processedItems: 4,
+            skippedItems: 0,
+            failedItems: 0,
+            totalBytes: 0,
+            processedBytes: 0,
+            verifiedItems: 4,
+          },
+          createdAt: Date.now() - 5000,
+          updatedAt: Date.now(),
+        },
+        {
+          jobId: 'mob-failed-err',
+          kind: 'datastore_online_migrate',
+          status: 'failed',
+          sourceStoreId: 'sqlite-data',
+          targetStoreId: 'pg-staging',
+          options: { maxMBps: 20 },
+          progress: {
+            totalItems: 100,
+            processedItems: 42,
+            skippedItems: 0,
+            failedItems: 1,
+            totalBytes: 1024,
+            processedBytes: 512,
+            verifiedItems: 41,
+            currentPhase: 'copying',
+            lastCursor: 'space_nodes:42',
+            corruptKeys: ['sha256:deadbeef'],
+          },
+          errorMessage: longErr,
+          createdAt: Date.now() - 10000,
+          updatedAt: Date.now(),
+        },
+      ],
+      total: 2,
+    })
+
+    mockGetStoreTelemetry.mockResolvedValue({
+      storeId: 'mem-cache',
+      kind: 'cache',
+      driver: 'memory',
+      lifecycle: 'active',
+      health: { state: 'ready', latencyMs: 1 },
+      usedBytes: 0,
+      cacheStats: {
+        usedBytes: 1024,
+        keyCount: 12,
+        hits: 0,
+        misses: 0,
+        evictions: 3,
+      },
+      collectedAt: '2026-12-08T00:00:00Z',
+    })
+
+    const screen = await renderPage()
+    // Open Cache Telemetry drawer -> hits+misses === 0 renders em-dash hit rate, not 0%
+    await userEvent.click(screen.getByTestId('store-telemetry-mem-cache'))
+    await expect.element(screen.getByTestId('store-telemetry-drawer')).toHaveTextContent('Hit Rate')
+    await expect.element(screen.getByTestId('store-telemetry-drawer')).toHaveTextContent('—')
+    await userEvent.keyboard('{Escape}')
+
+    // Open Mobility tab
+    await userEvent.click(screen.getByTestId('tab-mobility'))
+    await expect.element(screen.getByTestId('mobility-job-row-mob-scrub-done')).toHaveTextContent('4 items')
+    expect(screen.getByTestId('mobility-job-row-mob-scrub-done').element().textContent).not.toContain('4 / 0')
+    expect(screen.getByTestId('mobility-job-row-mob-scrub-done').element().textContent).not.toContain('Rollback')
+
+    // Open Job Detail Dialog to see untruncated errorMessage and corruptKeys
+    await userEvent.click(screen.getByTestId('mobility-detail-mob-failed-err'))
+    await expect.element(screen.getByTestId('mobility-job-detail-dialog')).toHaveTextContent(longErr)
+    await expect.element(screen.getByTestId('mobility-job-detail-dialog')).toHaveTextContent('sha256:deadbeef')
+    await userEvent.keyboard('{Escape}')
+
+    // Select blob_replica_sync -> shows Blob Group selector
+    await userEvent.selectOptions(screen.getByTestId('mobility-kind-select'), 'blob_replica_sync')
+    await expect.element(screen.getByTestId('mobility-group-select')).toBeVisible()
+  })
+
+  it('hides storage write controls for read-only admin.storage.read users', async () => {
+    useAuthStore.setState({
+      isSuperAdmin: false,
+      permissions: ['admin.storage.read'],
+      bearerToken: '',
+      bearerExpiresAt: null,
+    })
+
+    const screen = await renderPage()
+    await expect.element(screen.getByTestId('store-card-pg-staging')).toBeVisible()
+    await expect.element(screen.getByTestId('store-edit-pg-staging')).not.toBeInTheDocument()
+    await expect.element(screen.getByTestId('store-delete-pg-staging')).not.toBeInTheDocument()
   })
 })

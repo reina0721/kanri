@@ -96,7 +96,8 @@
     "loadError": "数据加载失败",
     "unknown": "未知",
     "unreachable": "不可达",
-    "download": "下载"
+    "download": "下载",
+    "pageSize": "每页条数"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -348,7 +349,9 @@
       "roleExpiry": "有效期",
       "aclSimTitle": "空间文档实效权限模拟 (L3 ACL)",
       "aclSimDesc": "无需跳转页面，直接检验该员工在任意资料空间上的实效操作能力及是否命中组织安全天花板。",
-      "openAclCenterBtn": "前往精细权限中心"
+      "openAclCenterBtn": "前往精细权限中心",
+      "revokeSingleSessionDesc": "确认撤销活跃会话“{{session}}”？该设备将立即退出登录。",
+      "removeSingleTeamDesc": "确认将该用户从团队“{{team}}”移除？其通过该团队继承的权限将被收回。"
     },
     "csv": {
       "title": "批量导入员工 (CSV)",
@@ -822,7 +825,9 @@
       "coGovernedHint": "跨部门联合共治空间（共治部门：{{teams}}）· 各共治部门及上级部门所有者均拥有兜底治理权，成员与全员访问权限由下方规则统一控制。",
       "coOwnerTeamsList": "共治部门：{{teams}}",
       "quickPublicTitle": "全员开放快捷开关",
-      "quickPublicDesc": "与归属部门相互独立，直接同步为空间根目录的「所有已登录员工」ACL 规则。"
+      "quickPublicDesc": "与归属部门相互独立，直接同步为空间根目录的「所有已登录员工」ACL 规则。",
+      "quickPublicConfirmTitle": "确认更改全员访问权限？",
+      "quickPublicConfirmDesc": "将“{{name}}”的全员访问权限更改为“{{level}}”？此操作会立即变更所有已登录成员对该空间的访问级别。"
     },
     "deletedAccountFallback": "历史创建人（已离职）",
     "coGoverningShort": "共治",
@@ -1639,7 +1644,8 @@
           "notifyUserOnReply": "管理员回复时通知提交者",
           "notifyUserOnStatusChange": "状态变更时通知提交者",
           "notifyAccountIds": "额外接收通知的账号 ID",
-          "retentionDays": "反馈保留天数"
+          "retentionDays": "反馈保留天数",
+          "adminBulkMaxItems": "管理员批量操作上限"
         },
         "identity_federation": {
           "ssoEnabled": "启用企业单点登录（SSO）",
@@ -1875,7 +1881,8 @@
           "avTimeoutSeconds": "杀毒扫描超时时间（秒）",
           "avFailurePolicy": "杀毒引擎不可用时的降级策略",
           "avInfectedAction": "检测到恶意文件后的处置方式",
-          "avMaxBytes": "杀毒扫描最大文件字节数"
+          "avMaxBytes": "杀毒扫描最大文件字节数",
+          "stepUpEmailCooldownSeconds": "二次验证邮件冷却时间（秒）"
         },
         "security_headers": {
           "enabled": "启用 HTTP 安全响应头",
@@ -1918,7 +1925,9 @@
           "softDeleteRevokeUserShares": "账号软删除时是否立即撤销该用户创建的外部文档分享链接。",
           "deactivationCoolingOffDefaultDays": "用户自助注销账号的默认冷静期天数。",
           "deactivationCoolingOffMinDays": "用户自助注销账号允许的最短冷静期天数。",
-          "deactivationCoolingOffMaxDays": "用户自助注销账号允许的最大冷静期天数。"
+          "deactivationCoolingOffMaxDays": "用户自助注销账号允许的最大冷静期天数。",
+          "requireEmailVerificationOnPasswordChange": "修改密码需邮箱验证",
+          "requireMfaOnPasswordChange": "修改密码需 MFA 二次验证"
         },
         "security_rbac": {
           "cacheTtlSeconds": "L1 RBAC 权限决策缓存有效期（秒，范围 5-600）。",
@@ -1974,7 +1983,9 @@
           "editorDropUploadEnabled": "允许编辑器拖拽上传附件",
           "editorMaxConcurrentUploads": "编辑器最大并发上传数",
           "editorMaxFilesPerBatch": "编辑器单次拖拽/粘贴最多文件数",
-          "editorAttachmentSubfolder": "编辑器默认附件存放子目录名"
+          "editorAttachmentSubfolder": "编辑器默认附件存放子目录名",
+          "uploadHashConcurrency": "上传哈希计算并发数",
+          "uploadMaxTransientRetries": "上传瞬时错误最大重试次数"
         },
         "storage_mobility": {
           "defaultMaxMBps": "数据迁移默认限速（MB/s）",
@@ -1984,7 +1995,9 @@
           "cacheDrainGraceSeconds": "切流前缓存排空宽限期（秒）",
           "pubsubBridgeSeconds": "消息总线双写桥接窗口（秒）",
           "bitrotScrubIntervalDays": "对象静默损坏定期校验间隔（天）",
-          "maxConcurrentJobs": "最多同时运行的存储迁移任务数"
+          "maxConcurrentJobs": "最多同时运行的存储迁移任务数",
+          "changeLogFlushBatchSize": "变更日志刷盘批量大小",
+          "writeFenceTimeoutMs": "写入围栏超时（毫秒）"
         },
         "storage_quotas": {
           "globalQuotaBytes": "全站存储总配额（字节，0 为不限）",
@@ -2001,7 +2014,8 @@
           "uploadSessionTtlSeconds": "分片上传会话有效期（秒）",
           "partUrlTtlSeconds": "直传分片预签名 URL 有效期（秒）",
           "casReadCacheMaxMb": "远端对象存储读穿缓存上限（MB）",
-          "casReadCacheMaxObjectKb": "远端对象存储读穿缓存单文件上限（KB）"
+          "casReadCacheMaxObjectKb": "远端对象存储读穿缓存单文件上限（KB）",
+          "s3ResponseHeaderTimeoutSeconds": "S3 响应头超时（秒）"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "单存储节点默认软预算（字节）",
@@ -2039,7 +2053,8 @@
           "batchSize": "单批投递事件条数",
           "maxAttempts": "进入死信队列前最大重试次数",
           "retentionDays": "已投递事件保留天数",
-          "deadLetterMaxKeep": "死信队列最大保留条数"
+          "deadLetterMaxKeep": "死信队列最大保留条数",
+          "leaseSeconds": "发件箱任务租约时长（秒）"
         }
       },
       "fieldDescs": {
@@ -2063,6 +2078,30 @@
           "desktopUpdateFeedUrl": "用于桌面端签名单击升级的 desktop-update-feed-<channel>.json 公开 HTTPS 地址。",
           "desktopDownloadUrl": "KanriDesktop-Setup 安装包公开下载链接，将在 Web 设置页及版本过低提示中展示。",
           "remoteWipePolicy": "控制设备被管理员吊销后，是弹窗询问用户、仅清理本地凭据元数据，还是自动删除本地同步目录。"
+        },
+        "security_login": {
+          "requireEmailVerificationOnPasswordChange": "要求用户在自助修改密码前完成一次性邮箱验证码校验。",
+          "requireMfaOnPasswordChange": "要求已绑定 MFA 的用户在修改密码前通过二次认证校验。"
+        },
+        "storage_quotas": {
+          "s3ResponseHeaderTimeoutSeconds": "等待 S3 兼容对象存储返回响应头的最长时间（秒），超时则中止请求。"
+        },
+        "storage_mobility": {
+          "changeLogFlushBatchSize": "数据迁移增量追平阶段每批刷新的变更日志条数。",
+          "writeFenceTimeoutMs": "迁移切流围栏期间等待在途写入排空的最长时间（毫秒）。"
+        },
+        "collab_feedback": {
+          "adminBulkMaxItems": "管理员单次批量更新反馈工单允许包含的最大条数。"
+        },
+        "site_portal": {
+          "uploadHashConcurrency": "前端分片上传计算 SHA-256 哈希的最大并发工作数。",
+          "uploadMaxTransientRetries": "分片上传遇到网络抖动或 5xx 瞬时错误时的最大自动重试次数。"
+        },
+        "security_dlp": {
+          "stepUpEmailCooldownSeconds": "同一用户两次发送二次验证邮件之间的最小冷却间隔（秒）。"
+        },
+        "system_outbox": {
+          "leaseSeconds": "发件箱任务未确认前由当前工作节点持有的租约秒数，超时后可被重新认领。"
         }
       },
       "enumOptions": {
@@ -2256,8 +2295,27 @@
           "proxy": "服务端中转",
           "auto": "自动选择（支持时直传）",
           "direct": "对象存储直传"
+        },
+        "gotenbergApiVersion": {
+          "auto": "自动探测",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "gotenbergPdfa": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "defaultSpreadsheetView": {
+          "grid": "交互式表格",
+          "pdf": "PDF 分页视图"
+        },
+        "defaultPresentationView": {
+          "slides": "幻灯片视图",
+          "pdf": "PDF 分页视图"
         }
-      }
+      },
+      "invalidJsonFieldError": "JSON 语法无效，请修正后再保存"
     },
     "flags": {
       "descPlaceholder": "开关用途说明（选填）",
@@ -3092,7 +3150,24 @@
       "noInventorySnapshot": "尚无盘点快照，点击“立即盘点”分析存储构成。",
       "datastoreEngineTitle": "数据库引擎空间统计",
       "cleanupConfirmTitle": "清理孤立数据块？",
-      "cleanupConfirmDesc": "确定为存储“{{storeId}}”提交孤立块清理任务吗？超过宽限期的无引用对象将被永久删除。"
+      "cleanupConfirmDesc": "确定为存储“{{storeId}}”提交孤立块清理任务吗？超过宽限期的无引用对象将被永久删除。",
+      "circuitLabel": "熔断状态",
+      "engineTotal": "总占用",
+      "engineData": "数据大小",
+      "engineIndex": "索引大小",
+      "engineConnections": "连接数",
+      "engineIdleConns": "{{count}} 空闲",
+      "colCollection": "集合 / 表",
+      "colSize": "占用大小",
+      "cacheMemory": "内存占用",
+      "cacheKeys": "键数量",
+      "cacheHitRate": "命中率",
+      "cacheEvictions": "淘汰次数",
+      "brokerSubscribers": "订阅者数",
+      "brokerChannels": "频道数",
+      "brokerPublished": "已发布",
+      "brokerDelivered": "已投递",
+      "brokerDropped": "已丢弃"
     },
     "blobGroups": {
       "title": "多池对象存储协作组 (Blob Groups)",
@@ -3114,7 +3189,9 @@
         "read_fallback": "只读回退迁移组 (Read Fallback)"
       },
       "deleteConfirmTitle": "删除存储池分组？",
-      "deleteConfirmDesc": "确定删除对象存储分组“{{id}}”吗？请先确认没有活跃策略依赖该分组。"
+      "deleteConfirmDesc": "确定删除对象存储分组“{{id}}”吗？请先确认没有活跃策略依赖该分组。",
+      "fallbacksLabel": "回退存储 ID（逗号分隔）",
+      "writeFenceTimeoutLabel": "写入围栏超时（毫秒）"
     },
     "mobility": {
       "wizardTitle": "统一数据流转与克隆引擎",
@@ -3159,7 +3236,34 @@
       "rollbackConfirmTitle": "回滚迁移任务？",
       "rollbackConfirmDesc": "确定将迁移任务“{{jobId}}”回退至源存储吗？",
       "cancelConfirmTitle": "取消迁移任务？",
-      "cancelConfirmDesc": "确定取消迁移任务“{{jobId}}”吗？尚未迁移的对象将保留在源存储中。"
+      "cancelConfirmDesc": "确定取消迁移任务“{{jobId}}”吗？尚未迁移的对象将保留在源存储中。",
+      "unlockHint": "请先在上方解锁高权限 Sudo 令牌，才能暂停、恢复、切流、回滚或取消迁移任务。",
+      "processedItemsOnly": "已处理 {{count}} 项",
+      "detailsBtn": "详情",
+      "detailPhase": "当前阶段",
+      "detailCursor": "最近游标",
+      "detailCreatedAt": "创建时间",
+      "detailStartedAt": "开始时间",
+      "detailUpdatedAt": "更新时间",
+      "detailCompletedAt": "完成时间",
+      "detailError": "错误信息",
+      "detailCorruptKeys": "损坏对象键（{{count}}）",
+      "detailOptions": "任务选项",
+      "statuses": {
+        "queued": "排队中",
+        "planning": "规划中",
+        "copying": "复制中",
+        "catching_up": "增量追平中",
+        "verifying": "校验中",
+        "cutting_over": "切流中",
+        "draining": "排空中",
+        "completed": "已完成",
+        "paused": "已暂停",
+        "failed": "失败",
+        "cancelled": "已取消",
+        "rolled_back": "已回滚",
+        "awaiting_cutover": "待切流"
+      }
     },
     "s3UploadMode": {
       "label": "上传传输模式 (uploadMode)",
@@ -3826,7 +3930,9 @@
     "questionPromptPlaceholder": "请输入安全规范或知识库使用题目...",
     "optionLabel": "选项",
     "saveQuizBtn": "保存题库",
-    "quizSaved": "准入测验题库已保存"
+    "quizSaved": "准入测验题库已保存",
+    "rotateSaTitle": "确认轮换服务账号密钥？",
+    "rotateSaDesc": "确认轮换服务账号“{{name}}”的 OAuth 客户端密钥？旧密钥将立即失效，使用旧密钥的客户端将无法认证。"
   },
   "ai": {
     "title": "AI 知识引擎",
@@ -3877,7 +3983,9 @@
     "qdrantApiKey": "Qdrant API 密钥",
     "maxContextChunks": "最大上下文切片数",
     "chunkSizeChars": "切片长度（字符）",
-    "colAccountId": "账号 ID"
+    "colAccountId": "账号 ID",
+    "reindexConfirmTitle": "确认全库向量重建？",
+    "reindexConfirmDesc": "此操作将对全库所有知识空间发起向量索引重建任务，可能会消耗大量 Embedding 配额与计算资源。"
   },
   "feedback": {
     "title": "用户意见反馈工单",

@@ -2849,7 +2849,7 @@
     },
     {
       "leaf": "extensions/domains/access/dlp",
-      "sha256": "77153c56b3b2f4764f46b0a5e0a3268005ad0f9d0b2351a5d325fdab68d1ed27"
+      "sha256": "67c3ce1c095565d656de8a01cd1b8cba59861dc8c129c672093b6f5cf732eeb7"
     },
     {
       "leaf": "extensions/domains/access/retention",
@@ -2857,7 +2857,7 @@
     },
     {
       "leaf": "extensions/domains/ai/assistant",
-      "sha256": "edae97e54d354c55a35c729246ec3b971165f653e19f0aa37195d2a4afc9e867"
+      "sha256": "fb2b44f7d88e20524c703c4e54f5d733e1b6ca53c21852c807cd1c08e12da3b8"
     },
     {
       "leaf": "extensions/domains/collab/comments",
@@ -2865,7 +2865,7 @@
     },
     {
       "leaf": "extensions/domains/collab/feedback",
-      "sha256": "5944514ffe1588ad60f8f7249594c58d040c04e42a02f3867394b6f494674643"
+      "sha256": "7300d6cef116766dfcce8490b2385f7997862a4a1283f54fda688a8cde5eeda1"
     },
     {
       "leaf": "extensions/domains/collab/notifications",
@@ -2873,11 +2873,11 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "fb65189456e0a34f660ad49c04f88cdc0f2da5fb211424d843ffa25808fd6eae"
+      "sha256": "db3216a1deb5e79950cc641a6f4995eb32537aa10162b0353cada9887bd6eac4"
     },
     {
       "leaf": "extensions/domains/identity/federation",
-      "sha256": "f41325da4946f950afce535dd2ef10099cac54c56ad54affec8cbc180433ad5f"
+      "sha256": "2b6bf275d3e097fbc7324172c225726a6a4cf6ad1e759f04463ee347d03500c9"
     },
     {
       "leaf": "extensions/domains/identity/invitations",
@@ -2885,11 +2885,11 @@
     },
     {
       "leaf": "extensions/domains/identity/passkeys",
-      "sha256": "cfacd77bb201c8240d781aefc20a3c7a9806851ab4a697e4c0f9c31fd59ace0a"
+      "sha256": "9f615a597cfab3e3617159e17975e91a8c24c0c745317b6e0c2131cb3c57a48a"
     },
     {
       "leaf": "extensions/domains/identity/pats",
-      "sha256": "c4659225dcc1baf1834471b12436570eca2539f439d8e6c563ec59378c92edf9"
+      "sha256": "4523f9d16e386ec791ba7e91aad7f31199801d31b09f562a1d00b7b6e5524951"
     },
     {
       "leaf": "extensions/domains/identity/profiles",
@@ -2901,11 +2901,11 @@
     },
     {
       "leaf": "extensions/domains/identity/verification",
-      "sha256": "d394d77a8d9752a145ea53ba0731087cc3a8eff2bb2e2e49ad249b0d769c7ad8"
+      "sha256": "3d3e625ffd1ca2102ce2619d48da485b53d391f5f29724fc5662c2f94444c8df"
     },
     {
       "leaf": "extensions/domains/integrations/webhooks",
-      "sha256": "d170cf3d1d35946d92447435343d8fb53661e90c454c471ec1fa26e4aa9d48f9"
+      "sha256": "8ce076a97ba967c615898d656f3948a1dea076b55344172f7f620764b1262ea0"
     },
     {
       "leaf": "extensions/domains/library/approvals",
@@ -2917,7 +2917,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "64aec73d0a00b5e99d688c396a98bdaa06cff6f100a5b4cbc37f500ffbba027e"
+      "sha256": "e96b5a6a27e0fb9caba52ddfdf1775f74f4589c6fa790b110c097b1670a55cb9"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -2957,7 +2957,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "c91187247f23879a5678442d6676361b141fa795ff137f122640d909244034c8"
+      "sha256": "d75caaf64abd701073befb6053483a5a81ae93b4562fba4fbca83a6003596cf9"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -2969,7 +2969,7 @@
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
-      "sha256": "67f6a7bb8377f0ccbb077b8e3942b4c645081866dd4326cb2e382d271773564f"
+      "sha256": "1b8223a5ecba82ffc18d7ea971943635261f72253f31f95d73655b5746a3881a"
     },
     {
       "leaf": "extensions/domains/site/systemupdate",
@@ -2977,11 +2977,11 @@
     },
     {
       "leaf": "extensions/domains/storage/blobs",
-      "sha256": "303108d0e924aed0d721434cdae35bd00246caf894ac771b4d8671927d9a3796"
+      "sha256": "b5dba4c290100d69a5d1c4090b8b0a7162d271a21d4b5c076b0cdd46ed5f2882"
     },
     {
       "leaf": "extensions/domains/sync/desktop",
-      "sha256": "abd7f55256faf41709810afbf62a118a2e83a4efc3193e2f6c4cf33cc7c9fc26"
+      "sha256": "b4bbbccfc1d9d35ffbab2054907e1d15a3258ae1b6c30e63994cc9dbe73f0c41"
     }
   ],
   "configUnits": [
@@ -3224,13 +3224,15 @@
       "leaf": "extensions/platform/webpolicy",
       "unit": "platform.webpolicy",
       "keys": [
+        "AUTH_SESSION_COOKIE_SECURE",
         "CORS_ALLOWED_ORIGINS",
         "SECURITY_FRAME_OPTIONS",
         "SECURITY_HSTS_HEADER",
         "SECURITY_PERMISSIONS_POLICY",
         "SECURITY_REFERRER_POLICY",
         "SERVER_ENV",
-        "SERVER_ROOT_URL"
+        "SERVER_ROOT_URL",
+        "SERVER_TLS_MODE"
       ]
     },
     {
@@ -5881,6 +5883,7 @@
         "expectedSha256",
         "expectedSizeBytes",
         "expiresAt",
+        "filename",
         "mimeType",
         "mode",
         "providerUploadId",
@@ -5888,7 +5891,9 @@
         "status",
         "storeId",
         "uploadId",
-        "uploadedParts"
+        "uploadedParts",
+        "verifiedSha256",
+        "verifiedSizeBytes"
       ]
     },
     {
@@ -6040,6 +6045,7 @@
         "deliveredListeners",
         "eventId",
         "eventType",
+        "expectedListeners",
         "expiresAt",
         "lastError",
         "leaseUntil",
@@ -6048,6 +6054,7 @@
         "nodeId",
         "occurredAt",
         "payloadJson",
+        "profileScope",
         "spaceId",
         "status",
         "updatedAt"

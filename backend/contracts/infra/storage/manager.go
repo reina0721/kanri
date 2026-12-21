@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
@@ -179,4 +180,26 @@ type MobilityCoordinator interface {
 	TopologyDocumentCopy() TopologyDocument
 	Descriptors() []DomainDescriptor
 	ReloadFromTopologyStore(ctx context.Context) error
+}
+
+// DatastoreChangeEvent records a live write observed on a source datastore during online migration.
+type DatastoreChangeEvent struct {
+	Collection string
+	DocID      any
+	Deleted    bool
+	FullRescan bool
+}
+
+// DatastoreCaptureSession tracks live mutations and coordinates a sub-second write fence
+// during online datastore migration cutover.
+type DatastoreCaptureSession interface {
+	Drain() []DatastoreChangeEvent
+	AcquireWriteFence(ctx context.Context, timeout time.Duration) (release func(), err error)
+	Close()
+}
+
+// DatastoreCaptureCoordinator is an optional extension on TopologyManager enabling
+// zero-steady-state-overhead write capture and write fencing during online datastore migrations.
+type DatastoreCaptureCoordinator interface {
+	BeginDatastoreCapture(storeID string) (DatastoreCaptureSession, error)
 }

@@ -166,12 +166,21 @@ func (e endpoints) login() stdhttp.HandlerFunc {
 	}
 }
 
+func sessionCookieTTL(expiresAt int64) time.Duration {
+	if expiresAt > 0 {
+		if ttl := time.Until(time.UnixMilli(expiresAt)); ttl > 0 {
+			return ttl
+		}
+	}
+	return session.DefaultSessionTTL
+}
+
 func (e endpoints) writeSignInResult(w stdhttp.ResponseWriter, r *stdhttp.Request, res signin.Result) {
 	switch res.Decision {
 	case signin.Authenticated:
 		w.Header().Set("Cache-Control", "no-store")
 		if e.cookies != nil {
-			e.cookies.SetSessionForRequest(w, r, res.Token, session.DefaultSessionTTL)
+			e.cookies.SetSessionForRequest(w, r, res.Token, sessionCookieTTL(res.ExpiresAt))
 		}
 		var uid int64
 		if res.UID != nil {

@@ -7,7 +7,6 @@ import {
 } from '@/components/ui/dialog'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { PdfCanvasViewer } from '@/features/preview/PdfCanvasViewer'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -32,6 +31,11 @@ import { Loader2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+const PdfCanvasViewer = lazy(() =>
+  import('@/features/preview/PdfCanvasViewer').then((m) => ({
+    default: m.PdfCanvasViewer,
+  })),
+)
 const OfficeDocumentViewer = lazy(() =>
   import('@/features/preview/OfficeDocumentViewer').then((m) => ({
     default: m.OfficeDocumentViewer,
@@ -213,11 +217,19 @@ export function VersionPreviewModal({
                   allowFullscreen={false}
                 />
               ) : isPdfFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
-                <PdfCanvasViewer
-                  src={resolveApiUrl(previewSession.streamUrl)}
-                  title={node.name}
-                  disableTextSelection={!previewSession.canDownload}
-                />
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center py-14">
+                      <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  }
+                >
+                  <PdfCanvasViewer
+                    src={resolveApiUrl(previewSession.streamUrl)}
+                    title={node.name}
+                    disableTextSelection={!previewSession.canDownload}
+                  />
+                </Suspense>
               ) : isOfficeFile(node.name, previewSession.mimeType, previewSession.previewKind) ? (
                 <Suspense
                   fallback={

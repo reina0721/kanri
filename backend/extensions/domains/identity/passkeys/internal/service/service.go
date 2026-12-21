@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/url"
 	"strings"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -56,27 +57,42 @@ func (u WebAuthnUser) WebAuthnCredentials() []webauthn.Credential {
 	return out
 }
 
-func BuildWebAuthn(cfg cfgpkg.Settings, reqHost, reqOrigin, reqScheme string) (*webauthn.WebAuthn, error) {
+// BuildWebAuthn constructs a WebAuthn relying-party verifier using explicitly configured
+// RP settings or a server-trusted origin (site.branding.publicBaseUrl or verified request host).
+// It NEVER trusts client-supplied Origin headers as allowed RPOrigins.
+func BuildWebAuthn(cfg cfgpkg.Settings, trustedOrigin, reqHost, reqScheme string) (*webauthn.WebAuthn, error) {
+	var parsedOrigin *url.URL
+	if raw := strings.TrimRight(strings.TrimSpace(trustedOrigin), "/"); raw != "" {
+		if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+			parsedOrigin = u
+		}
+	}
+
 	rpID := strings.TrimSpace(cfg.RPID)
+	if rpID == "" && parsedOrigin != nil {
+		rpID = parsedOrigin.Hostname()
+	}
 	if rpID == "" && strings.TrimSpace(reqHost) != "" {
-		if h, _, err := net.SplitHostPort(reqHost); err == nil {
+		if h, _, err := net.SplitHostPort(strings.TrimSpace(reqHost)); err == nil {
 			rpID = h
 		} else {
-			rpID = reqHost
+			rpID = strings.TrimSpace(reqHost)
 		}
 	}
 	if rpID == "" {
 		rpID = "localhost"
 	}
+
 	origins := append([]string(nil), cfg.RPOrigins...)
 	if len(origins) == 0 {
-		if origin := strings.TrimSpace(reqOrigin); origin != "" {
-			origins = append(origins, origin)
-		} else if strings.TrimSpace(reqHost) != "" {
-			if reqScheme == "" {
-				reqScheme = "https"
+		if parsedOrigin != nil {
+			origins = append(origins, parsedOrigin.Scheme+"://"+parsedOrigin.Host)
+		} else if host := strings.TrimSpace(reqHost); host != "" {
+			scheme := strings.ToLower(strings.TrimSpace(reqScheme))
+			if scheme != "http" && scheme != "https" {
+				scheme = "https"
 			}
-			origins = append(origins, reqScheme+"://"+reqHost)
+			origins = append(origins, scheme+"://"+host)
 		}
 	}
 	if len(origins) == 0 {

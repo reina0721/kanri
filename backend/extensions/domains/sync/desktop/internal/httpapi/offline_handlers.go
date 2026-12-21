@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -90,6 +91,68 @@ type createOfflineSessionReq struct {
 	KeyFingerprint string   `json:"keyFingerprint,omitempty"`
 }
 
+type offlineNodeDetail = struct {
+	Exists           bool
+	SpaceID          string
+	NodeID           string
+	ParentID         string
+	AncestorIDs      []string
+	Name             string
+	Kind             string
+	CurrentVersionNo int64
+	BlobHash         string
+	SizeBytes        int64
+	MIMEType         string
+	PreviewKind      string
+	Tags             []string
+	UpdatedAt        int64
+}
+
+type offlineNodeDetailReader interface {
+	GetNodeDetail(ctx context.Context, spaceID, nodeID string) (offlineNodeDetail, error)
+}
+
+type offlineNodeSensitivityReader interface {
+	GetNodeSensitivityLabelIDs(ctx context.Context, spaceID, nodeID string) ([]string, error)
+}
+
+type offlineACLNodeTarget = struct {
+	NodeID      string
+	AncestorIDs []string
+}
+
+type offlineBatchACLEvaluator interface {
+	EvaluateBatch(ctx context.Context, spaceID, accountID string, superAdmin bool, targets []offlineACLNodeTarget) (map[string]ACLDecision, error)
+}
+
+type offlineSensitivityPolicy = struct {
+	LabelID           string
+	Key               string
+	Name              string
+	Color             string
+	Rank              int
+	ForceWatermark    bool
+	ForbidPublicShare bool
+	ForbidAnyShare    bool
+	RequireStepUp2FA  bool
+	DisableDownload   bool
+	AllowedCidrs      []string
+}
+
+type offlineSensitivityResolver interface {
+	ResolveEffectivePolicy(ctx context.Context, labelIDs []string) (offlineSensitivityPolicy, error)
+}
+
+func dedupeOfflineNodeIDs(raw []string) []string {
+	out := make([]string, 0, len(raw))
+	for _, id := range raw {
+		if trimmed := strings.TrimSpace(id); trimmed != "" && !slices.Contains(out, trimmed) {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 func (h Handlers) createOfflineSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	if !p.HasScope("sync:pull") {
 		h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
@@ -112,9 +175,81 @@ func (h Handlers) createOfflineSession(w http.ResponseWriter, r *http.Request, p
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "desktop.invalid_input", nil)
 		return
 	}
+	nodeIDs := dedupeOfflineNodeIDs(req.NodeIDs)
 	superAdmin := h.isSuperAdmin(r.Context(), p)
 	var aclEpoch int64
-	if h.ACL != nil {
+	if len(nodeIDs) > 0 {
+		detailReader, hasDetail := h.SpaceLookup.(offlineNodeDetailReader)
+		if !hasDetail || detailReader == nil {
+			h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+			return
+		}
+		targets := make([]offlineACLNodeTarget, 0, len(nodeIDs))
+		for _, nid := range nodeIDs {
+			detail, err := detailReader.GetNodeDetail(r.Context(), spaceID, nid)
+			if err != nil || !detail.Exists {
+				h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+				return
+			}
+			targets = append(targets, offlineACLNodeTarget{
+				NodeID:      detail.NodeID,
+				AncestorIDs: detail.AncestorIDs,
+			})
+		}
+		if h.ACL != nil {
+			if !superAdmin {
+				if batchACL, ok := h.ACL.(offlineBatchACLEvaluator); ok {
+					decisions, err := batchACL.EvaluateBatch(r.Context(), spaceID, p.AccountID, false, targets)
+					if err != nil {
+						h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+						return
+					}
+					for _, t := range targets {
+						if !slices.Contains(decisions[t.NodeID].Capabilities, "download") {
+							h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+							return
+						}
+					}
+				} else {
+					for _, t := range targets {
+						dec, err := h.ACL.Evaluate(r.Context(), ACLEvaluateInput{
+							SpaceID:     spaceID,
+							NodeID:      t.NodeID,
+							AncestorIDs: t.AncestorIDs,
+							AccountID:   p.AccountID,
+							SuperAdmin:  false,
+						})
+						if err != nil || !slices.Contains(dec.Capabilities, "download") {
+							h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+							return
+						}
+					}
+				}
+			}
+			if ep, err := h.ACL.SpaceACLEpoch(r.Context(), spaceID); err == nil {
+				aclEpoch = ep
+			}
+		}
+		if sensReader, hasLabels := h.SpaceLookup.(offlineNodeSensitivityReader); hasLabels && sensReader != nil {
+			if sensRes, hasResolver := h.DLP.(offlineSensitivityResolver); hasResolver && sensRes != nil {
+				for _, nid := range nodeIDs {
+					labelIDs, lErr := sensReader.GetNodeSensitivityLabelIDs(r.Context(), spaceID, nid)
+					if lErr != nil {
+						h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+						return
+					}
+					if len(labelIDs) == 0 {
+						continue
+					}
+					pol, pErr := sensRes.ResolveEffectivePolicy(r.Context(), labelIDs)
+					if pErr != nil || pol.DisableDownload {
+						h.writeErr(w, r, http.StatusForbidden, "desktop.forbidden", nil)
+						return
+					}
+				}
+			}
+		}
+	} else if h.ACL != nil {
 		if !superAdmin {
 			dec, err := h.ACL.Evaluate(r.Context(), ACLEvaluateInput{
 				SpaceID:    spaceID,
@@ -138,7 +273,7 @@ func (h Handlers) createOfflineSession(w http.ResponseWriter, r *http.Request, p
 		ClientID:       clientID,
 		AccountID:      p.AccountID,
 		SpaceID:        spaceID,
-		NodeIDs:        req.NodeIDs,
+		NodeIDs:        nodeIDs,
 		ACLEpoch:       aclEpoch,
 		KeyFingerprint: req.KeyFingerprint,
 		MaxSessions:    cfg.MaxOfflineSessionsPerUser,

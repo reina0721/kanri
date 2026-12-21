@@ -88,14 +88,37 @@ function summaryNumber(
   return typeof val === 'number' && Number.isFinite(val) ? val : 0
 }
 
-export function CompliancePage() {
+export type ComplianceTabId = 'holds' | 'worm' | 'labels' | 'reports'
+
+interface CompliancePageProps {
+  initialTab?: ComplianceTabId
+  onTabChange?: (tab: ComplianceTabId) => void
+}
+
+export function CompliancePage({
+  initialTab,
+  onTabChange,
+}: CompliancePageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
   const canWrite = useAuthStore((s) => s.hasPermission('admin.retention.write'))
-  const canReadRetention = useAuthStore((s) => s.hasPermission('admin.retention.read'))
+  const canReadRetention = useAuthStore((s) =>
+    s.hasPermission('admin.retention.read', 'admin.retention.write'),
+  )
+  const canReadDlp = useAuthStore((s) => s.hasPermission('admin.dlp.read', 'admin.dlp.write'))
   const canWriteDlp = useAuthStore((s) => s.hasPermission('admin.dlp.write'))
+  const canReadSpaces = useAuthStore((s) =>
+    s.hasPermission('admin.spaces.read', 'admin.spaces.write'),
+  )
   const unlocked = Boolean(bearerToken.trim())
+  const defaultTab: ComplianceTabId = initialTab ?? (canReadRetention ? 'holds' : 'labels')
+  const [activeTab, setActiveTab] = useState<ComplianceTabId>(defaultTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<ComplianceTabId | undefined>(initialTab)
+  if (prevInitialTab !== initialTab) {
+    setPrevInitialTab(initialTab)
+    if (initialTab) setActiveTab(initialTab)
+  }
 
   // Filters & Pagination
   const [holdStatusFilter, setHoldStatusFilter] = useState<'' | 'active' | 'released'>('')
@@ -174,6 +197,7 @@ export function CompliancePage() {
   const initialSpacesQ = useQuery({
     queryKey: ['admin-spaces-initial', { includeArchived: true }],
     queryFn: () => adminAPI.adminListSpacesPaged({ page: 1, pageSize: 20, includeArchived: true }),
+    enabled: canReadSpaces,
   })
 
   const holdsQ = useQuery({
@@ -185,6 +209,7 @@ export function CompliancePage() {
         page: holdsPage,
         pageSize: PAGE_SIZE,
       }),
+    enabled: canReadRetention,
   })
 
   const wormQ = useQuery({
@@ -195,16 +220,19 @@ export function CompliancePage() {
         page: wormPage,
         pageSize: PAGE_SIZE,
       }),
+    enabled: canReadRetention,
   })
 
   const labelsQ = useQuery({
     queryKey: ['admin-sensitivity-labels'],
     queryFn: () => adminAPI.listAdminSensitivityLabels(),
+    enabled: canReadDlp,
   })
 
   const postureQ = useQuery({
     queryKey: ['admin-compliance-posture', reportSpaceId],
     queryFn: () => adminAPI.getCompliancePosture(reportSpaceId || undefined),
+    enabled: canReadRetention,
   })
 
   const initialSpaces = useMemo(() => initialSpacesQ.data?.items ?? [], [initialSpacesQ.data])
@@ -537,16 +565,30 @@ export function CompliancePage() {
           <ElevatedBearerBar description={t('compliance.elevatedDesc')} />
         )}
 
-        <Tabs defaultValue='holds' className='space-y-4'>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const next = v as ComplianceTabId
+            setActiveTab(next)
+            onTabChange?.(next)
+          }}
+          className='space-y-4'
+        >
           <TabsList className='flex-wrap'>
             <TabsTrigger value='holds' data-testid='compliance-tab-holds'>
-              {t('compliance.tabs.holds')} ({holdsTotal})
+              {t('compliance.tabs.holds')} (
+              {!canReadRetention || holdsQ.isLoading || holdsQ.isError ? '—' : holdsTotal})
             </TabsTrigger>
             <TabsTrigger value='worm' data-testid='compliance-tab-worm'>
-              {t('compliance.tabs.worm')} ({wormTotal})
+              {t('compliance.tabs.worm')} (
+              {!canReadRetention || wormQ.isLoading || wormQ.isError ? '—' : wormTotal})
             </TabsTrigger>
             <TabsTrigger value='labels' data-testid='compliance-tab-labels'>
-              {t('compliance.tabs.labels')} ({sensitivityLabels.length})
+              {t('compliance.tabs.labels')} (
+              {!canReadDlp || labelsQ.isLoading || labelsQ.isError
+                ? '—'
+                : sensitivityLabels.length}
+              )
             </TabsTrigger>
             <TabsTrigger value='reports' data-testid='compliance-tab-reports'>
               {t('compliance.tabs.reports')}
@@ -1221,6 +1263,24 @@ export function CompliancePage() {
                   <p className='py-6 text-center text-xs text-muted-foreground'>
                     {t('common.loading')}
                   </p>
+                ) : postureQ.isError || !postureSummary ? (
+                  <div className='flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive'>
+                    <span>
+                      {postureQ.isError
+                        ? parseAdminError(postureQ.error).message
+                        : t('common.empty')}
+                    </span>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='outline'
+                      className='h-7 text-xs'
+                      onClick={() => void postureQ.refetch()}
+                    >
+                      <RefreshCw className='mr-1 size-3' />
+                      {t('common.refresh')}
+                    </Button>
+                  </div>
                 ) : (
                   <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
                     <div

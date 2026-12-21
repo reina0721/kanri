@@ -37,6 +37,8 @@
   "renderer.cfg_spreadsheet_page_size": "ページ分割スプレッドシートプレビューの既定 1 ページ行数。",
   "renderer.cfg_watermark_delivery_mode": "透かし配信モード（tiered：ダウンロード許可済みの通常閲覧はキャッシュ済み Range PDF/原画＋改ざん防止クライアント透かし、閲覧専用・高機密・ダウンロードはサーバー焼付け；server_always：すべてサーバー側で焼付け）。",
   "renderer.cfg_zip_preview_max_mb": "インライン ZIP ディレクトリプレビューで許可するアーカイブ最大サイズ（MB）。",
+  "renderer.conversion_failed": "ドキュメントの変換に失敗しました。ファイルを確認するか、しばらくしてから再試行してください。",
+  "renderer.corrupted_archive": "このドキュメントのアーカイブまたは内部構造が破損しているためプレビューできません。",
   "renderer.file_too_large": "このファイルはオンラインプレビューの上限サイズを超えています。",
   "renderer.forbidden": "このファイルをプレビューする権限がありません。",
   "renderer.format_disabled": "このファイル形式のオンラインプレビューはサイトポリシーにより無効化されています。",
@@ -59,6 +61,7 @@
   "renderer.ocr_cfg_timeout_seconds": "各 OCR 認識リクエストのタイムアウト時間（秒）。",
   "renderer.password_protected": "このドキュメントはパスワードで保護されているためオンラインで描画できません。",
   "renderer.rate_limited": "プレビューリクエストが多すぎます。しばらくしてから再試行してください。",
+  "renderer.timeout": "ドキュメントプレビューの変換がタイムアウトしました。しばらくしてから再試行してください。",
   "renderer.unavailable": "ドキュメントプレビューサービスは一時的に利用できません。",
   "renderer.unsupported_format": "このファイル形式はオンラインプレビュー変換に対応していません。"
 }

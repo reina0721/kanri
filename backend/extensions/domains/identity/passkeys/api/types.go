@@ -60,12 +60,14 @@ type PublicInfoReader interface {
 // --- Structural mirrors of sibling leaf SPIs ---
 
 type FederatedAccount = struct {
-	AccountID string
-	UID       int64
-	Email     string
-	Roles     []string
-	Created   bool
-	Banned    bool
+	AccountID          string
+	UID                int64
+	Email              string
+	Roles              []string
+	Created            bool
+	Banned             bool
+	LifecycleState     string
+	MustChangePassword bool
 }
 
 type FederatedSession = struct {
@@ -90,6 +92,12 @@ type StepUpGrantResult = struct {
 
 type DLPStepUpGranter interface {
 	IssueStepUpGrant(ctx context.Context, accountID, method string) (StepUpGrantResult, error)
+}
+
+// SessionStepUpGranter optionally extends DLPStepUpGranter to bind passkey step-up
+// grants strictly to the caller's active session ID rather than a wildcard session.
+type SessionStepUpGranter interface {
+	IssueSessionStepUpGrant(ctx context.Context, accountID, sessionID, method string) (StepUpGrantResult, error)
 }
 
 type Store interface {

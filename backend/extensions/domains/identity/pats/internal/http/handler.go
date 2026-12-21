@@ -153,7 +153,7 @@ func (h Handlers) createMyToken(w http.ResponseWriter, r *http.Request, p access
 	}
 	defer release()
 
-	if p.AuthMethod == access.AuthPAT {
+	if p.IsScopedToken() {
 		h.writeErr(w, r, http.StatusForbidden, "pats.pat_cannot_create_pat")
 		return
 	}
@@ -273,7 +273,7 @@ func (h Handlers) revokeMyToken(w http.ResponseWriter, r *http.Request, p access
 		h.writeErr(w, r, http.StatusBadRequest, "pats.invalid_input")
 		return
 	}
-	if p.AuthMethod == access.AuthPAT && p.TokenID != tokenID {
+	if p.IsScopedToken() && p.TokenID != tokenID {
 		h.writeErr(w, r, http.StatusForbidden, "pats.pat_cannot_revoke_other")
 		return
 	}

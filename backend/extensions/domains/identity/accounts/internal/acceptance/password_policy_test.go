@@ -95,14 +95,14 @@ func TestPasswordPolicyCanRollBackWithoutRewritingOldOrNewHashes(t *testing.T) {
 		defer stop()
 		readOnlyLogin(site, "previous")
 		seedProof("123456")
-		post(site, "/api/v1/auth/password-reset", `{"email":"cost@example.test","newPassword":"updated","verificationCode":"123456"}`, 0)
+		post(site, "/api/v1/auth/password-reset", `{"email":"cost@example.test","newPassword":"updated-pw","verificationCode":"123456"}`, 0)
 		_, value := fetch()
 		if !strings.Contains(value, "m=2048,t=2,p=1") {
 			t.Fatalf("selected Argon2id params not applied: %s", value)
 		}
-		readOnlyLogin(site, "updated")
+		readOnlyLogin(site, "updated-pw")
 	}()
 	rolled, stop := startAcceptanceSite(t, ds, nil)
 	defer stop()
-	readOnlyLogin(rolled, "updated")
+	readOnlyLogin(rolled, "updated-pw")
 }

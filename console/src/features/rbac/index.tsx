@@ -63,6 +63,10 @@ export function RbacPage({
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bearer = useAuthStore((s) => s.bearerToken)
+  const canWriteRbac = useAuthStore((s) => s.hasPermission('admin.rbac.write'))
+  const canReadRuntimeConfig = useAuthStore((s) =>
+    s.hasPermission('admin.runtimeconfig.read', 'admin.config.read'),
+  )
 
   const [activeTab, setActiveTabState] = useState<RbacTab>(initialTab ?? 'roles')
   const [roleName, setRoleName] = useState('')
@@ -117,11 +121,14 @@ export function RbacPage({
   const rbacCfgQ = useQuery({
     queryKey: ['rc-namespace', 'security.rbac'],
     queryFn: () => adminAPI.getRuntimeConfigNamespace('security.rbac'),
+    enabled: canReadRuntimeConfig,
     retry: false,
   })
-  const requireElevatedBearer = Boolean(
-    rbacCfgQ.data?.values?.requireElevatedBearerForRbacMutations,
-  )
+  // If security.rbac config lookup is forbidden (403) or fails for a writer without
+  // runtimeconfig.read, fail-open the ElevatedBearerBar so admins can still unlock Sudo.
+  const requireElevatedBearer =
+    Boolean(rbacCfgQ.data?.values?.requireElevatedBearerForRbacMutations) ||
+    (canWriteRbac && (!canReadRuntimeConfig || rbacCfgQ.isError))
 
   const templatesQ = useQuery({
     queryKey: ['rbac-templates'],
@@ -400,7 +407,7 @@ export function RbacPage({
 
           {/* TAB 1: ROLES */}
           <TabsContent value='roles' className='space-y-4'>
-            {templates.length > 0 && (
+            {canWriteRbac && templates.length > 0 && (
               <Card>
                 <CardHeader className='pb-3'>
                   <CardTitle className='flex items-center gap-2 text-sm'>
@@ -448,32 +455,36 @@ export function RbacPage({
             )}
 
             <div className='flex flex-wrap items-center justify-between gap-2'>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!roleName.trim()) return
-                  createRoleMut.mutate({ name: roleName.trim(), description: roleDesc.trim() })
-                }}
-                className='flex flex-wrap gap-2'
-              >
-                <Input
-                  value={roleName}
-                  onChange={(e) => setRoleName(e.target.value)}
-                  placeholder={t('rbac.roleName')}
-                  className='max-w-xs'
-                  required
-                />
-                <Input
-                  value={roleDesc}
-                  onChange={(e) => setRoleDesc(e.target.value)}
-                  placeholder={t('rbac.description')}
-                  className='max-w-sm'
-                />
-                <Button type='submit' className='gap-1' disabled={createRoleMut.isPending}>
-                  <Plus className='size-4' />
-                  <span>{t('rbac.createRole')}</span>
-                </Button>
-              </form>
+              {canWriteRbac ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!roleName.trim()) return
+                    createRoleMut.mutate({ name: roleName.trim(), description: roleDesc.trim() })
+                  }}
+                  className='flex flex-wrap gap-2'
+                >
+                  <Input
+                    value={roleName}
+                    onChange={(e) => setRoleName(e.target.value)}
+                    placeholder={t('rbac.roleName')}
+                    className='max-w-xs'
+                    required
+                  />
+                  <Input
+                    value={roleDesc}
+                    onChange={(e) => setRoleDesc(e.target.value)}
+                    placeholder={t('rbac.description')}
+                    className='max-w-sm'
+                  />
+                  <Button type='submit' className='gap-1' disabled={createRoleMut.isPending}>
+                    <Plus className='size-4' />
+                    <span>{t('rbac.createRole')}</span>
+                  </Button>
+                </form>
+              ) : (
+                <div />
+              )}
               <Input
                 value={roleSearch}
                 onChange={(e) => {
@@ -528,18 +539,20 @@ export function RbacPage({
                           <Users className='size-3.5' />
                           <span>{t('rbac.viewAssignments')}</span>
                         </Button>
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          className='h-7 gap-1 text-xs'
-                          disabled={isSuperAdmin}
-                          onClick={() => openRolePermsDialog(r)}
-                          data-testid={`rbac-config-perms-${r.name}`}
-                        >
-                          <SlidersHorizontal className='size-3.5' />
-                          <span>{t('rbac.configurePerms')}</span>
-                        </Button>
-                        {!isSuperAdmin && (
+                        {canWriteRbac && (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            className='h-7 gap-1 text-xs'
+                            disabled={isSuperAdmin}
+                            onClick={() => openRolePermsDialog(r)}
+                            data-testid={`rbac-config-perms-${r.name}`}
+                          >
+                            <SlidersHorizontal className='size-3.5' />
+                            <span>{t('rbac.configurePerms')}</span>
+                          </Button>
+                        )}
+                        {canWriteRbac && !isSuperAdmin && (
                           <>
                             <Button
                               size='icon'
@@ -651,32 +664,36 @@ export function RbacPage({
           {/* TAB 3: PERMISSIONS */}
           <TabsContent value='perms' className='space-y-4'>
             <div className='flex flex-wrap items-center justify-between gap-2'>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!permCode.trim()) return
-                  createPermMut.mutate({ code: permCode.trim(), description: permDesc.trim() })
-                }}
-                className='flex flex-wrap gap-2'
-              >
-                <Input
-                  value={permCode}
-                  onChange={(e) => setPermCode(e.target.value)}
-                  placeholder={t('rbac.permCode')}
-                  className='max-w-xs font-mono'
-                  required
-                />
-                <Input
-                  value={permDesc}
-                  onChange={(e) => setPermDesc(e.target.value)}
-                  placeholder={t('rbac.description')}
-                  className='max-w-sm'
-                />
-                <Button type='submit' className='gap-1' disabled={createPermMut.isPending}>
-                  <Plus className='size-4' />
-                  <span>{t('rbac.createPerm')}</span>
-                </Button>
-              </form>
+              {canWriteRbac ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (!permCode.trim()) return
+                    createPermMut.mutate({ code: permCode.trim(), description: permDesc.trim() })
+                  }}
+                  className='flex flex-wrap gap-2'
+                >
+                  <Input
+                    value={permCode}
+                    onChange={(e) => setPermCode(e.target.value)}
+                    placeholder={t('rbac.permCode')}
+                    className='max-w-xs font-mono'
+                    required
+                  />
+                  <Input
+                    value={permDesc}
+                    onChange={(e) => setPermDesc(e.target.value)}
+                    placeholder={t('rbac.description')}
+                    className='max-w-sm'
+                  />
+                  <Button type='submit' className='gap-1' disabled={createPermMut.isPending}>
+                    <Plus className='size-4' />
+                    <span>{t('rbac.createPerm')}</span>
+                  </Button>
+                </form>
+              ) : (
+                <div />
+              )}
               <Input
                 value={permSearch}
                 onChange={(e) => {
@@ -711,7 +728,7 @@ export function RbacPage({
                             {p.code}
                           </div>
                         </div>
-                        {!p.assigned && (
+                        {canWriteRbac && !p.assigned && (
                           <Button
                             size='icon'
                             variant='ghost'

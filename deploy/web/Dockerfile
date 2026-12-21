@@ -21,7 +21,13 @@ LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
       org.opencontainers.image.title="kanri-web" \
       org.opencontainers.image.licenses="Apache-2.0"
 USER root
-RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /etc/nginx/conf.d
+RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /etc/nginx/conf.d \
+  && if ! grep -Eq '\bmjs\b' /etc/nginx/mime.types; then \
+       sed -i 's/\(application\/javascript[[:space:]]\+js\);/\1 mjs;/' /etc/nginx/mime.types; \
+     fi \
+  && if ! grep -Eq '\bmjs\b' /etc/nginx/mime.types; then \
+       sed -i 's/^}$/    application\/javascript mjs;\n}/' /etc/nginx/mime.types; \
+     fi
 COPY --from=download --chown=101:101 /out/ /srv/kanri/
 COPY --chown=101:101 <<'CONF' /etc/nginx/kanri.conf.template
 map $http_upgrade $connection_upgrade {
@@ -55,7 +61,11 @@ server {
         proxy_read_timeout 1h;
         proxy_send_timeout 1h;
     }
-    location = /index.html { add_header Cache-Control "no-store"; }
+    location /static/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+    location ~ ^/(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$ { add_header Cache-Control "no-store"; }
     location / { try_files $uri $uri/ /index.html; }
 }
 CONF

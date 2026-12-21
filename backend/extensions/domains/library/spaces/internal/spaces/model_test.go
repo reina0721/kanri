@@ -10,7 +10,7 @@ func TestValidateNodeNameWindowsCompatibility(t *testing.T) {
 			t.Fatalf("expected valid name %q", name)
 		}
 	}
-	invalid := []string{"", ".", "..", "a/b", `a\b`, "bad:name.txt", "file*", "trail.", "CON", "nul.txt", "COM1.docx", "a\x00b"}
+	invalid := []string{"", ".", "..", "a/b", `a\b`, "bad:name.txt", "file*", "trail.", "trail ", "  ", "CON", "CON .doc", "aux .txt", "nul.txt", "COM1.docx", "a\x00b"}
 	for _, name := range invalid {
 		if _, _, ok := ValidateNodeName(name); ok {
 			t.Fatalf("expected invalid Windows-unsafe name %q", name)

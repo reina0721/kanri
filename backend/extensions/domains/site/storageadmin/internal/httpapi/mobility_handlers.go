@@ -333,6 +333,11 @@ type mobilityJobDTO struct {
 	ErrorMessage     string                           `json:"errorMessage,omitempty"`
 	RollbackRoles    *storage.RoleBindings            `json:"rollbackRoles,omitempty"`
 	RollbackBindings map[string]storage.DomainBinding `json:"rollbackBindings,omitempty"`
+	CanPause         bool                             `json:"canPause"`
+	CanResume        bool                             `json:"canResume"`
+	CanCancel        bool                             `json:"canCancel"`
+	CanCutover       bool                             `json:"canCutover"`
+	CanRollback      bool                             `json:"canRollback"`
 	CreatedAt        int64                            `json:"createdAt"`
 	StartedAt        *int64                           `json:"startedAt,omitempty"`
 	UpdatedAt        int64                            `json:"updatedAt"`
@@ -340,6 +345,7 @@ type mobilityJobDTO struct {
 }
 
 func toMobilityJobDTO(r mobility.JobRecord) mobilityJobDTO {
+	caps := r.Capabilities()
 	return mobilityJobDTO{
 		JobID:            r.JobID,
 		Kind:             r.Kind,
@@ -352,6 +358,11 @@ func toMobilityJobDTO(r mobility.JobRecord) mobilityJobDTO {
 		ErrorMessage:     r.ErrorMessage,
 		RollbackRoles:    r.RollbackRoles,
 		RollbackBindings: r.RollbackBindings,
+		CanPause:         caps.CanPause,
+		CanResume:        caps.CanResume,
+		CanCancel:        caps.CanCancel,
+		CanCutover:       caps.CanCutover,
+		CanRollback:      caps.CanRollback,
 		CreatedAt:        r.CreatedAt,
 		StartedAt:        r.StartedAt,
 		UpdatedAt:        r.UpdatedAt,

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
@@ -99,12 +100,6 @@ func (h Handlers) syncSCIMManager(ctx context.Context, accountID, managerRef, ac
 	if h.Teams == nil || strings.TrimSpace(accountID) == "" {
 		return
 	}
-	syncer, ok := h.Teams.(interface {
-		SyncReportingManager(ctx context.Context, accountID, managerAccountID, source, actorID string, now int64) error
-	})
-	if !ok {
-		return
-	}
 	mgrID := strings.TrimSpace(managerRef)
 	if mgrID != "" && strings.Contains(mgrID, "@") && h.Accounts != nil {
 		if mgrAcc, found, err := h.Accounts.LookupAccountByEmail(ctx, strings.ToLower(mgrID)); err == nil && found {
@@ -113,7 +108,8 @@ func (h Handlers) syncSCIMManager(ctx context.Context, accountID, managerRef, ac
 			return
 		}
 	}
-	_ = syncer.SyncReportingManager(ctx, accountID, mgrID, "scim", actorID, now)
+	// Best-effort reporting manager synchronization from SCIM enterprise user extension.
+	_ = h.Teams.SyncReportingManager(ctx, accountID, mgrID, actorID, now)
 }
 
 func (p scimUserPayload) resolveEmail() string {
@@ -145,11 +141,32 @@ func scimUserResource(acc api.FederatedAccount) map[string]any {
 	}
 }
 
+func parseSCIMPagination(r *http.Request) (startIndex, count int) {
+	startIndex = 1
+	count = 100
+	if raw := strings.TrimSpace(r.URL.Query().Get("startIndex")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 1 {
+			startIndex = v
+		}
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("count")); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 1 {
+			count = v
+		}
+	}
+	if count > 200 {
+		count = 200
+	}
+	return startIndex, count
+}
+
 func (h Handlers) scimListUsers(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.authenticateSCIM(w, r); !ok {
 		return
 	}
+	startIndex, count := parseSCIMPagination(r)
 	resources := []map[string]any{}
+	totalResults := int64(0)
 	filter := strings.TrimSpace(r.URL.Query().Get("filter"))
 	if filter != "" && h.Accounts != nil {
 		// Support standard Okta/Entra filter: userName eq "alice@corp.com"
@@ -157,13 +174,26 @@ func (h Handlers) scimListUsers(w http.ResponseWriter, r *http.Request) {
 			val := strings.Trim(strings.TrimSpace(filter[idx+3:]), `"'`)
 			if acc, found, err := h.Accounts.LookupAccountByEmail(r.Context(), val); err == nil && found {
 				resources = append(resources, scimUserResource(acc))
+				totalResults = 1
+			}
+		}
+	} else if h.Accounts != nil {
+		if lister, ok := h.Accounts.(api.FederatedAccountLister); ok {
+			rows, total, err := lister.ListFederatedAccounts(r.Context(), startIndex, count)
+			if err != nil {
+				writeSCIMError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			totalResults = total
+			for _, acc := range rows {
+				resources = append(resources, scimUserResource(acc))
 			}
 		}
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
 		"schemas":      []string{"urn:ietf:params:scim:api:messages:2.0:ListResponse"},
-		"totalResults": len(resources),
-		"startIndex":   1,
+		"totalResults": totalResults,
+		"startIndex":   startIndex,
 		"itemsPerPage": len(resources),
 		"Resources":    resources,
 	})
@@ -235,6 +265,10 @@ func (h Handlers) scimPutUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.Accounts == nil {
+		writeSCIMError(w, http.StatusInternalServerError, "accounts provisioning unavailable")
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	var payload scimUserPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -270,6 +304,10 @@ func (h Handlers) scimPutUser(w http.ResponseWriter, r *http.Request) {
 func (h Handlers) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 	tok, ok := h.authenticateSCIM(w, r)
 	if !ok {
+		return
+	}
+	if h.Accounts == nil {
+		writeSCIMError(w, http.StatusInternalServerError, "accounts provisioning unavailable")
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -409,12 +447,49 @@ func (h Handlers) scimListGroups(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.authenticateSCIM(w, r); !ok {
 		return
 	}
+	startIndex, count := parseSCIMPagination(r)
+	resources := []map[string]any{}
+	totalResults := int64(0)
+	filter := strings.TrimSpace(r.URL.Query().Get("filter"))
+	var matchName string
+	if filter != "" {
+		if idx := strings.Index(strings.ToLower(filter), "eq "); idx >= 0 {
+			matchName = strings.Trim(strings.TrimSpace(filter[idx+3:]), `"'`)
+		}
+	}
+	if h.Teams != nil {
+		if lister, ok := h.Teams.(api.ExternalTeamLister); ok {
+			rows, total, err := lister.ListExternalTeams(r.Context(), "", startIndex, count)
+			if err != nil {
+				writeSCIMError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			totalResults = total
+			for _, g := range rows {
+				if matchName != "" && !strings.EqualFold(g.Name, matchName) && !strings.EqualFold(g.ExternalID, matchName) {
+					continue
+				}
+				res := map[string]any{
+					"schemas":     []string{"urn:ietf:params:scim:schemas:core:2.0:Group"},
+					"id":          g.TeamID,
+					"displayName": g.Name,
+				}
+				if g.ExternalID != "" {
+					res["externalId"] = g.ExternalID
+				}
+				resources = append(resources, res)
+			}
+			if matchName != "" {
+				totalResults = int64(len(resources))
+			}
+		}
+	}
 	writeSCIM(w, http.StatusOK, map[string]any{
 		"schemas":      []string{"urn:ietf:params:scim:api:messages:2.0:ListResponse"},
-		"totalResults": 0,
-		"startIndex":   1,
-		"itemsPerPage": 0,
-		"Resources":    []map[string]any{},
+		"totalResults": totalResults,
+		"startIndex":   startIndex,
+		"itemsPerPage": len(resources),
+		"Resources":    resources,
 	})
 }
 
@@ -441,7 +516,7 @@ func (h Handlers) scimCreateGroup(w http.ResponseWriter, r *http.Request) {
 		ExternalID: extID,
 		Source:     "scim",
 		Name:       payload.DisplayName,
-		Kind:       "team",
+		Kind:       "department",
 		ActorID:    "scim:" + tok.TokenID,
 		Now:        now,
 	})

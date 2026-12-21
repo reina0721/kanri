@@ -66,3 +66,67 @@ func TestDynamicSettingsProviderDisablesSpanGroup(t *testing.T) {
 		t.Fatal("expected storage span group suppressed by dynamic policy")
 	}
 }
+
+func TestDynamicSampleRatioHotReloadsWithoutRestart(t *testing.T) {
+	var received atomic.Int32
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		received.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer collector.Close()
+
+	// Start with SampleRatio=0 (drop everything) on OTLP port auto-detect.
+	tr := mustNew(t, Settings{
+		Endpoint:    collector.URL + "/v1/traces",
+		SampleRatio: 0,
+	}, dedicatedClient(collector.Client().Transport), nil, nil)
+
+	var ratio atomic.Uint64
+	ratio.Store(0) // 0.0 initially
+	providers := NewSettingsProviders()
+	if err := providers.AddSettingsProvider(telemetry.SettingsProvider{
+		ID: "hot-ratio",
+		Load: func(context.Context) (telemetry.TraceRuntimeSettings, bool, error) {
+			r := 0.0
+			if ratio.Load() == 1 {
+				r = 1.0
+			}
+			return telemetry.TraceRuntimeSettings{
+				Enabled:           true,
+				SampleRatio:       r,
+				EnabledSpanGroups: []string{"http", "storage"},
+			}, true, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tr.SetSettingsProviders(providers)
+
+	// At ratio=0.0, root span should not be sampled.
+	ctx0, end0 := tr.Start(t.Context(), "http.server")
+	end0(nil)
+	if tr.dynSampler.Ratio() != 0.0 {
+		t.Fatalf("expected sampler ratio 0.0, got %v", tr.dynSampler.Ratio())
+	}
+	_ = ctx0
+
+	// Hot-reload ratio to 1.0 and invalidate cache timestamp.
+	ratio.Store(1)
+	tr.policyMu.Lock()
+	tr.policy.loadedAt = tr.policy.loadedAt.Add(-10 * 1e9)
+	tr.policyMu.Unlock()
+
+	ctx1, end1 := tr.Start(t.Context(), "storage.mobility")
+	end1(nil)
+	if tr.dynSampler.Ratio() != 1.0 {
+		t.Fatalf("expected hot-reloaded sampler ratio 1.0, got %v", tr.dynSampler.Ratio())
+	}
+	_ = ctx1
+	if err := tr.Stop(t.Context()); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if received.Load() < 1 {
+		t.Fatalf("expected exported span after hot-reloading sampleRatio=1.0, got %d requests", received.Load())
+	}
+}

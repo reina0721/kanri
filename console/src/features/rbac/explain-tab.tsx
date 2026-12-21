@@ -315,9 +315,16 @@ export function ExplainTab({ initialUid, initialPermission, onTargetChange }: Ex
                 </div>
                 <div className='flex flex-wrap gap-1.5'>
                   {(data.expiredGrants ?? []).map((g, idx) => (
-                    <Badge key={idx} variant='outline' className='text-[10px] line-through'>
-                      {g.roleName}
-                      {g.teamName ? ` (${g.teamName})` : ''}
+                    <Badge key={idx} variant='outline' className='gap-1 text-[10px]'>
+                      <span className='line-through'>
+                        {sourceKindLabel(g.sourceKind)}: {g.roleName}
+                        {g.teamName ? ` (${g.teamName})` : ''}
+                      </span>
+                      {g.expiresAt && (
+                        <span className='font-mono text-muted-foreground'>
+                          · {formatTimestamp(g.expiresAt, i18n.language)}
+                        </span>
+                      )}
                     </Badge>
                   ))}
                 </div>

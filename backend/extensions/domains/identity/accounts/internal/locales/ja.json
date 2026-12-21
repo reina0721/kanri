@@ -24,6 +24,8 @@
   "accounts.cfg_default_team_ids": "新規アカウント作成時に既定で所属させる組織または部門のチーム ID リスト。",
   "accounts.cfg_default_user_roles": "ロール未指定で作成された新規アカウントに既定で付与される RBAC ロール名リスト。",
   "accounts.cfg_password_max_age_days": "次回ログイン時にパスワード変更を強制するまでの最大有効日数（0 は無期限）。",
+  "accounts.cfg_require_email_verification_on_password_change": "2段階認証が未設定のアカウントでも、パスワード変更時にメール認証コードを必須とします。",
+  "accounts.cfg_require_mfa_on_password_change": "TOTP またはメール2段階認証が有効なアカウントで、パスワード変更時に2段階認証コードを必須とします。",
   "accounts.cfg_require_password_change_on_admin_create": "管理者が新規作成したアカウントに初回ログイン時のパスワード変更を既定で強制します。",
   "accounts.cfg_require_password_change_on_admin_reset": "管理者がパスワードをリセットした際に次回ログイン時の変更を既定で強制します。",
   "accounts.cfg_require_soft_delete_before_hard_delete": "物理削除を行う前に論理削除状態であることを必須とします。",
@@ -70,8 +72,10 @@
   "accounts.session_not_found": "指定されたセッションが見つからないか、期限切れです。",
   "accounts.soft_delete_required": "物理削除する前に、このアカウントを論理削除する必要があります。",
   "accounts.team_required": "このアカウントを作成するには、組織または部門を少なくとも1つ選択する必要があります。",
+  "accounts.totp_code_required": "パスワードを変更するには6桁の認証アプリ（TOTP）コードが必要です。",
   "accounts.totp_invalid": "TOTP認証コードが無効です。",
   "accounts.totp_required": "ログインを完了するにはTOTP認証コードが必要です。",
   "accounts.username_taken": "このユーザー名はすでに使用されています。",
+  "accounts.verification_code_required": "パスワードを変更するには6桁のメール認証コードが必要です。",
   "accounts.verification_failed": "認証コードが無効か、有効期限が切れています。"
 }

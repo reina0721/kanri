@@ -1,9 +1,20 @@
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { formatBytes } from '@/lib/config'
 import { useUploadQueueStore, type UploadTask } from '@/lib/upload/uploadManager'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,7 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 function suggestRename(name: string): string {
@@ -78,6 +89,132 @@ function ConflictRow({ task }: { task: UploadTask }) {
   )
 }
 
+function UploadTaskRow({
+  task,
+  onPause,
+  onResume,
+  onRetry,
+  onCancel,
+}: {
+  task: UploadTask
+  onPause: (id: string) => void
+  onResume: (id: string) => void
+  onRetry: (id: string) => void
+  onCancel: (id: string) => void
+}) {
+  const { t } = useTranslation('kanri')
+  const isRunning =
+    task.status === 'queued' ||
+    task.status === 'hashing' ||
+    task.status === 'uploading' ||
+    task.status === 'completing'
+
+  return (
+    <div className="border-b px-3 py-2.5 text-xs last:border-b-0">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium text-foreground">
+            {task.relativeDir ? `${task.relativeDir}/${task.filename}` : task.filename}
+          </p>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span>{formatBytes(task.sizeBytes)}</span>
+            <span>·</span>
+            {task.status === 'dedup' && (
+              <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                <Sparkles className="size-3" />
+                {t('upload.dedupDone')}
+              </span>
+            )}
+            {task.status === 'done' && (
+              <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                <CheckCircle2 className="size-3" />
+                {t('upload.done')}
+              </span>
+            )}
+            {task.status === 'queued' && <span>{t('upload.queued')}</span>}
+            {task.status === 'hashing' && <span>{t('upload.hashing')}</span>}
+            {task.status === 'uploading' && (
+              <span>{t('upload.uploading', { percent: task.progress })}</span>
+            )}
+            {task.status === 'completing' && <span>{t('upload.completing')}</span>}
+            {task.status === 'paused' && <span>{t('upload.paused')}</span>}
+            {task.status === 'failed' && (
+              <span className="inline-flex items-center gap-0.5 font-medium text-destructive">
+                <AlertTriangle className="size-3 shrink-0" />
+                {t('upload.failed')}
+              </span>
+            )}
+          </div>
+          {task.status === 'failed' && task.error && (
+            <p
+              className="mt-1 break-words whitespace-normal text-[11px] leading-relaxed text-destructive"
+              title={task.error}
+              data-testid="upload-task-error"
+            >
+              {task.error}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-0.5 shrink-0">
+          {isRunning && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('upload.pause')}
+              onClick={() => onPause(task.id)}
+            >
+              <Pause className="size-3" />
+            </Button>
+          )}
+          {task.status === 'paused' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('upload.resume')}
+              onClick={() => onResume(task.id)}
+            >
+              <Play className="size-3" />
+            </Button>
+          )}
+          {task.status === 'failed' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('upload.retry')}
+              onClick={() => onRetry(task.id)}
+            >
+              <RotateCcw className="size-3" />
+            </Button>
+          )}
+          {task.status !== 'done' && task.status !== 'dedup' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6"
+              title={t('upload.cancel')}
+              onClick={() => onCancel(task.id)}
+            >
+              <X className="size-3" />
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {isRunning && <Progress value={task.progress} className="mt-1.5 h-1.5" />}
+
+      {task.status === 'conflict' && <ConflictRow task={task} />}
+    </div>
+  )
+}
+
 export function UploadQueuePanel() {
   const { t } = useTranslation('kanri')
   const tasks = useUploadQueueStore((s) => s.tasks)
@@ -87,180 +224,219 @@ export function UploadQueuePanel() {
   const resumeTask = useUploadQueueStore((s) => s.resumeTask)
   const cancelTask = useUploadQueueStore((s) => s.cancelTask)
   const retryTask = useUploadQueueStore((s) => s.retryTask)
+  const pauseAll = useUploadQueueStore((s) => s.pauseAll)
+  const resumeAll = useUploadQueueStore((s) => s.resumeAll)
+  const retryAllFailed = useUploadQueueStore((s) => s.retryAllFailed)
+  const cancelAll = useUploadQueueStore((s) => s.cancelAll)
   const clearCompleted = useUploadQueueStore((s) => s.clearCompleted)
 
   const [collapsed, setCollapsed] = useState(false)
+  const [cancelAllConfirmOpen, setCancelAllConfirmOpen] = useState(false)
+  const scrollParentRef = useRef<HTMLDivElement | null>(null)
+
+  const rowVirtualizer = useVirtualizer({
+    count: tasks.length,
+    getScrollElement: () => scrollParentRef.current,
+    estimateSize: (index) => {
+      const task = tasks[index]
+      if (!task) return 60
+      if (task.status === 'conflict') return 160
+      if (task.status === 'failed' && task.error) return 84
+      return 62
+    },
+    overscan: 8,
+    initialRect: { width: 380, height: 320 },
+  })
 
   if (!open || tasks.length === 0) return null
 
   const completedCount = tasks.filter(
     (item) => item.status === 'done' || item.status === 'dedup',
   ).length
+  const runningCount = tasks.filter(
+    (item) =>
+      item.status === 'queued' ||
+      item.status === 'hashing' ||
+      item.status === 'uploading' ||
+      item.status === 'completing',
+  ).length
+  const pausedCount = tasks.filter((item) => item.status === 'paused').length
+  const failedCount = tasks.filter((item) => item.status === 'failed').length
   const activeCount = tasks.length - completedCount
 
+  const handleCancelAllClick = () => {
+    if (activeCount <= 1) {
+      cancelAll()
+    } else {
+      setCancelAllConfirmOpen(true)
+    }
+  }
+
   return (
-    <div
-      className="fixed bottom-4 right-4 z-40 w-[min(92vw,380px)] rounded-xl border bg-card shadow-lg overflow-hidden"
-      data-testid="upload-queue-panel"
-    >
-      <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
-        <div className="flex items-center gap-2 text-xs font-semibold">
-          <Upload className="size-3.5 text-primary" />
-          <span>
-            {t('upload.queueTitle', { active: completedCount, total: tasks.length })}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {completedCount > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[11px]"
-              onClick={clearCompleted}
-            >
-              {t('upload.clearDone')}
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6"
-            onClick={() => setCollapsed((v) => !v)}
-            aria-label="Toggle queue"
-          >
-            {collapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-          </Button>
-          {activeCount === 0 && (
+    <>
+      <div
+        className="fixed bottom-4 right-4 z-40 w-[min(92vw,420px)] rounded-xl border bg-card shadow-lg overflow-hidden"
+        data-testid="upload-queue-panel"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b bg-muted/40 px-3 py-2">
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <Upload className="size-3.5 text-primary shrink-0" />
+            <span>
+              {t('upload.queueTitle', { active: completedCount, total: tasks.length })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {runningCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+                onClick={pauseAll}
+                data-testid="upload-pause-all-btn"
+              >
+                {t('upload.pauseAll')}
+              </Button>
+            )}
+            {runningCount === 0 && pausedCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+                onClick={resumeAll}
+                data-testid="upload-resume-all-btn"
+              >
+                {t('upload.resumeAll')}
+              </Button>
+            )}
+            {failedCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+                onClick={retryAllFailed}
+                data-testid="upload-retry-all-btn"
+              >
+                {t('upload.retryAllFailed')}
+              </Button>
+            )}
+            {activeCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px] text-destructive hover:text-destructive"
+                onClick={handleCancelAllClick}
+                data-testid="upload-cancel-all-btn"
+              >
+                {t('upload.cancelAll')}
+              </Button>
+            )}
+            {completedCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+                onClick={clearCompleted}
+              >
+                {t('upload.clearDone')}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="h-6 w-6"
-              onClick={() => setOpen(false)}
-              aria-label={t('common.close')}
+              onClick={() => setCollapsed((v) => !v)}
+              aria-label="Toggle queue"
             >
-              <X className="size-3.5" />
+              {collapsed ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </Button>
-          )}
+            {activeCount === 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={() => setOpen(false)}
+                aria-label={t('common.close')}
+              >
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
         </div>
+
+        {!collapsed && (
+          <div
+            ref={scrollParentRef}
+            className="max-h-80 overflow-y-auto custom-scrollbar"
+            data-testid="upload-queue-list"
+          >
+            <div
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                width: '100%',
+                position: 'relative',
+              }}
+            >
+              {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                const task = tasks[virtualRow.index]
+                if (!task) return null
+                return (
+                  <div
+                    key={task.id}
+                    data-index={virtualRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${virtualRow.start}px)`,
+                    }}
+                  >
+                    <UploadTaskRow
+                      task={task}
+                      onPause={pauseTask}
+                      onResume={resumeTask}
+                      onRetry={retryTask}
+                      onCancel={cancelTask}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
-      {!collapsed && (
-        <div className="max-h-80 divide-y overflow-y-auto custom-scrollbar">
-          {tasks.map((task) => {
-            const isRunning =
-              task.status === 'queued' ||
-              task.status === 'hashing' ||
-              task.status === 'uploading' ||
-              task.status === 'completing'
-            return (
-              <div key={task.id} className="px-3 py-2.5 text-xs">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-foreground">
-                      {task.relativeDir ? `${task.relativeDir}/${task.filename}` : task.filename}
-                    </p>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <span>{formatBytes(task.sizeBytes)}</span>
-                      <span>·</span>
-                      {task.status === 'dedup' && (
-                        <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                          <Sparkles className="size-3" />
-                          {t('upload.dedupDone')}
-                        </span>
-                      )}
-                      {task.status === 'done' && (
-                        <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-medium">
-                          <CheckCircle2 className="size-3" />
-                          {t('upload.done')}
-                        </span>
-                      )}
-                      {task.status === 'hashing' && <span>{t('upload.hashing')}</span>}
-                      {task.status === 'uploading' && (
-                        <span>{t('upload.uploading', { percent: task.progress })}</span>
-                      )}
-                      {task.status === 'completing' && <span>{t('upload.completing')}</span>}
-                      {task.status === 'paused' && <span>{t('upload.paused')}</span>}
-                      {task.status === 'failed' && (
-                        <span className="inline-flex items-center gap-0.5 font-medium text-destructive">
-                          <AlertTriangle className="size-3 shrink-0" />
-                          {t('upload.failed')}
-                        </span>
-                      )}
-                    </div>
-                    {task.status === 'failed' && task.error && (
-                      <p
-                        className="mt-1 break-words whitespace-normal text-[11px] leading-relaxed text-destructive"
-                        title={task.error}
-                        data-testid="upload-task-error"
-                      >
-                        {task.error}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {isRunning && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        title={t('upload.pause')}
-                        onClick={() => pauseTask(task.id)}
-                      >
-                        <Pause className="size-3" />
-                      </Button>
-                    )}
-                    {task.status === 'paused' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        title={t('upload.resume')}
-                        onClick={() => resumeTask(task.id)}
-                      >
-                        <Play className="size-3" />
-                      </Button>
-                    )}
-                    {task.status === 'failed' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        title={t('upload.retry')}
-                        onClick={() => retryTask(task.id)}
-                      >
-                        <RotateCcw className="size-3" />
-                      </Button>
-                    )}
-                    {task.status !== 'done' && task.status !== 'dedup' && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        title={t('upload.cancel')}
-                        onClick={() => cancelTask(task.id)}
-                      >
-                        <X className="size-3" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                {isRunning && <Progress value={task.progress} className="mt-1.5 h-1.5" />}
-
-                {task.status === 'conflict' && <ConflictRow task={task} />}
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
+      <AlertDialog open={cancelAllConfirmOpen} onOpenChange={setCancelAllConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('upload.cancelAllConfirmTitle', { count: activeCount })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t('upload.cancelAllConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={() => {
+                setCancelAllConfirmOpen(false)
+                cancelAll()
+              }}
+              data-testid="upload-cancel-all-confirm"
+            >
+              {t('upload.cancelAll')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }

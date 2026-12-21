@@ -38,6 +38,7 @@ export function DirectorySyncTab({
   const qc = useQueryClient()
 
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null)
+  const [ldapIntervalDraft, setLdapIntervalDraft] = useState<string | null>(null)
   const [newTokenName, setNewTokenName] = useState('')
   const [issuedToken, setIssuedToken] = useState<adminAPI.CreatedSCIMToken | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<adminAPI.SCIMToken | null>(null)
@@ -62,15 +63,23 @@ export function DirectorySyncTab({
       if (!federationReady) {
         return Promise.reject(new Error(t('common.loadError')))
       }
+      const rawInt =
+        ldapIntervalDraft !== null
+          ? Number(ldapIntervalDraft)
+          : Number(effectiveCfg.ldapSyncIntervalMinutes ?? 60)
+      const clampedInt = Number.isFinite(rawInt)
+        ? Math.min(1440, Math.max(5, Math.trunc(rawInt)))
+        : 60
       return adminAPI.putRuntimeConfigNamespace(
         'identity.federation',
-        effectiveCfg,
+        { ...effectiveCfg, ldapSyncIntervalMinutes: clampedInt },
         t('identity.changeNoteDirectory'),
       )
     },
     onSuccess: (saved) => {
       qc.setQueryData(['rc-namespace', 'identity.federation'], saved)
       setDraft(null)
+      setLdapIntervalDraft(null)
       toast.success(t('identity.policySavedToast'))
       void qc.invalidateQueries({ queryKey: ['rc-revisions', 'identity.federation'] })
       void qc.invalidateQueries({ queryKey: publicSiteConfigQuery.queryKey })
@@ -173,13 +182,17 @@ export function DirectorySyncTab({
                 type='number'
                 min={5}
                 max={1440}
-                value={Number(effectiveCfg.ldapSyncIntervalMinutes ?? 60)}
-                onChange={(e) =>
-                  setDraft({
-                    ...effectiveCfg,
-                    ldapSyncIntervalMinutes: Math.min(1440, Math.max(5, Number(e.target.value) || 60)),
-                  })
-                }
+                value={ldapIntervalDraft ?? String(effectiveCfg.ldapSyncIntervalMinutes ?? 60)}
+                onChange={(e) => setLdapIntervalDraft(e.target.value)}
+                onBlur={() => {
+                  if (ldapIntervalDraft === null) return
+                  const n = Number(ldapIntervalDraft)
+                  const clamped = Number.isFinite(n)
+                    ? Math.min(1440, Math.max(5, Math.trunc(n)))
+                    : 60
+                  setDraft({ ...effectiveCfg, ldapSyncIntervalMinutes: clamped })
+                  setLdapIntervalDraft(null)
+                }}
                 className='h-8 font-mono text-xs'
               />
             </div>

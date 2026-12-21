@@ -746,6 +746,14 @@ components:
               type: integer
             uploadConcurrency:
               type: integer
+            uploadHashConcurrency:
+              type: integer
+              minimum: 1
+              maximum: 8
+            uploadMaxTransientRetries:
+              type: integer
+              minimum: 0
+              maximum: 5
             avatarMaxSizeMb:
               type: integer
             avatarAllowedMimeTypes:
@@ -822,6 +830,10 @@ components:
             passwordRequireSymbol:
               type: boolean
             requireMfaForAllUsers:
+              type: boolean
+            requireEmailVerificationOnPasswordChange:
+              type: boolean
+            requireMfaOnPasswordChange:
               type: boolean
             ssoEnabled:
               type: boolean

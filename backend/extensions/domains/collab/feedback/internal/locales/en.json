@@ -11,5 +11,6 @@
   "feedback.service_unavailable": "Feedback service is temporarily unavailable.",
   "feedback.submitted": "New user feedback submitted.",
   "feedback.replied": "New reply on feedback item.",
-  "feedback.status_changed": "Feedback status updated."
+  "feedback.status_changed": "Feedback status updated.",
+  "feedback.deleted": "Feedback item deleted."
 }

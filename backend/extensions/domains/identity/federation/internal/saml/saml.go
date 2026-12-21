@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/federation/api"
 	saml2 "github.com/russellhaering/gosaml2"
@@ -15,11 +16,13 @@ import (
 )
 
 type AssertionClaims struct {
-	NameID     string
-	Email      string
-	Name       string
-	Groups     []string
-	Department string
+	AssertionID  string
+	NotOnOrAfter time.Time
+	NameID       string
+	Email        string
+	Name         string
+	Groups       []string
+	Department   string
 }
 
 func BuildSP(p api.Provider, spEntityID, acsURL string) (*saml2.SAMLServiceProvider, error) {
@@ -42,6 +45,9 @@ func BuildSP(p api.Provider, spEntityID, acsURL string) (*saml2.SAMLServiceProvi
 			rest = next
 		}
 	}
+	if len(certStore.Roots) == 0 {
+		return nil, fmt.Errorf("%w: samlIdpCertPem with at least one valid X.509 certificate is required", api.ErrInvalidInput)
+	}
 	issuer := strings.TrimSpace(p.SAMLEntityID)
 	if issuer == "" {
 		issuer = spEntityID
@@ -53,7 +59,7 @@ func BuildSP(p api.Provider, spEntityID, acsURL string) (*saml2.SAMLServiceProvi
 		AssertionConsumerServiceURL: acsURL,
 		AudienceURI:                 spEntityID,
 		IDPCertificateStore:         &certStore,
-		SkipSignatureValidation:     len(certStore.Roots) == 0,
+		SkipSignatureValidation:     false,
 	}, nil
 }
 
@@ -98,6 +104,26 @@ func VerifyResponse(p api.Provider, spEntityID, acsURL, encodedResponse string) 
 	if info.WarningInfo != nil && info.WarningInfo.InvalidTime {
 		return AssertionClaims{}, fmt.Errorf("%w: saml assertion expired or not yet valid", api.ErrUnauthorized)
 	}
+	if info.WarningInfo != nil && info.WarningInfo.NotInAudience {
+		return AssertionClaims{}, fmt.Errorf("%w: saml assertion audience mismatch", api.ErrUnauthorized)
+	}
+	assertionID := ""
+	var notOnOrAfter time.Time
+	for _, a := range info.Assertions {
+		if id := strings.TrimSpace(a.ID); id != "" && assertionID == "" {
+			assertionID = id
+		}
+		if a.Conditions != nil && strings.TrimSpace(a.Conditions.NotOnOrAfter) != "" {
+			if parsed, pErr := time.Parse(time.RFC3339, strings.TrimSpace(a.Conditions.NotOnOrAfter)); pErr == nil {
+				if notOnOrAfter.IsZero() || parsed.After(notOnOrAfter) {
+					notOnOrAfter = parsed
+				}
+			}
+		}
+	}
+	if notOnOrAfter.IsZero() && info.SessionNotOnOrAfter != nil {
+		notOnOrAfter = *info.SessionNotOnOrAfter
+	}
 	emailKey := strings.TrimSpace(p.EmailClaim)
 	if emailKey == "" {
 		emailKey = "email"
@@ -124,11 +150,13 @@ func VerifyResponse(p api.Provider, spEntityID, acsURL, encodedResponse string) 
 	dept := firstAttr(info, deptKey, "department")
 
 	return AssertionClaims{
-		NameID:     info.NameID,
-		Email:      strings.ToLower(strings.TrimSpace(email)),
-		Name:       strings.TrimSpace(name),
-		Groups:     groups,
-		Department: strings.TrimSpace(dept),
+		AssertionID:  assertionID,
+		NotOnOrAfter: notOnOrAfter,
+		NameID:       info.NameID,
+		Email:        strings.ToLower(strings.TrimSpace(email)),
+		Name:         strings.TrimSpace(name),
+		Groups:       groups,
+		Department:   strings.TrimSpace(dept),
 	}, nil
 }
 

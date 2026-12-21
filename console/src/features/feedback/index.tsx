@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
+  Filter,
   Inbox,
   Loader2,
   MessageSquarePlus,
@@ -52,35 +54,90 @@ const PRIORITY_BADGE: Record<string, string> = {
 
 interface FeedbackPageProps {
   initialStatus?: string
+  initialCategory?: string
+  initialPriority?: string
+  initialSearch?: string
   initialFeedbackId?: string
+  onUrlStateChange?: (patch: {
+    status?: string
+    category?: string
+    priority?: string
+    q?: string
+    feedbackId?: string
+  }) => void
 }
 
-export function FeedbackPage({ initialStatus = '', initialFeedbackId }: FeedbackPageProps) {
+export function FeedbackPage({
+  initialStatus = '',
+  initialCategory = '',
+  initialPriority = '',
+  initialSearch = '',
+  initialFeedbackId,
+  onUrlStateChange,
+}: FeedbackPageProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) => s.hasPermission('admin.feedback.write'))
 
-  const [status, setStatus] = useState(initialStatus)
-  const [category, setCategory] = useState('')
-  const [priority, setPriority] = useState('')
-  const [search, setSearch] = useState('')
+  const [status, setStatusState] = useState(initialStatus)
+  const [category, setCategoryState] = useState(initialCategory)
+  const [priority, setPriorityState] = useState(initialPriority)
+  const [search, setSearchState] = useState(initialSearch)
   const [sortBy, setSortBy] = useState<'createdAt' | 'updatedAt' | 'priority'>('createdAt')
   const [page, setPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [activeId, setActiveId] = useState<string | null>(initialFeedbackId ?? null)
+  const [activeId, setActiveIdState] = useState<string | null>(initialFeedbackId ?? null)
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
   const [prevInitialStatus, setPrevInitialStatus] = useState(initialStatus)
+  const [prevInitialCategory, setPrevInitialCategory] = useState(initialCategory)
+  const [prevInitialPriority, setPrevInitialPriority] = useState(initialPriority)
+  const [prevInitialSearch, setPrevInitialSearch] = useState(initialSearch)
   const [prevInitialFeedbackId, setPrevInitialFeedbackId] = useState(initialFeedbackId)
 
   if (prevInitialStatus !== initialStatus) {
     setPrevInitialStatus(initialStatus)
-    setStatus(initialStatus)
+    setStatusState(initialStatus)
+  }
+  if (prevInitialCategory !== initialCategory) {
+    setPrevInitialCategory(initialCategory)
+    setCategoryState(initialCategory)
+  }
+  if (prevInitialPriority !== initialPriority) {
+    setPrevInitialPriority(initialPriority)
+    setPriorityState(initialPriority)
+  }
+  if (prevInitialSearch !== initialSearch) {
+    setPrevInitialSearch(initialSearch)
+    setSearchState(initialSearch)
   }
   if (prevInitialFeedbackId !== initialFeedbackId) {
     setPrevInitialFeedbackId(initialFeedbackId)
-    if (initialFeedbackId) {
-      setActiveId(initialFeedbackId)
-    }
+    setActiveIdState(initialFeedbackId ?? null)
+  }
+
+  const setStatus = (next: string) => {
+    setStatusState(next)
+    setPage(1)
+    onUrlStateChange?.({ status: next || undefined })
+  }
+  const setCategory = (next: string) => {
+    setCategoryState(next)
+    setPage(1)
+    onUrlStateChange?.({ category: next || undefined })
+  }
+  const setPriority = (next: string) => {
+    setPriorityState(next)
+    setPage(1)
+    onUrlStateChange?.({ priority: next || undefined })
+  }
+  const setSearch = (next: string) => {
+    setSearchState(next)
+    setPage(1)
+    onUrlStateChange?.({ q: next.trim() || undefined })
+  }
+  const setActiveId = (next: string | null) => {
+    setActiveIdState(next)
+    onUrlStateChange?.({ feedbackId: next || undefined })
   }
 
   const debouncedSearch = useDebouncedValue(search, 250)
@@ -168,19 +225,17 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
         </div>
 
         {/* Summary KPI Strip */}
-        <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
+        <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-5'>
           <Card
-            className='cursor-pointer transition-colors hover:border-primary/50'
-            onClick={() => {
-              setStatus('open')
-              setPage(1)
-            }}
+            className={`cursor-pointer transition-colors hover:border-primary/50 ${status === 'open' ? 'border-primary ring-1 ring-primary/30' : ''}`}
+            onClick={() => setStatus('open')}
+            data-testid='feedback-kpi-card-open'
           >
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiOpen')}</p>
                 <p className='text-2xl font-bold' data-testid='feedback-kpi-open'>
-                  {summary?.openCount ?? '—'}
+                  {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.open ?? '—')}
                 </p>
               </div>
               <Inbox className='size-5 text-blue-600' />
@@ -188,17 +243,31 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
           </Card>
 
           <Card
-            className='cursor-pointer transition-colors hover:border-primary/50'
-            onClick={() => {
-              setStatus('in_progress')
-              setPage(1)
-            }}
+            className={`cursor-pointer transition-colors hover:border-primary/50 ${status === 'triaging' ? 'border-primary ring-1 ring-primary/30' : ''}`}
+            onClick={() => setStatus('triaging')}
+            data-testid='feedback-kpi-card-triaging'
+          >
+            <CardContent className='flex items-center justify-between p-4'>
+              <div>
+                <p className='text-xs text-muted-foreground'>{t('feedback.statuses.triaging')}</p>
+                <p className='text-2xl font-bold' data-testid='feedback-kpi-triaging'>
+                  {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.triaging ?? '—')}
+                </p>
+              </div>
+              <Filter className='size-5 text-violet-600' />
+            </CardContent>
+          </Card>
+
+          <Card
+            className={`cursor-pointer transition-colors hover:border-primary/50 ${status === 'in_progress' ? 'border-primary ring-1 ring-primary/30' : ''}`}
+            onClick={() => setStatus('in_progress')}
+            data-testid='feedback-kpi-card-in-progress'
           >
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiInProgress')}</p>
                 <p className='text-2xl font-bold' data-testid='feedback-kpi-in-progress'>
-                  {(summary?.triagingCount ?? 0) + (summary?.inProgressCount ?? 0)}
+                  {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.inProgress ?? '—')}
                 </p>
               </div>
               <Clock className='size-5 text-amber-600' />
@@ -206,17 +275,15 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
           </Card>
 
           <Card
-            className='cursor-pointer transition-colors hover:border-primary/50'
-            onClick={() => {
-              setStatus('resolved')
-              setPage(1)
-            }}
+            className={`cursor-pointer transition-colors hover:border-primary/50 ${status === 'resolved' ? 'border-primary ring-1 ring-primary/30' : ''}`}
+            onClick={() => setStatus('resolved')}
+            data-testid='feedback-kpi-card-resolved'
           >
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiResolved')}</p>
                 <p className='text-2xl font-bold' data-testid='feedback-kpi-resolved'>
-                  {summary?.resolvedCount ?? '—'}
+                  {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.resolved ?? '—')}
                 </p>
               </div>
               <CheckCircle2 className='size-5 text-emerald-600' />
@@ -224,17 +291,15 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
           </Card>
 
           <Card
-            className='cursor-pointer transition-colors hover:border-primary/50'
-            onClick={() => {
-              setStatus('')
-              setPage(1)
-            }}
+            className={`cursor-pointer transition-colors hover:border-primary/50 ${status === '' ? 'border-primary ring-1 ring-primary/30' : ''}`}
+            onClick={() => setStatus('')}
+            data-testid='feedback-kpi-card-total'
           >
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiTotal')}</p>
                 <p className='text-2xl font-bold' data-testid='feedback-kpi-total'>
-                  {summary?.total ?? '—'}
+                  {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.total ?? '—')}
                 </p>
               </div>
               <MessageSquarePlus className='size-5 text-primary' />
@@ -248,10 +313,7 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
             <Search className='pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground' />
             <Input
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                setPage(1)
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder={t('feedback.searchPlaceholder')}
               className='h-9 pl-8 text-xs'
               data-testid='feedback-search-input'
@@ -260,10 +322,7 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
 
           <select
             value={status}
-            onChange={(e) => {
-              setStatus(e.target.value)
-              setPage(1)
-            }}
+            onChange={(e) => setStatus(e.target.value)}
             className='h-9 rounded-md border border-input bg-background px-2.5 text-xs'
             data-testid='feedback-status-filter'
           >
@@ -279,10 +338,7 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
 
           <select
             value={category}
-            onChange={(e) => {
-              setCategory(e.target.value)
-              setPage(1)
-            }}
+            onChange={(e) => setCategory(e.target.value)}
             className='h-9 rounded-md border border-input bg-background px-2.5 text-xs'
             data-testid='feedback-category-filter'
           >
@@ -296,10 +352,7 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
 
           <select
             value={priority}
-            onChange={(e) => {
-              setPriority(e.target.value)
-              setPage(1)
-            }}
+            onChange={(e) => setPriority(e.target.value)}
             className='h-9 rounded-md border border-input bg-background px-2.5 text-xs'
             data-testid='feedback-priority-filter'
           >
@@ -376,6 +429,30 @@ export function FeedbackPage({ initialStatus = '', initialFeedbackId }: Feedback
                 <span>{t('common.delete')}</span>
               </Button>
             </div>
+          </div>
+        )}
+
+        {/* Error Banner */}
+        {listQ.isError && (
+          <div
+            className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs text-destructive'
+            data-testid='feedback-list-error'
+          >
+            <div className='flex items-center gap-2'>
+              <AlertTriangle className='size-4 shrink-0' />
+              <span>{parseAdminError(listQ.error).message}</span>
+            </div>
+            <Button
+              type='button'
+              size='sm'
+              variant='outline'
+              className='h-7 text-xs'
+              onClick={() => void listQ.refetch()}
+              data-testid='feedback-list-retry-btn'
+            >
+              <RefreshCw className='mr-1 size-3' />
+              {t('common.refresh')}
+            </Button>
           </div>
         )}
 

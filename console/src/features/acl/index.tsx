@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -33,6 +33,7 @@ import {
   fetchAdminTeamOptions,
   fetchAdminUserOptions,
 } from '@/lib/entity-pickers'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -84,6 +85,12 @@ export function AclCenterPage({
 }: AclCenterPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWriteAcl = useAuthStore((s) =>
+    s.hasPermission('admin.acl.write', 'admin.spaces.write', 'admin.spaces.override-acl'),
+  )
+  const canWritePresets = useAuthStore((s) =>
+    s.hasPermission('admin.acl.write', 'admin.acl.presets.write'),
+  )
 
   const [activeTab, setActiveTabState] = useState<'matrix' | 'presets' | 'audit'>(
     initialTab || 'matrix',
@@ -194,7 +201,14 @@ export function AclCenterPage({
     [initialSpacesQ.data?.items],
   )
   const activeSpaceId = spaceId || initialSpaces[0]?.spaceId || ''
-  const activeSpace = initialSpaces.find((s) => s.spaceId === activeSpaceId)
+  const spaceInInitial = initialSpaces.find((s) => s.spaceId === activeSpaceId)
+  const targetSpaceQ = useQuery({
+    queryKey: ['admin-space-by-id', activeSpaceId],
+    queryFn: () => adminAPI.getSpaceById(activeSpaceId),
+    enabled: Boolean(activeSpaceId) && !spaceInInitial,
+    retry: false,
+  })
+  const activeSpace = spaceInInitial ?? targetSpaceQ.data
   const activeSpaceName =
     selectedSpaceLabel || activeSpace?.name || ''
 
@@ -491,17 +505,48 @@ export function AclCenterPage({
   const inheritParent = targetAclQ.data?.inheritParent ?? true
 
   const [prevNavTarget, setPrevNavTarget] = useState(
-    `${initialSpaceId ?? ''}:${initialNodeId ?? ''}`,
+    `${initialTab ?? ''}:${initialSpaceId ?? ''}:${initialNodeId ?? ''}:${initialAccountId ?? ''}`,
   )
-  const navTarget = `${initialSpaceId ?? ''}:${initialNodeId ?? ''}`
+  const navTarget = `${initialTab ?? ''}:${initialSpaceId ?? ''}:${initialNodeId ?? ''}:${initialAccountId ?? ''}`
   if (navTarget !== prevNavTarget) {
     setPrevNavTarget(navTarget)
-    if (initialSpaceId && initialSpaceId !== spaceId) {
+    if (initialTab && initialTab !== activeTab) {
+      setActiveTabState(initialTab)
+    }
+    if (initialSpaceId !== undefined && initialSpaceId !== spaceId) {
       setSpaceId(initialSpaceId)
-      setNodeId(initialNodeId || '')
+      setSelectedSpaceLabel('')
       setExplainRes(null)
     }
+    if (initialNodeId !== undefined && initialNodeId !== nodeId) {
+      setNodeId(initialNodeId)
+      setExplainRes(null)
+    }
+    if (initialAccountId !== undefined) {
+      setExplainUserId(initialAccountId)
+      setAuditAccountId(initialAccountId)
+    }
   }
+
+  const autoRunKeyRef = useRef('')
+  useEffect(() => {
+    if (!initialAccountId) return
+    const key = `${activeTab}:${activeSpaceId}:${nodeId}:${initialAccountId}`
+    if (autoRunKeyRef.current === key) return
+    if (activeTab === 'audit') {
+      autoRunKeyRef.current = key
+      void adminAPI
+        .auditUserACL(initialAccountId)
+        .then(setAuditRes)
+        .catch(() => {})
+    } else if (activeTab === 'matrix' && activeSpaceId) {
+      autoRunKeyRef.current = key
+      void adminAPI
+        .explainACL(activeSpaceId, nodeId || null, initialAccountId)
+        .then(setExplainRes)
+        .catch(() => {})
+    }
+  }, [activeTab, activeSpaceId, nodeId, initialAccountId])
 
   const effectiveRulePresetKey =
     presets.length === 0 || presets.some((p) => p.key === rulePresetKey)
@@ -655,6 +700,7 @@ export function AclCenterPage({
                           <span>{t('acl.inheritParent')}</span>
                           <Switch
                             checked={inheritParent}
+                            disabled={!canWriteAcl}
                             onCheckedChange={(v) => void handleToggleInheritance(v)}
                             data-testid='console-acl-inherit-switch'
                           />
@@ -663,6 +709,7 @@ export function AclCenterPage({
                           <span>{t('acl.policyApprovalRequired')}</span>
                           <Switch
                             checked={policyApproval}
+                            disabled={!canWriteAcl}
                             onCheckedChange={(v) => updatePolicyDraft({ approval: v })}
                             data-testid='acl-policy-approval-switch'
                           />
@@ -671,6 +718,7 @@ export function AclCenterPage({
                           <span>{t('acl.policyStepUp2FA')}</span>
                           <Switch
                             checked={policyStepUp2FA}
+                            disabled={!canWriteAcl}
                             onCheckedChange={(v) => updatePolicyDraft({ stepUp2FA: v })}
                             data-testid='acl-policy-2fa-switch'
                           />
@@ -682,21 +730,24 @@ export function AclCenterPage({
                           <Label className='text-xs'>{t('acl.policyAllowedCidrs')}</Label>
                           <Input
                             value={policyCidrsText}
+                            disabled={!canWriteAcl}
                             onChange={(e) => updatePolicyDraft({ cidrsText: e.target.value })}
                             placeholder='10.0.0.0/8, 192.168.1.0/24'
                             className='h-8 font-mono text-xs'
                             data-testid='acl-policy-cidrs-input'
                           />
                         </div>
-                        <Button
-                          type='button'
-                          size='sm'
-                          disabled={savePolicyMut.isPending}
-                          onClick={() => savePolicyMut.mutate(undefined)}
-                          data-testid='acl-policy-save-btn'
-                        >
-                          {savePolicyMut.isPending ? t('common.saving') : t('acl.savePolicyBtn')}
-                        </Button>
+                        {canWriteAcl && (
+                          <Button
+                            type='button'
+                            size='sm'
+                            disabled={savePolicyMut.isPending}
+                            onClick={() => savePolicyMut.mutate(undefined)}
+                            data-testid='acl-policy-save-btn'
+                          >
+                            {savePolicyMut.isPending ? t('common.saving') : t('acl.savePolicyBtn')}
+                          </Button>
+                        )}
                       </div>
 
                       {nodePolicyQ.data?.effective && (
@@ -770,6 +821,7 @@ export function AclCenterPage({
                   </CardTitle>
                 </CardHeader>
                 <CardContent className='space-y-4'>
+                  {canWriteAcl && (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
@@ -1030,6 +1082,7 @@ export function AclCenterPage({
                       </div>
                     </div>
                   </form>
+                  )}
 
                   <div className='space-y-2'>
                     {rules.length === 0 ? (
@@ -1101,33 +1154,35 @@ export function AclCenterPage({
                             </div>
                             {r.note && <p className='text-muted-foreground'>{r.note}</p>}
                           </div>
-                          <div className='flex shrink-0 items-center gap-0.5'>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='h-7 w-7'
-                              onClick={() => openEditRule(r)}
-                              title={t('common.edit')}
-                            >
-                              <Pencil className='size-3.5' />
-                            </Button>
-                            <Button
-                              size='icon'
-                              variant='ghost'
-                              className='h-7 w-7 text-destructive'
-                              onClick={() =>
-                                setDeleteRuleTarget({
-                                  spaceId: activeSpaceId,
-                                  rule: r,
-                                  refreshAudit: false,
-                                })
-                              }
-                              title={t('common.delete')}
-                              data-testid={`acl-delete-rule-${r.ruleId}`}
-                            >
-                              <Trash2 className='size-3.5' />
-                            </Button>
-                          </div>
+                          {canWriteAcl && (
+                            <div className='flex shrink-0 items-center gap-0.5'>
+                              <Button
+                                size='icon'
+                                variant='ghost'
+                                className='h-7 w-7'
+                                onClick={() => openEditRule(r)}
+                                title={t('common.edit')}
+                              >
+                                <Pencil className='size-3.5' />
+                              </Button>
+                              <Button
+                                size='icon'
+                                variant='ghost'
+                                className='h-7 w-7 text-destructive'
+                                onClick={() =>
+                                  setDeleteRuleTarget({
+                                    spaceId: activeSpaceId,
+                                    rule: r,
+                                    refreshAudit: false,
+                                  })
+                                }
+                                title={t('common.delete')}
+                                data-testid={`acl-delete-rule-${r.ruleId}`}
+                              >
+                                <Trash2 className='size-3.5' />
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       ))
                     )}
@@ -1186,12 +1241,14 @@ export function AclCenterPage({
           </TabsContent>
 
           <TabsContent value='presets' className='space-y-4'>
-            <div className='flex justify-end'>
-              <Button onClick={openCreatePreset} className='gap-1.5' data-testid='acl-create-preset-btn'>
-                <Plus className='size-4' />
-                <span>{t('acl.createPreset')}</span>
-              </Button>
-            </div>
+            {canWritePresets && (
+              <div className='flex justify-end'>
+                <Button onClick={openCreatePreset} className='gap-1.5' data-testid='acl-create-preset-btn'>
+                  <Plus className='size-4' />
+                  <span>{t('acl.createPreset')}</span>
+                </Button>
+              </div>
+            )}
 
             <div className='grid gap-3 md:grid-cols-2'>
               {presets.map((p) => {
@@ -1211,7 +1268,7 @@ export function AclCenterPage({
                           {p.builtin && <Lock className='size-3' />}
                           {p.builtin ? t('acl.builtinBadge') : t('acl.customBadge')}
                         </Badge>
-                        {!p.builtin && (
+                        {canWritePresets && !p.builtin && (
                           <>
                             <Button
                               size='icon'
@@ -1278,7 +1335,7 @@ export function AclCenterPage({
                   />
                 </div>
                 <Button onClick={() => void handleLoadAudit()}>{t('acl.auditRun')}</Button>
-                {auditAccountId && (
+                {canWriteAcl && auditAccountId && (
                   <Button variant='destructive' onClick={() => setConfirmRevokeAllAudit(true)}>
                     {t('acl.revokeAllDirect')}
                   </Button>
@@ -1340,22 +1397,24 @@ export function AclCenterPage({
                               ))}
                             </div>
                           </div>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            className='h-7 w-7 shrink-0 text-destructive'
-                            onClick={() =>
-                              setDeleteRuleTarget({
-                                spaceId: r.spaceId,
-                                rule: r,
-                                refreshAudit: true,
-                              })
-                            }
-                            title={t('common.delete')}
-                            data-testid={`acl-audit-delete-rule-${r.ruleId}`}
-                          >
-                            <Trash2 className='size-3.5' />
-                          </Button>
+                          {canWriteAcl && (
+                            <Button
+                              size='icon'
+                              variant='ghost'
+                              className='h-7 w-7 shrink-0 text-destructive'
+                              onClick={() =>
+                                setDeleteRuleTarget({
+                                  spaceId: r.spaceId,
+                                  rule: r,
+                                  refreshAudit: true,
+                                })
+                              }
+                              title={t('common.delete')}
+                              data-testid={`acl-audit-delete-rule-${r.ruleId}`}
+                            >
+                              <Trash2 className='size-3.5' />
+                            </Button>
+                          )}
                         </div>
                       ))
                     )}

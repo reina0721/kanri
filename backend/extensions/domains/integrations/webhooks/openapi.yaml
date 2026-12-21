@@ -21,6 +21,18 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name: { type: string }
+                url: { type: string }
+                events: { type: array, items: { type: string } }
+                enabled: { type: boolean }
       responses:
         "201":
           description: Created webhook subscription with signing secret
@@ -39,6 +51,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                url: { type: string }
+                events: { type: array, items: { type: string } }
+                enabled: { type: boolean }
       responses:
         "200":
           description: Updated webhook subscription
@@ -186,6 +209,18 @@ paths:
       operationId: createGlobalWebhook
       summary: Create a global platform event webhook subscription
       x-permission: admin.webhooks.write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name: { type: string }
+                url: { type: string }
+                events: { type: array, items: { type: string } }
+                enabled: { type: boolean }
       responses:
         "201":
           description: Created global webhook subscription with signing secret
@@ -206,6 +241,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                url: { type: string }
+                events: { type: array, items: { type: string } }
+                enabled: { type: boolean }
       responses:
         "200":
           description: Updated global webhook subscription

@@ -20,7 +20,7 @@ func encodeInsert(doc any) (string, []byte, error) {
 		id = randomID()
 	}
 	m["_id"] = id
-	raw, err := datastore.MarshalCanonicalJSON(m)
+	raw, err := marshalPGJSON(m)
 	return id, raw, err
 }
 

@@ -512,4 +512,96 @@ describe('Office Suite Read-Only Viewers', () => {
       expect(screen.getByTestId('watermark-shield-overlay')).toBeInTheDocument()
     })
   })
+
+  it('SpreadsheetPreviewViewer renders PDF fallback and Download buttons on metadata load error', async () => {
+    const onFallbackPdf = vi.fn()
+    const onDownload = vi.fn()
+
+    render(
+      <SpreadsheetPreviewViewer
+        title="Broken.xlsx"
+        canDownload={true}
+        loadMeta={vi.fn().mockRejectedValue(new Error('corrupted xlsx'))}
+        loadRows={vi.fn()}
+        onFallbackPdf={onFallbackPdf}
+        onDownload={onDownload}
+      />,
+    )
+
+    expect(await screen.findByTestId('spreadsheet-error')).toBeVisible()
+    fireEvent.click(screen.getByTestId('spreadsheet-fallback-pdf-btn'))
+    expect(onFallbackPdf).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId('spreadsheet-download-btn'))
+    expect(onDownload).toHaveBeenCalledTimes(1)
+  })
+
+  it('OfficeDocumentViewer supports WPS .et spreadsheets in grid mode and falls back to DocxNativeViewer when server preview is disabled', async () => {
+    const loadMeta = vi.fn().mockResolvedValue({
+      format: 'et',
+      totalSheets: 1,
+      sheets: [{ index: 0, name: 'Sheet1', rowCount: 1, colCount: 1, frozen: { rows: 0, cols: 0 } }],
+    } satisfies SpreadsheetMeta)
+    const loadRows = vi.fn().mockResolvedValue({
+      sheetIndex: 0,
+      sheetName: 'Sheet1',
+      offset: 0,
+      limit: 200,
+      totalRows: 1,
+      matchedRows: 1,
+      colCount: 1,
+      hasMore: false,
+      rows: [{ rowNumber: 1, cells: [{ col: 0, value: 'WPS Cell' }] }],
+    } satisfies SpreadsheetRowsPage)
+
+    const { unmount } = render(
+      <OfficeDocumentViewer
+        filename="Report.et"
+        canDownload={true}
+        watermarkEnabled={false}
+        getStatus={vi.fn()}
+        triggerRender={vi.fn()}
+        getPageUrl={(p) => `/pages/${p}`}
+        loadSpreadsheetMeta={loadMeta}
+        loadSpreadsheetRows={loadRows}
+      />,
+    )
+
+    expect(await screen.findByTestId('spreadsheet-preview-viewer')).toBeVisible()
+    expect(await screen.findByText('WPS Cell')).toBeVisible()
+    unmount()
+
+    // When preview.enabled is false, downloadable non-watermarked .docx automatically opens DocxNativeViewer
+    const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    cfg.preview.enabled = false
+    useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
+    const triggerSpy = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { message: 'mock' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+    try {
+      render(
+        <OfficeDocumentViewer
+          filename="Spec.docx"
+          mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          sizeBytes={2048}
+          canDownload={true}
+          watermarkEnabled={false}
+          rawStreamUrl="/api/v1/blobs/spec-docx"
+          getStatus={vi.fn()}
+          triggerRender={triggerSpy}
+          getPageUrl={(p) => `/pages/${p}`}
+        />,
+      )
+      expect(await screen.findByTestId('docx-native-viewer')).toBeVisible()
+      expect(triggerSpy).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })

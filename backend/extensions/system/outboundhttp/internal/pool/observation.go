@@ -69,3 +69,35 @@ func (t *observedTransport) CloseIdleConnections() {
 		closer.CloseIdleConnections()
 	}
 }
+
+// Unwrap exposes the underlying RoundTripper so drivers can inspect transport capabilities.
+func (t *observedTransport) Unwrap() http.RoundTripper {
+	if t == nil {
+		return nil
+	}
+	return t.next
+}
+
+// CloneTransport clones the underlying *http.Transport, applies mutate, and re-wraps it with
+// the same telemetry observer so driver-specific timeouts keep full observability.
+func (t *observedTransport) CloneTransport(mutate func(*http.Transport)) (http.RoundTripper, *http.Transport, bool) {
+	if t == nil {
+		return nil, nil, false
+	}
+	cur := t.next
+	for cur != nil {
+		if baseTr, ok := cur.(*http.Transport); ok {
+			cloned := baseTr.Clone()
+			if mutate != nil {
+				mutate(cloned)
+			}
+			return &observedTransport{next: cloned, observer: t.observer}, cloned, true
+		}
+		u, ok := cur.(interface{ Unwrap() http.RoundTripper })
+		if !ok {
+			break
+		}
+		cur = u.Unwrap()
+	}
+	return nil, nil, false
+}

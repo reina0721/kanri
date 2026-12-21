@@ -14,11 +14,11 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
-import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ensurePdfWorkerConfigured } from './pdfWorker'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
+ensurePdfWorkerConfigured()
 
 export interface PresentationSlideViewerProps {
   title: string

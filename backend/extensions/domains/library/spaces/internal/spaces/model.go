@@ -48,6 +48,10 @@ func ValidateNodeName(raw string) (display string, normalized string, ok bool) {
 	if raw == "" || !utf8.ValidString(raw) {
 		return "", "", false
 	}
+	// Windows forbids trailing dots or spaces; check raw before TrimSpace strips trailing spaces.
+	if strings.HasSuffix(raw, ".") || strings.HasSuffix(raw, " ") {
+		return "", "", false
+	}
 	display = norm.NFC.String(strings.TrimSpace(raw))
 	if display == "" || len(display) > 255 {
 		return "", "", false
@@ -55,7 +59,6 @@ func ValidateNodeName(raw string) (display string, normalized string, ok bool) {
 	if display == "." || display == ".." {
 		return "", "", false
 	}
-	// Windows forbids trailing dots or spaces.
 	if strings.HasSuffix(display, ".") || strings.HasSuffix(display, " ") {
 		return "", "", false
 	}
@@ -73,7 +76,7 @@ func ValidateNodeName(raw string) (display string, normalized string, ok bool) {
 	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
 		stem = stem[:dot]
 	}
-	if isWindowsReserved(stem) {
+	if isWindowsReserved(strings.TrimSpace(stem)) {
 		return "", "", false
 	}
 	return display, lower, true

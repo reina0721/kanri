@@ -60,6 +60,7 @@
 | [ISS-042](#iss-042-后端图片预览关闭水印误报-503内嵌图污染热点统计硬编码有效期及流式并发与内存隐患) | `P1` | `architecture` / `bug` / `reliability` | `backend` | `fixed` | 关闭 `imageWatermarkEnabled` 时 `Render()` 落入 `ErrUnsupported` 误返 503；内嵌图片复用预览会话污染热门文档浏览计数；分享附件解析不支持单段 `kanri-node://<nodeId>`；多处预览/上传有效期与内联上限硬编码；流式路由缺统一清除写超时；存在事务内对象存储 I/O、分片上传并发覆盖、OIDC `safe==nil` 降级与迁移/备份大对象全量读入内存风险 |
 | [ISS-043](#iss-043-console-多处-404-契约失配运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷) | `P1` | `contract` / `i18n` / `ux` | `console` | `fixed` | Console 汇报线与孤儿清理 5 处接口路径 404、`feedback` 未分配筛选参数错位、`MutationCache` 缺 401 统一处理；专属配置页与通用配置页加载失败仍可误点保存覆盖、`TypeJSON`/多行 PEM 密钥与 `float` 输入受限、仅覆盖 4/38 个命名空间翻译；实测存在顶栏快捷键未本地化、`/users` 裸露 UUID 与原始角色键、`/sync-clients` 操作列裁切与 OS 前缀重复、无路由级权限守卫及残留模板死代码 |
 | [ISS-044](#iss-044-双人在线卡顿分享弹窗变形复制失败与-403-及全栈跨端契约与可靠性加固) | `P0` | `perf` / `bug` / `security` / `ux` | `backend`, `web`, `console`, `deploy` | `fixed` | 多人并发登录严重卡顿（SQLite 单池读写阻塞、热点查询缺缓存与 `json_each` 全表扫描、Yjs 逐帧落盘、SSE 缺省事件名丢帧、远端 CAS 缺读穿缓存及水印流无 ETag 协商）；分享弹窗三列错位、非 HTTPS 复制失败、明文 HTTP 分享访客 Cookie 被拒致 403 且右上角误显 5 分钟流过期而非链接有效期；同步闭环全栈多处安全、契约、隔离会话与 UI 缺陷 |
+| [ISS-045](#iss-045-用户反馈-5-项评估中缺陷闭环与全栈存储数据流转身份安全契约精筛加固) | `P0` | `architecture` / `bug` / `security` / `contract` / `ux` | `backend`, `web`, `console`, `deploy` | `fixed` | 闭环 `FB-0002`（改密误报不合法）、`FB-0003`（`.mjs` MIME/SPA 兜底致 PDF.js Worker 失败及 `.doc`/`.xls`/`.et` 预览失败）、`FB-0006`（SQLite→PG 迁移 159% 计数重复与索引报错、`blob_bitrot_scrub` `4/0` 误显回滚）、`FB-0007`（含尾随空格 `.doc` 上传报错 `Failed to fetch`）、`FB-0009`（398 小文件哈希卡死无一键取消及缺一键删除）与 `Signal 0`（`/feedback` KPI 展示 `—`/`0`）；同步加固数据流转底座、S3/Redis 复用、认证/联邦/子树安全、多 Profile 对齐、备份加密与离线恢复、OpenAPI 保真门禁及 Console 全量契约与 RBAC 门禁 |
 
 ---
 
@@ -70,6 +71,32 @@
 ---
 
 ## 已完成清单
+
+### ISS-045 用户反馈 5 项评估中缺陷闭环与全栈存储、数据流转、身份安全、契约精筛加固
+
+- **状态**：`fixed`（2026-12-21）
+- **级别**：`P0`（数据迁移损坏/报错、文件预览/上传阻断、身份/联邦/子树权限安全漏洞及全栈 DTO 契约漂移）
+- **影响端**：`backend`、`web`、`console`、`deploy`
+- **发现日期**：2026-12-21
+- **复现现象**：
+  - **线上用户反馈（评估中）与实时信号**：
+    - `Signal 0`：管理控制台 `/feedback` 顶部 KPI 与后端 `/api/v1/admin/feedback/summary` 字段失配，真实返回 `open: 3, triaging: 5` 却显示 `待处理: —`、`评估 / 处理中: 0`。
+    - `FB-0002`：Web 设置页修改密码无条件要求邮箱验证码且报错 `accounts.invalid_input`（「提交的账号信息不合法」），无邮件服务或未开启 2FA 时无法改密。
+    - `FB-0003`：Nginx 容器缺失 `.mjs` MIME 与 `/static/` `=404` 边界，导致 `pdf.worker.min-*.mjs` 被 SPA 兜底返回 HTML 报错 `Failed to fetch dynamically imported module`；部分伪扩展名/GB18030 `.doc`/`.xls`/`.et` 预览失败。
+    - `FB-0006`：`data-sqlite → gates-data-pg` 迁移先建索引后拷数、续传无真实游标致进度跳至 `11802/7420 (159%)` 并报 `upsert collection rbac-api-lists`；`blob_bitrot_scrub` 显示 `4/0 (100%)` 且误显「一键回滚」；在线切流缺少增量写捕获与写围栏。
+    - `FB-0007`：上传含尾随空格的 `积分表2026年8月6日 .doc` 触发后端 4xx 时，因连接未排干、CORS 明文 HTTP 预检及缺少瞬态重试导致浏览器报原始 `Failed to fetch`。
+    - `FB-0009`：批量上传 398 个小文件在前端哈希阶段卡死于 `0/398 (15–20%)` 且无法取消；预览页/文档页/目录页缺少直观的一键删除与清空回收站入口。
+  - **全栈深层底座筛查**：`outboundhttp` `observedTransport` 遮蔽 `s3driver` `ResponseHeaderTimeout` 克隆；`system/dependency` 重配 S3/Redis 报永久 `duplicate dependency operation`；`observedBlobStore` 丢弃 `PartUploader`/`Mover`；`pgdriver` 索引名截断、`\u0000` NUL 字节与 `jsonb_typeof` 隐患；SAML/OIDC/LDAP/Passkeys/SCIM/`federation_guests`/子树删除/服务账号 `AuthPAT` 绕过；`asyncworker`/`realtimegateway`/`datamaintain` 多 Profile 装配缺失；定时备份与离线恢复缺失；OpenAPI 缺 `requestBody` 守卫及 Console 多处 DTO/RBAC/确认弹窗/状态诚实度与打包体积问题。
+- **修复摘要**：
+  - **底座、传输、依赖复用与存储引擎**：`outboundhttp` 新增 `Unwrap()`/`CloneTransport` 使 `s3driver` `ResponseHeaderTimeout` 生效；`dependency` 新增 `ReusableFactory`/`OpenReusable` 消除重配冲突；`storage` 新增 `EnsureTablesOnly`/`EnsureIndexesOnly`、`TopologyDocument.Revision` 集群镜像与零稳态开销的 `DatastoreCaptureCoordinator`（`BeginDatastoreCapture` + `AcquireWriteFence`）；`observedBlobStore` 透传 `PartUploader`/`Mover`；`blobHandle.CompleteMultipart` 补齐 `syncWrite` 复制；`pgdriver` 实现 51+8 字节哈希索引名、`marshalPGJSON` 剥离 `\u0000` 及 `jsonb_typeof` 守卫；`webpolicy` 支持明文 HTTP 同主机预检；`http.extension` 以 `atomic.Bool` 消除数据竞争。
+  - **数据流转、多池读回退、发件箱与备份恢复**：`storageadmin` 排除 `storage_mobility_jobs`、先表后拷再索引、JSON Keyset 断点续传（记录 `ProcessedBytes` 与即时 `StatusCopying`）、集成增量写捕获与写围栏切流、同步迁移 `avatars/` 与 `previews/`、修复 `VACUUM INTO` 顺序与递归 PII 脱敏、补全 `blob_bitrot_scrub` 真实进度与失败语义，并在 DTO 暴露 `canPause`/`canResume`/`canCancel`/`canCutover`/`canRollback`；`blobs` 实现 `blob_placements` 多池读回退、单次中继内联 SHA-256（跳过 S3 回读）及 4xx 前 256 KiB 有界排干；`domainevents` 新增 `ProfileScope`/`ExpectedListeners` 与租约心跳续期；`maintenance`/`maintenanceadmin`/`cmd/data-maintenance` 补齐分块 AES-256-GCM 备份加密、流式路由超时、定时备份 `backup.scheduled` 及离线 `data-maintenance restore`；`observability` 支持内网 HTTP OTLP 收集器与动态原子采样率；`runtimeconfig` 支持 7 个分域委派配置权限与新热配参数。
+  - **身份、联邦、Passkey、预览、上传与全量安全**：`security.login` 新增 `requireEmailVerificationOnPasswordChange`（默认 `false`）与 `requireMfaOnPasswordChange`（默认 `true`），改密区分 `accounts.totp_code_required`/`accounts.verification_code_required`/`accounts.password_unchanged` 并无条件校验密码策略；加固 SAML/OIDC/LDAP/SCIM/`federation_guests`/Passkey RPID 与会话绑定 `IssueSessionStepUpGrant`，全量 14 个域将 `AuthPAT` 升级为 `IsScopedToken()`；`spaces` 对删除/批量删除/清空回收站实施全子树 fail-closed ACL/保留/锁校验；`docconverter` 增加魔数嗅探、GB18030/HTML/XML `.doc`/`.xls`/`.et` 兼容、安全 Gotenberg 文件名及 422/502/504 五语映射；`dlp` 替换 leak-free ClamAV 客户端与邮件冷却；`feedback` 补齐 `unassigned` 汇总、重开清空 `closedAt`/`resolvedAt` 与事件通知。
+  - **容器交付、Web 端与 Console 全量契约对齐**：`deploygen` 与 `deploy/proxy/nginx.conf` 补齐 `.mjs` MIME、`/static/` `=404` 不可变缓存及入口 `no-store`；Web 改用 Vite `?worker&url`、`.et` 表格/回退、三模式改密与 `<PasswordPolicyChecklist>`、池化 `hash-wasm` + 分批 `<=400` 预检 + 25 文件流式微批可取消/可重试上传与虚拟滚动队列、`<=200` 分片批量删除与一键删除/清空回收站；Console 修复 `/feedback` 5 卡 KPI 与 `/storage` 12 态进度/错误详情/回滚门禁，对齐 `/system`/`/teams`/`/sync-clients`/`/users`/`/rbac` DTO，补齐 10+ 页面写权限门禁与 4 处二次确认，移除 `queryKey` 令牌明文、统一 401 与 `?redirect=`、懒加载语言包并清理 27 个死文件；新增 `tests/arch/openapi_fidelity_test.go` 守卫与全 6 Profile 装配对齐。
+- **验收标准**：
+  - [x] 后端全 6 Profile `extcatalog check`、5 个 `./cmd/...` 可执行程序编译、`surfacecheck check`（0 破坏性变更）、`devgo --task vet`、`devgo --task test-l1`、`tests/arch/...`（含新 OpenAPI 保真守卫）与 `devgo --task doccheck`（0 问题）全绿（外部 PostgreSQL/MongoDB 在线集成套件未在本地执行）。
+  - [x] Web（`api:check`/`site-config:check`/`test:i18n` 1476/1476/ESLint 0 错/Vitest/Vite+PWA 构建）与 Console（`api:check`/`test:i18n` 2669/2669/ESLint 0 错/`knip`/Chromium 33 文件 100 用例/Vite 构建）全绿。
+
+---
 
 ### ISS-044 双人在线卡顿、分享弹窗变形/复制失败与 403 及全栈跨端契约与可靠性加固
 

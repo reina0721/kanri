@@ -31,8 +31,8 @@
   - 新建与编辑空间支持选择空间蓝图与默认文档密级标签（`defaultSensitivityLabelId`）、配置下载流强制水印（`watermarkOnDownload`）、回收站保留天数、单文件上限、配额与预警阈值、防泄密水印模板预览以及归档/取消归档；空间列表采用远程搜索分页，行内提供结构化属性模式编辑抽屉。
   - 集中维护企业级空间蓝图（预设初始目录、种子文档、属性字段与默认策略，支持拖入 `.md`/`.txt` 填充种子文档正文）与组织级标准文档模板（支持拖入 `.md`/`.txt` 自动加载模板内容）。
 - [x] **用户意见反馈工单处理工作台（`/feedback`）**
-  - 受 `admin.feedback.read` / `admin.feedback.write` 权限管控，提供待处理/处理中/已解决/总数 KPI 摘要栏、多维筛选（状态、分类、优先级、关键词、排序）、多选批量改状态与带 `ConfirmDialog` 二次确认的批量/单条删除。
-  - 滑出式工单详情抽屉（`FeedbackDetailSheet`）展示提交人信息、状态/优先级/标签治理、可折叠的脱敏环境诊断 JSON（带一键复制）、安全短时令牌附件画廊（图片灯箱预览与受控下载）以及完整沟通时间轴；回复框支持在「公开回复」与「仅管理员可见内部备注」间切换，并基于 `hash-wasm` + `p-limit`（兼容局域网纯 HTTP）提供拖拽与 `Ctrl+V` 截图附件上传。
+  - 受 `admin.feedback.read` / `admin.feedback.write` 权限管控，提供待处理/评估中/处理中/已解决/未分配 5 卡实时 KPI 摘要栏、URL 双向同步多维筛选（状态、分类、优先级、负责人、关键词、排序）、真实总数分页（`meta.page.total`）、多选批量改状态与带 `ConfirmDialog` 二次确认的批量/单条删除。
+  - 滑出式工单详情抽屉（`FeedbackDetailSheet`）展示提交人信息、解决备注（`resolutionNote`）、最后回复时间（`lastReplyAt`）、状态/优先级/标签治理、可折叠的脱敏环境诊断 JSON（带一键复制）、安全短时令牌附件画廊（图片灯箱预览与受控下载）以及完整沟通时间轴；回复框支持在「公开回复」与「仅管理员可见内部备注」间切换，并基于 `hash-wasm` + `p-limit`（兼容局域网纯 HTTP）提供拖拽与 `Ctrl+V` 截图附件上传。
 - [x] **组织级运营洞察、安全态势与全组织会话治理仪表盘（`/`）**
   - 汇总呈现待处理意见反馈数（`openFeedbackCount`，具备 `admin.feedback.read` 权限时直达 `/feedback?status=open`）、公开外链数、全员与管理员 MFA 覆盖率、活跃会话数、锁定账号数以及跨空间待审/超时升级审批概况。
   - 提供 `7d`/`30d`/`90d` Recharts 交互图表（每日存储容量增长面积图、组织 DAU/MAU 活跃折线图、登录失败与锁定趋势柱状图）与热门空间/文档排行表。
@@ -76,11 +76,11 @@
 ## 4. 存储拓扑、容量与 GC、运行配置与系统运维
 
 - [x] **异构多存储拓扑、单节点遥测、多池协作与统一数据流转（`/storage`）**
-  - 物理存储池卡片独立展示「连通健康」与「生命周期角色」徽标（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、软预算配置（GB）、一键「克隆配置」及滑出式「节点遥测与运维抽屉」（物理/预算容量水位、进程内实时 I/O 吞吐与熔断状态、Recharts 5 层对象构成、立即盘点、租约安全孤儿清理，以及 Datastore/Cache/PubSub 引擎统计）。
-  - 新增「数据流转与多池协作」页签：支持多池 `blobGroups` 编排（单活 / 主备异步复制与故障转移 / 迁移只读回退）、9 类数据流转向导（Blob 增量克隆/在线迁移/副本同步/坏块自愈/冷热分层、Datastore 脱敏快照克隆与 `TxPartners` 预警/在线迁移、Cache/PubSub 无重启切换）、干跑预检与任务暂停/继续/切流/回滚/取消控制。
+  - 物理存储池卡片独立展示「连通健康」与「生命周期角色」徽标（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、软预算配置（GB）、一键「克隆配置」及滑出式「节点遥测与运维抽屉」（物理/预算容量水位、进程内实时 I/O 吞吐与熔断状态、Recharts 5 层对象构成、立即盘点、租约安全孤儿清理，以及完整五语本地化的 Datastore/Cache/PubSub 引擎统计）。
+  - 新增「数据流转与多池协作」页签：支持多池 `blobGroups` 编排（单活 / 主备异步复制与故障转移 / 迁移只读回退）、9 类数据流转向导（Blob 增量克隆/在线迁移/副本同步含组选择器/坏块自愈/冷热分层、Datastore 脱敏快照克隆与 `TxPartners` 预警/在线迁移、Cache/PubSub 无重启切换）、干跑预检、覆盖全 12 种 `MobilityJobStatus` 生命周期状态与 7 态活跃轮询、基于后端 `can*` 控制位与 `rollbackRoles` 的精准操作门禁、内联 Sudo 解锁提示，以及带完整 `errorMessage` 一键复制的任务详情弹窗。
   - 后台任务控制面板支持取消运行中/待执行任务（`POST /api/v1/admin/jobs/{jobId}/cancel`）与失败/死信任务重试（`POST /api/v1/admin/jobs/{jobId}/retry`）。
-- [x] **全量 OpenAPI 契约类型生成、安全修复与协调备份（`/acl`, `/sync-clients`, `/rbac`, `/system`）**
-  - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、员工详情页 PAT/团队/会话/重置密码 DTO 契约漂移、规则到期本地时区偏移，并补齐 `/acl` Step-Up 2FA 弹窗与继承生效策略（`effective`）展示。
+- [x] **全量 OpenAPI 契约类型生成、安全修复、写权限全覆盖与包体优化（`/acl`, `/sync-clients`, `/rbac`, `/system` 等）**
+  - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、全局 401 去重与 `/sign-in?redirect=` 保留、移除 `queryKey` 令牌明文、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、`/system`/`/teams`/`/sync-clients`/`/users`/`/rbac` DTO 契约漂移、全站 10+ 页面写操作 RBAC 门禁与 4 处高危操作 `ConfirmDialog`、6 处诚实加载/错误态、11 个路由 URL `validateSearch` 同步、非活跃语言包按需懒加载与 `manualChunks` 分包，并清理 27 个模板死文件（`knip` 零死文件）。
   - 基础设施工单重配补齐 PostgreSQL 选项；同步设备筛选补齐 `iOS` / `Android`；RBAC 字典与 5 语种补全 `admin.dlp.*`、`admin.search.*`、`admin.webhooks.*`、`admin.teams.read`、`admin.ai.*` 与 `admin.identity.*` 权限标签与分组；员工离职向导与删除影响卡区分名下独立空间、部门空间与唯一负责部门，默认仅移交独立空间并在清权后展示可能无主空间一键直达链接。
   - 数据维护面板新增「跨库一致性协调备份」卡片，支持按 `system.backup` 策略创建备份、查看工件明细与执行恢复完整性校验（SHA-256）。
 - [x] **对象存储容量增长、静态加密与垃圾回收监控（`/storage`）**

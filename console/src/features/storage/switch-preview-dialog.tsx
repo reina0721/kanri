@@ -56,16 +56,18 @@ export function SwitchPreviewDialog({
   const [applying, setApplying] = useState(false)
 
   const cleanedBindings = useMemo(() => cleanDomainBindings(bindings), [bindings])
-  const trimmedToken = bearerToken.trim()
+  const hasBearer = Boolean(bearerToken.trim())
 
   const previewQ = useQuery({
-    queryKey: ['admin-storage-bindings-preview', roles, cleanedBindings, trimmedToken],
-    queryFn: () =>
-      adminAPI.previewAdminStorageBindings(trimmedToken, {
+    queryKey: ['admin-storage-bindings-preview', roles, cleanedBindings, hasBearer],
+    queryFn: () => {
+      const tok = useAuthStore.getState().bearerToken.trim()
+      return adminAPI.previewAdminStorageBindings(tok, {
         roles,
         bindings: cleanedBindings,
-      }),
-    enabled: open && Boolean(trimmedToken),
+      })
+    },
+    enabled: open && hasBearer,
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -73,20 +75,21 @@ export function SwitchPreviewDialog({
 
   const preview = previewQ.data ?? null
   const loading = previewQ.isPending || previewQ.isFetching
-  const errorMsg = !trimmedToken
+  const errorMsg = !hasBearer
     ? t('elevated.unlockRequired')
     : previewQ.isError
       ? parseAdminError(previewQ.error).message
       : null
 
   const handleConfirmApply = async () => {
-    if (!trimmedToken) {
+    const tok = useAuthStore.getState().bearerToken.trim()
+    if (!tok) {
       toast.error(t('elevated.unlockRequired'))
       return
     }
     setApplying(true)
     try {
-      const res = await adminAPI.applyAdminStorageBindings(trimmedToken, {
+      const res = await adminAPI.applyAdminStorageBindings(tok, {
         roles,
         bindings: cleanedBindings,
       })
@@ -136,7 +139,7 @@ export function SwitchPreviewDialog({
                 <XCircle className='mt-0.5 size-4 shrink-0' />
                 <p>{errorMsg}</p>
               </div>
-              {trimmedToken && (
+              {hasBearer && (
                 <Button
                   type='button'
                   size='sm'
@@ -289,7 +292,12 @@ export function SwitchPreviewDialog({
                               ? t('storage.preview.probeOk')
                               : t('storage.preview.probeFail')}
                           </span>
-                          <span className='truncate opacity-90'>{imp.targetProbe.message}</span>
+                          <span
+                            className='min-w-0 break-words opacity-90'
+                            title={imp.targetProbe.message}
+                          >
+                            {imp.targetProbe.message}
+                          </span>
                           <span className='ms-auto shrink-0 font-mono text-[10px] opacity-80'>
                             {imp.targetProbe.latencyMs}ms
                             {imp.targetProbe.engineVersion

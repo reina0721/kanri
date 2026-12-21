@@ -388,7 +388,7 @@ func (h Handlers) deleteWORMPolicy(w http.ResponseWriter, r *http.Request, p acc
 }
 
 func (h Handlers) canReadSpaceRetention(ctx context.Context, p access.Principal, spaceID string) (bool, error) {
-	if h.PermCheck != nil && p.AccountID != "" && p.AuthMethod != access.AuthPAT {
+	if h.PermCheck != nil && p.AccountID != "" && !p.IsScopedToken() {
 		if ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.retention.read"); err == nil && ok {
 			return true, nil
 		}

@@ -95,15 +95,33 @@ func (s *Store) SyncExternalMembers(ctx context.Context, teamID string, accountI
 			_, _ = s.UpsertMember(ctx, teamID, trimmed, api.RoleMember, actorID, now)
 		}
 	}
-	// Reconcile removed members on the synced team (full group sync only).
-	existing, _, err := s.ListMembers(ctx, teamID, 1, 500)
-	if err != nil {
-		return nil
-	}
-	for _, m := range existing {
-		if _, keep := desired[m.AccountID]; !keep {
-			_ = s.RemoveMember(ctx, teamID, m.AccountID, now)
+	// Reconcile removed members on the synced team across all pages (full group sync only).
+	// Collect stale members before deleting so pagination offsets do not shift mid-iteration.
+	// Use pageSize=100 to match ListMembers/SearchMembers upper bound without silent clamping.
+	const pageSize = 100
+	var toRemove []string
+	var seen int64
+	for page := 1; ; page++ {
+		existing, total, err := s.ListMembers(ctx, teamID, page, pageSize)
+		if err != nil {
+			return err
 		}
+		if len(existing) == 0 {
+			break
+		}
+		for _, m := range existing {
+			if _, keep := desired[m.AccountID]; !keep {
+				toRemove = append(toRemove, m.AccountID)
+			}
+		}
+		seen += int64(len(existing))
+		if seen >= total || len(existing) < pageSize {
+			break
+		}
+	}
+	for _, aid := range toRemove {
+		// Best-effort member removal during reconciliation; concurrent removals are benign.
+		_ = s.RemoveMember(ctx, teamID, aid, now)
 	}
 	return nil
 }
@@ -149,7 +167,56 @@ func (s *Store) RemoveAccountFromSource(ctx context.Context, accountID, source s
 		return err
 	}
 	for _, d := range docs {
+		// Best-effort membership removal during offboarding; missing memberships are benign.
 		_ = s.RemoveMember(ctx, d.TeamID, accountID, now)
 	}
 	return nil
+}
+
+// ListExternalTeams returns a deterministic paginated list of teams for SCIM 2.0 /Groups listing.
+func (s *Store) ListExternalTeams(ctx context.Context, source string, startIndex, count int) ([]api.ExternalTeamSummary, int64, error) {
+	st, err := s.handle.Store()
+	if err != nil {
+		return nil, 0, err
+	}
+	if startIndex < 1 {
+		startIndex = 1
+	}
+	if count <= 0 {
+		count = 100
+	}
+	if count > 200 {
+		count = 200
+	}
+	var filter datastore.Filter
+	if src := strings.TrimSpace(source); src != "" {
+		filter = datastore.Eq("source", src)
+	}
+	col := st.Collection(colTeams)
+	total, err := col.Count(ctx, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	docs, err := datastore.FindAll[teamDoc](
+		ctx,
+		col,
+		filter,
+		datastore.WithSort(datastore.SortKey{Field: "createdAt"}),
+		datastore.WithSkip(int64(startIndex-1)),
+		datastore.WithLimit(int64(count)),
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]api.ExternalTeamSummary, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, api.ExternalTeamSummary{
+			TeamID:     d.TeamID,
+			ExternalID: d.ExternalID,
+			Source:     d.Source,
+			Name:       d.Name,
+			Kind:       d.Kind,
+		})
+	}
+	return out, total, nil
 }

@@ -60,15 +60,65 @@ func Load(ctx context.Context, section config.Section) (Settings, error) {
 
 func validEndpoint(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") || u.Path == "" {
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#") {
 		return false
 	}
 	if _, ok := CanonicalOrigin(u.Scheme + "://" + u.Host); !ok {
 		return false
 	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
 	if u.Scheme == "https" {
+		return isValidEndpointHost(host)
+	}
+	if u.Scheme != "http" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	return isInternalHTTPCollectorHost(host)
+}
+
+func isValidEndpointHost(host string) bool {
+	if ip, err := netip.ParseAddr(host); err == nil && ip.IsValid() {
 		return true
 	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "http" && err == nil && ip.IsLoopback()
+	return isRFC1123Hostname(host)
+}
+
+func isInternalHTTPCollectorHost(host string) bool {
+	if !isRFC1123Hostname(host) {
+		return false
+	}
+	if host == "localhost" || !strings.Contains(host, ".") {
+		// Single-label Docker/Compose/K8s service names (e.g. otel-collector, jaeger, tempo) or localhost.
+		return true
+	}
+	for _, suffix := range []string{".localhost", ".local", ".internal", ".svc", ".cluster.local", ".lan", ".home.arpa"} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isRFC1123Hostname(host string) bool {
+	if len(host) == 0 || len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			c := label[i]
+			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

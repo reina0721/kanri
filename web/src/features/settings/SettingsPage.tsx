@@ -1,4 +1,6 @@
 import { FactorEnrollment } from '@/features/auth/FactorEnrollment'
+import { isPasswordPolicySatisfied } from '@/features/auth/passwordPolicy'
+import { PasswordPolicyChecklist } from '@/features/auth/PasswordPolicyChecklist'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -156,6 +158,10 @@ export function SettingsPage() {
   // Security, DLP & 2FA state
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [pwdVerificationCode, setPwdVerificationCode] = useState('')
+  const [sendingPwdCode, setSendingPwdCode] = useState(false)
+  const [pwdCodeCooldown, setPwdCodeCooldown] = useState(0)
   const [changingPwd, setChangingPwd] = useState(false)
   const [sessions, setSessions] = useState<ActiveSession[]>([])
   const [dlpStatus, setDlpStatus] = useState<DLPStatusResponse | null>(null)
@@ -291,13 +297,72 @@ export function SettingsPage() {
     }
   }
 
+  useEffect(() => {
+    if (pwdCodeCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setPwdCodeCooldown((c) => (c > 0 ? c - 1 : 0))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [pwdCodeCooldown])
+
+  const requireMfaOnPwdChange = siteConfig.auth.requireMfaOnPasswordChange ?? true
+  const requireEmailVerifyOnPwdChange =
+    siteConfig.auth.requireEmailVerificationOnPasswordChange ?? false
+  const pwdNeedsTotp = Boolean(
+    twoFA?.enabled && twoFA.method === 'totp' && requireMfaOnPwdChange,
+  )
+  const pwdNeedsEmailCode = Boolean(
+    !pwdNeedsTotp &&
+      ((twoFA?.enabled && twoFA.method === 'email' && requireMfaOnPwdChange) ||
+        requireEmailVerifyOnPwdChange),
+  )
+  const pwdMismatch =
+    confirmNewPassword.length > 0 && newPassword !== confirmNewPassword
+  const pwdPolicyOk = isPasswordPolicySatisfied(newPassword, siteConfig.auth)
+
+  const handleSendPasswordEmailCode = async () => {
+    setSendingPwdCode(true)
+    try {
+      const res = await authAPI.sendBoundEmailCode('update-password')
+      setPwdCodeCooldown(res.cooldownSeconds ?? 60)
+      toast.success(t('stepUp.emailSent'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setSendingPwdCode(false)
+    }
+  }
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (newPassword !== confirmNewPassword) {
+      toast.error(t('auth.passwordMismatch'))
+      return
+    }
+    if (!pwdPolicyOk) {
+      toast.error(t('errors.passwordPolicyFailed'))
+      return
+    }
+    const trimmedCode = pwdVerificationCode.trim()
+    if ((pwdNeedsTotp || pwdNeedsEmailCode) && !trimmedCode) {
+      toast.error(
+        pwdNeedsTotp
+          ? t('errors.totpCodeRequired')
+          : t('errors.verificationCodeRequired'),
+      )
+      return
+    }
     setChangingPwd(true)
     try {
-      await authAPI.changeMyPassword({ oldPassword, newPassword })
+      await authAPI.changeMyPassword({
+        oldPassword,
+        newPassword,
+        ...(pwdNeedsTotp || pwdNeedsEmailCode ? { verificationCode: trimmedCode } : {}),
+      })
       setOldPassword('')
       setNewPassword('')
+      setConfirmNewPassword('')
+      setPwdVerificationCode('')
       toast.success(t('settings.passwordChanged'))
     } catch (err) {
       toast.error(mapApiError(err, t('common.unknownError')).message)
@@ -822,6 +887,7 @@ export function SettingsPage() {
           <form
             onSubmit={(e) => void handleChangePassword(e)}
             className="space-y-4 rounded-xl border bg-card p-6"
+            data-testid="settings-password-form"
           >
             <div>
               <h3 className="font-semibold">{t('settings.changePassword')}</h3>
@@ -833,14 +899,16 @@ export function SettingsPage() {
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
+              <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="settings-old-password">{t('settings.oldPassword')}</Label>
                 <Input
                   id="settings-old-password"
                   type="password"
+                  autoComplete="current-password"
                   value={oldPassword}
                   onChange={(e) => setOldPassword(e.target.value)}
                   required
+                  data-testid="settings-old-password"
                 />
               </div>
               <div className="space-y-1">
@@ -848,14 +916,102 @@ export function SettingsPage() {
                 <Input
                   id="settings-new-password"
                   type="password"
+                  autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   minLength={siteConfig.auth.passwordMinLength}
                   required
+                  data-testid="settings-new-password"
                 />
+                <PasswordPolicyChecklist password={newPassword} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="settings-confirm-password">{t('auth.confirmPasswordLabel')}</Label>
+                <Input
+                  id="settings-confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  minLength={siteConfig.auth.passwordMinLength}
+                  required
+                  data-testid="settings-confirm-password"
+                />
+                {pwdMismatch && (
+                  <p
+                    className="text-[11px] text-destructive"
+                    data-testid="settings-pwd-mismatch"
+                  >
+                    {t('auth.passwordMismatch')}
+                  </p>
+                )}
               </div>
             </div>
-            <Button type="submit" disabled={changingPwd}>
+            {pwdNeedsTotp && (
+              <div className="space-y-1">
+                <Label htmlFor="settings-pwd-totp">{t('stepUp.totpLabel')}</Label>
+                <Input
+                  id="settings-pwd-totp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder={t('stepUp.codePlaceholder')}
+                  value={pwdVerificationCode}
+                  onChange={(e) => setPwdVerificationCode(e.target.value)}
+                  required
+                  data-testid="settings-pwd-totp-code"
+                />
+              </div>
+            )}
+            {pwdNeedsEmailCode && (
+              <div className="space-y-1.5">
+                <Label htmlFor="settings-pwd-email-code">{t('stepUp.emailCodeLabel')}</Label>
+                {!siteConfig.auth.mailDeliveryEnabled && (
+                  <p
+                    className="text-xs text-amber-700 dark:text-amber-300"
+                    data-testid="settings-pwd-mail-unavailable"
+                  >
+                    {t('factorRecovery.mailUnavailable')}
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <Input
+                    id="settings-pwd-email-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder={t('stepUp.codePlaceholder')}
+                    value={pwdVerificationCode}
+                    onChange={(e) => setPwdVerificationCode(e.target.value)}
+                    required
+                    data-testid="settings-pwd-email-code"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={
+                      !siteConfig.auth.mailDeliveryEnabled ||
+                      sendingPwdCode ||
+                      pwdCodeCooldown > 0
+                    }
+                    onClick={() => void handleSendPasswordEmailCode()}
+                    data-testid="settings-pwd-send-code-btn"
+                  >
+                    {sendingPwdCode && <Loader2 className="mr-1 size-3.5 animate-spin" />}
+                    {pwdCodeCooldown > 0
+                      ? t('auth.resendIn', { seconds: pwdCodeCooldown })
+                      : t('auth.sendEmailCode')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            <Button
+              type="submit"
+              disabled={changingPwd || pwdMismatch}
+              data-testid="settings-pwd-submit"
+            >
               {changingPwd ? t('common.saving') : t('settings.changePassword')}
             </Button>
           </form>
@@ -1410,28 +1566,47 @@ export function SettingsPage() {
             <DialogTitle>{t('settings.changeEmailTitle')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => void handleChangeEmailSubmit(e)} className="space-y-3">
+            {!siteConfig.auth.mailDeliveryEnabled && (
+              <div
+                className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+                data-testid="ce-mail-unavailable-notice"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <p>{t('factorRecovery.mailUnavailable')}</p>
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs">{t('settings.currentEmailLabel')}</Label>
               <Input readOnly value={profile?.email ?? ''} className="bg-muted/40 text-xs" />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">{t('settings.oldEmailCodeLabel')}</Label>
+              <Label className="text-xs">
+                {twoFA?.enabled && twoFA.method === 'totp'
+                  ? t('stepUp.totpLabel')
+                  : t('settings.oldEmailCodeLabel')}
+              </Label>
               <div className="flex gap-1.5">
                 <Input
                   value={ceOldCode}
                   onChange={(e) => setCeOldCode(e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   data-testid="ce-old-code"
                 />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="shrink-0"
-                  onClick={() => void handleSendOldEmailCode()}
-                >
-                  {t('auth.sendEmailCode')}
-                </Button>
+                {!(twoFA?.enabled && twoFA.method === 'totp') && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    disabled={!siteConfig.auth.mailDeliveryEnabled}
+                    onClick={() => void handleSendOldEmailCode()}
+                    data-testid="ce-send-old-code-btn"
+                  >
+                    {t('auth.sendEmailCode')}
+                  </Button>
+                )}
               </div>
             </div>
             <div className="space-y-1">
@@ -1450,6 +1625,8 @@ export function SettingsPage() {
                 <Input
                   value={ceNewCode}
                   onChange={(e) => setCeNewCode(e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
                   data-testid="ce-new-code"
                 />
@@ -1458,7 +1635,9 @@ export function SettingsPage() {
                   size="sm"
                   variant="outline"
                   className="shrink-0"
+                  disabled={!siteConfig.auth.mailDeliveryEnabled}
                   onClick={() => void handleSendNewEmailCode()}
+                  data-testid="ce-send-new-code-btn"
                 >
                   {t('auth.sendEmailCode')}
                 </Button>

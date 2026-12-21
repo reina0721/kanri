@@ -51,7 +51,7 @@ type Handlers struct {
 }
 
 func (h Handlers) isSuperAdmin(ctx context.Context, p access.Principal) bool {
-	if h.PermCheck == nil || p.AccountID == "" || p.AuthMethod == access.AuthPAT {
+	if h.PermCheck == nil || p.AccountID == "" || p.IsScopedToken() {
 		return false
 	}
 	ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl")
@@ -359,6 +359,12 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusNotFound, "renderer.not_found")
 	case errors.Is(err, api.ErrUnsupportedFormat):
 		h.writeErr(w, r, http.StatusUnsupportedMediaType, "renderer.unsupported_format")
+	case errors.Is(err, docpreview.ErrCorruptedArchive):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "renderer.corrupted_archive")
+	case errors.Is(err, docpreview.ErrConversionTimeout), errors.Is(err, context.DeadlineExceeded):
+		h.writeErr(w, r, http.StatusGatewayTimeout, "renderer.timeout")
+	case errors.Is(err, docpreview.ErrConversionFailed):
+		h.writeErr(w, r, http.StatusBadGateway, "renderer.conversion_failed")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "renderer.unavailable")
 	}

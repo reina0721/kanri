@@ -312,7 +312,12 @@ export function GlobalTemplatesTab() {
                 />
               </div>
               <p className='text-[11px] text-muted-foreground'>
-                {t('spaces.templates.variablesHint')} · {t('spaces.templates.dropFileHint')}
+                {t('spaces.templates.variablesHint', {
+                  title: '{{title}}',
+                  date: '{{date}}',
+                  author: '{{author}}',
+                })}{' '}
+                · {t('spaces.templates.dropFileHint')}
               </p>
             </div>
 

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -39,6 +40,7 @@ type pdfDoc struct {
 	curY         float64
 	maxPages     int
 	hasCJK       bool
+	missingCJK   bool
 	curFontSize  float64
 	curBold      bool
 	imgBudgetRem int64
@@ -152,9 +154,21 @@ func (d *pdfDoc) setFont(bold bool, sizePt float64) {
 	_ = d.pdf.SetFont(family, "", sizePt)
 }
 
+func containsCJK(s string) bool {
+	for _, r := range s {
+		if r >= 0x2E80 {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *pdfDoc) cleanText(s string) string {
 	if d.hasCJK {
 		return sanitizeUTF8(s)
+	}
+	if containsCJK(s) {
+		d.missingCJK = true
 	}
 	return sanitizeASCII(s)
 }
@@ -239,6 +253,9 @@ func (d *pdfDoc) drawBanner(title string, fillR, fillG, fillB, textR, textG, tex
 }
 
 func (d *pdfDoc) output() ([]byte, error) {
+	if d.missingCJK && !d.hasCJK {
+		return nil, docpreview.ErrFontUnavailable
+	}
 	return d.pdf.GetBytesPdfReturnErr()
 }
 
@@ -258,14 +275,20 @@ func renderStructuredBuiltinPDF(data []byte, mimeType, filename, fallbackText st
 	case group == FormatGroupSpreadsheet && (ext == ".xlsx" || ext == ".xlsm" || ext == ".xltx" || ext == ".xls" || ext == ".ods"):
 		if pdfBytes, err := renderSpreadsheetToPDF(data, mimeType, filename, maxPages, cjkFontPath); err == nil && len(pdfBytes) > 0 {
 			return pdfBytes, nil
+		} else if errors.Is(err, docpreview.ErrFontUnavailable) {
+			return nil, err
 		}
 	case group == FormatGroupPresentation && (ext == ".pptx" || ext == ".pptm" || ext == ".ppsx" || ext == ".potx" || ext == ".odp"):
 		if pdfBytes, err := renderPresentationToPDF(data, mimeType, filename, maxPages, cjkFontPath); err == nil && len(pdfBytes) > 0 {
 			return pdfBytes, nil
+		} else if errors.Is(err, docpreview.ErrFontUnavailable) {
+			return nil, err
 		}
 	case group == FormatGroupWord && (ext == ".docx" || ext == ".docm" || ext == ".dotx"):
 		if pdfBytes, err := renderDOCXStructuredPDF(data, filename, maxPages, cjkFontPath); err == nil && len(pdfBytes) > 0 {
 			return pdfBytes, nil
+		} else if errors.Is(err, docpreview.ErrFontUnavailable) {
+			return nil, err
 		}
 	}
 	return renderTextToPDF(filename, fallbackText, maxPages, cjkFontPath)

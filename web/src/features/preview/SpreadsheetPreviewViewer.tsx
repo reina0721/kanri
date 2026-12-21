@@ -12,8 +12,10 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   AlertTriangle,
   Copy,
+  Download,
   EyeOff,
   FileSpreadsheet,
+  FileText,
   Loader2,
   Search,
   X,
@@ -36,6 +38,8 @@ export interface SpreadsheetPreviewViewerProps {
     signal?: AbortSignal
   }) => Promise<SpreadsheetRowsPage>
   initialQuery?: string
+  onFallbackPdf?: () => void
+  onDownload?: () => void
 }
 
 function colIndexToLetter(col: number): string {
@@ -55,6 +59,8 @@ export function SpreadsheetPreviewViewer({
   loadMeta,
   loadRows,
   initialQuery = '',
+  onFallbackPdf,
+  onDownload,
 }: SpreadsheetPreviewViewerProps) {
   const { t } = useTranslation('kanri')
   const pageSize = useSiteConfigStore((s) => s.config.preview.spreadsheetPageSize || 200)
@@ -281,11 +287,40 @@ export function SpreadsheetPreviewViewer({
   if (metaError || !meta) {
     return (
       <div
-        className="flex flex-col items-center justify-center gap-2 py-14 text-center text-sm text-destructive"
+        className="flex flex-col items-center justify-center gap-3 py-14 text-center text-sm"
         data-testid="spreadsheet-error"
       >
-        <AlertTriangle className="size-6" />
-        <p>{metaError || t('viewer.spreadsheetLoadFailed')}</p>
+        <AlertTriangle className="size-6 text-destructive" />
+        <p className="max-w-md text-destructive">{metaError || t('viewer.spreadsheetLoadFailed')}</p>
+        {(onFallbackPdf || (canDownload && onDownload)) && (
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {onFallbackPdf && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onFallbackPdf}
+                className="gap-1.5"
+                data-testid="spreadsheet-fallback-pdf-btn"
+              >
+                <FileText className="size-3.5" />
+                <span>{t('viewer.switchToPdfView')}</span>
+              </Button>
+            )}
+            {canDownload && onDownload && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onDownload}
+                className="gap-1.5"
+                data-testid="spreadsheet-download-btn"
+              >
+                <Download className="size-3.5" />
+                <span>{t('viewer.download')}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     )
   }
@@ -386,7 +421,41 @@ export function SpreadsheetPreviewViewer({
 
       {/* Virtualized Grid */}
       {rowsError ? (
-        <div className="py-12 text-center text-xs text-destructive">{rowsError}</div>
+        <div
+          className="flex flex-col items-center justify-center gap-3 py-12 text-center text-xs"
+          data-testid="spreadsheet-rows-error"
+        >
+          <p className="max-w-md text-destructive">{rowsError}</p>
+          {(onFallbackPdf || (canDownload && onDownload)) && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {onFallbackPdf && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onFallbackPdf}
+                  className="gap-1.5"
+                  data-testid="spreadsheet-fallback-pdf-btn"
+                >
+                  <FileText className="size-3.5" />
+                  <span>{t('viewer.switchToPdfView')}</span>
+                </Button>
+              )}
+              {canDownload && onDownload && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onDownload}
+                  className="gap-1.5"
+                  data-testid="spreadsheet-download-btn"
+                >
+                  <Download className="size-3.5" />
+                  <span>{t('viewer.download')}</span>
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       ) : rowsLoading ? (
         <div className="flex justify-center py-14">
           <Loader2 className="size-5 animate-spin text-muted-foreground" />

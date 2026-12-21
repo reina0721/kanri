@@ -4,6 +4,19 @@ paths:
       operationId: bootstrapInitialAdmin
       summary: Initialize the very first super_admin account when no accounts exist
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, username]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+                username: { type: string }
+                nickname: { type: string }
+                deviceFingerprint: { type: string }
       responses:
         "201":
           description: Initial administrator created and signed in
@@ -302,6 +315,23 @@ paths:
       operationId: registerAccount
       summary: Register a new user account with email verification and admission policy enforcement
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, verificationCode, password, username]
+              properties:
+                email: { type: string, format: email }
+                verificationCode: { type: string }
+                password: { type: string, format: password }
+                passwordHint: { type: string }
+                invitationCode: { type: string }
+                quizPassToken: { type: string }
+                username: { type: string }
+                nickname: { type: string }
+                deviceFingerprint: { type: string }
       responses:
         "201":
           description: Account registered and session cookie issued
@@ -312,6 +342,21 @@ paths:
       operationId: loginAccount
       summary: Authenticate with email, password, and optional 2FA factor
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                email: { type: string, format: email }
+                identifier: { type: string }
+                password: { type: string, format: password }
+                totpCode: { type: string }
+                verificationCode: { type: string }
+                cancelDeactivation: { type: boolean }
+                deviceFingerprint: { type: string }
       responses:
         "200":
           description: Authenticated session issued
@@ -325,6 +370,16 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+                verificationCode: { type: string }
       responses:
         "201":
           description: Short-lived elevated Bearer session token minted (returned once, no cookie set)
@@ -436,6 +491,18 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string, enum: [muted, banned] }
+                until: { type: string, format: date-time }
+                durationSeconds: { type: integer, format: int64 }
+                reason: { type: string }
       responses:
         "200":
           description: Account restriction updated
@@ -479,6 +546,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldEmail, newEmail, password, oldVerificationCode, newVerificationCode]
+              properties:
+                oldEmail: { type: string, format: email }
+                newEmail: { type: string, format: email }
+                password: { type: string, format: password }
+                oldVerificationCode: { type: string }
+                newVerificationCode: { type: string }
       responses:
         "200":
           description: Email updated
@@ -490,6 +570,17 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword: { type: string, format: password }
+                newPassword: { type: string, format: password }
+                verificationCode: { type: string, description: Optional unless 2FA or email verification is required by policy }
       responses:
         "200":
           description: Password updated
@@ -498,6 +589,17 @@ paths:
       operationId: resetForgottenPassword
       summary: Reset password using email verification proof and revoke all active sessions
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, newPassword, verificationCode]
+              properties:
+                email: { type: string, format: email }
+                newPassword: { type: string, format: password }
+                verificationCode: { type: string }
       responses:
         "200":
           description: Password reset completed
@@ -546,6 +648,17 @@ paths:
       operationId: submitEntranceQuiz
       summary: Grade entrance quiz answers and issue a one-time registration pass when score is at least 80 percent
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers:
+                  type: object
+                  additionalProperties: { type: integer }
       responses:
         "200":
           description: Quiz grading outcome and optional quiz pass token
@@ -557,6 +670,27 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questions]
+              properties:
+                questions:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionId, prompt, options, correctIndex]
+                    properties:
+                      questionId: { type: string }
+                      prompt: { type: string }
+                      options:
+                        type: array
+                        items: { type: string }
+                      correctIndex: { type: integer }
+                      active: { type: boolean }
       responses:
         "200":
           description: Entrance quiz question bank updated
@@ -565,6 +699,17 @@ paths:
       operationId: verifyMagicLoginLink
       summary: Consume a single-use email magic login token and issue an authenticated session
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                cancelDeactivation: { type: boolean }
+                deviceFingerprint: { type: string }
       responses:
         "200":
           description: Authenticated session issued via magic link
@@ -609,6 +754,16 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, format: password }
+                coolingOffDays: { type: integer }
       responses:
         "200":
           description: Account deactivation scheduled and all sessions revoked
@@ -617,6 +772,18 @@ paths:
       operationId: cancelAccountDeactivation
       summary: Cancel an in-progress cooling-off deactivation using credentials and issue a fresh session
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                email: { type: string, format: email }
+                identifier: { type: string }
+                password: { type: string, format: password }
+                deviceFingerprint: { type: string }
       responses:
         "200":
           description: Account restored to active and authenticated session issued
@@ -635,6 +802,15 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                commentPolicy: { type: string }
       responses:
         "200":
           description: Account transitioned to memorialized state
@@ -678,6 +854,17 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPassword]
+              properties:
+                newPassword: { type: string, format: password }
+                revokeSessions: { type: boolean }
+                mustChangePassword: { type: boolean }
       responses:
         "200":
           description: Password reset completed
@@ -802,6 +989,20 @@ paths:
       tags: [identity, security, admin]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionIds:
+                  type: array
+                  items: { type: string }
+                accountIds:
+                  type: array
+                  items: { type: string }
+                inactiveBeforeMs: { type: integer, format: int64 }
       responses:
         "200":
           description: Bulk revocation summary

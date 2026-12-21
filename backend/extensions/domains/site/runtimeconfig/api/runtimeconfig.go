@@ -261,6 +261,8 @@ type SitePortalPolicy struct {
 	UploadMultipartThresholdMB int
 	UploadChunkSizeMB          int
 	UploadConcurrency          int
+	UploadHashConcurrency      int
+	UploadMaxTransientRetries  int
 	AvatarMaxSizeMB            int
 	AvatarAllowedMIMETypes     []string
 	DirectorySearchEnabled     bool
@@ -287,6 +289,8 @@ type sitePortalJSON struct {
 	UploadMultipartThresholdMB int      `json:"uploadMultipartThresholdMb"`
 	UploadChunkSizeMB          int      `json:"uploadChunkSizeMb"`
 	UploadConcurrency          int      `json:"uploadConcurrency"`
+	UploadHashConcurrency      int      `json:"uploadHashConcurrency"`
+	UploadMaxTransientRetries  int      `json:"uploadMaxTransientRetries"`
 	AvatarMaxSizeMB            int      `json:"avatarMaxSizeMb"`
 	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
 	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
@@ -315,6 +319,8 @@ func DefaultSitePortalPolicy() SitePortalPolicy {
 		UploadMultipartThresholdMB: 16,
 		UploadChunkSizeMB:          8,
 		UploadConcurrency:          3,
+		UploadHashConcurrency:      4,
+		UploadMaxTransientRetries:  3,
 		AvatarMaxSizeMB:            5,
 		AvatarAllowedMIMETypes:     []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
 		DirectorySearchEnabled:     true,
@@ -356,6 +362,8 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 		UploadMultipartThresholdMB: def.UploadMultipartThresholdMB,
 		UploadChunkSizeMB:          def.UploadChunkSizeMB,
 		UploadConcurrency:          def.UploadConcurrency,
+		UploadHashConcurrency:      def.UploadHashConcurrency,
+		UploadMaxTransientRetries:  def.UploadMaxTransientRetries,
 		AvatarMaxSizeMB:            def.AvatarMaxSizeMB,
 		AvatarAllowedMIMETypes:     append([]string(nil), def.AvatarAllowedMIMETypes...),
 		DirectorySearchEnabled:     def.DirectorySearchEnabled,
@@ -391,11 +399,21 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 	if maxBatch < 1 || maxBatch > 100 {
 		maxBatch = def.EditorMaxFilesPerBatch
 	}
+	hashConc := loaded.UploadHashConcurrency
+	if hashConc < 1 || hashConc > 8 {
+		hashConc = def.UploadHashConcurrency
+	}
+	maxRetries := loaded.UploadMaxTransientRetries
+	if maxRetries < 0 || maxRetries > 5 {
+		maxRetries = def.UploadMaxTransientRetries
+	}
 	return SitePortalPolicy{
 		ConsoleURL:                 loaded.ConsoleURL,
 		UploadMultipartThresholdMB: loaded.UploadMultipartThresholdMB,
 		UploadChunkSizeMB:          loaded.UploadChunkSizeMB,
 		UploadConcurrency:          loaded.UploadConcurrency,
+		UploadHashConcurrency:      hashConc,
+		UploadMaxTransientRetries:  maxRetries,
 		AvatarMaxSizeMB:            loaded.AvatarMaxSizeMB,
 		AvatarAllowedMIMETypes:     mimes,
 		DirectorySearchEnabled:     loaded.DirectorySearchEnabled,

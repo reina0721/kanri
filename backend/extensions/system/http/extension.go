@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	stdhttp "net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/config"
@@ -68,16 +69,17 @@ func Bind(in Inputs) error {
 
 func registerSwitchableListener(out spi.UnitSink, cfg Settings, handler stdhttp.Handler, log *slog.Logger, owner string, observer telemetry.Observer, coord *setup.Coordinator) error {
 	sb := coord.Switchboard()
-	isRunningCandidate := sb.IsBound()
+	var isRunningCandidate atomic.Bool
+	isRunningCandidate.Store(sb.IsBound())
 	quiesce := func(ctx context.Context) error {
-		return sb.StopOwned(ctx, isRunningCandidate)
+		return sb.StopOwned(ctx, isRunningCandidate.Load())
 	}
 	return out.Add(host.Unit{
 		ID:      owner,
 		Quiesce: quiesce,
 		Start: func(ctx context.Context, resources host.ResourceScope, tasks host.TaskScope) error {
 			if sb.IsBound() {
-				isRunningCandidate = true
+				isRunningCandidate.Store(true)
 				if err := sb.StageRunning(handler); err != nil {
 					return err
 				}
@@ -94,7 +96,7 @@ func registerSwitchableListener(out spi.UnitSink, cfg Settings, handler stdhttp.
 				return nil
 			}
 
-			isRunningCandidate = false
+			isRunningCandidate.Store(false)
 			var server *listener.Server
 			stop := func(stopCtx context.Context) error {
 				if server == nil {

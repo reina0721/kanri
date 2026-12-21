@@ -80,7 +80,7 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
   )
   const [embeddedPath, setEmbeddedPath] = useState(() => initial?.database.embeddedPath || '')
   const [mongoUri, setMongoUri] = useState(() => initial?.database.uri || '')
-  const [postgresDsn, setPostgresDsn] = useState(() => initial?.database.dsn || '')
+  const [postgresUri, setPostgresUri] = useState(() => initial?.database.uri || '')
   const [dbName, setDbName] = useState(() => initial?.database.name || 'kanri')
   const [dbUsername, setDbUsername] = useState(() => initial?.database.username || '')
   const [dbPassword, setDbPassword] = useState('')
@@ -118,7 +118,7 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
       : dbMode === 'postgres'
         ? {
             mode: 'postgres',
-            dsn: postgresDsn.trim() || undefined,
+            uri: postgresUri.trim() || undefined,
             name: dbName.trim() || undefined,
           }
         : {
@@ -254,10 +254,10 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
               <Label className='text-xs'>PostgreSQL DSN</Label>
               <Input
                 type='password'
-                value={postgresDsn}
-                onChange={(e) => setPostgresDsn(e.target.value)}
+                value={postgresUri}
+                onChange={(e) => setPostgresUri(e.target.value)}
                 placeholder={
-                  initial?.database.hasDsn
+                  initial?.database.hasPassword
                     ? t('system.infra.secretPreservedHint')
                     : 'postgres://user:pass@127.0.0.1:5432/kanri?sslmode=disable'
                 }

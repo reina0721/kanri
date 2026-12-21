@@ -230,6 +230,7 @@ const TopologyVersion = 2
 // TopologyDocument is the minimal bootstrap manifest persisted in <dataDir>/topology.json.
 type TopologyDocument struct {
 	Version       int                      `json:"version"`
+	Revision      int64                    `json:"revision,omitempty"`
 	ConfiguredAt  string                   `json:"configuredAt,omitempty"`
 	LocalKeys     []string                 `json:"localKeys,omitempty"`
 	Stores        map[string]StoreSpec     `json:"stores"`

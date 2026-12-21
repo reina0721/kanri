@@ -68,7 +68,7 @@ func (h Handlers) isSuperAdmin(ctx context.Context, p access.Principal) bool {
 	if p.IsScopedToken() || h.PermCheck == nil {
 		return false
 	}
-	ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.manage")
+	ok, err := h.PermCheck.AllowedPermission(ctx, p, "admin.spaces.override-acl")
 	return err == nil && ok
 }
 

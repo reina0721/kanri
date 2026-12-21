@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -1146,49 +1147,79 @@ func (s *Service) EvictStaleArtifacts(ctx context.Context) (int, error) {
 	now := clock.Now(s.clock).UnixMilli()
 	cutoff := now - int64(cfg.ArtifactRetentionDays)*int64(24*time.Hour/time.Millisecond)
 
-	all, err := datastore.FindAll[artifactDoc](ctx, col, datastore.All(), datastore.WithPrimaryRead())
-	if err != nil {
-		return 0, err
+	type lruEntry struct {
+		sha       string
+		lastTouch int64
+		sizeBytes int64
 	}
+	const pageSize = 500
 	toDelete := make([]string, 0)
-	remaining := make([]artifactDoc, 0, len(all))
+	remaining := make([]lruEntry, 0)
 	var totalBytes int64
-	for _, doc := range all {
-		lastTouch := doc.LastAccessedAt
-		if lastTouch <= 0 {
-			lastTouch = doc.UpdatedAt
+	lastKey := ""
+	// rtt-guard:bounded keyset-paginated 500-item scan for stale preview artifact eviction
+	for {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
 		}
-		if lastTouch > 0 && lastTouch < cutoff {
-			toDelete = append(toDelete, doc.SourceSHA256)
-			continue
+		filter := datastore.All()
+		if lastKey != "" {
+			filter = datastore.Gt("sourceSha256", lastKey)
 		}
-		totalBytes += doc.ArtifactSizeBytes
-		remaining = append(remaining, doc)
+		batch, qErr := datastore.FindAll[artifactDoc](
+			ctx,
+			col,
+			filter,
+			datastore.WithSort(datastore.Asc("sourceSha256")),
+			datastore.WithLimit(pageSize),
+			datastore.WithPrimaryRead(),
+		)
+		if qErr != nil {
+			return 0, qErr
+		}
+		if len(batch) == 0 {
+			break
+		}
+		for _, doc := range batch {
+			lastKey = doc.SourceSHA256
+			lastTouch := doc.LastAccessedAt
+			if lastTouch <= 0 {
+				lastTouch = doc.UpdatedAt
+			}
+			if lastTouch > 0 && lastTouch < cutoff {
+				toDelete = append(toDelete, doc.SourceSHA256)
+				continue
+			}
+			totalBytes += doc.ArtifactSizeBytes
+			if cfg.ArtifactMaxBytes > 0 {
+				remaining = append(remaining, lruEntry{
+					sha:       doc.SourceSHA256,
+					lastTouch: lastTouch,
+					sizeBytes: doc.ArtifactSizeBytes,
+				})
+			}
+		}
+		if len(batch) < pageSize {
+			break
+		}
 	}
 
 	if cfg.ArtifactMaxBytes > 0 && totalBytes > cfg.ArtifactMaxBytes {
-		slices.SortFunc(remaining, func(a, b artifactDoc) int {
-			ta, tb := a.LastAccessedAt, b.LastAccessedAt
-			if ta <= 0 {
-				ta = a.UpdatedAt
-			}
-			if tb <= 0 {
-				tb = b.UpdatedAt
-			}
-			if ta < tb {
+		slices.SortFunc(remaining, func(a, b lruEntry) int {
+			if a.lastTouch < b.lastTouch {
 				return -1
 			}
-			if ta > tb {
+			if a.lastTouch > b.lastTouch {
 				return 1
 			}
-			return strings.Compare(a.SourceSHA256, b.SourceSHA256)
+			return strings.Compare(a.sha, b.sha)
 		})
-		for _, doc := range remaining {
+		for _, entry := range remaining {
 			if totalBytes <= cfg.ArtifactMaxBytes {
 				break
 			}
-			toDelete = append(toDelete, doc.SourceSHA256)
-			totalBytes -= doc.ArtifactSizeBytes
+			toDelete = append(toDelete, entry.sha)
+			totalBytes -= entry.sizeBytes
 		}
 	}
 	if len(toDelete) == 0 {
@@ -1396,6 +1427,8 @@ func mapEngineError(err error) error {
 		return api.ErrFileTooLarge
 	case errors.Is(err, docpreview.ErrUnsupportedFormat):
 		return api.ErrUnsupportedFormat
+	case errors.Is(err, fs.ErrNotExist):
+		return api.ErrNotFound
 	default:
 		return err
 	}

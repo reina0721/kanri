@@ -45,14 +45,16 @@ export function SecretsPanel() {
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false)
   const [rotationResult, setRotationResult] = useState<adminAPI.RotateEnvelopesResult | null>(null)
 
+  const hasBearer = Boolean(bearerToken.trim())
+
   const overviewQ = useQuery({
-    queryKey: ['admin-secrets-overview', bearerToken],
-    queryFn: () => adminAPI.getAdminSecretsOverview(bearerToken.trim()),
-    enabled: Boolean(bearerToken.trim()),
+    queryKey: ['admin-secrets-overview', hasBearer],
+    queryFn: () => adminAPI.getAdminSecretsOverview(useAuthStore.getState().bearerToken.trim()),
+    enabled: hasBearer,
     retry: false,
   })
-  const overview = bearerToken.trim() ? (overviewQ.data ?? null) : null
-  const activeResult = bearerToken.trim() ? result : null
+  const overview = hasBearer ? (overviewQ.data ?? null) : null
+  const activeResult = hasBearer ? result : null
   const encryption = overview?.encryption
 
   const rotateMut = useMutation({

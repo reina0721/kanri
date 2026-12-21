@@ -150,7 +150,7 @@ func (f *DriverFactory) Open(ctx context.Context, id string, spec storage.StoreS
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}
-	gate, err := dependency.Open(f.gates, dependency.Descriptor{Purpose: "realtime.broker." + id}, dependency.Policy{})
+	gate, err := dependency.OpenReusable(f.gates, dependency.Descriptor{Purpose: dependency.NormalizeScopedName("realtime.broker.", id)}, dependency.Policy{})
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}

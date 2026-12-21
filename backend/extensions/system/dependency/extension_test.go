@@ -335,3 +335,25 @@ func TestFactoryAcceptsOnlyBoundedDistinctPurposes(t *testing.T) {
 		t.Fatal("a configured budget disappeared with its provider")
 	}
 }
+
+func TestOpenReusableAndNormalizeScopedName(t *testing.T) {
+	f, err := Register(Inputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	purpose := port.NormalizeScopedName("storage.objects.", "my_very_long_s3_store_identifier_exceeding_forty_eight_chars")
+	if !port.ValidName(purpose) {
+		t.Fatalf("expected valid normalized purpose, got %q", purpose)
+	}
+	g1, err := port.OpenReusable(f, port.Descriptor{Purpose: purpose}, port.Policy{})
+	if err != nil {
+		t.Fatalf("first OpenReusable failed: %v", err)
+	}
+	g2, err := port.OpenReusable(f, port.Descriptor{Purpose: purpose}, port.Policy{})
+	if err != nil {
+		t.Fatalf("second OpenReusable should reuse existing gate, got: %v", err)
+	}
+	if g1 != g2 {
+		t.Fatal("expected OpenReusable to return the same gate instance")
+	}
+}

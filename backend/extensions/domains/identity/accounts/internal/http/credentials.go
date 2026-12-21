@@ -73,7 +73,15 @@ func (e endpoints) writeChangeError(w stdhttp.ResponseWriter, r *stdhttp.Request
 	case security.PasswordTooLong:
 		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_too_long", map[string]any{"maxBytes": credentials.MaxPasswordBytes})
 	case security.PasswordPolicyFailed:
-		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", nil)
+		var params map[string]any
+		if res.PolicyMinLength > 0 {
+			params = map[string]any{"minLength": res.PolicyMinLength}
+		}
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.password_policy_failed", params)
+	case security.PasswordTotpCodeRequired:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.totp_code_required", nil)
+	case security.PasswordVerificationCodeRequired:
+		e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.verification_code_required", nil)
 	case security.EmailOriginDenied, security.PasswordOriginDenied, security.RecoveryOriginDenied:
 		e.writeError(w, r, stdhttp.StatusForbidden, "accounts.origin_denied", nil)
 	case security.AccountMemorialized:

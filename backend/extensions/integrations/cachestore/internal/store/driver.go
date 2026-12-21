@@ -222,7 +222,7 @@ func (f *RedisDriverFactory) Open(ctx context.Context, id string, spec storage.S
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}
-	gate, err := dependency.Open(f.gates, dependency.Descriptor{Purpose: "cache.remote." + id}, dependency.Policy{})
+	gate, err := dependency.OpenReusable(f.gates, dependency.Descriptor{Purpose: dependency.NormalizeScopedName("cache.remote.", id)}, dependency.Policy{})
 	if err != nil {
 		return storage.OpenedStore{}, err
 	}

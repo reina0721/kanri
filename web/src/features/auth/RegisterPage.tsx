@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
+import { isPasswordPolicySatisfied } from '@/features/auth/passwordPolicy'
+import { PasswordPolicyChecklist } from '@/features/auth/PasswordPolicyChecklist'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -12,13 +14,11 @@ import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import {
   BookOpenCheck,
-  CheckCircle2,
   ClipboardCheck,
   Loader2,
   Lock,
-  XCircle,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -98,29 +98,7 @@ export default function RegisterPage() {
     return () => window.clearInterval(timer)
   }, [cooldown])
 
-  const passwordChecks = useMemo(() => {
-    const authCfg = siteConfig.auth
-    return [
-      {
-        ok: password.length >= (authCfg.passwordMinLength || 8),
-        label: t('auth.passwordRuleMinLength', { min: authCfg.passwordMinLength || 8 }),
-      },
-      ...(authCfg.passwordRequireUppercase
-        ? [{ ok: /[A-Z]/.test(password), label: t('auth.passwordRuleUpper') }]
-        : []),
-      ...(authCfg.passwordRequireLowercase
-        ? [{ ok: /[a-z]/.test(password), label: t('auth.passwordRuleLower') }]
-        : []),
-      ...(authCfg.passwordRequireDigit
-        ? [{ ok: /\d/.test(password), label: t('auth.passwordRuleDigit') }]
-        : []),
-      ...(authCfg.passwordRequireSymbol
-        ? [{ ok: /[^A-Za-z0-9]/.test(password), label: t('auth.passwordRuleSymbol') }]
-        : []),
-    ]
-  }, [password, siteConfig.auth, t])
-
-  const passwordPolicySatisfied = passwordChecks.every((c) => c.ok)
+  const passwordPolicySatisfied = isPasswordPolicySatisfied(password, siteConfig.auth)
   const passwordsMatch = password.length > 0 && password === confirmPassword
 
   if (profile) {
@@ -458,23 +436,7 @@ export default function RegisterPage() {
                 autoComplete="new-password"
                 data-testid="register-password-input"
               />
-              <ul className="space-y-0.5 pt-1 text-[11px]">
-                {passwordChecks.map((chk) => (
-                  <li
-                    key={chk.label}
-                    className={`flex items-center gap-1 ${
-                      chk.ok ? 'text-emerald-600' : 'text-muted-foreground'
-                    }`}
-                  >
-                    {chk.ok ? (
-                      <CheckCircle2 className="size-3 shrink-0" />
-                    ) : (
-                      <XCircle className="size-3 shrink-0 opacity-50" />
-                    )}
-                    <span>{chk.label}</span>
-                  </li>
-                ))}
-              </ul>
+              <PasswordPolicyChecklist password={password} />
             </div>
 
             <div className="space-y-1">

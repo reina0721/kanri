@@ -52,7 +52,7 @@ func (r *recordingTeamsSync) SyncExternalMembers(context.Context, string, []stri
 	r.syncReplaced = true
 	return nil
 }
-func (r *recordingTeamsSync) EnsureExternalMember(_ context.Context, teamID, accountID, _, _, _ string, _ int64) error {
+func (r *recordingTeamsSync) EnsureExternalMember(_ context.Context, teamID, accountID, _ string, _ int64) error {
 	if r.membersByTeam == nil {
 		r.membersByTeam = map[string]map[string]bool{}
 	}
@@ -65,7 +65,7 @@ func (r *recordingTeamsSync) EnsureExternalMember(_ context.Context, teamID, acc
 func (r *recordingTeamsSync) RemoveAccountFromSource(context.Context, string, string, int64) error {
 	return nil
 }
-func (r *recordingTeamsSync) SyncReportingManager(_ context.Context, accountID, managerID, _, _ string, _ int64) error {
+func (r *recordingTeamsSync) SyncReportingManager(_ context.Context, accountID, managerID, _ string, _ int64) error {
 	if r.syncedManagerFor == nil {
 		r.syncedManagerFor = map[string]string{}
 	}

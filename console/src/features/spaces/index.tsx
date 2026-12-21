@@ -28,6 +28,7 @@ import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchActiveAdminUserOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -102,6 +103,7 @@ export interface SpacesPageProps {
 export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = {}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const canWrite = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialSearch?.status ?? 'all')
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter>(
@@ -490,10 +492,12 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
             <h1 className='text-2xl font-bold tracking-tight'>{t('spaces.title')}</h1>
             <p className='text-sm text-muted-foreground'>{t('spaces.subtitle')}</p>
           </div>
-          <Button onClick={openCreate} className='gap-1.5' data-testid='spaces-create-btn'>
-            <Plus className='size-4' />
-            <span>{t('spaces.createSpace')}</span>
-          </Button>
+          {canWrite && (
+            <Button onClick={openCreate} className='gap-1.5' data-testid='spaces-create-btn'>
+              <Plus className='size-4' />
+              <span>{t('spaces.createSpace')}</span>
+            </Button>
+          )}
         </div>
 
         {/* Governance Health Alert Strip (only shown when orphan or warning spaces exist) */}
@@ -853,73 +857,77 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
                                 <Shield className='size-3.5 text-primary' />
                                 <span>{t('spaces.access.openBtn')}</span>
                               </Button>
-                              <Button
-                                size='icon'
-                                variant='outline'
-                                className='size-7'
-                                title={t('common.edit')}
-                                aria-label={t('common.edit')}
-                                onClick={() => openEdit(sp)}
-                                data-testid={`space-edit-${sp.slug}`}
-                              >
-                                <Pencil className='size-3.5' />
-                              </Button>
-                              <Button
-                                size='icon'
-                                variant='outline'
-                                className='size-7'
-                                title={t('spaces.schema.openBtn')}
-                                aria-label={t('spaces.schema.openBtn')}
-                                onClick={() => setSchemaSpace(sp)}
-                                data-testid={`space-schema-${sp.slug}`}
-                              >
-                                <SlidersHorizontal className='size-3.5' />
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
+                              {canWrite && (
+                                <>
                                   <Button
                                     size='icon'
-                                    variant='ghost'
+                                    variant='outline'
                                     className='size-7'
-                                    aria-label={t('common.actions')}
-                                    data-testid={`space-more-${sp.slug}`}
+                                    title={t('common.edit')}
+                                    aria-label={t('common.edit')}
+                                    onClick={() => openEdit(sp)}
+                                    data-testid={`space-edit-${sp.slug}`}
                                   >
-                                    <MoreHorizontal className='size-4' />
+                                    <Pencil className='size-3.5' />
                                   </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align='end'>
-                                  <DropdownMenuItem onClick={() => openEdit(sp)}>
-                                    <Pencil className='mr-2 size-3.5' />
-                                    {t('common.edit')}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() => openTransfer(sp)}
-                                    data-testid={`space-transfer-${sp.slug}`}
+                                  <Button
+                                    size='icon'
+                                    variant='outline'
+                                    className='size-7'
+                                    title={t('spaces.schema.openBtn')}
+                                    aria-label={t('spaces.schema.openBtn')}
+                                    onClick={() => setSchemaSpace(sp)}
+                                    data-testid={`space-schema-${sp.slug}`}
                                   >
-                                    <ArrowRightLeft className='mr-2 size-3.5' />
-                                    {t('spaces.transferOwnerBtn')}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  {sp.archivedAt ? (
-                                    <DropdownMenuItem
-                                      onClick={() => setUnarchiveTarget(sp)}
-                                      data-testid={`space-unarchive-${sp.slug}`}
-                                    >
-                                      <ArchiveRestore className='mr-2 size-3.5 text-emerald-600' />
-                                      {t('spaces.unarchive')}
-                                    </DropdownMenuItem>
-                                  ) : (
-                                    <DropdownMenuItem
-                                      className='text-destructive focus:text-destructive'
-                                      onClick={() => setArchiveTarget(sp)}
-                                      data-testid={`space-archive-${sp.slug}`}
-                                    >
-                                      <Archive className='mr-2 size-3.5' />
-                                      {t('spaces.archive')}
-                                    </DropdownMenuItem>
-                                  )}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
+                                    <SlidersHorizontal className='size-3.5' />
+                                  </Button>
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button
+                                        size='icon'
+                                        variant='ghost'
+                                        className='size-7'
+                                        aria-label={t('common.actions')}
+                                        data-testid={`space-more-${sp.slug}`}
+                                      >
+                                        <MoreHorizontal className='size-4' />
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align='end'>
+                                      <DropdownMenuItem onClick={() => openEdit(sp)}>
+                                        <Pencil className='mr-2 size-3.5' />
+                                        {t('common.edit')}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={() => openTransfer(sp)}
+                                        data-testid={`space-transfer-${sp.slug}`}
+                                      >
+                                        <ArrowRightLeft className='mr-2 size-3.5' />
+                                        {t('spaces.transferOwnerBtn')}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuSeparator />
+                                      {sp.archivedAt ? (
+                                        <DropdownMenuItem
+                                          onClick={() => setUnarchiveTarget(sp)}
+                                          data-testid={`space-unarchive-${sp.slug}`}
+                                        >
+                                          <ArchiveRestore className='mr-2 size-3.5 text-emerald-600' />
+                                          {t('spaces.unarchive')}
+                                        </DropdownMenuItem>
+                                      ) : (
+                                        <DropdownMenuItem
+                                          className='text-destructive focus:text-destructive'
+                                          onClick={() => setArchiveTarget(sp)}
+                                          data-testid={`space-archive-${sp.slug}`}
+                                        >
+                                          <Archive className='mr-2 size-3.5' />
+                                          {t('spaces.archive')}
+                                        </DropdownMenuItem>
+                                      )}
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>

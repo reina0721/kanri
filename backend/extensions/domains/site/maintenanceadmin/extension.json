@@ -23,6 +23,44 @@
       ]
     },
     {
+      "id": "domains.maintenanceadmin.backup-worker",
+      "register": "RegisterBackupWorker",
+      "requires": [
+        {
+          "to": "in.Backup",
+          "name": "maintenance.backup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Handlers",
+          "slot": "jobs.handlers",
+          "major": 1,
+          "ids": [
+            "backup.scheduled"
+          ]
+        },
+        {
+          "to": "in.Schedules",
+          "slot": "jobs.schedules",
+          "major": 1,
+          "ids": [
+            "backup.scheduled"
+          ]
+        }
+      ]
+    },
+    {
       "id": "domains.maintenanceadmin.http",
       "register": "RegisterRoutes",
       "requires": [

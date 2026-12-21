@@ -96,7 +96,8 @@
     "loadError": "Failed to load data",
     "unknown": "Unknown",
     "unreachable": "Unreachable",
-    "download": "Download"
+    "download": "Download",
+    "pageSize": "Rows per page"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -348,7 +349,9 @@
       "roleExpiry": "Expires",
       "aclSimTitle": "Resource ACL Quick Simulator (L3)",
       "aclSimDesc": "Inspect effective space capabilities and Org SCP ceiling restrictions for this employee without leaving the drawer.",
-      "openAclCenterBtn": "Open ACL Center"
+      "openAclCenterBtn": "Open ACL Center",
+      "revokeSingleSessionDesc": "Revoke active session \"{{session}}\"? The device will be signed out immediately.",
+      "removeSingleTeamDesc": "Remove this user from team \"{{team}}\"? Any team-inherited permissions will be revoked."
     },
     "csv": {
       "title": "Bulk Import Employees (CSV)",
@@ -822,7 +825,9 @@
       "coGovernedHint": "Cross-department co-governed space ({{teams}}) · Owners of all co-governing teams and their ancestor teams hold fallback stewardship; member and company-wide access is controlled below.",
       "coOwnerTeamsList": "Co-governing teams: {{teams}}",
       "quickPublicTitle": "Company-wide Access Shortcut",
-      "quickPublicDesc": "Orthogonal to owning departments — directly syncs the root \"All Authenticated Employees\" ACL rule."
+      "quickPublicDesc": "Orthogonal to owning departments — directly syncs the root \"All Authenticated Employees\" ACL rule.",
+      "quickPublicConfirmTitle": "Change Company-wide Access?",
+      "quickPublicConfirmDesc": "Update company-wide access for \"{{name}}\" to \"{{level}}\"? This immediately changes visibility for all signed-in members."
     },
     "deletedAccountFallback": "Former Creator (Offboarded)",
     "coGoverningShort": "Co-gov",
@@ -1639,7 +1644,8 @@
           "notifyUserOnReply": "Notify Reporter on Reply",
           "notifyUserOnStatusChange": "Notify Reporter on Status Change",
           "notifyAccountIds": "Additional Notification Account IDs",
-          "retentionDays": "Feedback Retention (days)"
+          "retentionDays": "Feedback Retention (days)",
+          "adminBulkMaxItems": "Admin Bulk Action Max Items"
         },
         "identity_federation": {
           "ssoEnabled": "Enable Enterprise SSO",
@@ -1875,7 +1881,8 @@
           "avTimeoutSeconds": "Antivirus Scan Timeout (seconds)",
           "avFailurePolicy": "Antivirus Engine Failure Policy",
           "avInfectedAction": "Infected File Action",
-          "avMaxBytes": "Max File Size for Antivirus Scan (bytes)"
+          "avMaxBytes": "Max File Size for Antivirus Scan (bytes)",
+          "stepUpEmailCooldownSeconds": "Step-Up Email Cooldown (s)"
         },
         "security_headers": {
           "enabled": "Enable HTTP Security Headers",
@@ -1918,7 +1925,9 @@
           "softDeleteRevokeUserShares": "Immediately revoke active external document share links created by an account when it is soft-deleted.",
           "deactivationCoolingOffDefaultDays": "Default cooling-off period in days for user-initiated account deactivation.",
           "deactivationCoolingOffMinDays": "Minimum allowed cooling-off period in days for user-initiated account deactivation.",
-          "deactivationCoolingOffMaxDays": "Maximum allowed cooling-off period in days for user-initiated account deactivation."
+          "deactivationCoolingOffMaxDays": "Maximum allowed cooling-off period in days for user-initiated account deactivation.",
+          "requireEmailVerificationOnPasswordChange": "Require Email Verification on Password Change",
+          "requireMfaOnPasswordChange": "Require MFA on Password Change"
         },
         "security_rbac": {
           "cacheTtlSeconds": "L1 RBAC permission cache TTL in seconds (5-600).",
@@ -1974,7 +1983,9 @@
           "editorDropUploadEnabled": "Enable Drag-and-Drop Upload in Editor",
           "editorMaxConcurrentUploads": "Max Concurrent Editor Uploads",
           "editorMaxFilesPerBatch": "Max Files per Editor Upload Batch",
-          "editorAttachmentSubfolder": "Default Editor Attachment Subfolder"
+          "editorAttachmentSubfolder": "Default Editor Attachment Subfolder",
+          "uploadHashConcurrency": "Upload Hash Concurrency",
+          "uploadMaxTransientRetries": "Upload Max Transient Retries"
         },
         "storage_mobility": {
           "defaultMaxMBps": "Default Migration Bandwidth Limit (MB/s)",
@@ -1984,7 +1995,9 @@
           "cacheDrainGraceSeconds": "Cache Drain Grace Period (seconds)",
           "pubsubBridgeSeconds": "Pub/Sub Dual-Bridge Window (seconds)",
           "bitrotScrubIntervalDays": "Bitrot Integrity Scrub Interval (days)",
-          "maxConcurrentJobs": "Max Concurrent Storage Mobility Jobs"
+          "maxConcurrentJobs": "Max Concurrent Storage Mobility Jobs",
+          "changeLogFlushBatchSize": "Change Log Flush Batch Size",
+          "writeFenceTimeoutMs": "Write Fence Timeout (ms)"
         },
         "storage_quotas": {
           "globalQuotaBytes": "Global Storage Quota (bytes, 0 = unlimited)",
@@ -2001,7 +2014,8 @@
           "uploadSessionTtlSeconds": "Multipart Upload Session TTL (seconds)",
           "partUrlTtlSeconds": "Presigned Upload Part URL TTL (seconds)",
           "casReadCacheMaxMb": "Remote CAS Read-Through Cache Size (MB)",
-          "casReadCacheMaxObjectKb": "Remote CAS Cache Max Single Object Size (KB)"
+          "casReadCacheMaxObjectKb": "Remote CAS Cache Max Single Object Size (KB)",
+          "s3ResponseHeaderTimeoutSeconds": "S3 Response Header Timeout (s)"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "Default Store Soft Budget (bytes)",
@@ -2039,7 +2053,8 @@
           "batchSize": "Outbox Relay Batch Size",
           "maxAttempts": "Max Delivery Attempts Before DLQ",
           "retentionDays": "Dispatched Event Retention (days)",
-          "deadLetterMaxKeep": "Max Retained Dead-Letter Events"
+          "deadLetterMaxKeep": "Max Retained Dead-Letter Events",
+          "leaseSeconds": "Outbox Worker Lease (s)"
         }
       },
       "fieldDescs": {
@@ -2063,6 +2078,30 @@
           "desktopUpdateFeedUrl": "Public HTTPS URL of desktop-update-feed-<channel>.json for signed one-click desktop updates.",
           "desktopDownloadUrl": "Public download URL for the KanriDesktop-Setup installer shown in Web Settings and upgrade prompts.",
           "remoteWipePolicy": "Controls whether revoked clients prompt before deleting local synced folders, wipe metadata only, or wipe local files automatically."
+        },
+        "security_login": {
+          "requireEmailVerificationOnPasswordChange": "Require users to verify a one-time email code before changing their own password.",
+          "requireMfaOnPasswordChange": "Require users with MFA enrolled to pass a second-factor challenge before changing their password."
+        },
+        "storage_quotas": {
+          "s3ResponseHeaderTimeoutSeconds": "Maximum seconds to wait for S3-compatible object storage response headers before aborting."
+        },
+        "storage_mobility": {
+          "changeLogFlushBatchSize": "Number of mobility delta changelog entries flushed per batch during catch-up.",
+          "writeFenceTimeoutMs": "Maximum milliseconds to wait for in-flight writes to drain during a mobility cutover fence."
+        },
+        "collab_feedback": {
+          "adminBulkMaxItems": "Maximum number of feedback items allowed in a single admin bulk update request."
+        },
+        "site_portal": {
+          "uploadHashConcurrency": "Maximum concurrent client-side SHA-256 hashing workers for chunked uploads.",
+          "uploadMaxTransientRetries": "Maximum automatic retries for transient network or 5xx errors during chunk uploads."
+        },
+        "security_dlp": {
+          "stepUpEmailCooldownSeconds": "Minimum cooldown seconds between step-up verification email dispatches per user."
+        },
+        "system_outbox": {
+          "leaseSeconds": "Lease duration in seconds before an unacknowledged outbox job can be reclaimed by another worker."
         }
       },
       "enumOptions": {
@@ -2256,8 +2295,27 @@
           "proxy": "Server Proxy",
           "auto": "Auto (Direct When Available)",
           "direct": "Direct to Object Storage"
+        },
+        "gotenbergApiVersion": {
+          "auto": "Auto Detect",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "gotenbergPdfa": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "defaultSpreadsheetView": {
+          "grid": "Interactive Grid",
+          "pdf": "PDF Pages"
+        },
+        "defaultPresentationView": {
+          "slides": "Slide Deck",
+          "pdf": "PDF Pages"
         }
-      }
+      },
+      "invalidJsonFieldError": "Invalid JSON syntax — fix before saving"
     },
     "flags": {
       "descPlaceholder": "Description (optional)",
@@ -3092,7 +3150,24 @@
       "noInventorySnapshot": "No inventory snapshot yet. Click Scan Now to inspect bucket composition.",
       "datastoreEngineTitle": "Datastore Engine Usage",
       "cleanupConfirmTitle": "Cleanup Orphan Blobs?",
-      "cleanupConfirmDesc": "Enqueue orphan blob cleanup for store \"{{storeId}}\"? Unreferenced objects past grace period will be permanently deleted."
+      "cleanupConfirmDesc": "Enqueue orphan blob cleanup for store \"{{storeId}}\"? Unreferenced objects past grace period will be permanently deleted.",
+      "circuitLabel": "Circuit",
+      "engineTotal": "Total",
+      "engineData": "Data",
+      "engineIndex": "Index",
+      "engineConnections": "Connections",
+      "engineIdleConns": "{{count}} idle",
+      "colCollection": "Collection",
+      "colSize": "Size",
+      "cacheMemory": "Memory",
+      "cacheKeys": "Keys",
+      "cacheHitRate": "Hit Rate",
+      "cacheEvictions": "Evictions",
+      "brokerSubscribers": "Subscribers",
+      "brokerChannels": "Channels",
+      "brokerPublished": "Published",
+      "brokerDelivered": "Delivered",
+      "brokerDropped": "Dropped"
     },
     "blobGroups": {
       "title": "Multi-Pool Blob Groups",
@@ -3114,7 +3189,9 @@
         "read_fallback": "Read Fallback (Migration)"
       },
       "deleteConfirmTitle": "Delete Blob Storage Group?",
-      "deleteConfirmDesc": "Delete blob storage group \"{{id}}\"? Ensure no active policies depend on this group."
+      "deleteConfirmDesc": "Delete blob storage group \"{{id}}\"? Ensure no active policies depend on this group.",
+      "fallbacksLabel": "Fallback Store IDs (comma-separated)",
+      "writeFenceTimeoutLabel": "Write Fence Timeout (ms)"
     },
     "mobility": {
       "wizardTitle": "Unified Data Mobility Engine",
@@ -3159,7 +3236,34 @@
       "rollbackConfirmTitle": "Rollback Mobility Migration?",
       "rollbackConfirmDesc": "Revert mobility job \"{{jobId}}\" back to the source store?",
       "cancelConfirmTitle": "Cancel Mobility Job?",
-      "cancelConfirmDesc": "Cancel mobility job \"{{jobId}}\"? Unmigrated blobs will remain on the source store."
+      "cancelConfirmDesc": "Cancel mobility job \"{{jobId}}\"? Unmigrated blobs will remain on the source store.",
+      "unlockHint": "Unlock Sudo / Elevated Bearer above to pause, resume, cutover, rollback, or cancel jobs.",
+      "processedItemsOnly": "{{count}} items",
+      "detailsBtn": "Details",
+      "detailPhase": "Current Phase",
+      "detailCursor": "Last Cursor",
+      "detailCreatedAt": "Created At",
+      "detailStartedAt": "Started At",
+      "detailUpdatedAt": "Updated At",
+      "detailCompletedAt": "Completed At",
+      "detailError": "Error Message",
+      "detailCorruptKeys": "Corrupt Keys ({{count}})",
+      "detailOptions": "Job Options",
+      "statuses": {
+        "queued": "Queued",
+        "planning": "Planning",
+        "copying": "Copying",
+        "catching_up": "Catching Up",
+        "verifying": "Verifying",
+        "cutting_over": "Cutting Over",
+        "draining": "Draining",
+        "completed": "Completed",
+        "paused": "Paused",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "rolled_back": "Rolled Back",
+        "awaiting_cutover": "Awaiting Cutover"
+      }
     },
     "s3UploadMode": {
       "label": "Upload Transport Mode",
@@ -3826,7 +3930,9 @@
     "questionPromptPlaceholder": "Enter onboarding or compliance question...",
     "optionLabel": "Option",
     "saveQuizBtn": "Save Question Bank",
-    "quizSaved": "Entrance quiz question bank saved"
+    "quizSaved": "Entrance quiz question bank saved",
+    "rotateSaTitle": "Rotate Service Account Secret?",
+    "rotateSaDesc": "Rotate the OAuth client secret for \"{{name}}\"? Existing clients using the previous secret will fail authentication immediately."
   },
   "ai": {
     "title": "AI Knowledge Engine",
@@ -3877,7 +3983,9 @@
     "qdrantApiKey": "Qdrant API Key",
     "maxContextChunks": "Max Context Chunks",
     "chunkSizeChars": "Chunk Size (chars)",
-    "colAccountId": "Account ID"
+    "colAccountId": "Account ID",
+    "reindexConfirmTitle": "Reindex Entire Library?",
+    "reindexConfirmDesc": "This will queue a full vector reindex across every space in the library, which may consume significant embedding quota and compute resources."
   },
   "feedback": {
     "title": "User Feedback & Triage",

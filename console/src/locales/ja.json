@@ -96,7 +96,8 @@
     "loadError": "データの読み込みに失敗しました",
     "unknown": "不明",
     "unreachable": "到達不能",
-    "download": "ダウンロード"
+    "download": "ダウンロード",
+    "pageSize": "表示件数"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -348,7 +349,9 @@
       "roleExpiry": "有効期限",
       "aclSimTitle": "スペース詳細 ACL シミュレーター (L3)",
       "aclSimDesc": "この画面のまま任意スペースでの実効ファイル権限と組織 SCP 上限による制限を確認できます。",
-      "openAclCenterBtn": "ACL センターを開く"
+      "openAclCenterBtn": "ACL センターを開く",
+      "revokeSingleSessionDesc": "アクティブセッション「{{session}}」を失効させますか？該当デバイスは直ちにサインアウトされます。",
+      "removeSingleTeamDesc": "このユーザーをチーム「{{team}}」から削除しますか？チーム経由で継承された権限は取り消されます。"
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
@@ -822,7 +825,9 @@
       "coGovernedHint": "部門横断共同管理スペース（{{teams}}）· 各共同管理部門と上位部門の責任者が管理権を持ち、メンバー・全社アクセスは下のルールで制御されます。",
       "coOwnerTeamsList": "共同管理部門：{{teams}}",
       "quickPublicTitle": "全社公開クイック設定",
-      "quickPublicDesc": "管轄部門とは独立して、ルートの「全ログイン社員」ACL ルールを直接同期します。"
+      "quickPublicDesc": "管轄部門とは独立して、ルートの「全ログイン社員」ACL ルールを直接同期します。",
+      "quickPublicConfirmTitle": "全社アクセス権限を変更しますか？",
+      "quickPublicConfirmDesc": "「{{name}}」の全社アクセス権限を「{{level}}」に変更しますか？すべてのサインイン済みメンバーのアクセス権限が直ちに更新されます。"
     },
     "deletedAccountFallback": "元作成者（退職済み）",
     "coGoverningShort": "共同管理",
@@ -1639,7 +1644,8 @@
           "notifyUserOnReply": "返信時に投稿者に通知",
           "notifyUserOnStatusChange": "ステータス変更時に投稿者に通知",
           "notifyAccountIds": "追加通知先アカウント ID",
-          "retentionDays": "フィードバック保持日数"
+          "retentionDays": "フィードバック保持日数",
+          "adminBulkMaxItems": "管理者一括操作の最大件数"
         },
         "identity_federation": {
           "ssoEnabled": "エンタープライズ SSO を有効化",
@@ -1875,7 +1881,8 @@
           "avTimeoutSeconds": "ウイルススキャンタイムアウト（秒）",
           "avFailurePolicy": "スキャン障害時のポリシー",
           "avInfectedAction": "感染ファイル検出時の処理",
-          "avMaxBytes": "ウイルススキャン最大サイズ（バイト）"
+          "avMaxBytes": "ウイルススキャン最大サイズ（バイト）",
+          "stepUpEmailCooldownSeconds": "ステップアップメール再送クールダウン（秒）"
         },
         "security_headers": {
           "enabled": "HTTP セキュリティヘッダーを有効化",
@@ -1918,7 +1925,9 @@
           "softDeleteRevokeUserShares": "アカウントの論理削除時にそのユーザーが作成した外部ドキュメント共有リンクを即時失効します。",
           "deactivationCoolingOffDefaultDays": "ユーザー自身の退会申請におけるデフォルトのクーリングオフ日数。",
           "deactivationCoolingOffMinDays": "ユーザー自身の退会申請で許可される最小クーリングオフ日数。",
-          "deactivationCoolingOffMaxDays": "ユーザー自身の退会申請で許可される最大クーリングオフ日数。"
+          "deactivationCoolingOffMaxDays": "ユーザー自身の退会申請で許可される最大クーリングオフ日数。",
+          "requireEmailVerificationOnPasswordChange": "パスワード変更時にメール認証を必須化",
+          "requireMfaOnPasswordChange": "パスワード変更時に MFA を必須化"
         },
         "security_rbac": {
           "cacheTtlSeconds": "L1 RBAC 権限キャッシュの有効期間（秒、5-600）。",
@@ -1974,7 +1983,9 @@
           "editorDropUploadEnabled": "エディタドラッグ＆ドロップを有効化",
           "editorMaxConcurrentUploads": "エディタ最大同時アップロード数",
           "editorMaxFilesPerBatch": "エディタ 1 回の最大アップロードファイル数",
-          "editorAttachmentSubfolder": "エディタ添付デフォルトサブフォルダ"
+          "editorAttachmentSubfolder": "エディタ添付デフォルトサブフォルダ",
+          "uploadHashConcurrency": "アップロードハッシュ計算並列数",
+          "uploadMaxTransientRetries": "アップロード一時エラー最大リトライ回数"
         },
         "storage_mobility": {
           "defaultMaxMBps": "移行帯域上限（MB/s）",
@@ -1984,7 +1995,9 @@
           "cacheDrainGraceSeconds": "キャッシュ排出猶予時間（秒）",
           "pubsubBridgeSeconds": "Pub/Sub ブリッジ時間（秒）",
           "bitrotScrubIntervalDays": "ビットロット整合性検査間隔（日）",
-          "maxConcurrentJobs": "最大同時ストレージ移行ジョブ数"
+          "maxConcurrentJobs": "最大同時ストレージ移行ジョブ数",
+          "changeLogFlushBatchSize": "変更ログフラッシュバッチサイズ",
+          "writeFenceTimeoutMs": "書き込みフェンスタイムアウト（ms）"
         },
         "storage_quotas": {
           "globalQuotaBytes": "グローバルストレージ上限（バイト）",
@@ -2001,7 +2014,8 @@
           "uploadSessionTtlSeconds": "マルチパートアップロードセッション有効期間（秒）",
           "partUrlTtlSeconds": "署名付きパート URL 有効期間（秒）",
           "casReadCacheMaxMb": "リモート CAS リードスルーキャッシュ上限（MB）",
-          "casReadCacheMaxObjectKb": "リモート CAS キャッシュ最大単一オブジェクト（KB）"
+          "casReadCacheMaxObjectKb": "リモート CAS キャッシュ最大単一オブジェクト（KB）",
+          "s3ResponseHeaderTimeoutSeconds": "S3 レスポンスヘッダータイムアウト（秒）"
         },
         "storage_telemetry": {
           "defaultSoftBudgetBytes": "ストレージデフォルトソフト上限（バイト）",
@@ -2039,7 +2053,8 @@
           "batchSize": "アウトボックスバッチサイズ",
           "maxAttempts": "DLQ 移行前の最大試行回数",
           "retentionDays": "配信済みイベント保持日数",
-          "deadLetterMaxKeep": "デッドレター最大保持件数"
+          "deadLetterMaxKeep": "デッドレター最大保持件数",
+          "leaseSeconds": "アウトボックスワーカーリース時間（秒）"
         }
       },
       "fieldDescs": {
@@ -2063,6 +2078,30 @@
           "desktopUpdateFeedUrl": "署名済み自動更新用の desktop-update-feed-<channel>.json の公開 HTTPS URL。",
           "desktopDownloadUrl": "Web 設定画面や更新通知に表示される KanriDesktop-Setup インストーラーの公開 URL。",
           "remoteWipePolicy": "端末取り消し時に確認ダイアログ表示・メタデータのみ消去・ローカル同期フォルダ自動削除を選択します。"
+        },
+        "security_login": {
+          "requireEmailVerificationOnPasswordChange": "ユーザーがパスワードを変更する前にワンタイムメール認証コードの確認を必須にします。",
+          "requireMfaOnPasswordChange": "MFA 登録済みユーザーがパスワードを変更する前に二要素認証の確認を必須にします。"
+        },
+        "storage_quotas": {
+          "s3ResponseHeaderTimeoutSeconds": "S3 互換オブジェクトストレージのレスポンスヘッダーを待機する最大秒数。"
+        },
+        "storage_mobility": {
+          "changeLogFlushBatchSize": "モビリティ差分追従中に1バッチあたりフラッシュする変更ログ件数。",
+          "writeFenceTimeoutMs": "モビリティ切替フェンス中に進行中書き込みのドレインを待つ最大ミリ秒数。"
+        },
+        "collab_feedback": {
+          "adminBulkMaxItems": "管理者が1回の一括更新リクエストで処理できるフィードバック件数の上限。"
+        },
+        "site_portal": {
+          "uploadHashConcurrency": "分割アップロード時のクライアント側 SHA-256 ハッシュ計算の最大並列ワーカー数。",
+          "uploadMaxTransientRetries": "分割アップロード中にネットワーク障害や 5xx エラーが発生した際の最大自動リトライ回数。"
+        },
+        "security_dlp": {
+          "stepUpEmailCooldownSeconds": "同一ユーザーへのステップアップ認証メール送信間の最小クールダウン秒数。"
+        },
+        "system_outbox": {
+          "leaseSeconds": "未確認のアウトボックスジョブが別ワーカーに再割当されるまでのリース秒数。"
         }
       },
       "enumOptions": {
@@ -2256,8 +2295,27 @@
           "proxy": "サーバープロキシ",
           "auto": "自動（可能なら直接アップロード）",
           "direct": "オブジェクトストレージへ直接アップロード"
+        },
+        "gotenbergApiVersion": {
+          "auto": "自動検出",
+          "v8": "Gotenberg v8",
+          "v9": "Gotenberg v9"
+        },
+        "gotenbergPdfa": {
+          "PDF/A-1b": "PDF/A-1b",
+          "PDF/A-2b": "PDF/A-2b",
+          "PDF/A-3b": "PDF/A-3b"
+        },
+        "defaultSpreadsheetView": {
+          "grid": "インタラクティブグリッド",
+          "pdf": "PDF ページ"
+        },
+        "defaultPresentationView": {
+          "slides": "スライド表示",
+          "pdf": "PDF ページ"
         }
-      }
+      },
+      "invalidJsonFieldError": "JSON 構文が無効です。保存前に修正してください"
     },
     "flags": {
       "descPlaceholder": "説明（任意）",
@@ -3092,7 +3150,24 @@
       "noInventorySnapshot": "スナップショットがありません。「今すぐスキャン」を実行してください。",
       "datastoreEngineTitle": "データストアエンジン使用状況",
       "cleanupConfirmTitle": "孤立ブロブをクリーンアップしますか？",
-      "cleanupConfirmDesc": "ストア「{{storeId}}」の孤立ブロブ削除ジョブを投入しますか？猶予期間を過ぎた未参照オブジェクトは完全に削除されます。"
+      "cleanupConfirmDesc": "ストア「{{storeId}}」の孤立ブロブ削除ジョブを投入しますか？猶予期間を過ぎた未参照オブジェクトは完全に削除されます。",
+      "circuitLabel": "サーキット状態",
+      "engineTotal": "合計サイズ",
+      "engineData": "データ",
+      "engineIndex": "インデックス",
+      "engineConnections": "接続数",
+      "engineIdleConns": "アイドル {{count}}",
+      "colCollection": "コレクション / テーブル",
+      "colSize": "サイズ",
+      "cacheMemory": "メモリ使用量",
+      "cacheKeys": "キー数",
+      "cacheHitRate": "ヒット率",
+      "cacheEvictions": "退避数",
+      "brokerSubscribers": "購読者数",
+      "brokerChannels": "チャネル数",
+      "brokerPublished": "発行数",
+      "brokerDelivered": "配信数",
+      "brokerDropped": "破棄数"
     },
     "blobGroups": {
       "title": "マルチプール Blob グループ",
@@ -3114,7 +3189,9 @@
         "read_fallback": "読込フォールバック (移行用)"
       },
       "deleteConfirmTitle": "ブロブストレージグループを削除しますか？",
-      "deleteConfirmDesc": "ストレージグループ「{{id}}」を削除しますか？依存する有効なポリシーがないことを確認してください。"
+      "deleteConfirmDesc": "ストレージグループ「{{id}}」を削除しますか？依存する有効なポリシーがないことを確認してください。",
+      "fallbacksLabel": "フォールバックストア ID（カンマ区切り）",
+      "writeFenceTimeoutLabel": "書き込みフェンスタイムアウト（ms）"
     },
     "mobility": {
       "wizardTitle": "統合データ移動エンジン",
@@ -3159,7 +3236,34 @@
       "rollbackConfirmTitle": "移行ジョブをロールバックしますか？",
       "rollbackConfirmDesc": "移行ジョブ「{{jobId}}」を元のストアへ戻しますか？",
       "cancelConfirmTitle": "移行ジョブをキャンセルしますか？",
-      "cancelConfirmDesc": "移行ジョブ「{{jobId}}」をキャンセルしますか？未移行のブロブは元のストアに残ります。"
+      "cancelConfirmDesc": "移行ジョブ「{{jobId}}」をキャンセルしますか？未移行のブロブは元のストアに残ります。",
+      "unlockHint": "ジョブの一時停止・再開・カットオーバー・ロールバック・キャンセルを行うには、上部で Sudo トークンを解除してください。",
+      "processedItemsOnly": "{{count}} 件処理済み",
+      "detailsBtn": "詳細",
+      "detailPhase": "現在のフェーズ",
+      "detailCursor": "最終カーソル",
+      "detailCreatedAt": "作成日時",
+      "detailStartedAt": "開始日時",
+      "detailUpdatedAt": "更新日時",
+      "detailCompletedAt": "完了日時",
+      "detailError": "エラーメッセージ",
+      "detailCorruptKeys": "破損キー（{{count}}）",
+      "detailOptions": "ジョブオプション",
+      "statuses": {
+        "queued": "待機中",
+        "planning": "計画中",
+        "copying": "コピー中",
+        "catching_up": "差分追従中",
+        "verifying": "検証中",
+        "cutting_over": "切替中",
+        "draining": "ドレイン中",
+        "completed": "完了",
+        "paused": "一時停止",
+        "failed": "失敗",
+        "cancelled": "キャンセル済み",
+        "rolled_back": "ロールバック済み",
+        "awaiting_cutover": "切替待機中"
+      }
     },
     "s3UploadMode": {
       "label": "アップロード転送モード (uploadMode)",
@@ -3826,7 +3930,9 @@
     "questionPromptPlaceholder": "セキュリティや運用ルールの問題を入力...",
     "optionLabel": "選択肢",
     "saveQuizBtn": "問題集を保存",
-    "quizSaved": "入室クイズ問題集を保存しました"
+    "quizSaved": "入室クイズ問題集を保存しました",
+    "rotateSaTitle": "サービスアカウントのシークレットをローテーションしますか？",
+    "rotateSaDesc": "「{{name}}」の OAuth クライアントシークレットをローテーションしますか？旧シークレットを使用するクライアントは直ちに認証に失敗します。"
   },
   "ai": {
     "title": "AI ナレッジエンジン",
@@ -3877,7 +3983,9 @@
     "qdrantApiKey": "Qdrant API キー",
     "maxContextChunks": "最大コンテキストチャンク数",
     "chunkSizeChars": "チャンクサイズ（文字数）",
-    "colAccountId": "アカウント ID"
+    "colAccountId": "アカウント ID",
+    "reindexConfirmTitle": "全ライブラリのベクトル再構築を実行しますか？",
+    "reindexConfirmDesc": "すべてのスペースを対象にベクトル再インデックスをキュー登録します。大量の Embedding クォータと計算リソースを消費する場合があります。"
   },
   "feedback": {
     "title": "ユーザーフィードバック管理",

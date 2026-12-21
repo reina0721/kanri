@@ -56,6 +56,8 @@ const (
 	EmailTaken
 	PasswordUnchanged
 	PasswordChangeTokenInvalid
+	PasswordTotpCodeRequired
+	PasswordVerificationCodeRequired
 )
 
 type Change struct {
@@ -63,6 +65,7 @@ type Change struct {
 	Cause             error `json:"-"`
 	Disposition       fault.Kind
 	RetryAfterSeconds int `json:"-"`
+	PolicyMinLength   int `json:"-"`
 }
 
 func (r Change) Committed() bool {

@@ -162,6 +162,40 @@ components:
           format: int64
         hasMore:
           type: boolean
+    BindingsRequest:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          $ref: '#/components/schemas/RoleBindings'
+        bindings:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DomainBinding'
+    BlobGroupSpec:
+      type: object
+      required: [mode, primaryStoreId]
+      properties:
+        mode:
+          type: string
+          enum: [single_active, active_standby, read_fallback]
+        primaryStoreId:
+          type: string
+        replicaStoreIds:
+          type: array
+          items:
+            type: string
+        fallbackStoreIds:
+          type: array
+          items:
+            type: string
+        readFailover:
+          type: boolean
+        replicationMode:
+          type: string
+          enum: [async, sync]
+        writeFenceTimeoutMs:
+          type: integer
     CommentAttachmentInput:
       type: object
       required: [blobHash, filename]
@@ -255,6 +289,19 @@ components:
             $ref: '#/components/schemas/FeedbackAttachmentInput'
         clientContext:
           $ref: '#/components/schemas/FeedbackClientContext'
+    CreateMobilityJobRequest:
+      type: object
+      required: [kind, sourceStoreId]
+      properties:
+        kind:
+          type: string
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+        sourceStoreId:
+          type: string
+        targetStoreId:
+          type: string
+        options:
+          $ref: '#/components/schemas/MobilityJobOptions'
     CreateNodeCommentRequest:
       type: object
       properties:
@@ -273,6 +320,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CommentAttachmentInput'
+    CreateStoreRequest:
+      type: object
+      required: [id, spec]
+      properties:
+        id:
+          type: string
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
+    DomainBinding:
+      type: object
+      properties:
+        datastore:
+          type: string
+        cache:
+          type: string
+        blob:
+          type: string
+        pubsub:
+          type: string
     ErrorBody:
       type: object
       required: [code, message]
@@ -557,7 +623,7 @@ components:
           format: date-time
     FeedbackSummary:
       type: object
-      required: [total, open, triaging, inProgress, resolved, closed, wontFix]
+      required: [total, open, triaging, inProgress, resolved, closed, wontFix, unassigned]
       properties:
         total:
           type: integer
@@ -578,6 +644,9 @@ components:
           type: integer
           format: int64
         wontFix:
+          type: integer
+          format: int64
+        unassigned:
           type: integer
           format: int64
     FieldError:
@@ -609,6 +678,164 @@ components:
         stage:
           type: string
         recipient:
+          type: string
+    MobilityJobOptions:
+      type: object
+      properties:
+        owners:
+          type: array
+          items:
+            type: string
+        bindRole:
+          type: string
+        groupId:
+          type: string
+        redactPii:
+          type: boolean
+        deleteSourceAfter:
+          type: boolean
+        allowSplitTxPartners:
+          type: boolean
+        maxMBps:
+          type: integer
+        maxIOPS:
+          type: integer
+        concurrency:
+          type: integer
+        coldThresholdDays:
+          type: integer
+        autoCutover:
+          type: boolean
+    MobilityJobProgress:
+      type: object
+      required: [totalItems, processedItems, skippedItems, failedItems, totalBytes, processedBytes, verifiedItems]
+      properties:
+        totalItems:
+          type: integer
+          format: int64
+        processedItems:
+          type: integer
+          format: int64
+        skippedItems:
+          type: integer
+          format: int64
+        failedItems:
+          type: integer
+          format: int64
+        totalBytes:
+          type: integer
+          format: int64
+        processedBytes:
+          type: integer
+          format: int64
+        verifiedItems:
+          type: integer
+          format: int64
+        healedItems:
+          type: integer
+          format: int64
+        currentPhase:
+          type: string
+        currentItem:
+          type: string
+        lastCursor:
+          type: string
+        sourceHashes:
+          type: object
+          additionalProperties:
+            type: string
+        targetHashes:
+          type: object
+          additionalProperties:
+            type: string
+        corruptKeys:
+          type: array
+          items:
+            type: string
+        backoffEvents:
+          type: integer
+          format: int64
+    MobilityJobRecord:
+      type: object
+      required: [jobId, kind, status, sourceStoreId, options, progress, canPause, canResume, canCancel, canCutover, canRollback, createdAt, updatedAt]
+      properties:
+        jobId:
+          type: string
+        kind:
+          type: string
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+        status:
+          type: string
+          enum: [queued, planning, copying, catching_up, verifying, cutting_over, draining, completed, paused, failed, cancelled, rolled_back]
+        sourceStoreId:
+          type: string
+        targetStoreId:
+          type: string
+        options:
+          $ref: '#/components/schemas/MobilityJobOptions'
+        progress:
+          $ref: '#/components/schemas/MobilityJobProgress'
+        actorAccountId:
+          type: string
+        errorMessage:
+          type: string
+        rollbackRoles:
+          $ref: '#/components/schemas/RoleBindings'
+        rollbackBindings:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DomainBinding'
+        canPause:
+          type: boolean
+        canResume:
+          type: boolean
+        canCancel:
+          type: boolean
+        canCutover:
+          type: boolean
+        canRollback:
+          type: boolean
+        createdAt:
+          type: integer
+          format: int64
+        startedAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+        completedAt:
+          type: integer
+          format: int64
+    MobilityPreviewResult:
+      type: object
+      required: [allowed, estimatedItems, estimatedBytes]
+      properties:
+        allowed:
+          type: boolean
+        blockedReasons:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        txPartnerWarnings:
+          type: array
+          items:
+            type: string
+        collections:
+          type: array
+          items:
+            type: string
+        estimatedItems:
+          type: integer
+          format: int64
+        estimatedBytes:
+          type: integer
+          format: int64
+        recommendedMode:
           type: string
     NodeComment:
       type: object
@@ -706,6 +933,32 @@ components:
           type: string
         reason:
           type: string
+    ProbeResult:
+      type: object
+      required: [ok, code, message, latencyMs]
+      properties:
+        ok:
+          type: boolean
+        code:
+          type: string
+        message:
+          type: string
+        latencyMs:
+          type: integer
+          format: int64
+        engineVersion:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    ProbeStoreRequest:
+      type: object
+      required: [spec]
+      properties:
+        storeId:
+          type: string
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
     PutRuntimeConfigRequest:
       type: object
       required: [values]
@@ -736,6 +989,64 @@ components:
           maxItems: 16
           items:
             type: string
+    RedactedStoreSpec:
+      type: object
+      required: [id, kind, driver, lifecycle, health]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        label:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+        hasSecrets:
+          type: object
+          additionalProperties:
+            type: boolean
+        locked:
+          type: boolean
+        lockReason:
+          type: string
+        usedByRoles:
+          type: array
+          items:
+            type: string
+        usedByOwners:
+          type: array
+          items:
+            type: string
+        lifecycle:
+          type: string
+          enum: [idle, syncing, migrating, replica, active, draining]
+        budgetBytes:
+          type: integer
+          format: int64
+        warnThresholdPct:
+          type: integer
+        critThresholdPct:
+          type: integer
+        health:
+          type: object
+          required: [state]
+          properties:
+            state:
+              type: string
+              enum: [ready, degraded, idle, error]
+            message:
+              type: string
+            latencyMs:
+              type: integer
+              format: int64
+            engineVersion:
+              type: string
+            checkedAt:
+              type: string
     RegisterSyncClientRequest:
       type: object
       required: [deviceName]
@@ -767,6 +1078,24 @@ components:
           type: array
           items:
             type: string
+    RoleBindings:
+      type: object
+      required: [config, data, audit, cache, blob, pubsub]
+      properties:
+        config:
+          type: string
+        data:
+          type: string
+        audit:
+          type: string
+        jobs:
+          type: string
+        cache:
+          type: string
+        blob:
+          type: string
+        pubsub:
+          type: string
     RollbackRuntimeConfigRequest:
       type: object
       required: [targetVersion]
@@ -949,6 +1278,14 @@ components:
               type: integer
             uploadConcurrency:
               type: integer
+            uploadHashConcurrency:
+              type: integer
+              minimum: 1
+              maximum: 8
+            uploadMaxTransientRetries:
+              type: integer
+              minimum: 0
+              maximum: 5
             avatarMaxSizeMb:
               type: integer
             avatarAllowedMimeTypes:
@@ -1025,6 +1362,10 @@ components:
             passwordRequireSymbol:
               type: boolean
             requireMfaForAllUsers:
+              type: boolean
+            requireEmailVerificationOnPasswordChange:
+              type: boolean
+            requireMfaOnPasswordChange:
               type: boolean
             ssoEnabled:
               type: boolean
@@ -1281,6 +1622,94 @@ components:
               type: boolean
             mobileOfflineCacheEnabled:
               type: boolean
+    StoreSpec:
+      type: object
+      required: [kind, driver]
+      properties:
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        label:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
+    StoreTelemetry:
+      type: object
+      required: [storeId, kind, driver, lifecycle, health, usedBytes, traffic, collectedAt]
+      properties:
+        storeId:
+          type: string
+        kind:
+          type: string
+          enum: [datastore, cache, blob, pubsub]
+        driver:
+          type: string
+        lifecycle:
+          type: string
+        health:
+          type: object
+          additionalProperties: true
+        budgetBytes:
+          type: integer
+          format: int64
+        usedBytes:
+          type: integer
+          format: int64
+        utilizationPct:
+          type: number
+        warnThresholdPct:
+          type: integer
+        critThresholdPct:
+          type: integer
+        volume:
+          type: object
+          additionalProperties: true
+        engine:
+          type: object
+          additionalProperties: true
+        cacheStats:
+          type: object
+          additionalProperties: true
+        brokerStats:
+          type: object
+          additionalProperties: true
+        composition:
+          type: object
+          additionalProperties: true
+        traffic:
+          type: object
+          required: [ingressBytesTotal, egressBytesTotal, readOpsTotal, writeOpsTotal, deleteOpsTotal, errorTotal, ewmaLatencyMs]
+          properties:
+            ingressBytesTotal:
+              type: integer
+              format: int64
+            egressBytesTotal:
+              type: integer
+              format: int64
+            readOpsTotal:
+              type: integer
+              format: int64
+            writeOpsTotal:
+              type: integer
+              format: int64
+            deleteOpsTotal:
+              type: integer
+              format: int64
+            errorTotal:
+              type: integer
+              format: int64
+            ewmaLatencyMs:
+              type: integer
+              format: int64
+            circuitState:
+              type: string
+        lastScannedAt:
+          type: string
+        collectedAt:
+          type: string
     SyncClient:
       type: object
       required: [clientId, accountId, deviceName, deviceKind, platform, appVersion, fsCapabilities, spaceIds, cursors, lastSeenAt, createdAt, remoteWipePending]
@@ -1556,6 +1985,48 @@ components:
           type: array
           items:
             type: string
+    TopologySnapshot:
+      type: object
+      required: [version, configPath, roles, stores, domains, drivers]
+      properties:
+        version:
+          type: integer
+        configuredAt:
+          type: string
+        configPath:
+          type: string
+        localKeys:
+          type: array
+          items:
+            type: string
+        envOverrides:
+          type: array
+          items:
+            type: string
+        roles:
+          $ref: '#/components/schemas/RoleBindings'
+        roleLocks:
+          type: object
+          additionalProperties:
+            type: boolean
+        stores:
+          type: array
+          items:
+            $ref: '#/components/schemas/RedactedStoreSpec'
+        blobGroups:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/BlobGroupSpec'
+        domains:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        drivers:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
     UploadGrant:
       type: object
       required: [uploadUrl, expiresAt]
@@ -1568,6 +2039,12 @@ components:
         expiresAt:
           type: string
           format: date-time
+    UpsertStoreRequest:
+      type: object
+      required: [spec]
+      properties:
+        spec:
+          $ref: '#/components/schemas/StoreSpec'
   responses:
     Error:
       description: Localized error response envelope
@@ -1663,6 +2140,15 @@ paths:
     post:
       operationId: adminProbeAIProviders
       summary: Test live connectivity against configured chat LLM, embedding model, and vector backend
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider:
+                  type: string
       responses:
         '200':
           description: Provider probe result
@@ -1670,6 +2156,15 @@ paths:
     post:
       operationId: adminReindexAI
       summary: Trigger full or single-space AI vector reindexing
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                spaceId:
+                  type: string
       responses:
         '200':
           description: Reindex job queued or completed
@@ -2111,6 +2606,32 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [questions]
+              properties:
+                questions:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionId, prompt, options, correctIndex]
+                    properties:
+                      questionId:
+                        type: string
+                      prompt:
+                        type: string
+                      options:
+                        type: array
+                        items:
+                          type: string
+                      correctIndex:
+                        type: integer
+                      active:
+                        type: boolean
       responses:
         "200":
           description: Entrance quiz question bank updated
@@ -2242,6 +2763,18 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider:
+                  type: string
+                  enum: [clamav, icap]
+                endpoint:
+                  type: string
       responses:
         "200":
           description: Antivirus probe connectivity result
@@ -3041,6 +3574,27 @@ paths:
     post:
       operationId: adminCreateExternalGuest
       summary: Invite a time-limited controlled external guest account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                nickname:
+                  type: string
+                spaceIds:
+                  type: array
+                  items:
+                    type: string
+                expiryDays:
+                  type: integer
+                requireMfa:
+                  type: boolean
       responses:
         '201':
           description: Created external guest
@@ -3054,6 +3608,21 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                spaceIds:
+                  type: array
+                  items:
+                    type: string
+                extendDays:
+                  type: integer
+                requireMfa:
+                  type: boolean
       responses:
         '200':
           description: Updated external guest
@@ -3086,6 +3655,65 @@ paths:
     post:
       operationId: adminCreateIdentityProvider
       summary: Create an enterprise identity provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name]
+              properties:
+                kind:
+                  type: string
+                  enum: [oidc, saml, ldap]
+                preset:
+                  type: string
+                name:
+                  type: string
+                enabled:
+                  type: boolean
+                issuerUrl:
+                  type: string
+                clientId:
+                  type: string
+                clientSecret:
+                  type: string
+                  format: password
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                redirectUrl:
+                  type: string
+                samlMetadataUrl:
+                  type: string
+                samlIdpCertPem:
+                  type: string
+                samlSsoUrl:
+                  type: string
+                samlEntityId:
+                  type: string
+                ldapUrl:
+                  type: string
+                ldapBindDn:
+                  type: string
+                ldapBindPassword:
+                  type: string
+                  format: password
+                ldapBaseDn:
+                  type: string
+                ldapUserFilter:
+                  type: string
+                ldapGroupFilter:
+                  type: string
+                ldapUseTls:
+                  type: boolean
+                autoProvision:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
       responses:
         '201':
           description: Created identity provider
@@ -3099,6 +3727,49 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name]
+              properties:
+                kind:
+                  type: string
+                  enum: [oidc, saml, ldap]
+                preset:
+                  type: string
+                name:
+                  type: string
+                enabled:
+                  type: boolean
+                issuerUrl:
+                  type: string
+                clientId:
+                  type: string
+                clientSecret:
+                  type: string
+                  format: password
+                samlIdpCertPem:
+                  type: string
+                samlSsoUrl:
+                  type: string
+                ldapUrl:
+                  type: string
+                ldapBindDn:
+                  type: string
+                ldapBindPassword:
+                  type: string
+                  format: password
+                ldapUseTls:
+                  type: boolean
+                autoProvision:
+                  type: boolean
+                allowedCidrs:
+                  type: array
+                  items:
+                    type: string
       responses:
         '200':
           description: Updated identity provider
@@ -3150,6 +3821,16 @@ paths:
     post:
       operationId: adminCreateSCIMToken
       summary: Issue a new SCIM 2.0 bearer token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
       responses:
         '201':
           description: Issued SCIM token (plaintext returned once)
@@ -3176,6 +3857,22 @@ paths:
     post:
       operationId: adminCreateServiceAccount
       summary: Create an OAuth 2.0 service account with scoped permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                scopes:
+                  type: array
+                  items:
+                    type: string
       responses:
         '201':
           description: Created service account (clientSecret returned once)
@@ -5240,6 +5937,24 @@ paths:
       tags: [identity, security, admin]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionIds:
+                  type: array
+                  items:
+                    type: string
+                accountIds:
+                  type: array
+                  items:
+                    type: string
+                inactiveBeforeMs:
+                  type: integer
+                  format: int64
       responses:
         "200":
           description: Bulk revocation summary
@@ -5467,6 +6182,36 @@ paths:
       tags: [library, admin]
       summary: Create a new knowledge space from the admin console, optionally scaffolded from a blueprint
       security: [{sessionCookie: []}, {bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                description:
+                  type: string
+                icon:
+                  type: string
+                ownerAccountId:
+                  type: string
+                ownerTeamId:
+                  type: string
+                coOwnerTeamIds:
+                  type: array
+                  items:
+                    type: string
+                ownerTeamMemberPreset:
+                  type: string
+                publicAccessPreset:
+                  type: string
+                blueprintId:
+                  type: string
       responses:
         "201":
           description: Space created
@@ -5588,9 +6333,24 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingsRequest'
       responses:
         "200":
           description: Binding update result and refreshed topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -5610,9 +6370,24 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BindingsRequest'
       responses:
         "200":
           description: Detailed impact preview including target data state, ACID/Saga transitions, and restart requirements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -5630,6 +6405,20 @@ paths:
       responses:
         "200":
           description: Map of configured blob groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: object
+                        additionalProperties:
+                          $ref: '#/components/schemas/BlobGroupSpec'
   /api/v1/admin/storage/blob-groups/{groupId}:
     put:
       operationId: upsertAdminStorageBlobGroup
@@ -5643,9 +6432,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlobGroupSpec'
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
     delete:
       operationId: deleteAdminStorageBlobGroup
       summary: Delete an unreferenced object storage group
@@ -5661,6 +6464,14 @@ paths:
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
   /api/v1/admin/storage/drivers:
     get:
       operationId: listAdminStorageDrivers
@@ -5672,6 +6483,21 @@ paths:
       responses:
         "200":
           description: Registered storage drivers metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: true
         "401":
           description: Unauthenticated
           content:
@@ -5719,15 +6545,50 @@ paths:
       responses:
         "200":
           description: Paginated mobility jobs list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MobilityJobRecord'
+                      total:
+                        type: integer
+                        format: int64
+                      page:
+                        type: integer
+                      pageSize:
+                        type: integer
     post:
       operationId: createAdminStorageMobilityJob
       summary: Start a rate-limited, checkpointed background data mobility job
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMobilityJobRequest'
       responses:
         "201":
           description: Mobility job created and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}:
     get:
       operationId: getAdminStorageMobilityJob
@@ -5745,6 +6606,14 @@ paths:
       responses:
         "200":
           description: Mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
         "404":
           description: Job not found
           content:
@@ -5767,6 +6636,14 @@ paths:
       responses:
         "200":
           description: Cancelled mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/cutover:
     post:
       operationId: cutoverAdminStorageMobilityJob
@@ -5783,6 +6660,14 @@ paths:
       responses:
         "200":
           description: Completed mobility job record after live cutover
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/pause:
     post:
       operationId: pauseAdminStorageMobilityJob
@@ -5799,6 +6684,14 @@ paths:
       responses:
         "200":
           description: Updated mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/resume:
     post:
       operationId: resumeAdminStorageMobilityJob
@@ -5815,6 +6708,14 @@ paths:
       responses:
         "200":
           description: Updated mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/jobs/{jobId}/rollback:
     post:
       operationId: rollbackAdminStorageMobilityJob
@@ -5831,6 +6732,14 @@ paths:
       responses:
         "200":
           description: Rolled-back mobility job record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityJobRecord'
   /api/v1/admin/storage/mobility/preview:
     post:
       operationId: previewAdminStorageMobility
@@ -5838,9 +6747,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMobilityJobRequest'
       responses:
         "200":
           description: Mobility dry-run impact preview including TxPartner warnings and volume estimates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/MobilityPreviewResult'
   /api/v1/admin/storage/stores:
     post:
       operationId: createAdminStorageStore
@@ -5848,9 +6771,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoreRequest'
       responses:
         "200":
           description: Redacted specification of the registered store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RedactedStoreSpec'
         "401":
           description: Elevated Bearer session required
           content:
@@ -5870,9 +6807,23 @@ paths:
       tags: [System, Storage]
       security:
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProbeStoreRequest'
       responses:
         "200":
           description: Probe result including latency and engine version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProbeResult'
         "401":
           description: Elevated Bearer session required
           content:
@@ -5892,9 +6843,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertStoreRequest'
       responses:
         "200":
           description: Redacted specification of the updated store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/RedactedStoreSpec'
         "401":
           description: Elevated Bearer session required
           content:
@@ -5956,6 +6921,26 @@ paths:
       responses:
         "200":
           description: Reclaimed object counts and bytes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      storeId:
+                        type: string
+                      deletedObjects:
+                        type: integer
+                        format: int64
+                      reclaimedBytes:
+                        type: integer
+                        format: int64
+                      abortedMultiparts:
+                        type: integer
+                        format: int64
         "409":
           description: Store is protected by an active mobility lease
           content:
@@ -5983,6 +6968,15 @@ paths:
       responses:
         "200":
           description: Scan job queued or completed composition result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: true
         "401":
           description: Elevated Bearer session required
           content:
@@ -6006,6 +7000,14 @@ paths:
       responses:
         "200":
           description: Node telemetry snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/StoreTelemetry'
         "404":
           description: Store not found
           content:
@@ -6023,6 +7025,14 @@ paths:
       responses:
         "200":
           description: Redacted storage topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
         "401":
           description: Unauthenticated
           content:
@@ -7580,6 +8590,17 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                commentPolicy:
+                  type: string
       responses:
         "200":
           description: Account transitioned to memorialized state
@@ -7615,6 +8636,21 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newPassword]
+              properties:
+                newPassword:
+                  type: string
+                  format: password
+                revokeSessions:
+                  type: boolean
+                mustChangePassword:
+                  type: boolean
       responses:
         "200":
           description: Password reset completed
@@ -7752,6 +8788,25 @@ paths:
           schema:
             type: integer
             format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state:
+                  type: string
+                  enum: [muted, banned]
+                until:
+                  type: string
+                  format: date-time
+                durationSeconds:
+                  type: integer
+                  format: int64
+                reason:
+                  type: string
       responses:
         "200":
           description: Account restriction updated
@@ -7912,6 +8967,24 @@ paths:
       operationId: createGlobalWebhook
       summary: Create a global platform event webhook subscription
       x-permission: admin.webhooks.write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+                events:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
       responses:
         "201":
           description: Created global webhook subscription with signing secret
@@ -7932,6 +9005,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+                events:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
       responses:
         "200":
           description: Updated global webhook subscription
@@ -8069,6 +9159,22 @@ paths:
     post:
       operationId: aiAskRAG
       summary: Ask a RAG question grounded strictly in ACL-authorized knowledge base documents with citations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question:
+                  type: string
+                spaceIds:
+                  type: array
+                  items:
+                    type: string
+                topK:
+                  type: integer
       responses:
         '200':
           description: Grounded answer with source citations and token usage
@@ -8076,6 +9182,21 @@ paths:
     post:
       operationId: aiEditorAssist
       summary: Summarize, polish, or suggest tags for Markdown editor content with optional PII redaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, content]
+              properties:
+                action:
+                  type: string
+                  enum: [summarize, polish, suggest_tags]
+                content:
+                  type: string
+                language:
+                  type: string
       responses:
         '200':
           description: AI writing assistance result
@@ -8083,6 +9204,22 @@ paths:
     post:
       operationId: aiHybridSearch
       summary: Execute ACL-isolated hybrid semantic vector and keyword RRF knowledge base search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                spaceIds:
+                  type: array
+                  items:
+                    type: string
+                topK:
+                  type: integer
       responses:
         '200':
           description: Authorized hybrid search results
@@ -8113,6 +9250,26 @@ paths:
       operationId: bootstrapInitialAdmin
       summary: Initialize the very first super_admin account when no accounts exist
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, username]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                username:
+                  type: string
+                nickname:
+                  type: string
+                deviceFingerprint:
+                  type: string
       responses:
         "201":
           description: Initial administrator created and signed in
@@ -8133,6 +9290,24 @@ paths:
       operationId: cancelAccountDeactivation
       summary: Cancel an in-progress cooling-off deactivation using credentials and issue a fresh session
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                identifier:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                deviceFingerprint:
+                  type: string
       responses:
         "200":
           description: Account restored to active and authenticated session issued
@@ -8144,6 +9319,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  format: password
+                verificationCode:
+                  type: string
       responses:
         "201":
           description: Short-lived elevated Bearer session token minted (returned once, no cookie set)
@@ -8166,6 +9354,18 @@ paths:
       operationId: submitEntranceQuiz
       summary: Grade entrance quiz answers and issue a one-time registration pass when score is at least 80 percent
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answers]
+              properties:
+                answers:
+                  type: object
+                  additionalProperties:
+                    type: integer
       responses:
         "200":
           description: Quiz grading outcome and optional quiz pass token
@@ -8173,6 +9373,21 @@ paths:
     post:
       operationId: authLDAPLogin
       summary: Authenticate against configured LDAP / Active Directory provider
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                providerId:
+                  type: string
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
       responses:
         '200':
           description: Authenticated session established
@@ -8181,6 +9396,30 @@ paths:
       operationId: loginAccount
       summary: Authenticate with email, password, and optional 2FA factor
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                identifier:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                totpCode:
+                  type: string
+                verificationCode:
+                  type: string
+                cancelDeactivation:
+                  type: boolean
+                deviceFingerprint:
+                  type: string
       responses:
         "200":
           description: Authenticated session issued
@@ -8218,6 +9457,17 @@ paths:
       operationId: requestMagicLoginLink
       summary: Send a single-use passwordless email magic login link
       tags: [identity, auth, verification]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
       responses:
         "200":
           description: Magic login link accepted for delivery
@@ -8226,6 +9476,20 @@ paths:
       operationId: verifyMagicLoginLink
       summary: Consume a single-use email magic login token and issue an authenticated session
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                cancelDeactivation:
+                  type: boolean
+                deviceFingerprint:
+                  type: string
       responses:
         "200":
           description: Authenticated session issued via magic link
@@ -8233,6 +9497,16 @@ paths:
     post:
       operationId: passkeyLoginBegin
       summary: Begin passwordless WebAuthn passkey sign-in challenge
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
       responses:
         '200':
           description: WebAuthn CredentialAssertionOptions and challengeId
@@ -8240,6 +9514,18 @@ paths:
     post:
       operationId: passkeyLoginFinish
       summary: Verify WebAuthn assertion and establish interactive user session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId:
+                  type: string
+                credential:
+                  type: object
       responses:
         '200':
           description: Authenticated session established
@@ -8272,6 +9558,22 @@ paths:
       operationId: resetForgottenPassword
       summary: Reset password using email verification proof and revoke all active sessions
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, newPassword, verificationCode]
+              properties:
+                email:
+                  type: string
+                  format: email
+                newPassword:
+                  type: string
+                  format: password
+                verificationCode:
+                  type: string
       responses:
         "200":
           description: Password reset completed
@@ -8282,6 +9584,34 @@ paths:
       operationId: registerAccount
       summary: Register a new user account with email verification and admission policy enforcement
       tags: [identity, auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, verificationCode, password, username]
+              properties:
+                email:
+                  type: string
+                  format: email
+                verificationCode:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                passwordHint:
+                  type: string
+                invitationCode:
+                  type: string
+                quizPassToken:
+                  type: string
+                username:
+                  type: string
+                nickname:
+                  type: string
+                deviceFingerprint:
+                  type: string
       responses:
         "201":
           description: Account registered and session cookie issued
@@ -8776,6 +10106,16 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose]
+              properties:
+                purpose:
+                  type: string
       responses:
         "200":
           description: Account-bound verification email accepted for delivery
@@ -8810,6 +10150,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, verificationCode]
+              properties:
+                password:
+                  type: string
+                  format: password
+                verificationCode:
+                  type: string
       responses:
         "200":
           description: Email 2FA disabled
@@ -8860,6 +10213,18 @@ paths:
         - sessionCookie: []
         - bearerAuth: []
         - enrollmentAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otpAuth, totpCode]
+              properties:
+                otpAuth:
+                  type: string
+                totpCode:
+                  type: string
       responses:
         "200":
           description: TOTP enabled and recovery credentials issued
@@ -8871,6 +10236,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, totpCode]
+              properties:
+                password:
+                  type: string
+                  format: password
+                totpCode:
+                  type: string
       responses:
         "200":
           description: TOTP disabled
@@ -8988,6 +10366,19 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  format: password
+                coolingOffDays:
+                  type: integer
       responses:
         "200":
           description: Account deactivation scheduled and all sessions revoked
@@ -8999,6 +10390,27 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldEmail, newEmail, password, oldVerificationCode, newVerificationCode]
+              properties:
+                oldEmail:
+                  type: string
+                  format: email
+                newEmail:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                oldVerificationCode:
+                  type: string
+                newVerificationCode:
+                  type: string
       responses:
         "200":
           description: Email updated
@@ -9095,6 +10507,20 @@ paths:
     post:
       operationId: passkeyRegisterFinish
       summary: Verify attestation and save a new passkey credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId:
+                  type: string
+                name:
+                  type: string
+                credential:
+                  type: object
       responses:
         '201':
           description: Saved passkey credential summary
@@ -9119,6 +10545,23 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                verificationCode:
+                  type: string
+                  description: Optional unless 2FA or email verification is required by policy
       responses:
         "200":
           description: Password updated
@@ -9432,6 +10875,25 @@ paths:
       operationId: createPersonalAccessToken
       tags: [identity, pats]
       summary: Create a scoped Personal Access Token returning the plaintext secret once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name:
+                  type: string
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                expiresInDays:
+                  type: integer
+                expiresAt:
+                  type: integer
+                  format: int64
       responses:
         "201":
           description: Personal Access Token created
@@ -9480,6 +10942,39 @@ paths:
     post:
       operationId: oauthIssueToken
       summary: Issue OAuth 2.0 access token via client_credentials grant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                  format: password
+                scope:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                  format: password
+                scope:
+                  type: string
       responses:
         '200':
           description: OAuth 2.0 access token response
@@ -9582,6 +11077,25 @@ paths:
     post:
       operationId: scimCreateGroup
       summary: SCIM 2.0 create or sync external team/department
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                externalId:
+                  type: string
+                displayName:
+                  type: string
+                members:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value:
+                        type: string
       responses:
         '201':
           description: Synced SCIM group
@@ -9595,6 +11109,22 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                members:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value:
+                        type: string
       responses:
         '200':
           description: Updated SCIM group
@@ -9607,6 +11137,24 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [Operations]
+              properties:
+                Operations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      op:
+                        type: string
+                      path:
+                        type: string
+                      value: {}
       responses:
         '200':
           description: Patched SCIM group
@@ -9639,6 +11187,39 @@ paths:
     post:
       operationId: scimCreateUser
       summary: SCIM 2.0 create or provision user
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                userName:
+                  type: string
+                displayName:
+                  type: string
+                active:
+                  type: boolean
+                emails:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      value:
+                        type: string
+                        format: email
+                      primary:
+                        type: boolean
+          application/json:
+            schema:
+              type: object
+              properties:
+                userName:
+                  type: string
+                displayName:
+                  type: string
+                active:
+                  type: boolean
       responses:
         '201':
           description: Provisioned SCIM user
@@ -9664,6 +11245,19 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              properties:
+                userName:
+                  type: string
+                displayName:
+                  type: string
+                active:
+                  type: boolean
       responses:
         '200':
           description: Updated SCIM user
@@ -9676,6 +11270,24 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              required: [Operations]
+              properties:
+                Operations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      op:
+                        type: string
+                      path:
+                        type: string
+                      value: {}
       responses:
         '200':
           description: Patched SCIM user
@@ -9834,6 +11446,18 @@ paths:
     post:
       operationId: passkeyStepUpFinish
       summary: Verify biometric passkey Step-Up assertion and issue DLP Step-Up grant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, credential]
+              properties:
+                challengeId:
+                  type: string
+                credential:
+                  type: object
       responses:
         '200':
           description: Step-Up verification granted
@@ -9845,6 +11469,24 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, code]
+              properties:
+                method:
+                  type: string
+                  enum: [totp, email]
+                code:
+                  type: string
+                scope:
+                  type: string
+                  enum: [all, download, acl_change]
+                targetId:
+                  type: string
       responses:
         "200":
           description: Step-up verification succeeded and session grant minted
@@ -10245,6 +11887,34 @@ paths:
       description: Requires spaces.create, admin.spaces.write, or department owner status when library.spaces.allowTeamOwnersCreateSpaces is enabled (subject to Org SCP ceilings). Non-admin creators may assign ownerTeamId only to a team they manage or leave it empty for an independent space. Optionally accepts ownerTeamMemberPreset to override default department member ACL seeding ("none" skips seeding).
       x-permission: spaces.create
       security: [{sessionCookie: []}, {bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                description:
+                  type: string
+                icon:
+                  type: string
+                ownerTeamId:
+                  type: string
+                coOwnerTeamIds:
+                  type: array
+                  items:
+                    type: string
+                ownerTeamMemberPreset:
+                  type: string
+                publicAccessPreset:
+                  type: string
+                blueprintId:
+                  type: string
       responses:
         "201":
           description: Space created (with hydrated ownerTeamName
@@ -10281,6 +11951,37 @@ paths:
       summary: Update space settings (name, retention days, watermark policy, max file size)
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                icon:
+                  type: string
+                trashRetentionDays:
+                  type: integer
+                maxFileSizeBytes:
+                  type: integer
+                  format: int64
+                quotaBytes:
+                  type: integer
+                  format: int64
+                quotaWarningPercent:
+                  type: integer
+                watermarkEnabled:
+                  type: boolean
+                watermarkOnDownload:
+                  type: boolean
+                watermarkTemplate:
+                  type: string
+                defaultSensitivityLabelId:
+                  type: string
       responses:
         "200":
           description: Updated space metadata
@@ -10565,6 +12266,20 @@ paths:
       summary: Plan a permission-filtered streaming ZIP archive and issue a signed download token
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
+                archiveName:
+                  type: string
       responses:
         "200":
           description: Signed ZIP archive download session
@@ -10594,6 +12309,41 @@ paths:
       summary: Create a new file from inline text or an uploaded CAS blob (never overwrites existing files)
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                parentId:
+                  type: string
+                name:
+                  type: string
+                blobHash:
+                  type: string
+                content:
+                  type: string
+                mimeType:
+                  type: string
+                changeNote:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                sensitivityLabelId:
+                  type: string
+                ownerAccountId:
+                  type: string
+                lifecycleStatus:
+                  type: string
+                reviewCycleDays:
+                  type: integer
+                customProperties:
+                  type: object
+                  additionalProperties: true
       responses:
         "201":
           description: File created
@@ -10606,6 +12356,20 @@ paths:
       summary: Create a new folder inside a space
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                parentId:
+                  type: string
+                name:
+                  type: string
+                sensitivityLabelId:
+                  type: string
       responses:
         "201":
           description: Folder created
@@ -10737,6 +12501,20 @@ paths:
       summary: Copy multiple files and folders to a target folder
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
+                targetParentId:
+                  type: string
       responses:
         "200":
           description: Batch copy summary
@@ -10747,6 +12525,18 @@ paths:
       summary: Atomically soft-delete multiple nodes into trash
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Batch delete summary
@@ -10757,6 +12547,22 @@ paths:
       summary: Atomically move multiple files and folders to a target folder
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
+                targetParentId:
+                  type: string
+                moveToRoot:
+                  type: boolean
       responses:
         "200":
           description: Batch move summary
@@ -10767,6 +12573,30 @@ paths:
       summary: Bulk add, remove, or replace tags on multiple nodes
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
+                addTags:
+                  type: array
+                  items:
+                    type: string
+                removeTags:
+                  type: array
+                  items:
+                    type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Batch tag update summary
@@ -10816,6 +12646,39 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                parentId:
+                  type: string
+                moveToRoot:
+                  type: boolean
+                tags:
+                  type: array
+                  items:
+                    type: string
+                sensitivityLabelId:
+                  type: string
+                ownerAccountId:
+                  type: string
+                lifecycleStatus:
+                  type: string
+                effectiveAt:
+                  type: string
+                  format: date-time
+                clearEffectiveAt:
+                  type: boolean
+                reviewCycleDays:
+                  type: integer
+                customProperties:
+                  type: object
+                  additionalProperties: true
       responses:
         "200":
           description: Updated node
@@ -11423,6 +13286,24 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersionNo:
+                  type: integer
+                  format: int64
+                blobHash:
+                  type: string
+                content:
+                  type: string
+                mimeType:
+                  type: string
+                changeNote:
+                  type: string
       responses:
         "200":
           description: New file version committed
@@ -11445,6 +13326,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetParentId:
+                  type: string
+                newName:
+                  type: string
       responses:
         "201":
           description: File copied
@@ -12341,6 +14233,20 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, planId]
+              properties:
+                clientId:
+                  type: string
+                planId:
+                  type: string
+                summary:
+                  type: string
       responses:
         '200':
           description: Committed sync batch result
@@ -12367,6 +14273,24 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId, ops]
+              properties:
+                clientId:
+                  type: string
+                baseRevision:
+                  type: integer
+                  format: int64
+                ops:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
       responses:
         '200':
           description: Sync plan with missing blob upload grants, conflicts, and denied operations
@@ -12465,6 +14389,18 @@ paths:
       summary: Batch permanently purge multiple trashed nodes
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Batch trash purge summary
@@ -12475,6 +14411,18 @@ paths:
       summary: Batch restore multiple trashed nodes
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeIds]
+              properties:
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Batch trash restore summary
@@ -12515,6 +14463,17 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                targetParentId:
+                  type: string
+                newName:
+                  type: string
       responses:
         "200":
           description: Recovered node
@@ -12572,6 +14531,24 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, url, events]
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+                events:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
       responses:
         "201":
           description: Created webhook subscription with signing secret
@@ -12590,6 +14567,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                url:
+                  type: string
+                events:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
       responses:
         "200":
           description: Updated webhook subscription
@@ -12715,6 +14709,18 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hashes]
+              properties:
+                hashes:
+                  type: array
+                  items:
+                    type: string
       responses:
         "200":
           description: Partition of existing and missing blob digests
@@ -12790,6 +14796,25 @@ paths:
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sizeBytes]
+              properties:
+                expectedSha256:
+                  type: string
+                sizeBytes:
+                  type: integer
+                  format: int64
+                mimeType:
+                  type: string
+                filename:
+                  type: string
+                multipart:
+                  type: boolean
       responses:
         "201":
           description: Upload session opened or existing blob matched
@@ -12844,6 +14869,23 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                parts:
+                  type: array
+                  items:
+                    type: object
+                    required: [partNumber, etag]
+                    properties:
+                      partNumber:
+                        type: integer
+                      etag:
+                        type: string
       responses:
         "200":
           description: Immutable CAS blob metadata
@@ -12863,6 +14905,18 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [partNumber]
+              properties:
+                partNumber:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
       responses:
         "200":
           description: Presigned part upload grant
@@ -12885,6 +14939,16 @@ paths:
           required: true
           schema:
             type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [etag]
+              properties:
+                etag:
+                  type: string
       responses:
         "204":
           description: Part acknowledged
@@ -12896,6 +14960,20 @@ paths:
     post:
       operationId: syncExchangeAuthSession
       summary: Atomically redeem a one-time authorization code with PKCE S256 verifier to mint a scoped PAT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, code, codeVerifier]
+              properties:
+                sessionId:
+                  type: string
+                code:
+                  type: string
+                codeVerifier:
+                  type: string
       responses:
         '200':
           description: Issued desktop Personal Access Token returned once
@@ -12903,6 +14981,37 @@ paths:
     post:
       operationId: syncCreateAuthSession
       summary: Start an RFC 8252 PKCE browser authorization session for a desktop sync client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceName, codeChallenge]
+              properties:
+                deviceName:
+                  type: string
+                platform:
+                  type: string
+                osVersion:
+                  type: string
+                arch:
+                  type: string
+                appVersion:
+                  type: string
+                redirectUri:
+                  type: string
+                state:
+                  type: string
+                codeChallenge:
+                  type: string
+                codeChallengeMethod:
+                  type: string
+                  enum: [S256]
+                scopes:
+                  type: array
+                  items:
+                    type: string
       responses:
         '201':
           description: Created pending desktop authorization session
@@ -13012,6 +15121,22 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId]
+              properties:
+                spaceId:
+                  type: string
+                lastRevision:
+                  type: integer
+                  format: int64
+                lastAclEpoch:
+                  type: integer
+                  format: int64
       responses:
         '200':
           description: Updated sync client cursor
@@ -13025,6 +15150,24 @@ paths:
     post:
       operationId: syncCreateOfflineSession
       summary: Issue an encrypted mobile offline cache lease gated by download ACL and DLP policy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [spaceId]
+              properties:
+                clientId:
+                  type: string
+                spaceId:
+                  type: string
+                nodeIds:
+                  type: array
+                  items:
+                    type: string
+                keyFingerprint:
+                  type: string
       responses:
         '201':
           description: Created offline cache lease
@@ -13735,6 +15878,19 @@ paths:
       operationId: sendEmailVerificationCode
       summary: Send a verification email for registration, login, email change, or password reset
       tags: [identity, verification]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, purpose]
+              properties:
+                email:
+                  type: string
+                  format: email
+                purpose:
+                  type: string
       responses:
         "200":
           description: Verification email accepted for delivery

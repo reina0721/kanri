@@ -58,8 +58,11 @@ type uploadSessionDoc struct {
 	UploadID          string             `json:"uploadId"`
 	AccountID         string             `json:"accountId"`
 	StoreID           string             `json:"storeId,omitempty"`
+	Filename          string             `json:"filename,omitempty"`
 	ExpectedSHA256    string             `json:"expectedSha256,omitempty"`
 	ExpectedSizeBytes int64              `json:"expectedSizeBytes"`
+	VerifiedSHA256    string             `json:"verifiedSha256,omitempty"`
+	VerifiedSizeBytes int64              `json:"verifiedSizeBytes,omitempty"`
 	MIMEType          string             `json:"mimeType"`
 	Mode              string             `json:"mode"`
 	ProviderUploadID  string             `json:"providerUploadId,omitempty"`
@@ -361,8 +364,45 @@ func computeRelayPartMaxBytes(expectedSize, globalMax int64) int64 {
 // EffectiveUploadTransportMode returns the effective upload transport policy ("proxy" | "auto" | "direct")
 // for the currently active blob pool.
 func (s *Store) EffectiveUploadTransportMode(ctx context.Context) string {
-	objects, _ := s.objectStore()
+	objects, _ := s.objectStore() // Fall back to runtime config when pool unavailable.
 	return s.effectiveUploadMode(ctx, objects)
+}
+
+// EffectiveUploadTransportModeForSession returns the upload transport policy for the specific
+// pool pinned to an open upload session rather than always assuming the current primary pool.
+func (s *Store) EffectiveUploadTransportModeForSession(ctx context.Context, uploadID string) string {
+	uploadID = strings.TrimSpace(uploadID)
+	if uploadID != "" {
+		if st, err := s.store(); err == nil {
+			var doc uploadSessionDoc
+			if found, qErr := st.Collection(UploadSessionsCollection).FindOne(ctx, datastore.Eq("uploadId", uploadID), &doc, datastore.WithOnePrimaryRead()); qErr == nil && found && strings.TrimSpace(doc.StoreID) != "" {
+				if objects, oErr := s.objectStoreForSession(doc.StoreID); oErr == nil && objects != nil {
+					return s.effectiveUploadMode(ctx, objects)
+				}
+			}
+		}
+	}
+	return s.EffectiveUploadTransportMode(ctx)
+}
+
+// RecordRelayVerifiedDigest stores the inline SHA-256 and byte length computed while streaming a
+// single-shot relay PUT to object storage so CompleteUploadSession can avoid re-downloading it.
+func (s *Store) RecordRelayVerifiedDigest(ctx context.Context, uploadID, digest string, sizeBytes int64) error {
+	uploadID = strings.TrimSpace(uploadID)
+	norm, ok := blobs.NormalizeSHA256(digest)
+	if uploadID == "" || !ok || sizeBytes < 0 {
+		return api.ErrInvalidInput
+	}
+	st, err := s.store()
+	if err != nil {
+		return err
+	}
+	_, err = st.Collection(UploadSessionsCollection).UpdateOne(
+		ctx,
+		datastore.And(datastore.Eq("uploadId", uploadID), datastore.Eq("status", "open")),
+		datastore.NewUpdate().Set("verifiedSha256", norm).Set("verifiedSizeBytes", sizeBytes),
+	)
+	return err
 }
 
 // VerifyRelayUploadToken verifies a driver-agnostic HMAC-signed same-origin upload relay token.
@@ -470,8 +510,8 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 		return nil, err
 	}
 	primaryID := s.primaryStoreID()
-	var placementsByHash map[string]map[string]bool
-	if primaryID != "" && len(docs) > 0 {
+	var placementsByHash map[string][]string
+	if len(docs) > 0 {
 		foundHashes := make([]string, 0, len(docs))
 		for _, d := range docs {
 			if d.Status != "gc_deleting" && d.Status != "quarantined" {
@@ -479,16 +519,16 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 			}
 		}
 		if len(foundHashes) > 0 {
-			if pDocs, pErr := datastore.FindAll[placementDoc](ctx, st.Collection(PlacementsCollection), datastore.In("sha256", foundHashes...), datastore.WithPrimaryRead()); pErr == nil && len(pDocs) > 0 {
-				placementsByHash = make(map[string]map[string]bool, len(foundHashes))
+			if pDocs, pErr := datastore.FindAll[placementDoc](ctx, st.Collection(PlacementsCollection), datastore.And(datastore.In("sha256", foundHashes...), datastore.In("status", "present", "ready")), datastore.WithPrimaryRead()); pErr == nil && len(pDocs) > 0 {
+				placementsByHash = make(map[string][]string, len(foundHashes))
 				for _, pd := range pDocs {
-					if pd.Status != "present" {
+					sid := strings.TrimSpace(pd.StoreID)
+					if sid == "" {
 						continue
 					}
-					if placementsByHash[pd.SHA256] == nil {
-						placementsByHash[pd.SHA256] = map[string]bool{}
+					if !slices.Contains(placementsByHash[pd.SHA256], sid) {
+						placementsByHash[pd.SHA256] = append(placementsByHash[pd.SHA256], sid)
 					}
-					placementsByHash[pd.SHA256][pd.StoreID] = true
 				}
 			}
 		}
@@ -525,12 +565,29 @@ func (s *Store) StatBlobs(ctx context.Context, hashes []string) (map[string]api.
 			defer func() { <-sem }()
 			if _, hErr := objStore.HeadObject(ctx, doc.ObjectKey); hErr == nil {
 				present[idx] = true
-			} else if errors.Is(hErr, objectstore.ErrNotFound) {
-				s.logWarn(ctx, "ghost blob detected during batch dedup check; forcing re-upload",
-					"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "driver", objStore.DriverName(), "primaryStoreId", primaryID)
-			} else if primaryID != "" && len(placementsByHash[doc.SHA256]) > 0 && !placementsByHash[doc.SHA256][primaryID] {
-				s.logWarn(ctx, "dedup physical verification failed on alternate pool",
-					"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "err", hErr)
+				return
+			} else {
+				// Fall back to alternate pools recorded in blob_placements (e.g. after tier rebalance).
+				if s.blobRouter != nil {
+					for _, altID := range placementsByHash[doc.SHA256] {
+						if altID == primaryID {
+							continue
+						}
+						if alt, ok := s.blobRouter.StoreByID(altID); ok && alt != nil {
+							if _, altErr := alt.HeadObject(ctx, doc.ObjectKey); altErr == nil {
+								present[idx] = true
+								return
+							}
+						}
+					}
+				}
+				if errors.Is(hErr, objectstore.ErrNotFound) {
+					s.logWarn(ctx, "ghost blob detected during batch dedup check; forcing re-upload",
+						"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "driver", objStore.DriverName(), "primaryStoreId", primaryID)
+				} else {
+					s.logWarn(ctx, "dedup physical verification failed on primary and alternate pools",
+						"sha256", doc.SHA256, "objectKey", doc.ObjectKey, "err", hErr)
+				}
 			}
 		}(i, d)
 	}
@@ -703,6 +760,62 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 	return s.upsertReadyBlob(ctx, hash, key, int64(len(data)), mimeType, actorID, now)
 }
 
+func (s *Store) getObjectWithPlacementFallback(ctx context.Context, hash string, in objectstore.GetInput) (objectstore.GetOutput, error) {
+	objects, err := s.objectStore()
+	if err != nil {
+		return objectstore.GetOutput{}, err
+	}
+	out, err := objects.GetObject(ctx, in)
+	if err == nil {
+		return out, nil
+	}
+	if !errors.Is(err, objectstore.ErrNotFound) || s.blobRouter == nil {
+		return objectstore.GetOutput{}, err
+	}
+	primaryID := s.primaryStoreID()
+	for _, altID := range s.ResolvePlacementStoreIDs(ctx, hash) {
+		if altID == primaryID {
+			continue
+		}
+		alt, ok := s.blobRouter.StoreByID(altID)
+		if !ok || alt == nil {
+			continue
+		}
+		altOut, altErr := alt.GetObject(ctx, in)
+		if altErr == nil {
+			return altOut, nil
+		}
+		if !errors.Is(altErr, objectstore.ErrNotFound) {
+			return objectstore.GetOutput{}, altErr
+		}
+	}
+	return objectstore.GetOutput{}, objectstore.ErrNotFound
+}
+
+func (s *Store) headObjectWithPlacementFallback(ctx context.Context, objects objectstore.Store, hash, key string) error {
+	_, err := objects.HeadObject(ctx, key)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, objectstore.ErrNotFound) || s.blobRouter == nil {
+		return err
+	}
+	primaryID := s.primaryStoreID()
+	for _, altID := range s.ResolvePlacementStoreIDs(ctx, hash) {
+		if altID == primaryID {
+			continue
+		}
+		alt, ok := s.blobRouter.StoreByID(altID)
+		if !ok || alt == nil {
+			continue
+		}
+		if _, altErr := alt.HeadObject(ctx, key); altErr == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([]byte, api.BlobInfo, error) {
 	info, found, err := s.GetBlob(ctx, hash)
 	if err != nil {
@@ -723,13 +836,10 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 			return nil, info, api.ErrContentTooLarge
 		}
 		return cached.Data, info, nil
-	} else if cErr != nil {
-		if errors.Is(cErr, objectstore.ErrNotFound) {
-			return nil, api.BlobInfo{}, api.ErrNotFound
-		}
+	} else if cErr != nil && !errors.Is(cErr, objectstore.ErrNotFound) {
 		return nil, api.BlobInfo{}, cErr
 	}
-	out, err := objects.GetObject(ctx, objectstore.GetInput{Key: info.ObjectKey})
+	out, err := s.getObjectWithPlacementFallback(ctx, info.SHA256, objectstore.GetInput{Key: info.ObjectKey})
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return nil, api.BlobInfo{}, api.ErrNotFound
@@ -767,10 +877,6 @@ func (s *Store) OpenBlobRange(ctx context.Context, hash string, offset, length i
 	if !found {
 		return nil, api.BlobInfo{}, api.ErrNotFound
 	}
-	objects, err := s.objectStore()
-	if err != nil {
-		return nil, api.BlobInfo{}, err
-	}
 	in := objectstore.GetInput{Key: info.ObjectKey}
 	if offset > 0 || length > 0 {
 		sVal := offset
@@ -780,7 +886,7 @@ func (s *Store) OpenBlobRange(ctx context.Context, hash string, offset, length i
 			in.End = &eVal
 		}
 	}
-	out, err := objects.GetObject(ctx, in)
+	out, err := s.getObjectWithPlacementFallback(ctx, info.SHA256, in)
 	if err != nil {
 		if errors.Is(err, objectstore.ErrNotFound) {
 			return nil, api.BlobInfo{}, api.ErrNotFound
@@ -791,6 +897,10 @@ func (s *Store) OpenBlobRange(ctx context.Context, hash string, offset, length i
 }
 
 func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInput) (api.UploadSessionOut, error) {
+	return s.CreateUploadSessionWithFilename(ctx, in, "")
+}
+
+func (s *Store) CreateUploadSessionWithFilename(ctx context.Context, in api.CreateUploadInput, filename string) (api.UploadSessionOut, error) {
 	objects, err := s.objectStore()
 	if err != nil {
 		return api.UploadSessionOut{}, err
@@ -807,7 +917,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		expectedHash = norm
 		// Instant dedup check guarded against concurrent GC deletion and missing physical objects.
 		if existing, found, err := s.resurrectExistingBlob(ctx, expectedHash, in.Now); err == nil && found && existing.SizeBytes == in.SizeBytes {
-			if _, headErr := objects.HeadObject(ctx, existing.ObjectKey); headErr == nil {
+			if headErr := s.headObjectWithPlacementFallback(ctx, objects, existing.SHA256, existing.ObjectKey); headErr == nil {
 				return api.UploadSessionOut{
 					AlreadyExists: true,
 					Blob:          &existing,
@@ -911,6 +1021,7 @@ func (s *Store) CreateUploadSession(ctx context.Context, in api.CreateUploadInpu
 		UploadID:          uploadID,
 		AccountID:         in.AccountID,
 		StoreID:           pinnedStoreID,
+		Filename:          strings.TrimSpace(filename),
 		ExpectedSHA256:    expectedHash,
 		ExpectedSizeBytes: in.SizeBytes,
 		MIMEType:          mimeType,
@@ -1174,12 +1285,15 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 		actualHash string
 		n          int64
 	)
-	// Fast path: when the driver already computed the full plaintext SHA-256 during write/assembly
-	// (e.g. localdriver) and no security ingestion gate needs to re-read bytes, avoid a redundant
-	// full-file disk pass before CAS promotion.
-	if hasAssembled && assembledInfo.SHA256 != "" && assembledInfo.Size >= 0 && (s.gates == nil || !s.gates.HasGates()) {
+	// Fast path 1: driver already computed full plaintext SHA-256 during write/assembly (e.g. localdriver).
+	// Fast path 2: single-shot relay PUT computed SHA-256 inline via TeeReader and persisted VerifiedSHA256,
+	// avoiding re-downloading the entire S3 object on completion.
+	if hasAssembled && assembledInfo.SHA256 != "" && assembledInfo.Size >= 0 {
 		actualHash = assembledInfo.SHA256
 		n = assembledInfo.Size
+	} else if doc.Mode == api.UploadModeSingle && doc.VerifiedSHA256 != "" && doc.VerifiedSizeBytes >= 0 && (!hasAssembled || assembledInfo.Size == doc.VerifiedSizeBytes) {
+		actualHash = doc.VerifiedSHA256
+		n = doc.VerifiedSizeBytes
 	} else {
 		// Stream the staging object to verify exact size & SHA-256 hash.
 		obj, err := objects.GetObject(ctx, objectstore.GetInput{Key: doc.StagingKey})
@@ -1217,6 +1331,7 @@ func (s *Store) CompleteUploadSession(ctx context.Context, accountID, uploadID s
 	if s.gates != nil && s.gates.HasGates() {
 		verdict, gErr := s.gates.Evaluate(ctx, ingestion.Input{
 			AccountID: doc.AccountID,
+			Filename:  doc.Filename,
 			SHA256:    actualHash,
 			SizeBytes: n,
 			MIMEType:  doc.MIMEType,

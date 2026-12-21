@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/extensions/domains/identity/federation/api"
 )
@@ -202,10 +203,56 @@ type serviceTokenDoc struct {
 
 type Store struct {
 	handle datastore.Handle
+	cipher secrets.EnvelopeCipher
 }
 
 func New(handle datastore.Handle) *Store {
 	return &Store{handle: handle}
+}
+
+func NewWithCipher(handle datastore.Handle, cipher secrets.EnvelopeCipher) *Store {
+	return &Store{handle: handle, cipher: cipher}
+}
+
+func providerSecretAAD(providerID, field string) []byte {
+	return []byte("federation:provider:" + providerID + ":" + field)
+}
+
+func (s *Store) sealSecret(providerID, field, raw string) (string, error) {
+	if raw == "" || s == nil || s.cipher == nil || !s.cipher.Enabled() {
+		return raw, nil
+	}
+	if strings.HasPrefix(raw, secrets.EnvelopePrefix) {
+		return raw, nil
+	}
+	return s.cipher.Encrypt([]byte(raw), providerSecretAAD(providerID, field))
+}
+
+func (s *Store) openSecret(providerID, field, stored string) (string, error) {
+	if stored == "" || !strings.HasPrefix(stored, secrets.EnvelopePrefix) {
+		// Transparently return legacy plaintext values when not envelope-encrypted.
+		return stored, nil
+	}
+	if s == nil || s.cipher == nil || !s.cipher.Enabled() {
+		return "", secrets.ErrCipherDisabled
+	}
+	plain, err := s.cipher.Decrypt(stored, providerSecretAAD(providerID, field))
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+func (s *Store) openProviderDoc(doc providerDoc) (api.Provider, error) {
+	p := api.Provider(doc)
+	var err error
+	if p.ClientSecret, err = s.openSecret(p.ProviderID, "clientSecret", p.ClientSecret); err != nil {
+		return api.Provider{}, err
+	}
+	if p.LDAPBindPassword, err = s.openSecret(p.ProviderID, "ldapBindPassword", p.LDAPBindPassword); err != nil {
+		return api.Provider{}, err
+	}
+	return p, nil
 }
 
 func (s *Store) ds(ctx context.Context) (datastore.Store, error) {
@@ -251,7 +298,10 @@ func (s *Store) UpsertProvider(ctx context.Context, p api.Provider) (api.Provide
 		return api.Provider{}, err
 	}
 	if strings.TrimSpace(p.ProviderID) == "" {
-		id, _ := uuid.NewV7()
+		id, err := uuid.NewV7()
+		if err != nil {
+			return api.Provider{}, err
+		}
 		p.ProviderID = id.String()
 	}
 	if p.CreatedAt == 0 {
@@ -262,28 +312,30 @@ func (s *Store) UpsertProvider(ctx context.Context, p api.Provider) (api.Provide
 	}
 	doc := providerDoc(p)
 	col := st.Collection(ColProviders)
-	existing, _ := datastore.FindAll[providerDoc](ctx, col, datastore.Eq("providerId", p.ProviderID), datastore.WithLimit(1))
-	if len(existing) == 0 {
-		if err := col.Insert(ctx, doc); err != nil {
-			return api.Provider{}, err
+	existing, err := datastore.FindAll[providerDoc](ctx, col, datastore.Eq("providerId", p.ProviderID), datastore.WithPrimaryRead(), datastore.WithLimit(1))
+	if err != nil {
+		return api.Provider{}, err
+	}
+	if len(existing) > 0 {
+		doc.CreatedAt = existing[0].CreatedAt
+		// Preserve existing secrets when caller submits blank secret field on update.
+		if doc.ClientSecret == "" {
+			doc.ClientSecret = existing[0].ClientSecret
 		}
-		return p, nil
+		if doc.LDAPBindPassword == "" {
+			doc.LDAPBindPassword = existing[0].LDAPBindPassword
+		}
 	}
-	// Preserve existing secrets when caller submits blank secret field on update.
-	if doc.ClientSecret == "" {
-		doc.ClientSecret = existing[0].ClientSecret
-	}
-	if doc.LDAPBindPassword == "" {
-		doc.LDAPBindPassword = existing[0].LDAPBindPassword
-	}
-	doc.CreatedAt = existing[0].CreatedAt
-	if _, err := col.DeleteOne(ctx, datastore.Eq("providerId", p.ProviderID)); err != nil {
+	if doc.ClientSecret, err = s.sealSecret(doc.ProviderID, "clientSecret", doc.ClientSecret); err != nil {
 		return api.Provider{}, err
 	}
-	if err := col.Insert(ctx, doc); err != nil {
+	if doc.LDAPBindPassword, err = s.sealSecret(doc.ProviderID, "ldapBindPassword", doc.LDAPBindPassword); err != nil {
 		return api.Provider{}, err
 	}
-	return api.Provider(doc), nil
+	if _, err := col.Replace(ctx, datastore.Eq("providerId", doc.ProviderID), doc, datastore.WithUpsert(true)); err != nil {
+		return api.Provider{}, err
+	}
+	return s.openProviderDoc(doc)
 }
 
 func (s *Store) GetProvider(ctx context.Context, providerID string) (api.Provider, error) {
@@ -298,7 +350,7 @@ func (s *Store) GetProvider(ctx context.Context, providerID string) (api.Provide
 	if len(rows) == 0 {
 		return api.Provider{}, api.ErrNotFound
 	}
-	return api.Provider(rows[0]), nil
+	return s.openProviderDoc(rows[0])
 }
 
 func (s *Store) ListProviders(ctx context.Context, enabledOnly bool) ([]api.Provider, error) {
@@ -314,9 +366,13 @@ func (s *Store) ListProviders(ctx context.Context, enabledOnly bool) ([]api.Prov
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.Provider, len(rows))
-	for i, r := range rows {
-		out[i] = api.Provider(r)
+	out := make([]api.Provider, 0, len(rows))
+	for _, r := range rows {
+		p, oerr := s.openProviderDoc(r)
+		if oerr != nil {
+			return nil, oerr
+		}
+		out = append(out, p)
 	}
 	return out, nil
 }
