@@ -36,7 +36,6 @@ export const ROLE_EXPECTED_KIND: Record<StorageRole, StorageKind> = {
 
 export const CONTROL_PLANE_RESTART_ROLES: ReadonlySet<StorageRole> = new Set([
   'config',
-  'pubsub',
 ])
 
 const STORE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/

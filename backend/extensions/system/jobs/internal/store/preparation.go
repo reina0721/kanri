@@ -33,7 +33,7 @@ func Schemas() []datastore.SchemaSpec {
 						{Field: "queue"},
 						{Field: "status"},
 						{Field: "runAt"},
-						{Field: "priority", Desc: true},
+						{Field: "priority", Desc: true, KeyType: datastore.ValueNumber},
 					},
 				},
 				{

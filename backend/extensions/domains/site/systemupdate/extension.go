@@ -19,11 +19,26 @@ import (
 
 type Guard = httpapi.Guard
 
-func BindStore(router datastore.Router) (out api.Store, err error) {
-	if router == nil {
+type StoreInputs struct {
+	Router   datastore.Router
+	Cipher   secretport.EnvelopeCipher
+	Rotators secretport.EnvelopeRotatorSink
+}
+
+func BindStore(in StoreInputs) (out api.Store, err error) {
+	if in.Router == nil {
 		return nil, errors.New("domains.systemupdate.store requires datastore router")
 	}
-	return store.NewRepository(router.For(store.OwnerID)), nil
+	repo := store.NewRepository(in.Router.For(store.OwnerID), in.Cipher)
+	if in.Rotators != nil {
+		if err := in.Rotators.AddRotator(secretport.EnvelopeRotator{
+			ID:     "domains.systemupdate",
+			Rotate: repo.RotateEnvelopes,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return repo, nil
 }
 
 type Inputs struct {

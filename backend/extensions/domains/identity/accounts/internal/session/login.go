@@ -172,6 +172,18 @@ func (s *Accounts) issueSessionAndAlerts(ctx context.Context, record api.Credent
 	if err != nil {
 		return "", "", 0, err
 	}
+	_ = audit.Emit(ctx, s.Audit, audit.Event{
+		Action:       audit.Define("accounts.login.succeeded"),
+		Actor:        audit.UUID(record.UUID),
+		Object:       audit.Ref("session", sessionID),
+		Outcome:      audit.Succeeded,
+		Category:     "auth",
+		ActorDisplay: record.Email,
+		ClientIP:     meta.MaskedIP,
+		UserAgent:    meta.UserAgent,
+		SessionID:    sessionID,
+		Summary:      "User signed in",
+	})
 	if isAnomalousLogin(prior, meta) {
 		audit.Emit(ctx, s.Audit, audit.Event{
 			Action:  audit.Define("accounts.login.alert"),

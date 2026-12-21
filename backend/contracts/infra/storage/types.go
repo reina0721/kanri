@@ -75,10 +75,13 @@ func ValidStoreID(id string) bool {
 
 // StoreSpec defines one named physical store instance in topology.json.
 type StoreSpec struct {
-	Kind   StoreKind      `json:"kind"`
-	Driver string         `json:"driver"`
-	Label  string         `json:"label,omitempty"`
-	Config map[string]any `json:"config,omitempty"`
+	Kind             StoreKind      `json:"kind"`
+	Driver           string         `json:"driver"`
+	Label            string         `json:"label,omitempty"`
+	BudgetBytes      int64          `json:"budgetBytes,omitempty"`
+	WarnThresholdPct int            `json:"warnThresholdPct,omitempty"`
+	CritThresholdPct int            `json:"critThresholdPct,omitempty"`
+	Config           map[string]any `json:"config,omitempty"`
 }
 
 // Clone returns a deep copy of StoreSpec.
@@ -227,17 +230,38 @@ func (db DomainBinding) Get(kind StoreKind) string {
 // TopologyVersion is the current schema version of <dataDir>/topology.json.
 const TopologyVersion = 2
 
+// DatastoreGroupSpec configures engine-native read replicas and optional warm standby DR sync
+// for a logical datastore role or domain override. All writes, transactions, and WithPrimaryRead
+// queries remain strictly pinned to PrimaryStoreID.
+type DatastoreGroupSpec struct {
+	PrimaryStoreID          string   `json:"primaryStoreId"`
+	ReadReplicaStoreIDs     []string `json:"readReplicaStoreIds,omitempty"`
+	StandbyStoreID          string   `json:"standbyStoreId,omitempty"`
+	ReadPreference          string   `json:"readPreference,omitempty"`          // "primary" (default) | "prefer_replica" | "replica_only_fallback_primary"
+	StandbySyncIntervalMins int      `json:"standbySyncIntervalMins,omitempty"` // 0 = manual only
+}
+
+// Clone returns a deep copy of DatastoreGroupSpec.
+func (g DatastoreGroupSpec) Clone() DatastoreGroupSpec {
+	out := g
+	if g.ReadReplicaStoreIDs != nil {
+		out.ReadReplicaStoreIDs = append([]string(nil), g.ReadReplicaStoreIDs...)
+	}
+	return out
+}
+
 // TopologyDocument is the minimal bootstrap manifest persisted in <dataDir>/topology.json.
 type TopologyDocument struct {
-	Version       int                      `json:"version"`
-	Revision      int64                    `json:"revision,omitempty"`
-	ConfiguredAt  string                   `json:"configuredAt,omitempty"`
-	LocalKeys     []string                 `json:"localKeys,omitempty"`
-	Stores        map[string]StoreSpec     `json:"stores"`
-	BlobGroups    map[string]BlobGroupSpec `json:"blobGroups,omitempty"`
-	Roles         RoleBindings             `json:"roles"`
-	Bindings      map[string]DomainBinding `json:"bindings,omitempty"`
-	SigningSecret string                   `json:"signingSecret,omitempty"`
+	Version         int                           `json:"version"`
+	Revision        int64                         `json:"revision,omitempty"`
+	ConfiguredAt    string                        `json:"configuredAt,omitempty"`
+	LocalKeys       []string                      `json:"localKeys,omitempty"`
+	Stores          map[string]StoreSpec          `json:"stores"`
+	BlobGroups      map[string]BlobGroupSpec      `json:"blobGroups,omitempty"`
+	DatastoreGroups map[string]DatastoreGroupSpec `json:"datastoreGroups,omitempty"`
+	Roles           RoleBindings                  `json:"roles"`
+	Bindings        map[string]DomainBinding      `json:"bindings,omitempty"`
+	SigningSecret   string                        `json:"signingSecret,omitempty"`
 }
 
 // Clone returns a deep copy of TopologyDocument.
@@ -258,6 +282,12 @@ func (d TopologyDocument) Clone() TopologyDocument {
 			out.BlobGroups[k] = v.Clone()
 		}
 	}
+	if d.DatastoreGroups != nil {
+		out.DatastoreGroups = make(map[string]DatastoreGroupSpec, len(d.DatastoreGroups))
+		for k, v := range d.DatastoreGroups {
+			out.DatastoreGroups[k] = v.Clone()
+		}
+	}
 	if d.Bindings != nil {
 		out.Bindings = make(map[string]DomainBinding, len(d.Bindings))
 		for k, v := range d.Bindings {
@@ -265,6 +295,25 @@ func (d TopologyDocument) Clone() TopologyDocument {
 		}
 	}
 	return out
+}
+
+// ResolveDatastoreGroup looks up a named DatastoreGroupSpec by group ID.
+func (d TopologyDocument) ResolveDatastoreGroup(ref string) (DatastoreGroupSpec, bool) {
+	if len(d.DatastoreGroups) == 0 {
+		return DatastoreGroupSpec{}, false
+	}
+	g, ok := d.DatastoreGroups[strings.TrimSpace(ref)]
+	return g, ok
+}
+
+// ResolvePrimaryDatastoreStoreID returns the underlying physical primary store ID for a
+// datastore reference that may point either directly to a store or to a DatastoreGroup.
+func (d TopologyDocument) ResolvePrimaryDatastoreStoreID(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if g, ok := d.ResolveDatastoreGroup(ref); ok {
+		return strings.TrimSpace(g.PrimaryStoreID)
+	}
+	return ref
 }
 
 // ResolveBlobGroup looks up a named BlobGroupSpec by group ID.
@@ -355,6 +404,38 @@ func (d TopologyDocument) Validate() error {
 			}
 		}
 	}
+	for gid, grp := range d.DatastoreGroups {
+		if !ValidStoreID(gid) {
+			return fmt.Errorf("topology: invalid datastore group id %q", gid)
+		}
+		if _, collision := d.Stores[gid]; collision {
+			return fmt.Errorf("topology: datastore group id %q collides with an existing store id", gid)
+		}
+		if _, collision := d.BlobGroups[gid]; collision {
+			return fmt.Errorf("topology: datastore group id %q collides with an existing blob group id", gid)
+		}
+		switch grp.ReadPreference {
+		case "", "primary", "prefer_replica", "replica_only_fallback_primary":
+		default:
+			return fmt.Errorf("topology: datastore group %q has invalid readPreference %q", gid, grp.ReadPreference)
+		}
+		primary, ok := d.Stores[strings.TrimSpace(grp.PrimaryStoreID)]
+		if !ok || primary.Kind != KindDatastore {
+			return fmt.Errorf("topology: datastore group %q primary %q must reference a datastore", gid, grp.PrimaryStoreID)
+		}
+		for _, rid := range grp.ReadReplicaStoreIDs {
+			st, ok := d.Stores[strings.TrimSpace(rid)]
+			if !ok || st.Kind != KindDatastore {
+				return fmt.Errorf("topology: datastore group %q readReplica %q must reference a datastore", gid, rid)
+			}
+		}
+		if sid := strings.TrimSpace(grp.StandbyStoreID); sid != "" {
+			st, ok := d.Stores[sid]
+			if !ok || st.Kind != KindDatastore {
+				return fmt.Errorf("topology: datastore group %q standby %q must reference a datastore", gid, sid)
+			}
+		}
+	}
 	checkRole := func(role Role, required bool) error {
 		id := d.Roles.Get(role)
 		if id == "" {
@@ -365,6 +446,11 @@ func (d TopologyDocument) Validate() error {
 		}
 		if role == RoleBlob {
 			if _, isGroup := d.BlobGroups[id]; isGroup {
+				return nil
+			}
+		}
+		if role == RoleData || role == RoleAudit || role == RoleJobs {
+			if _, isGroup := d.DatastoreGroups[id]; isGroup {
 				return nil
 			}
 		}
@@ -411,6 +497,11 @@ func (d TopologyDocument) Validate() error {
 			}
 			if pair.kind == KindBlob {
 				if _, isGroup := d.BlobGroups[pair.id]; isGroup {
+					continue
+				}
+			}
+			if pair.kind == KindDatastore {
+				if _, isGroup := d.DatastoreGroups[pair.id]; isGroup {
 					continue
 				}
 			}

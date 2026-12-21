@@ -140,12 +140,17 @@ type HTTPInputs struct {
 	Decisions  httpapi.Guard
 	PermCheck  httpapi.PlatformPermCheck
 	Responder  transport.Responder
-	Audit      audit.Recorder
-	Admission  admission.Policy
-	Clock      clock.Source
+	Audit       audit.Recorder
+	Admission   admission.Policy
+	Clock       clock.Source
+	RealtimeHub interface{ ActiveConnections() int }
 }
 
 func BindRoutes(in HTTPInputs) (out api.MeProvider, err error) {
+	var presence httpapi.PresenceReader
+	if p, ok := in.RealtimeHub.(httpapi.PresenceReader); ok {
+		presence = p
+	}
 	h := httpapi.Handlers{
 		Store:      in.Operations,
 		Names:      in.Names,
@@ -158,6 +163,7 @@ func BindRoutes(in HTTPInputs) (out api.MeProvider, err error) {
 		Audit:      in.Audit,
 		Admission:  in.Admission,
 		Clock:      in.Clock,
+		Presence:   presence,
 	}
 	if err := h.Register(in.Routes); err != nil {
 		return nil, err

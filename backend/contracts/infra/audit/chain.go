@@ -12,8 +12,10 @@ import (
 const (
 	// DefaultChainStream is the canonical hash-chain stream identifier.
 	DefaultChainStream = "primary"
-	// CurrentHashVersion identifies the SHA-256 canonical serialization format.
+	// CurrentHashVersion identifies the v1 SHA-256 canonical serialization format.
 	CurrentHashVersion = 1
+	// EnrichedHashVersion identifies the v2 SHA-256 canonical serialization format including attribution metadata.
+	EnrichedHashVersion = 2
 	// GenesisHash is the 64-hex-zero PrevHash anchor for sequence 1.
 	GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
 )
@@ -57,6 +59,24 @@ func ComputeEntryHash(f Fact) string {
 	b.WriteString(f.Outcome)
 	b.WriteByte('|')
 	b.WriteString(f.OccurredAt.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano))
+	if ver >= EnrichedHashVersion {
+		b.WriteByte('|')
+		b.WriteString(f.Category)
+		b.WriteByte('|')
+		b.WriteString(f.ActorDisplay)
+		b.WriteByte('|')
+		b.WriteString(f.ObjectDisplay)
+		b.WriteByte('|')
+		b.WriteString(f.ClientIP)
+		b.WriteByte('|')
+		b.WriteString(f.UserAgent)
+		b.WriteByte('|')
+		b.WriteString(f.SessionID)
+		b.WriteByte('|')
+		b.WriteString(f.Summary)
+		b.WriteByte('|')
+		b.WriteString(f.Details)
+	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
 }

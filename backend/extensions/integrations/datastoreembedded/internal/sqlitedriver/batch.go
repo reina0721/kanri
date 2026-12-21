@@ -12,10 +12,13 @@ import (
 )
 
 var (
-	_ datastore.GroupCounter    = (*Store)(nil)
-	_ datastore.ReadBatcher     = (*Store)(nil)
-	_ datastore.BatchInserter   = (*Store)(nil)
-	_ datastore.GuardedInserter = (*Store)(nil)
+	_ datastore.GroupCounter      = (*Store)(nil)
+	_ datastore.ReadBatcher       = (*Store)(nil)
+	_ datastore.BatchInserter     = (*Store)(nil)
+	_ datastore.BatchUpserter     = (*Store)(nil)
+	_ datastore.TablesEnsurer     = (*Store)(nil)
+	_ datastore.CollectionCleaner = (*Store)(nil)
+	_ datastore.GuardedInserter   = (*Store)(nil)
 )
 
 // InsertIfPresent atomically verifies the guard filter and inserts document in one SQLite transaction
@@ -253,8 +256,17 @@ func (s *Store) ExecuteReadBatch(ctx context.Context, ops []datastore.ReadOp) er
 	return nil
 }
 
-// InsertBatch inserts all docs inside a single SQLite transaction.
+// InsertBatch inserts all docs inside a single SQLite transaction using a prepared statement.
 func (s *Store) InsertBatch(ctx context.Context, collection string, docs []any) error {
+	return s.writeBatch(ctx, collection, docs, `INSERT INTO "%s" (id, doc, updated_at) VALUES (?, ?, ?)`)
+}
+
+// UpsertBatch upserts all docs by _id inside a single SQLite transaction using a prepared statement.
+func (s *Store) UpsertBatch(ctx context.Context, collection string, docs []any) error {
+	return s.writeBatch(ctx, collection, docs, `INSERT OR REPLACE INTO "%s" (id, doc, updated_at) VALUES (?, ?, ?)`)
+}
+
+func (s *Store) writeBatch(ctx context.Context, collection string, docs []any, sqlFmt string) error {
 	if len(docs) == 0 {
 		return nil
 	}
@@ -263,12 +275,26 @@ func (s *Store) InsertBatch(ctx context.Context, collection string, docs []any) 
 		return err
 	}
 	return s.WithinTx(ctx, func(txCtx context.Context) error {
-		ex, err := s.execer(txCtx)
-		if err != nil {
-			return err
-		}
 		now := datastore.FormatCanonicalTime(time.Now().UTC())
-		q := fmt.Sprintf(`INSERT INTO "%s" (id, doc, updated_at) VALUES (?, ?, ?)`, tbl)
+		q := fmt.Sprintf(sqlFmt, tbl)
+		tx, hasTx := s.activeTx(txCtx)
+		var stmt *sql.Stmt
+		var ex sqlExecer
+		if hasTx {
+			stmt, err = tx.PrepareContext(txCtx, q)
+			if err != nil {
+				return err
+			}
+			defer func() {
+				// Statement cleanup after batch loop finishes.
+				_ = stmt.Close()
+			}()
+		} else {
+			ex, err = s.execer(txCtx)
+			if err != nil {
+				return err
+			}
+		}
 		for _, doc := range docs {
 			m, err := datastore.EncodeDocument(doc)
 			if err != nil {
@@ -283,8 +309,136 @@ func (s *Store) InsertBatch(ctx context.Context, collection string, docs []any) 
 			if err != nil {
 				return err
 			}
-			if _, err := ex.ExecContext(txCtx, q, id, string(raw), now); err != nil {
+			if stmt != nil {
+				if _, err := stmt.ExecContext(txCtx, id, string(raw), now); err != nil {
+					return mapSQLiteErr(err)
+				}
+			} else if _, err := ex.ExecContext(txCtx, q, id, string(raw), now); err != nil {
 				return mapSQLiteErr(err)
+			}
+		}
+		return nil
+	})
+}
+
+// EnsureTablesOnly creates empty tables in one transaction without touching secondary indexes or TTL specs.
+func (s *Store) EnsureTablesOnly(ctx context.Context, collections []string) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(collections))
+	tables := make([]string, 0, len(collections))
+	for _, col := range collections {
+		if col == "" {
+			continue
+		}
+		tbl, err := safeTableName(col)
+		if err != nil {
+			return err
+		}
+		if seen[tbl] {
+			continue
+		}
+		seen[tbl] = true
+		tables = append(tables, tbl)
+	}
+	if len(tables) == 0 {
+		return nil
+	}
+	outerTx := s.InTx(ctx)
+	err := s.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := s.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		for _, tbl := range tables {
+			ddl := fmt.Sprintf(`CREATE TABLE IF NOT EXISTS "%s" (id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at TEXT NOT NULL)`, tbl)
+			if _, err := ex.ExecContext(txCtx, ddl); err != nil {
+				return fmt.Errorf("create sqlite table %q: %w", tbl, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !outerTx {
+		s.mu.Lock()
+		for _, tbl := range tables {
+			s.ensured[tbl] = true
+		}
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+// TruncateCollections clears target tables and optionally drops non-autoindex secondary indexes
+// inside a single SQLite transaction. Missing tables are skipped.
+func (s *Store) TruncateCollections(ctx context.Context, collections []string, dropSecondaryIndexes bool) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(collections))
+	tables := make([]string, 0, len(collections))
+	for _, col := range collections {
+		if col == "" {
+			continue
+		}
+		tbl, err := safeTableName(col)
+		if err != nil {
+			return err
+		}
+		if seen[tbl] {
+			continue
+		}
+		seen[tbl] = true
+		tables = append(tables, tbl)
+	}
+	if len(tables) == 0 {
+		return nil
+	}
+	return s.WithinTx(ctx, func(txCtx context.Context) error {
+		ex, err := s.execer(txCtx)
+		if err != nil {
+			return err
+		}
+		for _, tbl := range tables {
+			var exists int
+			if err := ex.QueryRowContext(txCtx, `SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name=?`, tbl).Scan(&exists); err != nil {
+				return err
+			}
+			if exists == 0 {
+				continue
+			}
+			if dropSecondaryIndexes {
+				rows, err := ex.QueryContext(txCtx, `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND name NOT LIKE 'sqlite_autoindex_%'`, tbl)
+				if err != nil {
+					return err
+				}
+				var idxNames []string
+				for rows.Next() {
+					var name string
+					if scanErr := rows.Scan(&name); scanErr != nil {
+						// Best-effort close of index listing cursor before returning primary scan error.
+						_ = rows.Close()
+						return scanErr
+					}
+					idxNames = append(idxNames, name)
+				}
+				rowErr := rows.Err()
+				// Best-effort close of index listing cursor after reading all rows.
+				_ = rows.Close()
+				if rowErr != nil {
+					return rowErr
+				}
+				for _, name := range idxNames {
+					if _, err := ex.ExecContext(txCtx, fmt.Sprintf(`DROP INDEX IF EXISTS "%s"`, strings.ReplaceAll(name, `"`, `""`))); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err := ex.ExecContext(txCtx, fmt.Sprintf(`DELETE FROM "%s"`, tbl)); err != nil {
+				return err
 			}
 		}
 		return nil

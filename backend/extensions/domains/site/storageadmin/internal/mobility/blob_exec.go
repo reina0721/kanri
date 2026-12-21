@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,7 +28,11 @@ func (e *Engine) acquireBlobLeases(ctx context.Context, jobID string, storeIDs .
 		return func() {}
 	}
 	now := e.nowMs()
-	var leaseIDs []string
+	type heldLease struct {
+		leaseID string
+		storeID string
+	}
+	var leases []heldLease
 	for _, sid := range storeIDs {
 		sid = strings.TrimSpace(sid)
 		if sid == "" {
@@ -35,15 +40,43 @@ func (e *Engine) acquireBlobLeases(ctx context.Context, jobID string, storeIDs .
 		}
 		lid := "mobility:" + jobID + ":" + sid
 		if err := e.inv.AcquireMobilityLease(ctx, lid, sid, 2*time.Hour, now); err == nil {
-			leaseIDs = append(leaseIDs, lid)
+			leases = append(leases, heldLease{leaseID: lid, storeID: sid})
 		}
 	}
+	if len(leases) == 0 {
+		return func() {}
+	}
+
+	// Renew leases every 15 minutes so multi-hour migrations never expire their 2h GC protection.
+	hbCtx, hbCancel := context.WithCancel(context.Background())
+	var hbWG sync.WaitGroup
+	hbWG.Add(1)
+	go func() {
+		defer hbWG.Done()
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				renewAt := e.nowMs()
+				for _, l := range leases {
+					// Best-effort lease heartbeat renewal; final release cleans up on job exit.
+					_ = e.inv.AcquireMobilityLease(hbCtx, l.leaseID, l.storeID, 2*time.Hour, renewAt)
+				}
+			}
+		}
+	}()
+
 	return func() {
+		hbCancel()
+		hbWG.Wait()
 		relCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, lid := range leaseIDs {
+		for _, l := range leases {
 			// Best-effort release of mobility GC lease when job completes or stops.
-			_ = e.inv.ReleaseMobilityLease(relCtx, lid)
+			_ = e.inv.ReleaseMobilityLease(relCtx, l.leaseID)
 		}
 	}
 }
@@ -777,6 +810,53 @@ func (e *Engine) countScrubTargets(ctx context.Context, srcStore objectstore.Sto
 	return items, totalBytes
 }
 
+type scrubCursorState struct {
+	Stage       string // "cas" | "prefix" | "done"
+	CASLastSHA  string
+	PrefixIdx   int
+	PrefixToken string
+}
+
+func parseScrubCursor(raw string) (scrubCursorState, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return scrubCursorState{Stage: "cas"}, false
+	}
+	if raw[0] == '{' {
+		var wire struct {
+			Stage       string `json:"stage"`
+			CASLastSHA  string `json:"casLastSha,omitempty"`
+			PrefixIdx   int    `json:"prefixIdx,omitempty"`
+			PrefixToken string `json:"prefixToken,omitempty"`
+		}
+		if err := json.Unmarshal([]byte(raw), &wire); err == nil && wire.Stage != "" {
+			return scrubCursorState{
+				Stage:       wire.Stage,
+				CASLastSHA:  wire.CASLastSHA,
+				PrefixIdx:   wire.PrefixIdx,
+				PrefixToken: wire.PrefixToken,
+			}, true
+		}
+	}
+	return scrubCursorState{Stage: "cas", CASLastSHA: raw}, true
+}
+
+func encodeScrubCursor(st scrubCursorState) string {
+	wire := struct {
+		Stage       string `json:"stage"`
+		CASLastSHA  string `json:"casLastSha,omitempty"`
+		PrefixIdx   int    `json:"prefixIdx,omitempty"`
+		PrefixToken string `json:"prefixToken,omitempty"`
+	}{
+		Stage:       st.Stage,
+		CASLastSHA:  st.CASLastSHA,
+		PrefixIdx:   st.PrefixIdx,
+		PrefixToken: st.PrefixToken,
+	}
+	raw, _ := json.Marshal(wire)
+	return string(raw)
+}
+
 func (e *Engine) execBlobBitrotScrub(ctx context.Context, rec *JobRecord, jobCtx jobs.JobContext) error {
 	if e.coord == nil || e.inv == nil {
 		return errors.New("mobility coordinator or blob inventory unavailable")
@@ -794,12 +874,20 @@ func (e *Engine) execBlobBitrotScrub(ctx context.Context, rec *JobRecord, jobCtx
 		return errors.New("source blob store unavailable")
 	}
 
-	if rec.Progress.TotalItems == 0 {
+	scCursor, hasCursor := parseScrubCursor(rec.Progress.LastCursor)
+	// Always recount live targets at the start of a fresh run so ProcessedItems / TotalItems
+	// reflects the exact live CAS + avatars/ + previews/ counts rather than a stale preview snapshot.
+	if !hasCursor {
 		totalItems, totalBytes := e.countScrubTargets(ctx, srcOpened.Blob)
 		rec.Progress.TotalItems = totalItems
-		if rec.Progress.TotalBytes == 0 {
-			rec.Progress.TotalBytes = totalBytes
-		}
+		rec.Progress.TotalBytes = totalBytes
+		rec.Progress.ProcessedItems = 0
+		rec.Progress.ProcessedBytes = 0
+		rec.Progress.VerifiedItems = 0
+		rec.Progress.SkippedItems = 0
+		rec.Progress.FailedItems = 0
+		rec.Progress.HealedItems = 0
+		rec.Progress.CorruptKeys = nil
 	}
 
 	// Discover optional healthy replica peers in any BlobGroup containing SourceStoreID for self-healing.
@@ -829,238 +917,268 @@ func (e *Engine) execBlobBitrotScrub(ctx context.Context, rec *JobRecord, jobCtx
 		return err
 	}
 
-	cursor := rec.Progress.LastCursor
 	workers := max(conc, 1)
 
 	// 1. Scrub CAS blobs with SHA-256 verification and automatic replica self-healing.
-	// rtt-guard:bounded paginated bitrot scrub with checkpointing
-	for {
-		if sig, sigErr := e.checkControlSignal(ctx, rec.JobID); sigErr != nil {
-			return sigErr
-		} else if sig == StatusPaused || sig == StatusCancelled {
-			return nil
-		}
-		page, err := e.inv.ListKnownBlobs(ctx, cursor, 200)
-		if err != nil {
-			return err
-		}
-		if len(page) == 0 {
-			break
-		}
-
-		pageCtx, cancelPage := context.WithCancel(ctx)
-		ch := make(chan BlobInfo, len(page))
-		for _, b := range page {
-			ch <- b
-		}
-		close(ch)
-
-		var (
-			mu          sync.Mutex
-			firstErr    error
-			pageStopped bool
-			wg          sync.WaitGroup
-		)
-		for range min(workers, len(page)) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				for b := range ch {
-					if pageCtx.Err() != nil {
-						return
-					}
-					if err := waitRate(pageCtx, byteLimiter, iopsLimiter, b.SizeBytes); err != nil {
-						mu.Lock()
-						if firstErr == nil {
-							firstErr = err
-						}
-						mu.Unlock()
-						cancelPage()
-						return
-					}
-					out, getErr := srcOpened.Blob.GetObject(pageCtx, objectstore.GetInput{Key: b.ObjectKey})
-					if errors.Is(getErr, objectstore.ErrNotFound) {
-						mu.Lock()
-						rec.Progress.SkippedItems++
-						mu.Unlock()
-						continue
-					}
-					if getErr != nil {
-						mu.Lock()
-						rec.Progress.FailedItems++
-						if len(rec.Progress.CorruptKeys) < 50 {
-							rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
-						}
-						mu.Unlock()
-						continue
-					}
-					hasher := sha256.New()
-					n, copyErr := io.Copy(hasher, out.Body)
-					// Best-effort close of scrub read stream after digest computation completed.
-					_ = out.Body.Close()
-					if copyErr != nil {
-						mu.Lock()
-						rec.Progress.FailedItems++
-						if len(rec.Progress.CorruptKeys) < 50 {
-							rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
-						}
-						mu.Unlock()
-						continue
-					}
-					mu.Lock()
-					rec.Progress.ProcessedItems++
-					rec.Progress.ProcessedBytes += n
-					rec.Progress.CurrentItem = b.SHA256
-					mu.Unlock()
-
-					if hex.EncodeToString(hasher.Sum(nil)) == b.SHA256 {
-						mu.Lock()
-						rec.Progress.VerifiedItems++
-						mu.Unlock()
-						continue
-					}
-
-					// Corrupt object detected! Attempt automatic self-heal from any healthy replica peer.
-					healed := false
-					for _, peerID := range healPeerIDs {
-						peerOpened, relPeer, pErr := e.coord.OpenStoreTransient(pageCtx, peerID)
-						if pErr != nil || peerOpened.Blob == nil {
-							if relPeer != nil {
-								relPeer()
-							}
-							continue
-						}
-						peerOut, pgErr := peerOpened.Blob.GetObject(pageCtx, objectstore.GetInput{Key: b.ObjectKey})
-						if pgErr == nil {
-							spool, spErr := os.CreateTemp("", "kanri-heal-*")
-							if spErr == nil {
-								h := sha256.New()
-								written, cErr := io.Copy(io.MultiWriter(spool, h), peerOut.Body)
-								// Best-effort close of replica read stream after spooling for self-heal.
-								_ = peerOut.Body.Close()
-								if cErr == nil && hex.EncodeToString(h.Sum(nil)) == b.SHA256 {
-									if _, sErr := spool.Seek(0, io.SeekStart); sErr == nil {
-										if _, putErr := srcOpened.Blob.PutObject(pageCtx, objectstore.PutInput{
-											Key:         b.ObjectKey,
-											Body:        spool,
-											Size:        written,
-											ContentType: b.MIMEType,
-										}); putErr == nil {
-											healed = true
-											mu.Lock()
-											rec.Progress.HealedItems++
-											mu.Unlock()
-										}
-									}
-								}
-								// Best-effort close of temporary self-heal spool file.
-								_ = spool.Close()
-								// Best-effort cleanup of temporary self-heal spool file.
-								_ = os.Remove(spool.Name())
-							} else {
-								// Best-effort close of replica read stream when temp spool creation fails.
-								_ = peerOut.Body.Close()
-							}
-						}
-						relPeer()
-						if healed {
-							break
-						}
-					}
-					if !healed {
-						mu.Lock()
-						rec.Progress.FailedItems++
-						if len(rec.Progress.CorruptKeys) < 50 {
-							rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
-						}
-						mu.Unlock()
-					}
-
-					if sig, sigErr := e.checkControlSignal(pageCtx, rec.JobID); sigErr != nil {
-						mu.Lock()
-						if firstErr == nil {
-							firstErr = sigErr
-						}
-						mu.Unlock()
-						cancelPage()
-						return
-					} else if sig == StatusPaused || sig == StatusCancelled {
-						mu.Lock()
-						pageStopped = true
-						mu.Unlock()
-						cancelPage()
-						return
-					}
-				}
-			}()
-		}
-		wg.Wait()
-		cancelPage()
-
-		if pageStopped {
-			return nil
-		}
-		if firstErr != nil {
-			return firstErr
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		cursor = page[len(page)-1].SHA256
-		rec.Progress.LastCursor = cursor
-		if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
-			return err
-		}
-	}
-
-	// 2. Scrub avatars/ and previews/ prefixes for readability & size integrity.
-	for _, prefix := range nonCASBlobPrefixes {
-		token := ""
+	if scCursor.Stage == "cas" {
+		cursor := scCursor.CASLastSHA
+		// rtt-guard:bounded paginated bitrot scrub with checkpointing
 		for {
 			if sig, sigErr := e.checkControlSignal(ctx, rec.JobID); sigErr != nil {
 				return sigErr
 			} else if sig == StatusPaused || sig == StatusCancelled {
 				return nil
 			}
-			listed, err := srcOpened.Blob.ListPrefix(ctx, prefix, 200, token)
+			page, err := e.inv.ListKnownBlobs(ctx, cursor, 200)
 			if err != nil {
-				return fmt.Errorf("scrub list prefix %s: %w", prefix, err)
+				return err
 			}
-			for _, obj := range listed.Objects {
-				if err := waitRate(ctx, byteLimiter, iopsLimiter, obj.Size); err != nil {
-					return err
-				}
-				out, gErr := srcOpened.Blob.GetObject(ctx, objectstore.GetInput{Key: obj.Key})
-				if errors.Is(gErr, objectstore.ErrNotFound) {
-					rec.Progress.SkippedItems++
-					continue
-				}
-				if gErr != nil {
-					rec.Progress.FailedItems++
-					if len(rec.Progress.CorruptKeys) < 50 {
-						rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, obj.Key)
-					}
-					continue
-				}
-				n, cErr := io.Copy(io.Discard, out.Body)
-				// Best-effort close of non-CAS scrub stream after readability check completes.
-				_ = out.Body.Close()
-				rec.Progress.ProcessedItems++
-				rec.Progress.ProcessedBytes += n
-				if cErr != nil || (obj.Size > 0 && n != obj.Size) {
-					rec.Progress.FailedItems++
-					if len(rec.Progress.CorruptKeys) < 50 {
-						rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, obj.Key)
-					}
-					continue
-				}
-				rec.Progress.VerifiedItems++
-			}
-			if !listed.Truncated || listed.NextContinuationToken == "" {
+			if len(page) == 0 {
 				break
 			}
-			token = listed.NextContinuationToken
+
+			pageCtx, cancelPage := context.WithCancel(ctx)
+			ch := make(chan BlobInfo, len(page))
+			for _, b := range page {
+				ch <- b
+			}
+			close(ch)
+
+			var (
+				mu          sync.Mutex
+				firstErr    error
+				pageStopped bool
+				wg          sync.WaitGroup
+			)
+			for range min(workers, len(page)) {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for b := range ch {
+						if pageCtx.Err() != nil {
+							return
+						}
+						if err := waitRate(pageCtx, byteLimiter, iopsLimiter, b.SizeBytes); err != nil {
+							mu.Lock()
+							if firstErr == nil {
+								firstErr = err
+							}
+							mu.Unlock()
+							cancelPage()
+							return
+						}
+						out, getErr := srcOpened.Blob.GetObject(pageCtx, objectstore.GetInput{Key: b.ObjectKey})
+						if errors.Is(getErr, objectstore.ErrNotFound) {
+							mu.Lock()
+							rec.Progress.SkippedItems++
+							mu.Unlock()
+							continue
+						}
+						if getErr != nil {
+							mu.Lock()
+							rec.Progress.FailedItems++
+							if len(rec.Progress.CorruptKeys) < 50 {
+								rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
+							}
+							mu.Unlock()
+							continue
+						}
+						hasher := sha256.New()
+						n, copyErr := io.Copy(hasher, out.Body)
+						// Best-effort close of scrub read stream after digest computation completed.
+						_ = out.Body.Close()
+						if copyErr != nil {
+							mu.Lock()
+							rec.Progress.FailedItems++
+							if len(rec.Progress.CorruptKeys) < 50 {
+								rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
+							}
+							mu.Unlock()
+							continue
+						}
+						mu.Lock()
+						rec.Progress.ProcessedItems++
+						rec.Progress.ProcessedBytes += n
+						rec.Progress.CurrentItem = b.SHA256
+						mu.Unlock()
+
+						if hex.EncodeToString(hasher.Sum(nil)) == b.SHA256 {
+							mu.Lock()
+							rec.Progress.VerifiedItems++
+							mu.Unlock()
+							continue
+						}
+
+						// Corrupt object detected! Attempt automatic self-heal from any healthy replica peer.
+						healed := false
+						for _, peerID := range healPeerIDs {
+							peerOpened, relPeer, pErr := e.coord.OpenStoreTransient(pageCtx, peerID)
+							if pErr != nil || peerOpened.Blob == nil {
+								if relPeer != nil {
+									relPeer()
+								}
+								continue
+							}
+							peerOut, pgErr := peerOpened.Blob.GetObject(pageCtx, objectstore.GetInput{Key: b.ObjectKey})
+							if pgErr == nil {
+								spool, spErr := os.CreateTemp("", "kanri-heal-*")
+								if spErr == nil {
+									h := sha256.New()
+									written, cErr := io.Copy(io.MultiWriter(spool, h), peerOut.Body)
+									// Best-effort close of replica read stream after spooling for self-heal.
+									_ = peerOut.Body.Close()
+									if cErr == nil && hex.EncodeToString(h.Sum(nil)) == b.SHA256 {
+										if _, sErr := spool.Seek(0, io.SeekStart); sErr == nil {
+											if _, putErr := srcOpened.Blob.PutObject(pageCtx, objectstore.PutInput{
+												Key:         b.ObjectKey,
+												Body:        spool,
+												Size:        written,
+												ContentType: b.MIMEType,
+											}); putErr == nil {
+												healed = true
+												mu.Lock()
+												rec.Progress.HealedItems++
+												mu.Unlock()
+											}
+										}
+									}
+									// Best-effort close of temporary self-heal spool file.
+									_ = spool.Close()
+									// Best-effort cleanup of temporary self-heal spool file.
+									_ = os.Remove(spool.Name())
+								} else {
+									// Best-effort close of replica read stream when temp spool creation fails.
+									_ = peerOut.Body.Close()
+								}
+							}
+							relPeer()
+							if healed {
+								break
+							}
+						}
+						if !healed {
+							mu.Lock()
+							rec.Progress.FailedItems++
+							if len(rec.Progress.CorruptKeys) < 50 {
+								rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, b.ObjectKey)
+							}
+							mu.Unlock()
+						}
+
+						if sig, sigErr := e.checkControlSignal(pageCtx, rec.JobID); sigErr != nil {
+							mu.Lock()
+							if firstErr == nil {
+								firstErr = sigErr
+							}
+							mu.Unlock()
+							cancelPage()
+							return
+						} else if sig == StatusPaused || sig == StatusCancelled {
+							mu.Lock()
+							pageStopped = true
+							mu.Unlock()
+							cancelPage()
+							return
+						}
+					}
+				}()
+			}
+			wg.Wait()
+			cancelPage()
+
+			if pageStopped {
+				return nil
+			}
+			if firstErr != nil {
+				return firstErr
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			cursor = page[len(page)-1].SHA256
+			scCursor.CASLastSHA = cursor
+			rec.Progress.LastCursor = encodeScrubCursor(scCursor)
+			if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
+				return err
+			}
 		}
+		scCursor.Stage = "prefix"
+		scCursor.PrefixIdx = 0
+		scCursor.PrefixToken = ""
+		rec.Progress.LastCursor = encodeScrubCursor(scCursor)
+		if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
+			return err
+		}
+	}
+
+	// 2. Scrub avatars/ and previews/ prefixes for readability & size integrity with resume cursor tracking.
+	if scCursor.Stage == "prefix" {
+		for idx := scCursor.PrefixIdx; idx < len(nonCASBlobPrefixes); idx++ {
+			prefix := nonCASBlobPrefixes[idx]
+			token := ""
+			if idx == scCursor.PrefixIdx {
+				token = scCursor.PrefixToken
+			}
+			for {
+				if sig, sigErr := e.checkControlSignal(ctx, rec.JobID); sigErr != nil {
+					return sigErr
+				} else if sig == StatusPaused || sig == StatusCancelled {
+					return nil
+				}
+				listed, err := srcOpened.Blob.ListPrefix(ctx, prefix, 200, token)
+				if err != nil {
+					return fmt.Errorf("scrub list prefix %s: %w", prefix, err)
+				}
+				for _, obj := range listed.Objects {
+					if err := waitRate(ctx, byteLimiter, iopsLimiter, obj.Size); err != nil {
+						return err
+					}
+					out, gErr := srcOpened.Blob.GetObject(ctx, objectstore.GetInput{Key: obj.Key})
+					if errors.Is(gErr, objectstore.ErrNotFound) {
+						rec.Progress.SkippedItems++
+						continue
+					}
+					if gErr != nil {
+						rec.Progress.FailedItems++
+						if len(rec.Progress.CorruptKeys) < 50 {
+							rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, obj.Key)
+						}
+						continue
+					}
+					n, cErr := io.Copy(io.Discard, out.Body)
+					// Best-effort close of non-CAS scrub stream after readability check completes.
+					_ = out.Body.Close()
+					rec.Progress.ProcessedItems++
+					rec.Progress.ProcessedBytes += n
+					if cErr != nil || (obj.Size > 0 && n != obj.Size) {
+						rec.Progress.FailedItems++
+						if len(rec.Progress.CorruptKeys) < 50 {
+							rec.Progress.CorruptKeys = append(rec.Progress.CorruptKeys, obj.Key)
+						}
+						continue
+					}
+					rec.Progress.VerifiedItems++
+				}
+				if !listed.Truncated || listed.NextContinuationToken == "" {
+					scCursor.PrefixIdx = idx + 1
+					scCursor.PrefixToken = ""
+					rec.Progress.LastCursor = encodeScrubCursor(scCursor)
+					if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
+						return err
+					}
+					break
+				}
+				token = listed.NextContinuationToken
+				scCursor.PrefixIdx = idx
+				scCursor.PrefixToken = token
+				rec.Progress.LastCursor = encodeScrubCursor(scCursor)
+				if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
+					return err
+				}
+			}
+		}
+		scCursor.Stage = "done"
+		rec.Progress.LastCursor = encodeScrubCursor(scCursor)
 	}
 
 	if rec.Progress.FailedItems > 0 || len(rec.Progress.CorruptKeys) > 0 {

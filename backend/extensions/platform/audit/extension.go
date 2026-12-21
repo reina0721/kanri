@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	port "github.com/reina0721/kanri/backend/contracts/infra/audit"
@@ -56,9 +57,31 @@ func (r *recorder) Record(ctx context.Context, event port.Event) (err error) {
 	if !port.HexID(correlation) {
 		correlation = operation.NewCorrelationID()
 	}
-	fact := port.Fact{ID: operation.NewCorrelationID(), CorrelationID: correlation,
-		Action: event.Action.String(), Actor: event.Actor.String(), Object: event.Object.String(),
-		Outcome: string(event.Outcome), OccurredAt: clock.Now(r.clock).UTC()}
+	meta := port.RequestMetaFrom(ctx)
+	clientIP := trimMax(firstNonEmpty(event.ClientIP, meta.ClientIP), 64)
+	userAgent := trimMax(firstNonEmpty(event.UserAgent, meta.UserAgent), 200)
+	sessionID := trimMax(firstNonEmpty(event.SessionID, meta.SessionID), 64)
+	category := trimMax(event.Category, 32)
+	if category == "" && (clientIP != "" || userAgent != "" || sessionID != "" || event.ActorDisplay != "" || event.ObjectDisplay != "" || event.Summary != "" || event.Details != "") {
+		category = port.DeriveCategory(event.Action.String())
+	}
+	fact := port.Fact{
+		ID:            operation.NewCorrelationID(),
+		CorrelationID: correlation,
+		Action:        event.Action.String(),
+		Actor:         event.Actor.String(),
+		Object:        event.Object.String(),
+		Outcome:       string(event.Outcome),
+		OccurredAt:    clock.Now(r.clock).UTC(),
+		Category:      category,
+		ActorDisplay:  trimMax(event.ActorDisplay, 128),
+		ObjectDisplay: trimMax(event.ObjectDisplay, 160),
+		ClientIP:      clientIP,
+		UserAgent:     userAgent,
+		SessionID:     sessionID,
+		Summary:       trimMax(event.Summary, 240),
+		Details:       trimMax(event.Details, 2048),
+	}
 	if !fact.Valid() {
 		r.log.ErrorContext(ctx, "audit persistence unavailable")
 		return port.ErrUnconfirmed
@@ -85,4 +108,19 @@ func (unconfirmed) Error() string        { return port.ErrUnconfirmed.Error() }
 func (unconfirmed) Is(target error) bool { return target == port.ErrUnconfirmed }
 func (e unconfirmed) Unwrap() error {
 	return e.cause
+}
+
+func firstNonEmpty(a, b string) string {
+	if s := strings.TrimSpace(a); s != "" {
+		return s
+	}
+	return strings.TrimSpace(b)
+}
+
+func trimMax(s string, maxLen int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen]
 }

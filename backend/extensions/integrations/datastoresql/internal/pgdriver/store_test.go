@@ -23,8 +23,8 @@ func TestPostgresExecutionMode(t *testing.T) {
 		dsn  string
 		mode pgx.QueryExecMode
 	}{
-		{base, pgx.QueryExecModeExec},
-		{base + "&application_name=default_query_exec_mode%3Dcache_statement", pgx.QueryExecModeExec},
+		{base, pgx.QueryExecModeCacheDescribe},
+		{base + "&application_name=default_query_exec_mode%3Dcache_statement", pgx.QueryExecModeCacheDescribe},
 		{base + "&default_query_exec_mode=cache_statement", pgx.QueryExecModeCacheStatement},
 		{"host=127.0.0.1 sslmode=disable default_query_exec_mode='describe_exec'", pgx.QueryExecModeDescribeExec},
 	} {
@@ -98,11 +98,54 @@ func TestPGFilterAndPartialTranslation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildPGLiteralFilter(bool): %v", err)
 	}
-	if !strings.Contains(boolPartial, "jsonb_typeof") || !strings.Contains(boolPartial, "::boolean = true") {
-		t.Fatalf("expected typed boolean partial filter, got %q", boolPartial)
+	wantBoolExpr := pgTypedBoolExpr("active")
+	if boolPartial != "("+wantBoolExpr+" = true)" {
+		t.Fatalf("expected typed boolean partial filter %q, got %q", "("+wantBoolExpr+" = true)", boolPartial)
 	}
 
-	// Verify typed index clauses emit double precision / boolean casts.
+	// Verify translatePGFilter inlines bool literals and uses identical expression.
+	boolWhere, boolArgs, err := buildPGFilter(datastore.Eq("active", true))
+	if err != nil {
+		t.Fatalf("buildPGFilter(bool): %v", err)
+	}
+	if boolWhere != " WHERE ("+wantBoolExpr+" = true)" || len(boolArgs) != 0 {
+		t.Fatalf("expected inline bool filter with 0 args, got sql=%q args=%v", boolWhere, boolArgs)
+	}
+
+	// Verify numeric OpEq, OpIn, buildPGLiteralFilter, and indexClause all emit identical pgTypedNumberExpr.
+	wantNumExpr := pgTypedNumberExpr("uid")
+	numWhere, numArgs, err := buildPGFilter(datastore.Eq("uid", int64(42)))
+	if err != nil {
+		t.Fatalf("buildPGFilter(num): %v", err)
+	}
+	if numWhere != " WHERE ("+wantNumExpr+" = $1)" || len(numArgs) != 1 {
+		t.Fatalf("expected typed numeric Eq %q, got sql=%q args=%v", wantNumExpr, numWhere, numArgs)
+	}
+	numInWhere, numInArgs, err := buildPGFilter(datastore.In("uid", int64(1), int64(2)))
+	if err != nil {
+		t.Fatalf("buildPGFilter(num In): %v", err)
+	}
+	if numInWhere != " WHERE ("+wantNumExpr+" = ANY($1::double precision[]))" || len(numInArgs) != 1 {
+		t.Fatalf("expected typed numeric In with %q, got sql=%q args=%v", wantNumExpr, numInWhere, numInArgs)
+	}
+	numPartial, err := buildPGLiteralFilter(datastore.Gt("uid", int64(0)))
+	if err != nil {
+		t.Fatalf("buildPGLiteralFilter(num Gt): %v", err)
+	}
+	if numPartial != "("+wantNumExpr+" > 0)" {
+		t.Fatalf("expected typed numeric partial filter %q, got %q", "("+wantNumExpr+" > 0)", numPartial)
+	}
+
+	// Verify OpArrayContainsAny compiles homogeneous string slices to single GIN ?| operator.
+	anyWhere, anyArgs, err := buildPGFilter(datastore.ArrayContainsAny("tags", "a", "b"))
+	if err != nil {
+		t.Fatalf("buildPGFilter(ArrayContainsAny): %v", err)
+	}
+	if !strings.Contains(anyWhere, "?| $1::text[]") || len(anyArgs) != 1 {
+		t.Fatalf("expected GIN ?| $1::text[] with 1 arg, got sql=%q args=%v", anyWhere, anyArgs)
+	}
+
+	// Verify typed index clauses emit identical pgTypedNumberExpr / pgTypedBoolExpr.
 	clause, err := indexClause(datastore.IndexSpec{
 		Name: "uid_unique",
 		Keys: []datastore.IndexKey{
@@ -113,8 +156,8 @@ func TestPGFilterAndPartialTranslation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("indexClause: %v", err)
 	}
-	if !strings.Contains(clause, "::double precision") || !strings.Contains(clause, "::boolean") {
-		t.Fatalf("expected typed index casts, got %q", clause)
+	if clause != "("+wantNumExpr+", "+wantBoolExpr+")" {
+		t.Fatalf("expected exact typed index clause, got %q", clause)
 	}
 
 	// Verify projection pushdown compiles to jsonb_build_object with _id preserved.
@@ -193,6 +236,82 @@ func TestPGDialectHardeningIndexCollisionNULAndTypedGuards(t *testing.T) {
 	}
 	if !strings.Contains(clause, "CASE WHEN jsonb_typeof(") || !strings.Contains(clause, "= 'number'") || !strings.Contains(clause, "= 'boolean'") {
 		t.Fatalf("expected guarded jsonb_typeof CASE expressions in indexClause, got %q", clause)
+	}
+}
+
+func TestPGPoolDefaultMaxConnsAndHelpers(t *testing.T) {
+	t.Setenv("PGSERVICE", "")
+	base := "postgres://example@127.0.0.1/example?sslmode=disable"
+
+	cfg, err := parsePoolConfig(base)
+	if err != nil {
+		t.Fatalf("parsePoolConfig: %v", err)
+	}
+	if cfg.MaxConns != 25 {
+		t.Fatalf("expected default MaxConns=25 when unset in DSN, got %d", cfg.MaxConns)
+	}
+
+	cfgExplicit, err := parsePoolConfig(base + "&pool_max_conns=12")
+	if err != nil {
+		t.Fatalf("parsePoolConfig explicit: %v", err)
+	}
+	if cfgExplicit.MaxConns != 12 {
+		t.Fatalf("expected explicit pool_max_conns=12 preserved, got %d", cfgExplicit.MaxConns)
+	}
+
+	// Verify replaceFast and UpsertBatch use EXCLUDED.doc (single JSONB payload).
+	replaceSQL := buildReplaceOnConflictSQL(`"public"."col_items"`)
+	if !strings.Contains(replaceSQL, "EXCLUDED.doc") || strings.Contains(replaceSQL, "$3") {
+		t.Fatalf("expected single-payload EXCLUDED.doc in replaceFast SQL, got %q", replaceSQL)
+	}
+	upsertSQL := buildUpsertBatchSQL(`"public"."col_items"`)
+	if !strings.Contains(upsertSQL, "unnest($1::text[], $2::text[])") || !strings.Contains(upsertSQL, "EXCLUDED.doc") {
+		t.Fatalf("unexpected UpsertBatch SQL: %q", upsertSQL)
+	}
+
+	// Verify legacyTruncatedPGIndexName vs safePGIndexName for >60 char names.
+	longTbl := "col_very_long_collection_name_for_governance_records"
+	idxName := "tenantId_1_spaceId_1_createdAt_desc_alpha"
+	legacy := legacyTruncatedPGIndexName(longTbl, idxName)
+	hashed := safePGIndexName(longTbl, idxName)
+	if len(legacy) != 60 || legacy == hashed {
+		t.Fatalf("expected distinct 60-char legacy=%q and hashed=%q", legacy, hashed)
+	}
+
+	// Verify buildPGOrder uses single-key typed expression for known fields and dual-key fallback for unknown fields.
+	ft := map[string]datastore.ValueType{
+		"priority":  datastore.ValueNumber,
+		"active":    datastore.ValueBool,
+		"createdAt": "",
+		"name":      datastore.ValueString,
+	}
+	ordNum, err := buildPGOrder([]datastore.SortKey{{Field: "priority", Desc: true}}, ft)
+	if err != nil || ordNum != " ORDER BY "+pgTypedNumberExpr("priority")+" DESC" {
+		t.Fatalf("unexpected numeric ORDER BY: %q err=%v", ordNum, err)
+	}
+	ordBool, err := buildPGOrder([]datastore.SortKey{{Field: "active"}}, ft)
+	if err != nil || ordBool != " ORDER BY "+pgTypedBoolExpr("active")+" ASC" {
+		t.Fatalf("unexpected bool ORDER BY: %q err=%v", ordBool, err)
+	}
+	ordStr, err := buildPGOrder([]datastore.SortKey{{Field: "createdAt", Desc: true}}, ft)
+	if err != nil || ordStr != " ORDER BY ("+pgTextPath("createdAt")+") DESC" {
+		t.Fatalf("unexpected string/untyped-indexed ORDER BY: %q err=%v", ordStr, err)
+	}
+	ordUnknown, err := buildPGOrder([]datastore.SortKey{{Field: "adHocField", Desc: true}}, ft)
+	if err != nil || !strings.Contains(ordUnknown, pgTypedNumberExpr("adHocField")+" DESC, ("+pgTextPath("adHocField")+") DESC") {
+		t.Fatalf("expected safe dual-key fallback for undeclared field, got %q err=%v", ordUnknown, err)
+	}
+
+	// Empty inputs on new batch/lifecycle methods are safe no-ops without pool access.
+	var emptyStore Store
+	if err := emptyStore.UpsertBatch(context.Background(), "items", nil); err != nil {
+		t.Fatalf("UpsertBatch empty: %v", err)
+	}
+	if err := emptyStore.EnsureTablesOnly(context.Background(), nil); err != nil {
+		t.Fatalf("EnsureTablesOnly empty: %v", err)
+	}
+	if err := emptyStore.TruncateCollections(context.Background(), nil, true); err != nil {
+		t.Fatalf("TruncateCollections empty: %v", err)
 	}
 }
 

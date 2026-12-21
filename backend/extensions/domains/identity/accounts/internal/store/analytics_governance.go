@@ -423,7 +423,7 @@ func (s *Store) AdminRevokeSession(ctx context.Context, sessionID, actorSessionI
 		return "", api.ErrSessionNotFound
 	}
 	if prev.TokenHash != "" {
-		s.evictAndBroadcastSessions(prev.AccountID, []string{prev.TokenHash}, false)
+		s.evictAndBroadcastSessionsWithDisconnect(prev.AccountID, []string{prev.TokenHash}, false, true)
 	}
 	return prev.AccountID, nil
 }
@@ -463,12 +463,27 @@ func (s *Store) AdminBulkRevokeSessions(ctx context.Context, in api.BulkRevokeSe
 	}
 	filter := datastore.And(clauses...)
 	hashes, purgeAll := s.collectTokenHashes(ctx, filter)
+	affectedDocs, _ := datastore.FindAll[sessionDoc](ctx, col, filter, datastore.WithLimit(1000))
+	affectedAccounts := make(map[string]struct{}, len(affectedDocs))
+	for _, doc := range affectedDocs {
+		if doc.AccountID != "" {
+			affectedAccounts[doc.AccountID] = struct{}{}
+		}
+	}
+	for _, acctID := range in.AccountIDs {
+		if acctID != "" {
+			affectedAccounts[acctID] = struct{}{}
+		}
+	}
 	revoked, err := col.UpdateMany(ctx, filter, datastore.NewUpdate().Set("revokedAt", now))
 	if err != nil {
 		return api.BulkRevokeSessionsResult{}, err
 	}
 	if revoked > 0 {
 		s.evictAndBroadcastSessions("", hashes, purgeAll || len(hashes) == 0)
+		for acctID := range affectedAccounts {
+			s.evictAndBroadcastSessionsWithDisconnect(acctID, nil, false, true)
+		}
 	}
 	return api.BulkRevokeSessionsResult{RevokedCount: revoked}, nil
 }

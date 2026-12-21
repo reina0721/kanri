@@ -234,6 +234,66 @@ paths:
       responses:
         '200':
           description: Client revoked
+  /api/v1/sync/desktop/update-feed:
+    get:
+      operationId: getDesktopUpdateFeed
+      summary: Fetch the effective desktop client update manifest resolved from GitHub Releases or custom feed
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [stable, preview]
+      responses:
+        '200':
+          description: Desktop release manifest
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/sync/desktop/releases/{version}/download/{asset}:
+    get:
+      operationId: proxyDesktopReleaseDownload
+      summary: Stream an allowlisted desktop release artifact through the Kanri server when proxy download is enabled
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+        - name: asset
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Binary installer or archive stream
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/admin/sync/desktop/releases:
+    get:
+      operationId: adminListDesktopReleases
+      summary: List synchronized GitHub Releases and current desktop update distribution policy
+      responses:
+        '200':
+          description: Synchronized desktop releases and update source status
+  /api/v1/admin/sync/desktop/releases/refresh:
+    post:
+      operationId: adminRefreshDesktopReleases
+      summary: Force an immediate refresh of the GitHub Releases desktop update cache
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Refreshed desktop releases list
   /api/v1/admin/sync/clients/{clientId}/remote-wipe:
     post:
       operationId: syncAdminRemoteWipeClient

@@ -27,6 +27,7 @@ import type {
   StorageKind,
   StorageProbeResult,
   StoreSpec,
+  StoreTelemetry,
 } from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
@@ -100,6 +101,14 @@ function healthBadgeClass(state: string): string {
   }
 }
 
+function formatBytesCompact(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  const val = bytes / 1024 ** idx
+  return `${val >= 100 || idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}`
+}
+
 function lifecycleBadgeClass(state?: string): string {
   switch (state) {
     case 'active':
@@ -158,6 +167,16 @@ function StoreEditorDialog({
       ? String(Math.round(templateStore.budgetBytes / (1024 * 1024 * 1024)))
       : '',
   )
+  const [warnThresholdPct, setWarnThresholdPct] = useState(() =>
+    templateStore?.warnThresholdPct && templateStore.warnThresholdPct > 0
+      ? String(templateStore.warnThresholdPct)
+      : '',
+  )
+  const [critThresholdPct, setCritThresholdPct] = useState(() =>
+    templateStore?.critThresholdPct && templateStore.critThresholdPct > 0
+      ? String(templateStore.critThresholdPct)
+      : '',
+  )
   const [configValues, setConfigValues] = useState<Record<string, unknown>>(() => ({
     ...buildDefaultConfigForDriver(initialDriverMeta),
     ...(templateStore?.config ?? {}),
@@ -196,6 +215,8 @@ function StoreEditorDialog({
 
   const buildSpec = (): StoreSpec => {
     const parsedGb = Number(budgetGb)
+    const parsedWarn = Number(warnThresholdPct)
+    const parsedCrit = Number(critThresholdPct)
     return {
       kind,
       driver: activeDriver?.driver ?? driverName,
@@ -204,6 +225,14 @@ function StoreEditorDialog({
       budgetBytes:
         Number.isFinite(parsedGb) && parsedGb > 0
           ? Math.round(parsedGb * 1024 * 1024 * 1024)
+          : undefined,
+      warnThresholdPct:
+        Number.isFinite(parsedWarn) && parsedWarn > 0 && parsedWarn <= 100
+          ? Math.round(parsedWarn)
+          : undefined,
+      critThresholdPct:
+        Number.isFinite(parsedCrit) && parsedCrit > 0 && parsedCrit <= 100
+          ? Math.round(parsedCrit)
           : undefined,
     }
   }
@@ -358,19 +387,54 @@ function StoreEditorDialog({
               </select>
             </div>
 
-            <div className='space-y-1.5 sm:col-span-2'>
-              <Label htmlFor='store-budget-gb' className='text-xs'>
-                {t('storage.stores.budgetGbLabel')}
-              </Label>
-              <Input
-                id='store-budget-gb'
-                type='number'
-                min={0}
-                value={budgetGb}
-                onChange={(e) => setBudgetGb(e.target.value)}
-                placeholder={t('storage.stores.budgetGbPlaceholder')}
-                className='font-mono text-xs'
-              />
+            <div className='grid gap-3 sm:col-span-2 sm:grid-cols-3'>
+              <div className='space-y-1.5'>
+                <Label htmlFor='store-budget-gb' className='text-xs'>
+                  {t('storage.stores.budgetGbLabel')}
+                </Label>
+                <Input
+                  id='store-budget-gb'
+                  type='number'
+                  min={0}
+                  value={budgetGb}
+                  onChange={(e) => setBudgetGb(e.target.value)}
+                  placeholder={t('storage.stores.budgetGbPlaceholder')}
+                  className='font-mono text-xs'
+                  data-testid='store-budget-gb-input'
+                />
+              </div>
+              <div className='space-y-1.5'>
+                <Label htmlFor='store-warn-pct' className='text-xs'>
+                  {t('storage.stores.warnThresholdPctLabel')}
+                </Label>
+                <Input
+                  id='store-warn-pct'
+                  type='number'
+                  min={1}
+                  max={100}
+                  value={warnThresholdPct}
+                  onChange={(e) => setWarnThresholdPct(e.target.value)}
+                  placeholder='80'
+                  className='font-mono text-xs'
+                  data-testid='store-warn-pct-input'
+                />
+              </div>
+              <div className='space-y-1.5'>
+                <Label htmlFor='store-crit-pct' className='text-xs'>
+                  {t('storage.stores.critThresholdPctLabel')}
+                </Label>
+                <Input
+                  id='store-crit-pct'
+                  type='number'
+                  min={1}
+                  max={100}
+                  value={critThresholdPct}
+                  onChange={(e) => setCritThresholdPct(e.target.value)}
+                  placeholder='95'
+                  className='font-mono text-xs'
+                  data-testid='store-crit-pct-input'
+                />
+              </div>
             </div>
           </div>
 
@@ -749,6 +813,59 @@ export function StoresPanel({ stores, drivers }: StoresPanelProps) {
                       {store.health.message}
                     </p>
                   )}
+
+                  {/* Capacity Watermark Progress Bar */}
+                  {(() => {
+                    const telemetry = qc.getQueryData<StoreTelemetry>([
+                      'admin-storage-telemetry',
+                      store.id,
+                    ])
+                    const budget = store.budgetBytes ?? telemetry?.budgetBytes ?? 0
+                    if (budget <= 0 && !telemetry) return null
+                    const used = telemetry?.usedBytes ?? 0
+                    const warnPct = store.warnThresholdPct ?? telemetry?.warnThresholdPct ?? 80
+                    const critPct = store.critThresholdPct ?? telemetry?.critThresholdPct ?? 95
+                    const pct =
+                      telemetry?.utilizationPct !== undefined
+                        ? Math.min(100, Math.max(0, telemetry.utilizationPct))
+                        : budget > 0
+                          ? Math.min(100, Math.max(0, Math.round((used * 100) / budget)))
+                          : 0
+                    const barColor =
+                      pct >= critPct
+                        ? 'bg-destructive'
+                        : pct >= warnPct
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    return (
+                      <div
+                        className='space-y-1 rounded-md border bg-muted/20 px-2.5 py-2 text-[11px]'
+                        data-testid={`store-capacity-bar-${store.id}`}
+                      >
+                        <div className='flex items-center justify-between gap-2'>
+                          <span className='text-muted-foreground'>
+                            {telemetry
+                              ? t('storage.stores.capacityUsedLabel', {
+                                  used: formatBytesCompact(used),
+                                  budget: budget > 0 ? formatBytesCompact(budget) : '∞',
+                                })
+                              : t('storage.stores.capacityBudgetLabel', {
+                                  budget: formatBytesCompact(budget),
+                                })}
+                          </span>
+                          <span className='font-mono text-[10px] text-muted-foreground'>
+                            {telemetry ? `${Math.round(pct)}% · ` : ''}W:{warnPct}% / C:{critPct}%
+                          </span>
+                        </div>
+                        <div className='relative h-1.5 w-full overflow-hidden rounded-full bg-muted'>
+                          <div
+                            className={cn('h-full transition-all', barColor)}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })()}
 
                   {/* Usage Badges */}
                   <div className='flex flex-wrap items-center gap-1.5'>

@@ -87,8 +87,8 @@ func TestSchemasMatchSpec(t *testing.T) {
 		t.Fatalf("Schemas() = %#v", specs)
 	}
 	indexes := specs[0].Indexes
-	if len(indexes) != 7 {
-		t.Fatalf("index count = %d, want 7", len(indexes))
+	if len(indexes) != 9 {
+		t.Fatalf("index count = %d, want 9", len(indexes))
 	}
 	if !indexes[0].TTL || indexes[0].Name != "audit_confirmed_expiry" {
 		t.Fatalf("expected TTL expiry index first, got %#v", indexes[0])

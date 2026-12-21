@@ -1,5 +1,4 @@
 import { useStepUpStore } from '@/stores/stepUp'
-import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import {
   AlertDialog,
@@ -13,16 +12,24 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
 import { CollabPresenceBar } from '@/features/collab/CollabPresenceBar'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
-import { KanriYjsProvider } from '@/features/collab/yjsProvider'
+import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
+import type { Extension } from '@codemirror/state'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
 import { resolveEditorLanguage } from '@/features/editor/languageRegistry'
 import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
@@ -31,13 +38,18 @@ import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { extractTocEntries, type TocEntry } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
-import { TocDropdownButton } from '@/features/preview/TocDropdownButton'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
 import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
 import { buildWikiTitleIndex, preprocessWikilinks } from '@/lib/preprocessWikilinks'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft, type LocalDraftRecord } from '@/lib/draftStorage'
+import { scrollToSearchQuery } from '@/lib/scrollToSearchQuery'
+import {
+  computeReadingStats,
+  formatWikiDisplayTitle,
+  parseWikiFrontmatter,
+} from '@/lib/wikiFrontmatter'
 import * as aiAPI from '@/lib/api/ai'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
@@ -62,15 +74,20 @@ import {
 import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { sanitizeFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
+import { useEditorStore } from '@/stores/editor'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTreeStore } from '@/stores/tree'
+import { useUserSettingsStore } from '@/stores/userSettings'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  BookOpen,
   CheckSquare,
+  Clock,
+  Columns2,
   Download,
   Edit3,
   FileCode2,
@@ -80,8 +97,11 @@ import {
   History,
   ListTree,
   Loader2,
+  Maximize2,
   MessageSquare,
   MessageSquarePlus,
+  Minimize2,
+  MoreHorizontal,
   Printer,
   Radio,
   Save,
@@ -100,11 +120,11 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
-import { yCollab } from 'y-codemirror.next'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
 
 const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
+const WysiwygMarkdownEditor = lazy(() => import('@/features/editor/WysiwygMarkdownEditor'))
 
 const EMPTY_LINKS: NodeLink[] = []
 
@@ -112,12 +132,6 @@ function DocumentTocDesktopPanel({ entries }: { entries: TocEntry[] }) {
   const headingsSection = useHeadingsSection(entries)
   const sections = useMemo(() => [headingsSection], [headingsSection])
   return <TocSidePanel sections={sections} />
-}
-
-function DocumentMobileTocDropdown({ entries }: { entries: TocEntry[] }) {
-  const headingsSection = useHeadingsSection(entries)
-  const sections = useMemo(() => [headingsSection], [headingsSection])
-  return <TocDropdownButton sections={sections} />
 }
 
 function DocumentMobileTocDrawerPanel({
@@ -228,13 +242,25 @@ export function DocumentView({
     left: number
   } | null>(null)
 
-  // Collaborative editing state (Yjs)
+  // Collaborative editing state (Yjs - dynamically imported on demand)
   const [collabMode, setCollabMode] = useState(false)
   const [collabProvider, setCollabProvider] = useState<KanriYjsProvider | null>(null)
   const [collabSynced, setCollabSynced] = useState(false)
+  const [collabExtension, setCollabExtension] = useState<Extension | null>(null)
+
+  const autoSaveEnabled = useUserSettingsStore((s) => s.autoSave)
+  const setAutoSaveStatus = useEditorStore((s) => s.setAutoSaveStatus)
+  const preferredEditorMode = useUserSettingsStore((s) => s.editorMode)
+  const setPreferredEditorMode = useUserSettingsStore((s) => s.setEditorMode)
+  const contentWidth = useUserSettingsStore((s) => s.contentWidth)
+  const setContentWidth = useUserSettingsStore((s) => s.setContentWidth)
+  const [activeEditView, setActiveEditView] = useState<'wysiwyg' | 'split' | 'markdown'>(
+    () => preferredEditorMode,
+  )
 
   const isEditing = searchParams.get('mode') === 'edit'
   const deepLinkCommentId = searchParams.get('commentId')
+  const searchQueryParam = searchParams.get('q')?.trim() ?? ''
   const canEdit =
     doc !== null ? doc.canEdit : hasCapability(node.effectiveCapabilities, 'edit')
   const canDownload =
@@ -308,34 +334,53 @@ export function DocumentView({
     })
   }, [commentsEnabled, deepLinkCommentId, openComments, space.spaceId, node, doc?.versionNo])
 
-  // Manage Yjs collaborative editing provider lifecycle
+  // Manage Yjs collaborative editing provider lifecycle (lazy-loaded to keep read bundle lean)
   useEffect(() => {
     if (!isEditing || !canEdit || !collabEnabled || !collabMode || isExclusivelyLockedByOther) {
       setCollabProvider(null)
       setCollabSynced(false)
+      setCollabExtension(null)
       return
     }
-    const provider = new KanriYjsProvider({
-      spaceId: space.spaceId,
-      nodeId: node.nodeId,
-      user: {
-        accountId: profile?.accountId,
-        name: profile?.nickname?.trim() || profile?.username || 'Editor',
-        avatar: profile?.avatar,
-      },
-    })
-    setCollabProvider(provider)
-    const unsub = provider.subscribeStatus((snap) => {
-      setCollabSynced(snap.synced)
-      if (snap.synced) {
-        setDraft(provider.getText())
-      }
+    let cancelled = false
+    let activeProvider: KanriYjsProvider | null = null
+    let unsub: (() => void) | null = null
+    void Promise.all([
+      import('@/features/collab/yjsProvider'),
+      import('y-codemirror.next'),
+    ]).then(([{ KanriYjsProvider: ProviderCtor }, { yCollab: yCollabFn }]) => {
+      if (cancelled) return
+      const provider = new ProviderCtor({
+        spaceId: space.spaceId,
+        nodeId: node.nodeId,
+        user: {
+          accountId: profile?.accountId,
+          name: profile?.nickname?.trim() || profile?.username || 'Editor',
+          avatar: profile?.avatar,
+        },
+      })
+      activeProvider = provider
+      setCollabProvider(provider)
+      unsub = provider.subscribeStatus((snap) => {
+        if (cancelled) return
+        setCollabSynced(snap.synced)
+        if (snap.synced) {
+          setDraft(provider.getText())
+          setCollabExtension(
+            yCollabFn(provider.ytext, provider.awareness, {
+              undoManager: provider.undoManager,
+            }),
+          )
+        }
+      })
     })
     return () => {
-      unsub()
-      provider.destroy()
+      cancelled = true
+      unsub?.()
+      activeProvider?.destroy()
       setCollabProvider(null)
       setCollabSynced(false)
+      setCollabExtension(null)
     }
   }, [
     isEditing,
@@ -351,12 +396,11 @@ export function DocumentView({
     profile?.avatar,
   ])
 
-  const collabExtension = useMemo(() => {
-    if (!collabProvider || !collabSynced) return null
-    return yCollab(collabProvider.ytext, collabProvider.awareness, {
-      undoManager: collabProvider.undoManager,
-    })
-  }, [collabProvider, collabSynced])
+  // Highlight and scroll to ?q= search term in read mode
+  useEffect(() => {
+    if (isEditing || !doc || !searchQueryParam) return
+    return scrollToSearchQuery(searchQueryParam)
+  }, [isEditing, doc, searchQueryParam])
 
   const isDirty = Boolean(isEditing && doc && draft !== doc.content)
   useExternalUnloadBlocker(isDirty)
@@ -483,14 +527,28 @@ export function DocumentView({
     setSearchParams({})
   }
 
-  // Autosave dirty draft locally to IndexedDB (with localStorage fallback)
+  // Autosave dirty draft locally to IndexedDB (with localStorage fallback), respecting user autoSave preference
   useEffect(() => {
-    if (!isEditing || collabMode || !doc || draft === doc.content) return
+    if (!isEditing || collabMode || !doc) {
+      setAutoSaveStatus('idle')
+      return
+    }
+    if (!autoSaveEnabled) {
+      setAutoSaveStatus('paused')
+      return
+    }
+    if (draft === doc.content) {
+      setAutoSaveStatus('idle')
+      return
+    }
+    setAutoSaveStatus('saving')
     const timer = window.setTimeout(() => {
-      void saveLocalDraft(space.spaceId, node.nodeId, doc.versionNo, draft)
+      void saveLocalDraft(space.spaceId, node.nodeId, doc.versionNo, draft).finally(() => {
+        setAutoSaveStatus('idle')
+      })
     }, 1000)
     return () => window.clearTimeout(timer)
-  }, [isEditing, collabMode, doc, draft, space.spaceId, node.nodeId])
+  }, [isEditing, collabMode, doc, draft, space.spaceId, node.nodeId, autoSaveEnabled, setAutoSaveStatus])
 
   const ignoreCollabDraftChange = useCallback(() => {}, [])
 
@@ -747,6 +805,19 @@ export function DocumentView({
   const treeById = useTreeStore((s) => s.byId)
   const wikiTitleIndex = useMemo(() => buildWikiTitleIndex(treeById ?? {}), [treeById])
   const isMd = doc ? isMarkdownFile(node.name, doc.mimeType) : false
+  const parsedMeta = useMemo(
+    () => (doc && isMd ? parseWikiFrontmatter(doc.content) : { frontmatter: { raw: {} }, body: '' }),
+    [doc, isMd],
+  )
+  const readingStats = useMemo(
+    () => (doc && isMd ? computeReadingStats(doc.content) : null),
+    [doc, isMd],
+  )
+  const displayTitle = useMemo(
+    () => (isMd ? formatWikiDisplayTitle(node.name, parsedMeta.frontmatter.title) : node.name),
+    [isMd, node.name, parsedMeta.frontmatter.title],
+  )
+  const effectiveContentWidth = parsedMeta.frontmatter.width ?? contentWidth
   const tocEntries = useMemo(() => {
     if (!isMd || isEditing || !doc) return []
     const resolvedMd = preprocessWikilinks(
@@ -828,12 +899,15 @@ export function DocumentView({
   const editorLanguage = resolveEditorLanguage(node.name, doc.mimeType)
 
   if (isEditing && canEdit) {
+    const useWysiwyg = isMd && !collabMode && activeEditView === 'wysiwyg'
     return (
-      <div className="flex h-[calc(100dvh-4rem)] flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
+      <div className="flex h-[calc(100dvh-55px)] flex-col">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-semibold">{node.name}</span>
-            <span className="rounded bg-muted-surface px-1.5 py-0.5 text-xs text-muted-foreground">
+            <span className="truncate font-semibold" title={node.name}>
+              {displayTitle}
+            </span>
+            <span className="rounded bg-muted-surface px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
               {t('viewer.versionTag', { version: doc.versionNo })}
             </span>
             {isDirty && !collabMode && (
@@ -841,6 +915,45 @@ export function DocumentView({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {isMd && !collabMode && (
+              <div
+                className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs"
+                role="group"
+                aria-label={t('settings.editorModeLabel')}
+                data-testid="editor-mode-switcher"
+              >
+                {(
+                  [
+                    { id: 'wysiwyg', icon: BookOpen, label: t('settings.editorModeWysiwyg') },
+                    { id: 'split', icon: Columns2, label: t('settings.editorModeSplit') },
+                    { id: 'markdown', icon: FileCode2, label: t('settings.editorModeMarkdown') },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon
+                  const active = activeEditView === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveEditView(opt.id)
+                        setPreferredEditorMode(opt.id, false)
+                        setEditorResetRev((r) => r + 1)
+                      }}
+                      data-testid={`editor-mode-${opt.id}`}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${
+                        active
+                          ? 'bg-background text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <Icon className="size-3.5" />
+                      <span className="hidden md:inline">{opt.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
             {collabEnabled && !isExclusivelyLockedByOther && (
               <Button
                 type="button"
@@ -1043,22 +1156,36 @@ export function DocumentView({
                 </div>
               }
             >
-              <MarkdownEditor
-                ref={editorRef}
-                key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
-                initialValue={collabMode && collabProvider ? collabProvider.getText() : doc.content}
-                onChange={collabMode ? ignoreCollabDraftChange : setDraft}
-                spaceId={space.spaceId}
-                nodeId={node.nodeId}
-                parentId={node.parentId}
-                spaceFileLimit={space.maxFileSizeBytes}
-                path={`s/${space.spaceId}/node/${node.nodeId}`}
-                mode={isMd ? 'markdown' : 'code'}
-                language={editorLanguage}
-                mimeType={doc.mimeType}
-                collabExtension={collabExtension}
-                canUpload={canCreateSibling}
-              />
+              {useWysiwyg ? (
+                <WysiwygMarkdownEditor
+                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+                  initialValue={draft}
+                  onChange={setDraft}
+                  spaceId={space.spaceId}
+                  nodeId={node.nodeId}
+                  parentId={node.parentId}
+                  spaceFileLimit={space.maxFileSizeBytes}
+                  canUpload={canCreateSibling}
+                />
+              ) : (
+                <MarkdownEditor
+                  ref={editorRef}
+                  key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${activeEditView}-${collabMode ? 'collab' : 'local'}`}
+                  initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
+                  onChange={collabMode ? ignoreCollabDraftChange : setDraft}
+                  spaceId={space.spaceId}
+                  nodeId={node.nodeId}
+                  parentId={node.parentId}
+                  spaceFileLimit={space.maxFileSizeBytes}
+                  path={`s/${space.spaceId}/node/${node.nodeId}`}
+                  mode={isMd ? 'markdown' : 'code'}
+                  language={editorLanguage}
+                  mimeType={doc.mimeType}
+                  collabExtension={collabExtension}
+                  canUpload={canCreateSibling}
+                  outgoingLinks={outgoingLinks}
+                />
+              )}
             </Suspense>
           )}
         </div>
@@ -1122,7 +1249,12 @@ export function DocumentView({
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6 sm:px-8">
+    <div
+      className={`page-viewer mx-auto w-full space-y-6 px-4 py-6 sm:px-8 ${
+        effectiveContentWidth === 'wide' ? 'max-w-[1160px]' : 'max-w-[840px]'
+      }`}
+      data-content-width={effectiveContentWidth}
+    >
       {tocPaneRoot &&
         createPortal(
           isMd && tocEntries.length > 0 ? (
@@ -1151,278 +1283,324 @@ export function DocumentView({
 
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight" data-testid="doc-title">
-              {node.name}
-            </h1>
-            <span className="rounded-full bg-muted-surface px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              {t('viewer.versionTag', { version: doc.versionNo })}
-            </span>
-            {!canDownload && (
-              <span
-                className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-200"
-                data-testid="preview-only-badge"
-              >
-                {t('viewer.previewOnlyBadge')}
-              </span>
-            )}
-            <RetentionBadges status={retention.status} />
-          </div>
-          {(tags.length > 0 || canEdit) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <Tag className="size-3.5 text-muted-foreground" />
-              {tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"
-                >
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/tags?tag=${encodeURIComponent(tag)}`)}
-                    className="hover:text-primary transition-colors"
-                  >
-                    #{tag}
-                  </button>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      disabled={savingTags}
-                      onClick={() => void persistTags(tags.filter((x) => x !== tag))}
-                      className="text-muted-foreground hover:text-destructive"
-                      aria-label={`Remove ${tag}`}
-                    >
-                      <X className="size-3" />
-                    </button>
-                  )}
-                </span>
-              ))}
-              {canEdit && (
-                <Input
-                  value={tagDraft}
-                  onChange={(e) => setTagDraft(e.target.value)}
-                  onKeyDown={handleAddTag}
-                  placeholder={t('viewer.addTagPlaceholder')}
-                  disabled={savingTags}
-                  className="h-6 w-36 text-xs px-2"
-                />
-              )}
-            </div>
+      {isMd && parsedMeta.frontmatter.cover && (
+        <div
+          className="h-36 w-full overflow-hidden rounded-xl border border-border/50 bg-muted/40 sm:h-44"
+          style={
+            parsedMeta.frontmatter.cover.startsWith('linear-gradient(')
+              ? { background: parsedMeta.frontmatter.cover }
+              : undefined
+          }
+          data-testid="doc-cover-banner"
+        >
+          {!parsedMeta.frontmatter.cover.startsWith('linear-gradient(') && (
+            <img
+              src={parsedMeta.frontmatter.cover}
+              alt=""
+              className="h-full w-full object-cover"
+            />
           )}
         </div>
+      )}
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isMd && tocEntries.length > 0 && (
-            <div className="xl:hidden" data-testid="doc-mobile-toc">
-              <DocumentMobileTocDropdown entries={tocEntries} />
-            </div>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => void handleToggleStar()}
-            title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
-            aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
-            data-testid="doc-star-btn"
-          >
-            <Star
-              className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
-            />
-          </Button>
-          {canEdit && (
-            <Button
-              size="sm"
-              onClick={enterEdit}
-              disabled={isExclusivelyLockedByOther}
-              title={
-                isExclusivelyLockedByOther
-                  ? t('locks.editBlockedByExclusiveLock')
-                  : undefined
-              }
-              className="gap-1.5"
-              data-testid="doc-edit-btn"
-            >
-              <Edit3 className="size-3.5" />
-              <span>{t('viewer.editDoc')}</span>
-            </Button>
-          )}
-          {locksEnabled && !activeLock && (
-            <LockBadgeBar
-              spaceId={space.spaceId}
-              nodeId={node.nodeId}
-              canEdit={canEdit}
-              canManageAcl={canManageAcl}
-            />
-          )}
-          {commentsEnabled && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                openComments(space.spaceId, node, { initialVersionNo: doc.versionNo })
-              }
-              className="gap-1.5"
-              data-testid="doc-comments-btn"
-            >
-              <MessageSquare className="size-3.5" />
-              <span>{t('comments.buttonLabel')}</span>
-              {openCommentsCount > 0 && (
-                <span
-                  className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold text-primary"
-                  data-testid="doc-comments-badge"
-                >
-                  {openCommentsCount > 99 ? '99+' : openCommentsCount}
+      <header className="space-y-3 border-b border-border/60 pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {isMd && parsedMeta.frontmatter.icon && (
+                <span className="text-3xl leading-none select-none" aria-hidden="true">
+                  {parsedMeta.frontmatter.icon}
                 </span>
               )}
+              <h1
+                className="text-3xl font-bold tracking-tight text-foreground sm:text-[32px]"
+                data-testid="doc-title"
+                title={node.name}
+              >
+                {displayTitle}
+              </h1>
+            </div>
+            {isMd && parsedMeta.frontmatter.subtitle && (
+              <p className="text-base leading-relaxed text-muted-foreground">
+                {parsedMeta.frontmatter.subtitle}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="rounded-full bg-muted-surface px-2 py-0.5 font-medium tabular-nums">
+                {t('viewer.versionTag', { version: doc.versionNo })}
+              </span>
+              {readingStats && (
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <Clock className="size-3.5" />
+                  <span>
+                    {readingStats.minutes} min · {readingStats.words}
+                  </span>
+                </span>
+              )}
+              {!canDownload && (
+                <span
+                  className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200"
+                  data-testid="preview-only-badge"
+                >
+                  {t('viewer.previewOnlyBadge')}
+                </span>
+              )}
+              <RetentionBadges status={retention.status} />
+            </div>
+            {(tags.length > 0 || canEdit) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <Tag className="size-3.5 text-muted-foreground" />
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/tags?tag=${encodeURIComponent(tag)}`)}
+                      className="transition-colors hover:text-primary"
+                    >
+                      #{tag}
+                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={savingTags}
+                        onClick={() => void persistTags(tags.filter((x) => x !== tag))}
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label={`Remove ${tag}`}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {canEdit && (
+                  <Input
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={handleAddTag}
+                    placeholder={t('viewer.addTagPlaceholder')}
+                    disabled={savingTags}
+                    className="h-6 w-36 px-2 text-xs"
+                  />
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Primary Actions + Clean Overflow Menu */}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 print:hidden">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void handleToggleStar()}
+              title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+              aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+              data-testid="doc-star-btn"
+            >
+              <Star
+                className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
+              />
             </Button>
-          )}
-          {canDownload && (
-            <>
+            {isMd && (
               <Button
                 size="sm"
-                variant="outline"
-                onClick={() => void handleDownload()}
+                variant="ghost"
+                onClick={() =>
+                  setContentWidth(effectiveContentWidth === 'wide' ? 'default' : 'wide')
+                }
+                title={effectiveContentWidth === 'wide' ? 'Standard width' : 'Wide width'}
+                aria-label={effectiveContentWidth === 'wide' ? 'Standard width' : 'Wide width'}
+                data-testid="doc-width-toggle-btn"
+              >
+                {effectiveContentWidth === 'wide' ? (
+                  <Minimize2 className="size-4" />
+                ) : (
+                  <Maximize2 className="size-4" />
+                )}
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                size="sm"
+                onClick={enterEdit}
+                disabled={isExclusivelyLockedByOther}
+                title={
+                  isExclusivelyLockedByOther
+                    ? t('locks.editBlockedByExclusiveLock')
+                    : undefined
+                }
                 className="gap-1.5"
-                data-testid="doc-download-btn"
+                data-testid="doc-edit-btn"
               >
-                <Download className="size-3.5" />
-                <span>{t('viewer.download')}</span>
+                <Edit3 className="size-3.5" />
+                <span>{t('viewer.editDoc')}</span>
               </Button>
+            )}
+            {locksEnabled && !activeLock && (
+              <LockBadgeBar
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                canEdit={canEdit}
+                canManageAcl={canManageAcl}
+              />
+            )}
+            {commentsEnabled && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => printDocument()}
-                className="gap-1.5 print:hidden"
-                title={t('viewer.print')}
-                data-testid="doc-print-btn"
+                onClick={() =>
+                  openComments(space.spaceId, node, { initialVersionNo: doc.versionNo })
+                }
+                className="gap-1.5"
+                data-testid="doc-comments-btn"
               >
-                <Printer className="size-3.5" />
-                <span className="hidden sm:inline">{t('viewer.print')}</span>
+                <MessageSquare className="size-3.5" />
+                <span className="hidden sm:inline">{t('comments.buttonLabel')}</span>
+                {openCommentsCount > 0 && (
+                  <span
+                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-semibold tabular-nums text-primary"
+                    data-testid="doc-comments-badge"
+                  >
+                    {openCommentsCount > 99 ? '99+' : openCommentsCount}
+                  </span>
+                )}
               </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="gap-1.5 print:hidden"
-                    data-testid="doc-export-btn"
-                  >
-                    <FileDown className="size-3.5" />
-                    <span>{t('viewer.exportMenu')}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-2"
-                    data-testid="doc-export-pdf"
-                    onClick={() =>
-                      void exportDocumentPdf({
-                        watermarkOnDownload: Boolean(space.watermarkOnDownload),
-                        downloadServerPdf: space.watermarkOnDownload ? handleDownload : undefined,
-                      })
-                    }
-                  >
-                    <Printer className="size-3.5" />
-                    <span>{t('viewer.exportPdf')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-2"
-                    data-testid="doc-export-md"
-                    onClick={() => exportPureMarkdown(node.name, doc.content)}
-                  >
-                    <FileText className="size-3.5" />
-                    <span>{t('viewer.exportMarkdown')}</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-2"
-                    data-testid="doc-export-html"
-                    onClick={() =>
-                      exportStandaloneHtml(
-                        node.name,
-                        node.name,
-                        previewContainerRef.current?.querySelector('.page-viewer__content') ??
-                          previewContainerRef.current,
-                        doc.content,
-                      )
-                    }
-                  >
-                    <FileCode2 className="size-3.5" />
-                    <span>{t('viewer.exportHtml')}</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          )}
-          {canHistory && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openHistory(space.spaceId, node, 'versions')}
-              className="gap-1.5"
-              data-testid="doc-history-btn"
-            >
-              <History className="size-3.5" />
-              <span>{t('tree.history')}</span>
-            </Button>
-          )}
-          {canShare && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openShare(space.spaceId, node)}
-              className="gap-1.5"
-              data-testid="doc-share-btn"
-            >
-              <Share2 className="size-3.5" />
-              <span>{t('tree.share')}</span>
-            </Button>
-          )}
-          {canManageAcl && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openAcl(space.spaceId, node)}
-              className="gap-1.5"
-              data-testid="doc-acl-btn"
-            >
-              <Shield className="size-3.5" />
-              <span>{t('tree.permissions')}</span>
-            </Button>
-          )}
-          {approvalsEnabled && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openApprovals(space.spaceId, 'space')}
-              className="gap-1.5"
-              data-testid="doc-approvals-btn"
-            >
-              <CheckSquare className="size-3.5" />
-              <span>{t('nav.approvals')}</span>
-            </Button>
-          )}
-          {canDelete && (
-            <TooltipWrapper
-              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
-            >
-              <span className="inline-flex">
+            )}
+            {canShare && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openShare(space.spaceId, node)}
+                className="gap-1.5"
+                data-testid="doc-share-btn"
+              >
+                <Share2 className="size-3.5" />
+                <span className="hidden sm:inline">{t('tree.share')}</span>
+              </Button>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={deleting || retention.isDeleteProtected}
-                  onClick={() => setDeleteOpen(true)}
-                  className="gap-1.5 text-destructive hover:text-destructive print:hidden"
-                  data-testid="doc-delete-btn"
+                  className="h-8 w-8 p-0"
+                  aria-label={t('common.actions')}
+                  data-testid="doc-more-actions-btn"
                 >
-                  <Trash2 className="size-3.5" />
-                  <span>{t('common.delete')}</span>
+                  <MoreHorizontal className="size-4" />
                 </Button>
-              </span>
-            </TooltipWrapper>
-          )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                {canHistory && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openHistory(space.spaceId, node, 'versions')}
+                    data-testid="doc-history-btn"
+                  >
+                    <History className="size-3.5" />
+                    <span>{t('tree.history')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canManageAcl && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openAcl(space.spaceId, node)}
+                    data-testid="doc-acl-btn"
+                  >
+                    <Shield className="size-3.5" />
+                    <span>{t('tree.permissions')}</span>
+                  </DropdownMenuItem>
+                )}
+                {approvalsEnabled && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openApprovals(space.spaceId, 'space')}
+                    data-testid="doc-approvals-btn"
+                  >
+                    <CheckSquare className="size-3.5" />
+                    <span>{t('nav.approvals')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDownload && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => void handleDownload()}
+                      data-testid="doc-download-btn"
+                    >
+                      <Download className="size-3.5" />
+                      <span>{t('viewer.download')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => printDocument()}
+                      data-testid="doc-print-btn"
+                    >
+                      <Printer className="size-3.5" />
+                      <span>{t('viewer.print')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      data-testid="doc-export-pdf"
+                      onClick={() =>
+                        void exportDocumentPdf({
+                          watermarkOnDownload: Boolean(space.watermarkOnDownload),
+                          downloadServerPdf: space.watermarkOnDownload ? handleDownload : undefined,
+                        })
+                      }
+                    >
+                      <FileDown className="size-3.5" />
+                      <span>{t('viewer.exportPdf')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      data-testid="doc-export-md"
+                      onClick={() => exportPureMarkdown(node.name, doc.content)}
+                    >
+                      <FileText className="size-3.5" />
+                      <span>{t('viewer.exportMarkdown')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      data-testid="doc-export-html"
+                      onClick={() =>
+                        exportStandaloneHtml(
+                          node.name,
+                          displayTitle,
+                          previewContainerRef.current?.querySelector('.page-viewer__content') ??
+                            previewContainerRef.current,
+                          doc.content,
+                        )
+                      }
+                    >
+                      <FileCode2 className="size-3.5" />
+                      <span>{t('viewer.exportHtml')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+                {canDelete && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                      disabled={deleting || retention.isDeleteProtected}
+                      onClick={() => setDeleteOpen(true)}
+                      data-testid="doc-delete-btn"
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>{t('common.delete')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
+      </header>
 
       {servedOffline && (
         <div
@@ -1491,16 +1669,16 @@ export function DocumentView({
             </div>
           )}
           {isMd ? (
-            <div className="page-viewer__content min-h-[300px] rounded-xl border bg-card/40 p-6 sm:p-8">
+            <article className="page-viewer__content min-h-[300px] py-2">
               <MarkdownPreview
                 content={doc.content}
                 path={`s/${space.spaceId}/node/${node.nodeId}`}
                 showToc={false}
-                enableHeadlineLinks={false}
+                enableHeadlineLinks={true}
                 outgoingLinks={outgoingLinks}
                 onCreateMissingPage={onCreateMissingPage}
               />
-            </div>
+            </article>
           ) : (
             <StructuredTextPreview
               name={node.name}
@@ -1520,7 +1698,7 @@ export function DocumentView({
         onCreateMissingPage={onCreateMissingPage}
       />
 
-      {/* Mobile / Tablet (<1280px) floating TOC button & slide-over drawer */}
+      {/* Accessible Mobile / Tablet (<1280px) TOC button & Radix Dialog */}
       {isMd && tocEntries.length > 0 && (
         <>
           <Button
@@ -1534,41 +1712,20 @@ export function DocumentView({
           >
             <ListTree className="size-5" />
           </Button>
-          {mobileTocDrawerOpen && (
-            <div
-              className="fixed inset-0 z-50 flex justify-end bg-black/40 xl:hidden"
-              onClick={() => setMobileTocDrawerOpen(false)}
-              role="dialog"
-              aria-modal="true"
-              aria-label={t('a11y.openToc')}
+          <Dialog open={mobileTocDrawerOpen} onOpenChange={setMobileTocDrawerOpen}>
+            <DialogContent
+              className="max-h-[80vh] max-w-sm overflow-y-auto xl:hidden"
               data-testid="doc-mobile-toc-drawer"
             >
-              <div
-                className="flex h-full w-72 max-w-[85vw] flex-col border-l bg-background shadow-xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center justify-between border-b px-4 py-3">
-                  <span className="text-sm font-semibold">{t('a11y.openToc')}</span>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7"
-                    onClick={() => setMobileTocDrawerOpen(false)}
-                    aria-label={t('common.close')}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                  <DocumentMobileTocDrawerPanel
-                    entries={tocEntries}
-                    onSelect={() => setMobileTocDrawerOpen(false)}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+              <DialogHeader>
+                <DialogTitle>{t('a11y.openToc')}</DialogTitle>
+              </DialogHeader>
+              <DocumentMobileTocDrawerPanel
+                entries={tocEntries}
+                onSelect={() => setMobileTocDrawerOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
         </>
       )}
 

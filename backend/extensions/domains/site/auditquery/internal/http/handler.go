@@ -61,6 +61,14 @@ type auditFactDTO struct {
 	PrevHash      string `json:"prevHash,omitempty"`
 	EntryHash     string `json:"entryHash,omitempty"`
 	HashVersion   int    `json:"hashVersion,omitempty"`
+	Category      string `json:"category,omitempty"`
+	ActorDisplay  string `json:"actorDisplay,omitempty"`
+	ObjectDisplay string `json:"objectDisplay,omitempty"`
+	ClientIP      string `json:"clientIp,omitempty"`
+	UserAgent     string `json:"userAgent,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
+	Summary       string `json:"summary,omitempty"`
+	Details       string `json:"details,omitempty"`
 }
 
 type auditLogsPagePayload struct {
@@ -93,15 +101,20 @@ func (f *flexibleTimestamp) UnmarshalJSON(data []byte) error {
 }
 
 type exportRequest struct {
-	Format     string            `json:"format"`
-	Action     string            `json:"action"`
-	Actor      string            `json:"actor"`
-	Object     string            `json:"object"`
-	Outcome    string            `json:"outcome"`
-	From       flexibleTimestamp `json:"from"`
-	To         flexibleTimestamp `json:"to"`
-	MaxRecords int               `json:"maxRecords"`
-	Reason     string            `json:"reason"`
+	Format        string            `json:"format"`
+	Action        string            `json:"action"`
+	ActionPrefix  string            `json:"actionPrefix"`
+	Category      string            `json:"category"`
+	Actor         string            `json:"actor"`
+	Object        string            `json:"object"`
+	Outcome       string            `json:"outcome"`
+	ClientIP      string            `json:"clientIp"`
+	CorrelationID string            `json:"correlationId"`
+	SessionID     string            `json:"sessionId"`
+	From          flexibleTimestamp `json:"from"`
+	To            flexibleTimestamp `json:"to"`
+	MaxRecords    int               `json:"maxRecords"`
+	Reason        string            `json:"reason"`
 }
 
 // Register contributes all Bearer-only HTTP routes owned by domains.auditquery.
@@ -244,12 +257,17 @@ func (h Handlers) listLogs(w http.ResponseWriter, r *http.Request, principal acc
 	}
 
 	filter, err := query.NormalizeFilter(query.FilterInput{
-		Action:  q.Get("action"),
-		Actor:   q.Get("actor"),
-		Object:  q.Get("object"),
-		Outcome: q.Get("outcome"),
-		FromRaw: q.Get("from"),
-		ToRaw:   q.Get("to"),
+		Action:        q.Get("action"),
+		ActionPrefix:  q.Get("actionPrefix"),
+		Category:      q.Get("category"),
+		Actor:         q.Get("actor"),
+		Object:        q.Get("object"),
+		Outcome:       q.Get("outcome"),
+		ClientIP:      q.Get("clientIp"),
+		CorrelationID: q.Get("correlationId"),
+		SessionID:     q.Get("sessionId"),
+		FromRaw:       q.Get("from"),
+		ToRaw:         q.Get("to"),
 	}, cfg, now)
 	if err != nil {
 		h.writeDomainErr(w, r, cfg, err)
@@ -308,12 +326,17 @@ func (h Handlers) exportLogs(w http.ResponseWriter, r *http.Request, principal a
 
 	out, err := query.CollectExport(r.Context(), h.Reader, query.ExportInput{
 		Filter: query.FilterInput{
-			Action:  req.Action,
-			Actor:   req.Actor,
-			Object:  req.Object,
-			Outcome: req.Outcome,
-			FromRaw: string(req.From),
-			ToRaw:   string(req.To),
+			Action:        req.Action,
+			ActionPrefix:  req.ActionPrefix,
+			Category:      req.Category,
+			Actor:         req.Actor,
+			Object:        req.Object,
+			Outcome:       req.Outcome,
+			ClientIP:      req.ClientIP,
+			CorrelationID: req.CorrelationID,
+			SessionID:     req.SessionID,
+			FromRaw:       string(req.From),
+			ToRaw:         string(req.To),
 		},
 		Format:     req.Format,
 		MaxRecords: req.MaxRecords,
@@ -392,5 +415,13 @@ func toFactDTO(f audit.Fact) auditFactDTO {
 		PrevHash:      f.PrevHash,
 		EntryHash:     f.EntryHash,
 		HashVersion:   f.HashVersion,
+		Category:      f.Category,
+		ActorDisplay:  f.ActorDisplay,
+		ObjectDisplay: f.ObjectDisplay,
+		ClientIP:      f.ClientIP,
+		UserAgent:     f.UserAgent,
+		SessionID:     f.SessionID,
+		Summary:       f.Summary,
+		Details:       f.Details,
 	}
 }

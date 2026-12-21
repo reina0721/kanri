@@ -16,11 +16,11 @@ import (
 
 var jsonNULEscape = []byte(`\u0000`)
 
-// stripPGJSONNUL strips JSON-escaped NUL sequences (\u0000) and raw NUL bytes from JSON
-// payloads before writing into PostgreSQL JSONB columns (which reject U+0000 with SQLSTATE 22P05),
+// stripPGJSONNUL strips JSON-escaped NUL sequences (\u0000) from JSON payloads before
+// writing into PostgreSQL JSONB columns (which reject U+0000 with SQLSTATE 22P05),
 // while preserving escaped literal backslashes (e.g. \\u0000).
 func stripPGJSONNUL(raw []byte) []byte {
-	if !bytes.Contains(raw, jsonNULEscape) && bytes.IndexByte(raw, 0) < 0 {
+	if !bytes.Contains(raw, jsonNULEscape) {
 		return raw
 	}
 	out := make([]byte, 0, len(raw))
@@ -31,15 +31,13 @@ func stripPGJSONNUL(raw []byte) []byte {
 			if b == '"' {
 				inString = true
 			}
-			if b != 0 {
-				out = append(out, b)
-			}
+			out = append(out, b)
 			i++
 			continue
 		}
 		if b == '\\' {
 			if i+5 < len(raw) &&
-				(raw[i+1] == 'u' || raw[i+1] == 'U') &&
+				raw[i+1] == 'u' &&
 				raw[i+2] == '0' && raw[i+3] == '0' && raw[i+4] == '0' && raw[i+5] == '0' {
 				i += 6
 				continue
@@ -59,9 +57,7 @@ func stripPGJSONNUL(raw []byte) []byte {
 			i++
 			continue
 		}
-		if b != 0 {
-			out = append(out, b)
-		}
+		out = append(out, b)
 		i++
 	}
 	return out
@@ -308,6 +304,12 @@ func (c *pgCollection) deleteOneFast(ctx context.Context, tbl string, filter dat
 	return tag.RowsAffected(), nil
 }
 
+func buildReplaceOnConflictSQL(qTbl string) string {
+	return fmt.Sprintf(`INSERT INTO %[1]s (id, doc, updated_at)
+VALUES ($1, $2::jsonb, NOW())
+ON CONFLICT (id) DO UPDATE SET doc = EXCLUDED.doc, updated_at = NOW()`, qTbl)
+}
+
 func (c *pgCollection) replaceFast(ctx context.Context, tbl string, filter datastore.Filter, m map[string]any, upsert bool) (int64, error) {
 	ex, err := c.store.execer(ctx)
 	if err != nil {
@@ -359,11 +361,7 @@ FROM target WHERE t.id = target.id`, qTbl, whereSQL, updParam)
 	// Race-free native ON CONFLICT upsert for direct string _id equality filters.
 	if filter.Op == datastore.OpEq && filter.Field == "_id" {
 		if filterID, ok := filter.Value.(string); ok && filterID == id {
-			q := fmt.Sprintf(`INSERT INTO %[1]s (id, doc, updated_at)
-VALUES ($1, $2::jsonb, NOW())
-ON CONFLICT (id) DO UPDATE SET doc = $3::jsonb || jsonb_build_object('_id', %[1]s.id), updated_at = NOW()`,
-				qTbl)
-			tag, execErr := ex.Exec(ctx, q, id, string(insRaw), string(updRaw))
+			tag, execErr := ex.Exec(ctx, buildReplaceOnConflictSQL(qTbl), id, string(insRaw))
 			if execErr != nil {
 				return 0, mapPGErr(execErr)
 			}
@@ -425,7 +423,7 @@ func (c *pgCollection) findOneAndUpdateFast(ctx context.Context, tbl string, fil
 	if err != nil {
 		return false, true, err
 	}
-	orderSQL, err := buildPGOrder(o.Sort)
+	orderSQL, err := buildPGOrder(o.Sort, c.store.lookupFieldTypes(tbl))
 	if err != nil {
 		return false, true, err
 	}

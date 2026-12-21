@@ -88,6 +88,16 @@ type accountMustChangePasswordDirectory interface {
 	BatchMustChangePasswordByAccountIDs(ctx context.Context, accountIDs []string) (map[string]bool, error)
 }
 
+type AccountLoginMeta = struct {
+	LastLoginAt        *int64
+	LastLoginIP        string
+	ActiveSessionCount int
+}
+
+type accountLoginMetaDirectory interface {
+	BatchLoginMetaByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountLoginMeta, error)
+}
+
 type teamMembersLister interface {
 	ListTeamMemberAccountIDs(ctx context.Context, teamID string, includeDescendants bool) ([]string, error)
 }
@@ -1206,6 +1216,7 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 	var mfaMap map[string]string
 	var deletionMap map[string]AccountDeletionMeta
 	var mustChangeMap map[string]bool
+	var loginMetaMap map[string]AccountLoginMeta
 	var teamsMap map[string][]TeamSummary
 	var reportMap map[string]ReportingLine
 	var rolesMap map[string]AccountRoleBreakdown
@@ -1241,6 +1252,12 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 				startRead(func() {
 					// Best-effort forced password-change flag hydration.
 					mustChangeMap, _ = mcDir.BatchMustChangePasswordByAccountIDs(ctx, ids)
+				})
+			}
+			if loginDir, ok := s.AccountStatus.(accountLoginMetaDirectory); ok {
+				startRead(func() {
+					// Best-effort last-login and active-session count hydration.
+					loginMetaMap, _ = loginDir.BatchLoginMetaByAccountIDs(ctx, ids)
 				})
 			}
 		}
@@ -1300,6 +1317,11 @@ func (s *OperationsStore) hydrateAdminProfiles(ctx context.Context, st datastore
 		}
 		if mustChangeMap[doc.UUID] {
 			prof.MustChangePassword = true
+		}
+		if lm, ok := loginMetaMap[doc.UUID]; ok {
+			prof.LastLoginAt = lm.LastLoginAt
+			prof.LastLoginIP = lm.LastLoginIP
+			prof.ActiveSessionCount = lm.ActiveSessionCount
 		}
 		if tms := teamsMap[doc.UUID]; len(tms) > 0 {
 			badges := make([]api.TeamBadge, 0, len(tms))

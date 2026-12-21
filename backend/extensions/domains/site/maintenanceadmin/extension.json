@@ -47,7 +47,8 @@
           "slot": "jobs.handlers",
           "major": 1,
           "ids": [
-            "backup.scheduled"
+            "backup.scheduled",
+            "backup.verify-drill"
           ]
         },
         {
@@ -55,7 +56,8 @@
           "slot": "jobs.schedules",
           "major": 1,
           "ids": [
-            "backup.scheduled-schedule"
+            "backup.scheduled-schedule",
+            "backup.verify-drill-schedule"
           ]
         }
       ]

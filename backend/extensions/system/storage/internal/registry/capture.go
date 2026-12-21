@@ -109,8 +109,13 @@ func (s *dsCaptureState) Close() {
 		if slot == nil || slot.storeID != s.storeID {
 			continue
 		}
-		if cs, ok := unwrapCapturingStore(slot.store); ok && cs.state == s {
-			h.slot.Store(&activeDatastoreSlot{storeID: slot.storeID, store: cs.inner})
+		if cs, ok := unwrapCapturingStore(slot.primary); ok && cs.state == s {
+			h.slot.Store(&activeDatastoreSlot{
+				storeID:      slot.storeID,
+				primary:      cs.inner,
+				readReplicas: slot.readReplicas,
+				readPref:     slot.readPref,
+			})
 		}
 	}
 	s.reg.mu.Unlock()
@@ -132,15 +137,20 @@ func (r *Registry) BeginDatastoreCapture(storeID string) (storage.DatastoreCaptu
 	}
 	for _, h := range r.dsHandles {
 		slot := h.slot.Load()
-		if slot == nil || slot.storeID != storeID || slot.store == nil {
+		if slot == nil || slot.storeID != storeID || slot.primary == nil {
 			continue
 		}
-		base := slot.store
+		base := slot.primary
 		if existing, ok := unwrapCapturingStore(base); ok {
 			base = existing.inner
 		}
 		wrapped := wrapCapturingStore(base, st)
-		h.slot.Store(&activeDatastoreSlot{storeID: storeID, store: wrapped})
+		h.slot.Store(&activeDatastoreSlot{
+			storeID:      storeID,
+			primary:      wrapped,
+			readReplicas: slot.readReplicas,
+			readPref:     slot.readPref,
+		})
 		st.handles = append(st.handles, h)
 	}
 	return st, nil

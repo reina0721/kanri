@@ -92,6 +92,8 @@ type Handlers struct {
 	ACL           ACLEvaluator
 	PeerExtractor geoip.PeerExtractor
 	RuntimeCfg    runtimecfg.Reader
+	SafeHTTP      HTTPDoer
+	Releases      *ReleaseResolver
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -108,6 +110,10 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/admin/sync/clients", Permission: "admin.sync.clients.read", Handle: h.Guard.RequirePermission("admin.sync.clients.read", h.adminListClients)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/sync/clients/{clientId}", Permission: "admin.sync.clients.write", Handle: h.Guard.RequirePermission("admin.sync.clients.write", h.adminRevokeClient)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/sync/clients/{clientId}/remote-wipe", Permission: "admin.sync.clients.write", Handle: h.Guard.RequirePermission("admin.sync.clients.write", h.adminRemoteWipeClient)},
+		{Method: http.MethodGet, Path: "/api/v1/sync/desktop/update-feed", Handle: http.HandlerFunc(h.getDesktopUpdateFeed)},
+		{Method: http.MethodGet, Path: "/api/v1/sync/desktop/releases/{version}/download/{asset}", Streaming: true, Handle: http.HandlerFunc(h.proxyDesktopReleaseDownload)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/sync/desktop/releases", Permission: "admin.sync.clients.read", Handle: h.Guard.RequirePermission("admin.sync.clients.read", h.adminListDesktopReleases)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/sync/desktop/releases/refresh", Permission: "admin.sync.clients.write", Handle: h.Guard.RequirePermission("admin.sync.clients.write", h.adminRefreshDesktopReleases)},
 		{Method: http.MethodPost, Path: "/api/v1/sync/offline-sessions", Handle: h.Guard.RequireActiveSession(h.createOfflineSession)},
 		{Method: http.MethodGet, Path: "/api/v1/sync/offline-sessions", Handle: h.Guard.RequireSession(h.listOfflineSessions)},
 		{Method: http.MethodPost, Path: "/api/v1/sync/offline-sessions/{sessionId}/heartbeat", Handle: h.Guard.RequireActiveSession(h.heartbeatOfflineSession)},

@@ -14,6 +14,13 @@ function manualChunks(id: string): string | undefined {
     return 'codemirror'
   }
 
+  if (
+    normalizedId.includes('/node_modules/@tiptap/') ||
+    normalizedId.includes('/node_modules/prosemirror-')
+  ) {
+    return 'tiptap'
+  }
+
   if (normalizedId.includes('/node_modules/pdfjs-dist/')) {
     return 'pdfjs'
   }

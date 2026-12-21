@@ -83,7 +83,11 @@
     "calloutTip": "Tip Callout",
     "calloutImportant": "Important Callout",
     "calloutWarning": "Warning Callout",
-    "calloutCaution": "Caution Callout"
+    "calloutCaution": "Caution Callout",
+    "linkPrompt": "Enter URL"
+  },
+  "wysiwyg": {
+    "placeholder": "Write something inspiring, or use the toolbar to insert blocks…"
   },
   "pageEditor": {
     "savedToast": "Page saved successfully",

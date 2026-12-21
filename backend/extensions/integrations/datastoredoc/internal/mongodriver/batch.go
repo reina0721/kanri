@@ -15,10 +15,13 @@ import (
 )
 
 var (
-	_ datastore.SchemaBatcher = (*Store)(nil)
-	_ datastore.GroupCounter  = (*Store)(nil)
-	_ datastore.ReadBatcher   = (*Store)(nil)
-	_ datastore.BatchInserter = (*Store)(nil)
+	_ datastore.SchemaBatcher     = (*Store)(nil)
+	_ datastore.GroupCounter      = (*Store)(nil)
+	_ datastore.ReadBatcher       = (*Store)(nil)
+	_ datastore.BatchInserter     = (*Store)(nil)
+	_ datastore.BatchUpserter     = (*Store)(nil)
+	_ datastore.TablesEnsurer     = (*Store)(nil)
+	_ datastore.CollectionCleaner = (*Store)(nil)
 )
 
 func translateMongoProjection(fields []string) bson.D {
@@ -254,7 +257,7 @@ func (s *Store) ExecuteReadBatch(ctx context.Context, ops []datastore.ReadOp) er
 			col := s.Collection(o.Collection)
 			switch o.Kind {
 			case datastore.ReadCount:
-				res.count, res.err = col.Count(ctx, o.Filter)
+				res.count, res.err = col.(*mongoCollection).countWithPref(ctx, o.Filter, o.Primary || s.InTx(ctx))
 			case datastore.ReadFindOne:
 				var fopts []datastore.FindOneOption
 				if len(o.Sort) > 0 {
@@ -351,7 +354,7 @@ func (s *Store) execReadOp(ctx context.Context, op datastore.ReadOp) error {
 	col := s.Collection(op.Collection)
 	switch op.Kind {
 	case datastore.ReadCount:
-		n, err := col.Count(ctx, op.Filter)
+		n, err := col.(*mongoCollection).countWithPref(ctx, op.Filter, op.Primary || s.InTx(ctx))
 		if err != nil {
 			return err
 		}
@@ -455,6 +458,102 @@ func (s *Store) InsertBatch(ctx context.Context, collection string, docs []any) 
 			}
 		}
 		return mapMongoErr(err)
+	}
+	return nil
+}
+
+// UpsertBatch upserts multiple documents by _id in one MongoDB BulkWrite round trip.
+func (s *Store) UpsertBatch(ctx context.Context, collection string, docs []any) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	models := make([]mongo.WriteModel, len(docs))
+	for i, doc := range docs {
+		m, err := datastore.EncodeDocument(doc)
+		if err != nil {
+			return err
+		}
+		if id, ok := datastore.ExtractID(m); !ok {
+			m["_id"] = randomID()
+		} else {
+			m["_id"] = id
+		}
+		models[i] = mongo.NewReplaceOneModel().
+			SetFilter(bson.D{{Key: "_id", Value: m["_id"]}}).
+			SetReplacement(m).
+			SetUpsert(true)
+	}
+	_, err := s.db.Collection(collection).BulkWrite(ctx, models)
+	if err != nil {
+		var bwe mongo.BulkWriteException
+		if errors.As(err, &bwe) {
+			for _, we := range bwe.WriteErrors {
+				if we.Code == 11000 {
+					return fmt.Errorf("%w: %v", datastore.ErrDuplicateKey, err)
+				}
+			}
+		}
+		return mapMongoErr(err)
+	}
+	return nil
+}
+
+// EnsureTablesOnly creates missing collections without creating secondary indexes.
+func (s *Store) EnsureTablesOnly(ctx context.Context, collections []string) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	existing := make(map[string]bool)
+	names, err := s.db.ListCollectionNames(ctx, bson.D{})
+	if err != nil {
+		return mapMongoErr(err)
+	}
+	for _, n := range names {
+		existing[n] = true
+	}
+	for _, col := range collections {
+		if col == "" || existing[col] {
+			continue
+		}
+		existing[col] = true
+		if err := s.db.CreateCollection(ctx, col); err != nil {
+			var cmdErr mongo.CommandError
+			// NamespaceExists (48) is safe under concurrent startup.
+			if errors.As(err, &cmdErr) && cmdErr.Code == 48 {
+				continue
+			}
+			return mapMongoErr(err)
+		}
+	}
+	return nil
+}
+
+// TruncateCollections clears target collections and optionally drops all non-_id indexes.
+func (s *Store) TruncateCollections(ctx context.Context, collections []string, dropSecondaryIndexes bool) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	existing := make(map[string]bool)
+	names, err := s.db.ListCollectionNames(ctx, bson.D{})
+	if err != nil {
+		return mapMongoErr(err)
+	}
+	for _, n := range names {
+		existing[n] = true
+	}
+	for _, colName := range collections {
+		if colName == "" || !existing[colName] {
+			continue
+		}
+		col := s.db.Collection(colName)
+		if dropSecondaryIndexes {
+			if err := col.Indexes().DropAll(ctx); err != nil {
+				return mapMongoErr(err)
+			}
+		}
+		if _, err := col.DeleteMany(ctx, bson.D{}); err != nil {
+			return mapMongoErr(err)
+		}
 	}
 	return nil
 }

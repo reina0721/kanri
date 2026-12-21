@@ -159,6 +159,60 @@ describe('Teams & Unified RBAC Governance UI', () => {
     await expect.element(screen.getByTestId('team-delete-confirm-btn')).toBeDisabled()
   })
 
+  it('collapses child and grandchild teams cleanly instead of promoting them to root depth', async () => {
+    const hq = {
+      teamId: 'team-hq',
+      name: 'Acme HQ',
+      slug: 'acme-hq',
+      kind: 'organization' as const,
+      memberCount: 2,
+      ancestorTeamIds: [],
+    }
+    const eng = {
+      teamId: 'team-eng',
+      name: 'Engineering',
+      slug: 'eng',
+      kind: 'department' as const,
+      parentTeamId: 'team-hq',
+      ancestorTeamIds: ['team-hq'],
+      memberCount: 5,
+    }
+    const qa = {
+      teamId: 'team-qa',
+      name: 'QA Squad',
+      slug: 'qa',
+      kind: 'group' as const,
+      parentTeamId: 'team-eng',
+      ancestorTeamIds: ['team-hq', 'team-eng'],
+      memberCount: 2,
+    }
+    mockListTeamsPaged.mockResolvedValue({
+      items: [hq, eng, qa],
+      page: { page: 1, pageSize: 50, total: 3, hasMore: false },
+    })
+    mockListTeamMembersPaged.mockResolvedValue({
+      items: [],
+      page: { page: 1, pageSize: 20, total: 0, hasMore: false },
+    })
+
+    const screen = await render(wrap(<TeamsPage />))
+
+    await expect.element(screen.getByTestId('team-item-acme-hq')).toBeVisible()
+    await expect.element(screen.getByTestId('team-item-eng')).toBeVisible()
+    await expect.element(screen.getByTestId('team-item-qa')).toBeVisible()
+
+    // Collapse HQ -> both Engineering and QA Squad must disappear completely
+    await screen.getByTestId('team-toggle-acme-hq').click()
+    await expect.element(screen.getByTestId('team-item-acme-hq')).toBeVisible()
+    await expect.element(screen.getByTestId('team-item-eng')).not.toBeInTheDocument()
+    await expect.element(screen.getByTestId('team-item-qa')).not.toBeInTheDocument()
+
+    // Re-expand HQ -> both children return in hierarchy
+    await screen.getByTestId('team-toggle-acme-hq').click()
+    await expect.element(screen.getByTestId('team-item-eng')).toBeVisible()
+    await expect.element(screen.getByTestId('team-item-qa')).toBeVisible()
+  })
+
   it('renders RBAC backend templates, counts, Team Bindings, and Explain diagnostics with SCP deny', async () => {
     mockGetRuntimeConfigNamespace.mockResolvedValue({
       namespace: 'security.rbac',

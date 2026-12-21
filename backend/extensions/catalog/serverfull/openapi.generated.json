@@ -105,6 +105,22 @@ components:
           type: string
         hashVersion:
           type: integer
+        category:
+          type: string
+        actorDisplay:
+          type: string
+        objectDisplay:
+          type: string
+        clientIp:
+          type: string
+        userAgent:
+          type: string
+        sessionId:
+          type: string
+        summary:
+          type: string
+        details:
+          type: string
     AuditLogExportRequest:
       type: object
       properties:
@@ -295,7 +311,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, datastore_standby_sync, cache_switch, pubsub_switch]
         sourceStoreId:
           type: string
         targetStoreId:
@@ -328,6 +344,120 @@ components:
           type: string
         spec:
           $ref: '#/components/schemas/StoreSpec'
+    DatastoreGroupSpec:
+      type: object
+      required: [primaryStoreId]
+      properties:
+        primaryStoreId:
+          type: string
+        readReplicaStoreIds:
+          type: array
+          items:
+            type: string
+        standbyStoreId:
+          type: string
+        readPreference:
+          type: string
+          enum: [primary, prefer_replica, replica_only_fallback_primary]
+        standbySyncIntervalMins:
+          type: integer
+    DiagnosticsBundleResponse:
+      type: object
+      required: [generatedAt, format, markdown, snapshot]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        format:
+          type: string
+        markdown:
+          type: string
+        snapshot:
+          type: object
+          additionalProperties: true
+    DiagnosticsCommandDescriptor:
+      type: object
+      required: [name, usage, description, category, mutating]
+      properties:
+        name:
+          type: string
+        usage:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        mutating:
+          type: boolean
+    DiagnosticsCommandResult:
+      type: object
+      required: [command, ok, output, durationMs, executedAt]
+      properties:
+        command:
+          type: string
+        ok:
+          type: boolean
+        output:
+          type: string
+        data:
+          nullable: true
+        durationMs:
+          type: integer
+          format: int64
+        executedAt:
+          type: string
+          format: date-time
+    DiagnosticsLogEntry:
+      type: object
+      required: [seq, time, level, category, message]
+      properties:
+        seq:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        level:
+          type: string
+        category:
+          type: string
+        message:
+          type: string
+        owner:
+          type: string
+        operation:
+          type: string
+        correlationId:
+          type: string
+        traceId:
+          type: string
+        attrs:
+          type: object
+          additionalProperties: true
+    DiagnosticsLogStats:
+      type: object
+      required: [capacity, buffered, totalCaptured, droppedEvents, activeSubscribers, currentLevel, baseLevel]
+      properties:
+        capacity:
+          type: integer
+        buffered:
+          type: integer
+        totalCaptured:
+          type: integer
+          format: int64
+        droppedEvents:
+          type: integer
+          format: int64
+        activeSubscribers:
+          type: integer
+        currentLevel:
+          type: string
+        baseLevel:
+          type: string
+        overrideExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
     DomainBinding:
       type: object
       properties:
@@ -706,6 +836,8 @@ components:
           type: integer
         autoCutover:
           type: boolean
+        overwriteTarget:
+          type: boolean
     MobilityJobProgress:
       type: object
       required: [totalItems, processedItems, skippedItems, failedItems, totalBytes, processedBytes, verifiedItems]
@@ -763,7 +895,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, datastore_standby_sync, cache_switch, pubsub_switch]
         status:
           type: string
           enum: [queued, planning, copying, catching_up, verifying, cutting_over, draining, completed, paused, failed, cancelled, rolled_back]
@@ -837,6 +969,23 @@ components:
           format: int64
         recommendedMode:
           type: string
+        targetHasData:
+          type: boolean
+        targetDocCount:
+          type: integer
+          format: int64
+        targetCollections:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              exists:
+                type: boolean
+              estimatedCount:
+                type: integer
+                format: int64
     NodeComment:
       type: object
       required: [commentId, spaceId, nodeId, body, attachments, mentions, status, authorAccountId, createdAt, updatedAt]
@@ -2017,6 +2166,10 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/BlobGroupSpec'
+        datastoreGroups:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DatastoreGroupSpec'
         domains:
           type: array
           items:
@@ -2361,6 +2514,36 @@ paths:
           schema:
             type: string
             maxLength: 160
+        - name: actionPrefix
+          in: query
+          description: Action prefix filter (for example `spaces.node.` or `accounts.`).
+          schema:
+            type: string
+            maxLength: 160
+        - name: category
+          in: query
+          description: Operational category filter (`auth`, `content`, `security`, `directory`, `sync`, `platform`, `system`).
+          schema:
+            type: string
+            maxLength: 32
+        - name: clientIp
+          in: query
+          description: Exact client IP address filter.
+          schema:
+            type: string
+            maxLength: 64
+        - name: correlationId
+          in: query
+          description: Request correlation ID filter.
+          schema:
+            type: string
+            maxLength: 64
+        - name: sessionId
+          in: query
+          description: Session identifier filter.
+          schema:
+            type: string
+            maxLength: 64
         - name: actor
           in: query
           description: Stored hashed actor reference or raw `uid:<id>` / `uuid:<id>` helper expression.
@@ -2754,6 +2937,299 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/bundle:
+    post:
+      operationId: generateAdminDiagnosticsBundle
+      summary: Generate a sanitized structured AI/Agent diagnostic bundle containing runtime stats, health probes, and recent logs
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                includeLogs:
+                  type: boolean
+                includeProbes:
+                  type: boolean
+                includeRuntime:
+                  type: boolean
+                minLevel:
+                  type: string
+                  enum: [DEBUG, INFO, WARN, ERROR]
+                format:
+                  type: string
+                  enum: [markdown, json]
+      responses:
+        "200":
+          description: Sanitized diagnostic bundle in Markdown and structured JSON form
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsBundleResponse"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/commands:
+    get:
+      operationId: listAdminDiagnosticsCommands
+      summary: List allowlisted in-process diagnostic commands available in Admin Console
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Command console policy and registered command catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [enabled, allowMutatingCommands, commands]
+                    properties:
+                      enabled:
+                        type: boolean
+                      allowMutatingCommands:
+                        type: boolean
+                      commands:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DiagnosticsCommandDescriptor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/commands/exec:
+    post:
+      operationId: execAdminDiagnosticsCommand
+      summary: Execute a single allowlisted in-process diagnostic command (audited; mutating commands require Sudo Bearer)
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+      responses:
+        "200":
+          description: Command execution output and structured payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsCommandResult"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/logs:
+    get:
+      operationId: queryAdminDiagnosticsLogs
+      summary: Query sanitized in-memory runtime logs with level, category, operation, correlationId, and keyword filters
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+            enum: [DEBUG, INFO, WARN, ERROR]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: operation
+          in: query
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          schema:
+            type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: sinceSeq
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+      responses:
+        "200":
+          description: Sanitized runtime log entries and buffer stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, latestSeq, stats]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DiagnosticsLogEntry"
+                      latestSeq:
+                        type: integer
+                        format: int64
+                      stats:
+                        $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/logs/level:
+    get:
+      operationId: getAdminDiagnosticsLogLevel
+      summary: Inspect current runtime log verbosity, ring buffer stats, and override expiry
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Runtime log level and ring buffer metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setAdminDiagnosticsLogLevel
+      summary: Temporarily override runtime log verbosity with auto-reset TTL
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level]
+              properties:
+                level:
+                  type: string
+                  enum: [debug, info, warn, error, reset]
+                ttlSeconds:
+                  type: integer
+                  minimum: 0
+      responses:
+        "200":
+          description: Updated runtime log level and expiry state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/diagnostics/logs/stream:
+    get:
+      operationId: streamAdminDiagnosticsLogs
+      summary: Stream live sanitized runtime logs over Server-Sent Events (SSE)
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          schema:
+            type: string
+        - name: sinceSeq
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: SSE stream of DiagnosticsLogEntry events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
           $ref: "#/components/responses/Error"
   /api/v1/admin/dlp/av/probe:
     post:
@@ -4570,6 +5046,21 @@ paths:
         "200":
           description: Direct reports transferred
         "409":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/presence/online:
+    get:
+      operationId: adminListOnlinePresence
+      tags: [identity, admin]
+      summary: List currently online authenticated users and active connection surfaces
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Online presence snapshot
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"
   /api/v1/admin/preview/failed:
     get:
@@ -6461,9 +6952,132 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+  /api/v1/admin/storage/datastore-groups:
+    get:
+      operationId: listAdminStorageDatastoreGroups
+      summary: List configured datastore read-replica and warm standby DR groups
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Map of configured datastore groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: object
+                        additionalProperties:
+                          $ref: '#/components/schemas/DatastoreGroupSpec'
+  /api/v1/admin/storage/datastore-groups/{groupId}:
+    put:
+      operationId: upsertAdminStorageDatastoreGroup
+      summary: Create or update a datastore read-replica and warm standby DR group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatastoreGroupSpec'
+      responses:
+        "200":
+          description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+    delete:
+      operationId: deleteAdminStorageDatastoreGroup
+      summary: Delete an unreferenced datastore group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+  /api/v1/admin/storage/datastore-groups/{groupId}/promote-standby:
+    post:
+      operationId: promoteAdminStorageDatastoreStandby
+      summary: Promote the warm standby datastore to primary within a datastore group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Updated topology snapshot after standby promotion
           content:
             application/json:
               schema:
@@ -7173,6 +7787,30 @@ paths:
       responses:
         '200':
           description: Remote wipe flag activated
+  /api/v1/admin/sync/desktop/releases:
+    get:
+      operationId: adminListDesktopReleases
+      summary: List synchronized GitHub Releases and current desktop update distribution policy
+      responses:
+        '200':
+          description: Synchronized desktop releases and update source status
+  /api/v1/admin/sync/desktop/releases/refresh:
+    post:
+      operationId: adminRefreshDesktopReleases
+      summary: Force an immediate refresh of the GitHub Releases desktop update cache
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Refreshed desktop releases list
   /api/v1/admin/system-update/apply:
     post:
       operationId: applyAdminSystemUpdate
@@ -7881,6 +8519,11 @@ paths:
           in: query
           schema:
             type: string
+        - name: online
+          in: query
+          description: Filter to users with active live realtime connections
+          schema:
+            type: boolean
         - name: sortBy
           in: query
           schema:
@@ -15140,6 +15783,44 @@ paths:
       responses:
         '200':
           description: Updated sync client cursor
+  /api/v1/sync/desktop/releases/{version}/download/{asset}:
+    get:
+      operationId: proxyDesktopReleaseDownload
+      summary: Stream an allowlisted desktop release artifact through the Kanri server when proxy download is enabled
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: asset
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Binary installer or archive stream
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/sync/desktop/update-feed:
+    get:
+      operationId: getDesktopUpdateFeed
+      summary: Fetch the effective desktop client update manifest resolved from GitHub Releases or custom feed
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [stable, preview]
+      responses:
+        '200':
+          description: Desktop release manifest
+        '404':
+          $ref: '#/components/responses/Error'
   /api/v1/sync/offline-sessions:
     get:
       operationId: syncListOfflineSessions

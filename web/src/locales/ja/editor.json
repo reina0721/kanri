@@ -83,7 +83,11 @@
     "calloutTip": "ヒント",
     "calloutImportant": "重要事項",
     "calloutWarning": "警告",
-    "calloutCaution": "注意喚起"
+    "calloutCaution": "注意喚起",
+    "linkPrompt": "URL を入力してください"
+  },
+  "wysiwyg": {
+    "placeholder": "ドキュメントを作成するか、ツールバーから見出し・表・コードブロック・図表を挿入してください…"
   },
   "pageEditor": {
     "savedToast": "ページを保存しました",

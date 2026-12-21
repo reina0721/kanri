@@ -319,14 +319,19 @@ export interface ServiceStatus {
 }
 
 export interface UpdateCheckResult {
+  status?: 'available' | 'up_to_date' | 'unconfigured' | 'disabled' | 'error'
   available: boolean
   currentVersion: string
   latestVersion: string
   channel: string
+  source?: string
   releaseNotes?: string
+  error?: string
   artifact?: {
     os: string
     arch: string
+    kind?: string
+    name?: string
     url: string
     sha256: string
     signature: string

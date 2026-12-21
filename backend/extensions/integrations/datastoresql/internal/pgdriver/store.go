@@ -145,6 +145,7 @@ type Store struct {
 	mu          sync.RWMutex
 	ensured     map[string]bool
 	ttlRules    map[string]ttlRule
+	fieldTypes  map[string]map[string]datastore.ValueType
 	schemaEpoch uint64
 	closed      bool
 
@@ -152,10 +153,42 @@ type Store struct {
 	sweepDone   chan struct{}
 }
 
+func dsnHasPoolMaxConns(dsn string) bool {
+	if strings.Contains(dsn, "://") {
+		_, query, ok := strings.Cut(dsn, "?")
+		if !ok {
+			return false
+		}
+		for _, part := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+			k, _, _ := strings.Cut(part, "=")
+			if strings.EqualFold(k, "pool_max_conns") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, field := range strings.Fields(dsn) {
+		k, _, ok := strings.Cut(field, "=")
+		if ok && strings.EqualFold(k, "pool_max_conns") {
+			return true
+		}
+	}
+	return false
+}
+
 func parsePoolConfig(dsn string) (*pgxpool.Config, error) {
+	hasMaxConns := dsnHasPoolMaxConns(dsn)
 	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil || cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheStatement {
-		return cfg, err
+	if err != nil {
+		return nil, err
+	}
+	if !hasMaxConns && cfg.MaxConns <= 0 {
+		cfg.MaxConns = 25
+	} else if !hasMaxConns {
+		cfg.MaxConns = 25
+	}
+	if cfg.ConnConfig.DefaultQueryExecMode != pgx.QueryExecModeCacheStatement {
+		return cfg, nil
 	}
 	// pgx consumes default_query_exec_mode while building the pool config.
 	// pgconn retains the resolved parameter, including settings from PGSERVICE.
@@ -164,7 +197,7 @@ func parsePoolConfig(dsn string) (*pgxpool.Config, error) {
 		return nil, err
 	}
 	if _, explicit := resolved.RuntimeParams["default_query_exec_mode"]; !explicit {
-		cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+		cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
 	}
 	return cfg, nil
 }
@@ -184,8 +217,20 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 	}
 	if maxC := readInt(spec.Config["maxConns"]); maxC > 0 {
 		poolCfg.MaxConns = int32(maxC)
-	} else if poolCfg.MaxConns == 0 {
+	} else if poolCfg.MaxConns <= 0 {
 		poolCfg.MaxConns = 25
+	}
+	if mode, _ := spec.Config["queryExecMode"].(string); strings.TrimSpace(mode) != "" {
+		switch strings.ToLower(strings.TrimSpace(mode)) {
+		case "cache_describe":
+			poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
+		case "cache_statement":
+			poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheStatement
+		case "exec":
+			poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+		default:
+			return nil, fmt.Errorf("invalid postgres queryExecMode %q", mode)
+		}
 	}
 	if _, hasMin := spec.Config["minConns"]; hasMin {
 		minC := readInt(spec.Config["minConns"])
@@ -254,6 +299,7 @@ func Open(ctx context.Context, id string, spec storage.StoreSpec) (*Store, error
 		engineVersion: "postgres-" + ver,
 		ensured:       make(map[string]bool),
 		ttlRules:      make(map[string]ttlRule),
+		fieldTypes:    make(map[string]map[string]datastore.ValueType),
 		sweepCancel:   sweepCancel,
 		sweepDone:     make(chan struct{}),
 	}
@@ -463,6 +509,30 @@ func safePGIndexName(tbl, idxName string) string {
 		name = name[:51] + "_" + hex.EncodeToString(sum[:4])
 	}
 	return name
+}
+
+func legacyTruncatedPGIndexName(tbl, idxName string) string {
+	clean := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
+			return r
+		}
+		return '_'
+	}, idxName)
+	name := "idx_" + tbl + "_" + clean
+	if len(name) > 60 {
+		return name[:60]
+	}
+	return name
+}
+
+func (s *Store) lookupFieldTypes(tbl string) map[string]datastore.ValueType {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	ft := s.fieldTypes[tbl]
+	s.mu.RUnlock()
+	return ft
 }
 
 func (s *Store) ensureTable(ctx context.Context, collection string) (string, error) {
@@ -776,7 +846,7 @@ func (c *pgCollection) FindOne(ctx context.Context, filter datastore.Filter, out
 	if err != nil {
 		return false, err
 	}
-	orderSQL, err := buildPGOrder(o.Sort)
+	orderSQL, err := buildPGOrder(o.Sort, c.store.lookupFieldTypes(tbl))
 	if err != nil {
 		return false, err
 	}
@@ -817,7 +887,7 @@ func (c *pgCollection) Find(ctx context.Context, filter datastore.Filter, opts .
 	if err != nil {
 		return nil, err
 	}
-	orderSQL, err := buildPGOrder(o.Sort)
+	orderSQL, err := buildPGOrder(o.Sort, c.store.lookupFieldTypes(tbl))
 	if err != nil {
 		return nil, err
 	}
@@ -950,6 +1020,12 @@ func (c *pgCollection) UpdateMany(ctx context.Context, filter datastore.Filter, 
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if len(targets) == 0 {
+			return nil
+		}
+		tx, inTx := c.store.activeTx(txCtx)
+		updateSQL := fmt.Sprintf(`UPDATE %s SET doc = $1::jsonb, updated_at = NOW() WHERE id = $2`, c.store.qualifiedTable(tbl))
+		var batch pgx.Batch
 		for _, t := range targets {
 			var m map[string]any
 			if err := datastore.DecodeJSON(t.raw, &m); err != nil {
@@ -963,10 +1039,28 @@ func (c *pgCollection) UpdateMany(ctx context.Context, filter datastore.Filter, 
 			if err != nil {
 				return err
 			}
-			if _, err := ex.Exec(txCtx, fmt.Sprintf(`UPDATE %s SET doc = $1::jsonb, updated_at = NOW() WHERE id = $2`, c.store.qualifiedTable(tbl)), string(nextRaw), t.id); err != nil {
+			if inTx {
+				batch.Queue(updateSQL, string(nextRaw), t.id)
+			} else {
+				if _, err := ex.Exec(txCtx, updateSQL, string(nextRaw), t.id); err != nil {
+					return mapPGErr(err)
+				}
+				count++
+			}
+		}
+		if inTx && batch.Len() > 0 {
+			br := tx.SendBatch(txCtx, &batch)
+			for range targets {
+				if _, err := br.Exec(); err != nil {
+					// Best-effort close of batch results before returning primary update error.
+					_ = br.Close()
+					return mapPGErr(err)
+				}
+				count++
+			}
+			if err := br.Close(); err != nil {
 				return mapPGErr(err)
 			}
-			count++
 		}
 		return nil
 	})
@@ -996,7 +1090,7 @@ func (c *pgCollection) FindOneAndUpdate(ctx context.Context, filter datastore.Fi
 		if err != nil {
 			return err
 		}
-		orderSQL, err := buildPGOrder(o.Sort)
+		orderSQL, err := buildPGOrder(o.Sort, c.store.lookupFieldTypes(tbl))
 		if err != nil {
 			return err
 		}
@@ -1139,6 +1233,14 @@ func pgJSONBPath(field string) string {
 	return fmt.Sprintf("doc #> '%s'", pgPathArray(field))
 }
 
+func pgTypedNumberExpr(field string) string {
+	return fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'number' THEN (%s)::double precision END)", pgJSONBPath(field), pgTextPath(field))
+}
+
+func pgTypedBoolExpr(field string) string {
+	return fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'boolean' THEN (%s)::boolean END)", pgJSONBPath(field), pgTextPath(field))
+}
+
 func pgCompareExpr(field string, val any) (expr string, arg any) {
 	if field == "_id" {
 		return "id", val
@@ -1152,9 +1254,9 @@ func pgCompareExpr(field string, val any) (expr string, arg any) {
 		}
 		return "(" + pgTextPath(field) + ")", datastore.FormatCanonicalTime(*x)
 	case bool:
-		return fmt.Sprintf("(jsonb_typeof(%s) = 'boolean' AND (%s)::boolean", pgJSONBPath(field), pgTextPath(field)), x
+		return pgTypedBoolExpr(field), x
 	case int, int32, int64, uint, uint32, uint64, float32, float64:
-		return fmt.Sprintf("(jsonb_typeof(%s) = 'number' AND (%s)::double precision", pgJSONBPath(field), pgTextPath(field)), toFloat64(x)
+		return pgTypedNumberExpr(field), toFloat64(x)
 	default:
 		return "(" + pgTextPath(field) + ")", val
 	}
@@ -1279,12 +1381,20 @@ func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
 			datastore.OpLte: "<=",
 		}[f.Op]
 		lhs, arg := pgCompareExpr(f.Field, f.Value)
-		p := nextParam(args, arg)
-		if strings.HasPrefix(lhs, "(jsonb_typeof(") {
-			if f.Op == datastore.OpNe {
-				return fmt.Sprintf("NOT COALESCE(%s = %s), FALSE)", lhs, p), nil
+		if b, isBool := f.Value.(bool); isBool && strings.HasPrefix(lhs, "(CASE WHEN jsonb_typeof(") {
+			if f.Op == datastore.OpEq {
+				return fmt.Sprintf("(%s = %t)", lhs, b), nil
 			}
-			return fmt.Sprintf("%s %s %s)", lhs, sqlOp, p), nil
+			if f.Op == datastore.OpNe {
+				return fmt.Sprintf("NOT COALESCE((%s = %t), FALSE)", lhs, b), nil
+			}
+		}
+		p := nextParam(args, arg)
+		if strings.HasPrefix(lhs, "(CASE WHEN jsonb_typeof(") {
+			if f.Op == datastore.OpNe {
+				return fmt.Sprintf("NOT COALESCE((%s = %s), FALSE)", lhs, p), nil
+			}
+			return fmt.Sprintf("(%s %s %s)", lhs, sqlOp, p), nil
 		}
 		if f.Op == datastore.OpNe {
 			return fmt.Sprintf("(%s IS NULL OR %s != %s)", lhs, lhs, p), nil
@@ -1314,8 +1424,7 @@ func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
 		if f.Field != "_id" {
 			if numVals, ok := allNumericValues(f.Values); ok {
 				p := nextParam(args, numVals)
-				expr := fmt.Sprintf("(jsonb_typeof(%s) = 'number' AND (%s)::double precision = ANY(%s::double precision[]))",
-					pgJSONBPath(f.Field), pgTextPath(f.Field), p)
+				expr := fmt.Sprintf("(%s = ANY(%s::double precision[]))", pgTypedNumberExpr(f.Field), p)
 				if f.Op == datastore.OpNin {
 					return "NOT COALESCE(" + expr + ", FALSE)", nil
 				}
@@ -1372,6 +1481,10 @@ func translatePGFilter(f datastore.Filter, args *[]any) (string, error) {
 	case datastore.OpArrayContainsAny:
 		if len(f.Values) == 0 {
 			return "FALSE", nil
+		}
+		if strVals, ok := allStringOrTimeValues(f.Values); ok {
+			p := nextParam(args, strVals)
+			return fmt.Sprintf(`(jsonb_typeof(%s) = 'array' AND (%s) ?| %s::text[])`, pgJSONBPath(f.Field), pgJSONBPath(f.Field), p), nil
 		}
 		parts := make([]string, 0, len(f.Values))
 		for _, v := range f.Values {
@@ -1432,7 +1545,7 @@ func buildPGLiteralFilter(f datastore.Filter) (string, error) {
 		}
 		switch x := f.Value.(type) {
 		case bool:
-			return fmt.Sprintf("(jsonb_typeof(%s) = 'boolean' AND (%s)::boolean = %t)", pgJSONBPath(f.Field), pgTextPath(f.Field), x), nil
+			return fmt.Sprintf("(%s = %t)", pgTypedBoolExpr(f.Field), x), nil
 		case string:
 			return fmt.Sprintf("(%s) = '%s'", pgTextPath(f.Field), strings.ReplaceAll(x, "'", "''")), nil
 		case int, int32, int64, uint, uint32, uint64, float32, float64:
@@ -1440,7 +1553,7 @@ func buildPGLiteralFilter(f datastore.Filter) (string, error) {
 			if !ok {
 				return "", fmt.Errorf("%w: non-finite numeric partial filter", datastore.ErrInvalidQuery)
 			}
-			return fmt.Sprintf("(jsonb_typeof(%s) = 'number' AND (%s)::double precision = %s)", pgJSONBPath(f.Field), pgTextPath(f.Field), numLit), nil
+			return fmt.Sprintf("(%s = %s)", pgTypedNumberExpr(f.Field), numLit), nil
 		default:
 			raw, _ := json.Marshal(x)
 			return fmt.Sprintf("(%s) = '%s'", pgTextPath(f.Field), strings.ReplaceAll(string(raw), "'", "''")), nil
@@ -1453,7 +1566,7 @@ func buildPGLiteralFilter(f datastore.Filter) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%w: non-numeric partial OpGt value", datastore.ErrInvalidQuery)
 		}
-		return fmt.Sprintf("(jsonb_typeof(%s) = 'number' AND (%s)::double precision > %s)", pgJSONBPath(f.Field), pgTextPath(f.Field), numLit), nil
+		return fmt.Sprintf("(%s > %s)", pgTypedNumberExpr(f.Field), numLit), nil
 	case datastore.OpIn:
 		if len(f.Values) == 0 {
 			return "FALSE", nil
@@ -1481,7 +1594,7 @@ func buildPGLiteralFilter(f datastore.Filter) (string, error) {
 	}
 }
 
-func buildPGOrder(keys []datastore.SortKey) (string, error) {
+func buildPGOrder(keys []datastore.SortKey, fieldTypes map[string]datastore.ValueType) (string, error) {
 	if len(keys) == 0 {
 		return "", nil
 	}
@@ -1498,10 +1611,19 @@ func buildPGOrder(keys []datastore.SortKey) (string, error) {
 			parts = append(parts, "id "+dir)
 			continue
 		}
-		// Order numbers numerically when field is numeric, otherwise lexically via text path.
-		expr := fmt.Sprintf("CASE WHEN jsonb_typeof(%s) = 'number' THEN (%s)::double precision END %s, (%s) %s",
-			pgJSONBPath(k.Field), pgTextPath(k.Field), dir, pgTextPath(k.Field), dir)
-		parts = append(parts, expr)
+		if ft, known := fieldTypes[k.Field]; known {
+			switch ft {
+			case datastore.ValueNumber:
+				parts = append(parts, pgTypedNumberExpr(k.Field)+" "+dir)
+			case datastore.ValueBool:
+				parts = append(parts, pgTypedBoolExpr(k.Field)+" "+dir)
+			default:
+				parts = append(parts, fmt.Sprintf("(%s) %s", pgTextPath(k.Field), dir))
+			}
+			continue
+		}
+		// Undeclared sort field: order numbers numerically when numeric, otherwise lexically via text path.
+		parts = append(parts, fmt.Sprintf("%s %s, (%s) %s", pgTypedNumberExpr(k.Field), dir, pgTextPath(k.Field), dir))
 	}
 	return " ORDER BY " + strings.Join(parts, ", "), nil
 }

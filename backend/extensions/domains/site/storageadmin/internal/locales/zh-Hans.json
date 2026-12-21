@@ -12,5 +12,6 @@
   "storageadmin.job_not_found": "未找到指定的数据迁移任务",
   "storageadmin.invalid_transition": "当前任务状态不允许执行此操作",
   "storageadmin.concurrency_limit": "已达到并发数据迁移任务数量上限",
-  "storageadmin.store_leased": "该存储池正受活跃的数据迁移租约保护，暂不可执行清理"
+  "storageadmin.store_leased": "该存储池正受活跃的数据迁移租约保护，暂不可执行清理",
+  "storageadmin.target_not_empty": "目标数据库已存在数据；如需覆盖迁移，请先确认清空目标集合"
 }

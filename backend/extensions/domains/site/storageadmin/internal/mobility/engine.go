@@ -47,6 +47,10 @@ type Engine struct {
 
 	capMu    sync.Mutex
 	captures map[string]storage.DatastoreCaptureSession
+
+	backoffMu  sync.Mutex
+	lastTelAt  map[string]time.Time
+	lastTelHot map[string]bool
 }
 
 func NewEngine(deps EngineDeps) *Engine {
@@ -58,6 +62,8 @@ func NewEngine(deps EngineDeps) *Engine {
 		clk:        deps.Clock,
 		runtimeCfg: deps.RuntimeCfg,
 		captures:   make(map[string]storage.DatastoreCaptureSession),
+		lastTelAt:  make(map[string]time.Time),
+		lastTelHot: make(map[string]bool),
 	}
 	if deps.Manager != nil {
 		if c, ok := deps.Manager.(storage.MobilityCoordinator); ok {
@@ -205,6 +211,27 @@ func (e *Engine) Preview(ctx context.Context, in CreateJobInput) (PreviewResult,
 		}
 	}
 
+	if in.Kind == KindDatastoreStandbySync && strings.TrimSpace(in.Options.GroupID) != "" {
+		gid := strings.TrimSpace(in.Options.GroupID)
+		grp, ok := doc.ResolveDatastoreGroup(gid)
+		if !ok {
+			res.Allowed = false
+			res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("datastore group %q not found", gid))
+			return res, nil
+		}
+		if srcID == "" {
+			srcID = grp.PrimaryStoreID
+		}
+		if dstID == "" {
+			dstID = grp.StandbyStoreID
+		}
+		if dstID == "" {
+			res.Allowed = false
+			res.BlockedReasons = append(res.BlockedReasons, fmt.Sprintf("datastore group %q has no standby store configured", gid))
+			return res, nil
+		}
+	}
+
 	srcSpec, ok := doc.Stores[srcID]
 	if !ok {
 		res.Allowed = false
@@ -269,17 +296,39 @@ func (e *Engine) Preview(ctx context.Context, in CreateJobInput) (PreviewResult,
 				}
 			}
 		}
-		if in.Kind == KindDatastoreSnapshotClone {
+		if in.Kind == KindDatastoreSnapshotClone || in.Kind == KindDatastoreOnlineMigrate {
+			if len(cols) > 0 {
+				if dstOpened, relDst, dErr := e.coord.OpenStoreTransient(ctx, dstID); dErr == nil && dstOpened.Datastore != nil {
+					if tStats, tsErr := dstOpened.Datastore.CollectionStats(ctx, cols); tsErr == nil {
+						for _, st := range tStats {
+							if st.EstimatedCount > 0 {
+								res.TargetHasData = true
+								res.TargetDocCount += st.EstimatedCount
+								res.TargetCollections = append(res.TargetCollections, st)
+							}
+						}
+					}
+					relDst()
+				}
+			}
+			if res.TargetHasData && !in.Options.OverwriteTarget {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("target datastore %q already contains %d document(s); set overwriteTarget=true to truncate before migrating", dstID, res.TargetDocCount))
+			}
+		}
+		switch in.Kind {
+		case KindDatastoreSnapshotClone:
 			res.RecommendedMode = "quiesced_snapshot"
-		} else {
+		case KindDatastoreStandbySync:
+			res.RecommendedMode = "standby_incremental_sync"
+		default:
 			res.RecommendedMode = "online_change_key"
 		}
 
 	case storage.KindBlob:
 		if e.inv != nil {
 			if snap, _, found, err := e.inv.GetStoreInventorySnapshot(ctx, srcID); err == nil && found {
-				res.EstimatedItems = snap.CASCount
-				res.EstimatedBytes = snap.CASBytes
+				res.EstimatedItems = snap.CASCount + snap.AvatarCount + snap.PreviewCount
+				res.EstimatedBytes = snap.CASBytes + snap.AvatarBytes + snap.PreviewBytes
 			}
 		}
 		if in.Options.DeleteSourceAfter {
@@ -369,6 +418,9 @@ func (e *Engine) CreateJob(ctx context.Context, in CreateJobInput, actorAccountI
 	if !preview.Allowed {
 		return JobRecord{}, fmt.Errorf("%w: %s", ErrInvalidJob, strings.Join(preview.BlockedReasons, "; "))
 	}
+	if (in.Kind == KindDatastoreSnapshotClone || in.Kind == KindDatastoreOnlineMigrate) && preview.TargetHasData && !in.Options.OverwriteTarget {
+		return JobRecord{}, fmt.Errorf("%w: target store %q already contains %d document(s)", ErrTargetNotEmpty, strings.TrimSpace(in.TargetStoreID), preview.TargetDocCount)
+	}
 	st, err := e.store()
 	if err != nil {
 		return JobRecord{}, err
@@ -394,9 +446,20 @@ func (e *Engine) CreateJob(ctx context.Context, in CreateJobInput, actorAccountI
 	}
 	now := e.nowMs()
 	srcID := strings.TrimSpace(in.SourceStoreID)
+	dstID := strings.TrimSpace(in.TargetStoreID)
 	if in.Kind == KindBlobReplicaSync && srcID == "" && e.coord != nil {
 		if grp, ok := e.coord.TopologyDocumentCopy().ResolveBlobGroup(in.Options.GroupID); ok {
 			srcID = grp.PrimaryStoreID
+		}
+	}
+	if in.Kind == KindDatastoreStandbySync && e.coord != nil && strings.TrimSpace(in.Options.GroupID) != "" {
+		if grp, ok := e.coord.TopologyDocumentCopy().ResolveDatastoreGroup(in.Options.GroupID); ok {
+			if srcID == "" {
+				srcID = grp.PrimaryStoreID
+			}
+			if dstID == "" {
+				dstID = grp.StandbyStoreID
+			}
 		}
 	}
 	rec := JobRecord{
@@ -404,7 +467,7 @@ func (e *Engine) CreateJob(ctx context.Context, in CreateJobInput, actorAccountI
 		Kind:           in.Kind,
 		Status:         StatusQueued,
 		SourceStoreID:  srcID,
-		TargetStoreID:  strings.TrimSpace(in.TargetStoreID),
+		TargetStoreID:  dstID,
 		Options:        in.Options,
 		Progress:       JobProgress{TotalItems: preview.EstimatedItems, TotalBytes: preview.EstimatedBytes, CurrentPhase: "queued"},
 		ActorAccountID: strings.TrimSpace(actorAccountID),
@@ -542,6 +605,17 @@ func (e *Engine) ResumeJob(ctx context.Context, jobID string) (JobRecord, error)
 	}
 	if rec.Status != StatusPaused && rec.Status != StatusFailed {
 		return JobRecord{}, fmt.Errorf("%w: can only resume paused or failed jobs", ErrInvalidTransition)
+	}
+	if preview, pErr := e.Preview(ctx, CreateJobInput{
+		Kind:          rec.Kind,
+		SourceStoreID: rec.SourceStoreID,
+		TargetStoreID: rec.TargetStoreID,
+		Options:       rec.Options,
+	}); pErr == nil && preview.EstimatedItems > 0 {
+		rec.Progress.TotalItems = preview.EstimatedItems
+		if preview.EstimatedBytes > 0 {
+			rec.Progress.TotalBytes = preview.EstimatedBytes
+		}
 	}
 	rec.Status = StatusQueued
 	rec.ErrorMessage = ""
@@ -703,6 +777,8 @@ func (e *Engine) ExecuteJob(ctx context.Context, jobID string, jobCtx jobs.JobCo
 		execErr = e.execDatastoreSnapshotClone(ctx, &rec, jobCtx)
 	case KindDatastoreOnlineMigrate:
 		execErr = e.execDatastoreOnlineMigrate(ctx, &rec, jobCtx)
+	case KindDatastoreStandbySync:
+		execErr = e.execDatastoreStandbySync(ctx, &rec, jobCtx)
 	case KindCacheSwitch:
 		execErr = e.execEphemeralSwitch(ctx, &rec, storage.KindCache)
 	case KindPubSubSwitch:
@@ -790,19 +866,44 @@ func (e *Engine) checkpoint(ctx context.Context, rec *JobRecord, jobCtx jobs.Job
 	return nil
 }
 
-func (e *Engine) adaptiveBackoffIfHot(ctx context.Context, storeID string, thresholdMs int, rec *JobRecord) {
+// adaptiveBackoffIfHot checks source store EWMA latency at most once every 2 seconds per storeID
+// and pauses briefly when hot, returning true when a backoff occurred so callers can increment
+// Progress.BackoffEvents under their own mutex without data races.
+func (e *Engine) adaptiveBackoffIfHot(ctx context.Context, storeID string, thresholdMs int) bool {
 	if e.coord == nil || storeID == "" || thresholdMs <= 0 {
-		return
+		return false
 	}
-	tel, err := e.coord.InspectStoreTelemetry(ctx, storeID)
-	if err != nil {
-		return
+	const throttle = 2 * time.Second
+	now := time.Now()
+	e.backoffMu.Lock()
+	if e.lastTelAt == nil {
+		e.lastTelAt = make(map[string]time.Time)
 	}
-	if tel.Traffic.EWMALatencyMs > int64(thresholdMs) {
-		rec.Progress.BackoffEvents++
-		select {
-		case <-ctx.Done():
-		case <-time.After(150 * time.Millisecond):
+	if e.lastTelHot == nil {
+		e.lastTelHot = make(map[string]bool)
+	}
+	lastAt, seen := e.lastTelAt[storeID]
+	hot := e.lastTelHot[storeID]
+	e.backoffMu.Unlock()
+
+	if !seen || now.Sub(lastAt) >= throttle {
+		tel, err := e.coord.InspectStoreTelemetry(ctx, storeID)
+		if err != nil {
+			return false
 		}
+		hot = tel.Traffic.EWMALatencyMs > int64(thresholdMs)
+		e.backoffMu.Lock()
+		e.lastTelAt[storeID] = now
+		e.lastTelHot[storeID] = hot
+		e.backoffMu.Unlock()
+	}
+	if !hot {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(150 * time.Millisecond):
+		return true
 	}
 }

@@ -443,7 +443,24 @@ func (b *DatastoreBackend) SaveFlag(ctx context.Context, flag api.FeatureFlag, r
 		return err
 	}
 	return st.WithinTx(ctx, func(txCtx context.Context) error {
-		matched, err := st.Collection(FlagsCollection).Replace(txCtx, datastore.Eq("key", flag.Key), toFlagDoc(flag))
+		flagsCol := st.Collection(FlagsCollection)
+		if err := flagsCol.LockForUpdate(txCtx, datastore.Eq("key", flag.Key)); err != nil {
+			return err
+		}
+		var cur flagDoc
+		found, err := flagsCol.FindOne(txCtx, datastore.Eq("key", flag.Key), &cur, datastore.WithOnePrimaryRead())
+		if err != nil {
+			return err
+		}
+		if !found {
+			return api.ErrNotFound
+		}
+		if cur.Version >= flag.Version {
+			flag.Version = cur.Version + 1
+			rev.Version = flag.Version
+			rev.Snapshot.Version = flag.Version
+		}
+		matched, err := flagsCol.Replace(txCtx, datastore.Eq("key", flag.Key), toFlagDoc(flag))
 		if err != nil {
 			return err
 		}

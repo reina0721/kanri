@@ -45,6 +45,9 @@ const mockTriggerInventoryScan = vi.fn()
 const mockListMobilityJobs = vi.fn()
 const mockPreviewMobility = vi.fn()
 const mockCreateMobilityJob = vi.fn()
+const mockUpsertDatastoreGroup = vi.fn()
+const mockDeleteDatastoreGroup = vi.fn()
+const mockPromoteDatastoreStandby = vi.fn()
 
 vi.mock('@/components/console-header', () => ({
   ConsoleHeader: () => <header data-testid='mock-console-header' />,
@@ -77,6 +80,9 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     listAdminStorageMobilityJobs: (...args: unknown[]) => mockListMobilityJobs(...args),
     previewAdminStorageMobility: (...args: unknown[]) => mockPreviewMobility(...args),
     createAdminStorageMobilityJob: (...args: unknown[]) => mockCreateMobilityJob(...args),
+    upsertDatastoreGroup: (...args: unknown[]) => mockUpsertDatastoreGroup(...args),
+    deleteDatastoreGroup: (...args: unknown[]) => mockDeleteDatastoreGroup(...args),
+    promoteDatastoreStandby: (...args: unknown[]) => mockPromoteDatastoreStandby(...args),
   }
 })
 
@@ -700,9 +706,134 @@ describe('StorageTopologyPage', () => {
     await expect.element(screen.getByTestId('mobility-job-detail-dialog')).toHaveTextContent('sha256:deadbeef')
     await userEvent.keyboard('{Escape}')
 
-    // Select blob_replica_sync -> shows Blob Group selector
+    // Select blob_replica_sync -> shows Blob Group selector and hides source/target pickers
     await userEvent.selectOptions(screen.getByTestId('mobility-kind-select'), 'blob_replica_sync')
     await expect.element(screen.getByTestId('mobility-group-select')).toBeVisible()
+    await expect.element(screen.getByTestId('mobility-source-select')).not.toBeInTheDocument()
+    await expect.element(screen.getByTestId('mobility-target-select')).not.toBeInTheDocument()
+  })
+
+  it('supports binding BlobGroup and DatastoreGroup in BindingsPanel and renders them in TopologyGraph', async () => {
+    const snap = buildMockSnapshot()
+    snap.blobGroups = {
+      'blob-ha': {
+        mode: 'active_standby',
+        primaryStoreId: 'local-blobs',
+        replicaStoreIds: ['local-blobs-dr'],
+      },
+    }
+    snap.datastoreGroups = {
+      'ds-ha': {
+        primaryStoreId: 'sqlite-data',
+        readReplicaStoreIds: ['pg-staging'],
+        standbyStoreId: 'pg-staging',
+        readPreference: 'prefer_replica',
+      },
+    }
+    mockGetTopology.mockResolvedValue(snap)
+
+    const screen = await renderPage()
+    await userEvent.click(screen.getByTestId('tab-bindings'))
+
+    // Select BlobGroup for roles.blob and DatastoreGroup for roles.data
+    await userEvent.selectOptions(screen.getByTestId('role-select-blob'), 'blob-ha')
+    await userEvent.selectOptions(screen.getByTestId('role-select-data'), 'ds-ha')
+    await expect.element(screen.getByTestId('bindings-sticky-bar')).toHaveTextContent('2 pending')
+
+    // pubsub no longer requires restart
+    expect(screen.getByTestId('role-binding-pubsub').element().textContent).not.toContain(
+      'Requires Restart',
+    )
+
+    // Verify TopologyGraph renders group resolution cleanly
+    snap.roles.data = 'ds-ha'
+    snap.roles.blob = 'blob-ha'
+    await userEvent.click(screen.getByTestId('tab-topology'))
+    await expect.element(screen.getByTestId('topo-role-data')).toHaveTextContent('ds-ha')
+    await expect.element(screen.getByTestId('topo-role-data')).toHaveTextContent('primary: sqlite-data')
+    await expect.element(screen.getByTestId('topo-role-data')).toHaveTextContent('standby: pg-staging')
+  })
+
+  it('shows targetHasData warning + overwriteTarget checkbox and supports datastore_standby_sync + DatastoreGroups UI', async () => {
+    const snap = buildMockSnapshot()
+    snap.datastoreGroups = {
+      'ds-dr-main': {
+        primaryStoreId: 'sqlite-data',
+        readReplicaStoreIds: [],
+        standbyStoreId: 'pg-staging',
+        readPreference: 'primary',
+        standbySyncIntervalMins: 15,
+      },
+    }
+    mockGetTopology.mockResolvedValue(snap)
+    mockListMobilityJobs.mockResolvedValue({
+      items: [
+        {
+          jobId: 'mob-verify-hash',
+          kind: 'datastore_online_migrate',
+          status: 'verifying',
+          sourceStoreId: 'sqlite-data',
+          targetStoreId: 'pg-staging',
+          options: {},
+          progress: {
+            totalItems: 10,
+            processedItems: 10,
+            skippedItems: 0,
+            failedItems: 0,
+            totalBytes: 1024,
+            processedBytes: 1024,
+            verifiedItems: 10,
+            currentPhase: 'awaiting_cutover',
+            sourceHashes: { spaces: 'abc123', nodes: 'def456' },
+            targetHashes: { spaces: 'abc123', nodes: 'mismatch999' },
+          },
+          createdAt: Date.now() - 2000,
+          updatedAt: Date.now(),
+        },
+      ],
+      total: 1,
+    })
+    mockPreviewMobility.mockResolvedValue({
+      allowed: true,
+      estimatedItems: 50,
+      estimatedBytes: 2048,
+      targetHasData: true,
+      targetDocCount: 123,
+      targetCollections: [{ name: 'spaces', exists: true, estimatedCount: 123 }],
+    })
+    mockUpsertDatastoreGroup.mockResolvedValue(snap)
+    mockPromoteDatastoreStandby.mockResolvedValue(snap)
+
+    const screen = await renderPage()
+    await userEvent.click(screen.getByTestId('tab-mobility'))
+
+    // Datastore DR groups card + promote standby flow
+    await expect.element(screen.getByTestId('ds-group-card-ds-dr-main')).toBeVisible()
+    await userEvent.click(screen.getByTestId('ds-group-promote-ds-dr-main'))
+    await userEvent.click(screen.getByRole('button', { name: 'Promote Standby' }).last())
+    expect(mockPromoteDatastoreStandby).toHaveBeenCalledWith('test-elevated-bearer', 'ds-dr-main')
+
+    // Preview dirty target -> warning banner + overwriteTarget checkbox
+    await userEvent.selectOptions(
+      screen.getByTestId('mobility-kind-select'),
+      'datastore_online_migrate',
+    )
+    await userEvent.click(screen.getByTestId('mobility-preview-btn'))
+    await expect.element(screen.getByTestId('mobility-target-has-data-banner')).toHaveTextContent('123')
+    await userEvent.click(screen.getByTestId('mobility-banner-overwrite-checkbox'))
+
+    // Verify datastore_standby_sync shows Datastore Group selector and hides source/target
+    await userEvent.selectOptions(
+      screen.getByTestId('mobility-kind-select'),
+      'datastore_standby_sync',
+    )
+    await expect.element(screen.getByTestId('mobility-ds-group-select')).toBeVisible()
+    await expect.element(screen.getByTestId('mobility-source-select')).not.toBeInTheDocument()
+
+    // Open Job Detail Dialog -> sourceHashes vs targetHashes table
+    await userEvent.click(screen.getByTestId('mobility-detail-mob-verify-hash'))
+    await expect.element(screen.getByTestId('mobility-job-detail-hashes')).toHaveTextContent('Match')
+    await expect.element(screen.getByTestId('mobility-job-detail-hashes')).toHaveTextContent('Mismatch')
   })
 
   it('hides storage write controls for read-only admin.storage.read users', async () => {

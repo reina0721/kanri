@@ -62,7 +62,8 @@
     "groupDirectory": "Overview & Directory",
     "groupContent": "Content & Collaboration",
     "groupSecurity": "Security & Compliance",
-    "groupPlatform": "Platform & Infrastructure"
+    "groupPlatform": "Platform & Infrastructure",
+    "diagnostics": "Runtime Logs & Diagnostics"
   },
   "common": {
     "create": "Create",
@@ -351,7 +352,11 @@
       "aclSimDesc": "Inspect effective space capabilities and Org SCP ceiling restrictions for this employee without leaving the drawer.",
       "openAclCenterBtn": "Open ACL Center",
       "revokeSingleSessionDesc": "Revoke active session \"{{session}}\"? The device will be signed out immediately.",
-      "removeSingleTeamDesc": "Remove this user from team \"{{team}}\"? Any team-inherited permissions will be revoked."
+      "removeSingleTeamDesc": "Remove this user from team \"{{team}}\"? Any team-inherited permissions will be revoked.",
+      "activityTab": "Activity",
+      "activityBearerNotice": "Unlock Sudo Bearer session to inspect this employee’s compliance audit activity.",
+      "activityRecentTitle": "Recent audit operations (latest 25)",
+      "openInAuditLogs": "Open full Audit Logs"
     },
     "csv": {
       "title": "Bulk Import Employees (CSV)",
@@ -604,7 +609,15 @@
       "confirm": "Transfer Ownership",
       "success": "Transferred {{spaces}} space(s) and {{nodes}} node(s)."
     },
-    "banned": "Banned"
+    "banned": "Banned",
+    "presence": {
+      "label": "Presence",
+      "online": "Online",
+      "offline": "Offline",
+      "onlineOnly": "Online ({{count}})",
+      "onlineTooltip": "Online ({{connections}} active connections · {{surfaces}})",
+      "lastLogin": "Last login"
+    }
   },
   "teams": {
     "title": "Departments & Teams",
@@ -1106,7 +1119,17 @@
     "policyBandwidth": "Bandwidth Caps",
     "policyUnlimited": "Unlimited",
     "policyWipeAndUpdate": "Remote Wipe & Update Channel",
-    "policyOnDemand": "On-Demand Hydration"
+    "policyOnDemand": "On-Demand Hydration",
+    "releases": {
+      "title": "Desktop Releases & Update Distribution",
+      "description": "Synchronized from {{repo}} · default channel: {{channel}}",
+      "syncNow": "Sync Releases",
+      "refreshedToast": "Desktop releases synchronized from upstream",
+      "proxyEnabled": "Server Proxy Download",
+      "mirrorEnabled": "Mirror Prefix Active",
+      "empty": "No desktop client releases found yet.",
+      "artifactCount": "{{count}} artifacts"
+    }
   },
   "rbac": {
     "title": "Console Roles & RBAC",
@@ -1415,7 +1438,10 @@
       "dlqColError": "Last Error",
       "dlqEmpty": "Dead letter queue is empty.",
       "dlqRetrySuccess": "DLQ batch replayed successfully"
-    }
+    },
+    "categoryFilter": "Category",
+    "clientIpFilter": "Client IP",
+    "correlationFilter": "Correlation ID"
   },
   "system": {
     "title": "System Configuration & Ops",
@@ -1575,7 +1601,14 @@
           "defaultHydrationMode": "Default Cloud Files Mode",
           "allowMultiAccount": "Allow Multi-Account Profiles",
           "allowWindowsHelloUnlock": "Allow Windows Hello Unlock",
-          "windowsHelloCacheMinutes": "Windows Hello Unlock Cache (Min)"
+          "windowsHelloCacheMinutes": "Windows Hello Unlock Cache (Min)",
+          "desktopUpdateSourceMode": "Desktop Update Source Mode",
+          "desktopGithubRepo": "GitHub Releases Repository (owner/repo)",
+          "desktopGithubMirrorPrefix": "GitHub Download Mirror Prefix",
+          "desktopGithubToken": "GitHub API Token (Optional / Private Repo)",
+          "desktopUpdateProxyDownload": "Proxy Desktop Update Downloads Through Server",
+          "desktopUpdateRequireSignature": "Require Ed25519 Signature Verification",
+          "desktopUpdateCheckIntervalMinutes": "Background Update Check Interval (min)"
         },
         "ai_assistant": {
           "enabled": "Enable AI Knowledge Assistant",
@@ -1958,7 +1991,15 @@
           "customFooterText": "Custom Footer Text",
           "announcementEnabled": "Enable Global Announcement Banner",
           "announcementText": "Global Announcement Text",
-          "supportEmail": "Support Contact Email"
+          "supportEmail": "Support Contact Email",
+          "announcementLevel": "Announcement Severity Level",
+          "announcementTitle": "Announcement Banner Title",
+          "announcementLinkUrl": "Announcement Action Link URL",
+          "announcementLinkLabel": "Announcement Action Link Label",
+          "announcementStartsAt": "Announcement Start Time (RFC3339)",
+          "announcementEndsAt": "Announcement End Time (RFC3339)",
+          "announcementDismissible": "Allow Users to Dismiss Announcement",
+          "announcementSurfaces": "Target Surfaces (web, console, desktop)"
         },
         "site_portal": {
           "consoleUrl": "Admin Console URL",
@@ -2030,7 +2071,11 @@
           "retentionCount": "Retained Backup Snapshot Count",
           "targetBlobStoreId": "Target Backup Blob Store ID",
           "includeBlobs": "Include File Blobs in Backup",
-          "encryptionKeyRef": "Backup Encryption Key Reference"
+          "encryptionKeyRef": "Backup Encryption Key Reference",
+          "targetBlobStoreIds": "Target Backup Blob Store IDs (Multi-Destination)",
+          "autoVerifyAfterBackup": "Auto-Verify Backup Integrity After Completion",
+          "verifyDrillIntervalHours": "Backup Restore Verification Drill Interval (hours)",
+          "useWriteFenceOnBackup": "Use Write Fence During Backup Snapshot"
         },
         "system_cluster": {
           "heartbeatIntervalSeconds": "Node Heartbeat Interval (seconds)",
@@ -2055,6 +2100,26 @@
           "retentionDays": "Dispatched Event Retention (days)",
           "deadLetterMaxKeep": "Max Retained Dead-Letter Events",
           "leaseSeconds": "Outbox Worker Lease (s)"
+        },
+        "system_diagnostics": {
+          "enabled": "Enable Runtime Diagnostics",
+          "ringBufferCapacity": "Log Ring Buffer Capacity",
+          "liveStreamEnabled": "Enable Live SSE Log Stream",
+          "maxConcurrentStreams": "Max Concurrent Log Streams",
+          "maxLevelOverrideMinutes": "Max Log Level Override TTL (min)",
+          "commandConsoleEnabled": "Enable Diagnostic Command Console",
+          "allowMutatingCommands": "Allow Mutating Diagnostic Commands",
+          "bundleMaxLogEntries": "Max Log Entries in AI Bundle"
+        },
+        "audit_policy": {
+          "recordLoginSuccess": "Record Successful Logins",
+          "recordContentWrite": "Record Content Writes (Create/Edit/Delete)",
+          "recordContentReadPreview": "Record Document Read/Preview Events",
+          "readDedupeSeconds": "Read Event Dedupe Window (seconds)",
+          "recordDownloadAndExport": "Record Downloads & PDF Exports",
+          "recordSearchAndAi": "Record Search & AI Queries",
+          "captureClientIp": "Capture Client IP in Audit Facts",
+          "captureUserAgent": "Capture User-Agent in Audit Facts"
         }
       },
       "fieldDescs": {
@@ -2998,7 +3063,11 @@
       "deleteConfirmDesc": "Remove store \"{{id}}\" from topology.json? No underlying data files or external databases will be erased.",
       "budgetGbLabel": "Soft Capacity Budget (GB)",
       "budgetGbPlaceholder": "Optional alert ceiling, e.g. 500",
-      "cloneBtn": "Clone"
+      "cloneBtn": "Clone",
+      "warnThresholdPctLabel": "Warn Threshold (%)",
+      "critThresholdPctLabel": "Critical Threshold (%)",
+      "capacityBudgetLabel": "Soft budget: {{budget}}",
+      "capacityUsedLabel": "{{used}} / {{budget}}"
     },
     "bindings": {
       "rolesTitle": "Global Default Role Bindings",
@@ -3006,7 +3075,7 @@
       "roleSelectAria": "Select store for role {{role}}",
       "fallbackToData": "Fallback to data ({{store}})",
       "restartNoticeBadge": "Requires Restart",
-      "controlPlaneRestartHint": "Changing config or pubsub saves to topology.json and requires a backend restart.",
+      "controlPlaneRestartHint": "Changing config saves to topology.json and requires a backend restart.",
       "domainsTitle": "Per-Domain / Plugin Override Matrix",
       "domainsDesc": "Inspect owned collections, consistency guarantees, and optionally pin individual domains to dedicated stores.",
       "searchDomainsPlaceholder": "Filter domains or collections...",
@@ -3023,7 +3092,10 @@
       "inheritDefaultOption": "Inherit default ({{role}}: {{store}})",
       "pendingChanges": "{{count}} pending binding change(s)",
       "resetBtn": "Reset",
-      "previewApplyBtn": "Preview & Apply"
+      "previewApplyBtn": "Preview & Apply",
+      "physicalStoresGroup": "Physical Stores",
+      "blobGroupsGroup": "Blob Groups",
+      "datastoreGroupsGroup": "Datastore Groups"
     },
     "preview": {
       "title": "Preview & Confirm Binding Switch",
@@ -3068,7 +3140,11 @@
         "system": "System & Compliance"
       },
       "inheritedCount": "{{count}} inherited",
-      "storeUsageSummary": "{{roles}} role(s) · {{domains}} domain(s)"
+      "storeUsageSummary": "{{roles}} role(s) · {{domains}} domain(s)",
+      "groupBadge": "Group",
+      "primaryEdge": "primary",
+      "replicaEdge": "replica",
+      "standbyEdge": "standby"
     },
     "capacity": {
       "physicalUsed": "Unique Physical Blobs",
@@ -3229,7 +3305,8 @@
         "datastore_snapshot_clone": "Datastore Snapshot Clone",
         "datastore_online_migrate": "Datastore Online Migrate",
         "cache_switch": "Cache Zero-Restart Switch",
-        "pubsub_switch": "PubSub Dual-Bridge Switch"
+        "pubsub_switch": "PubSub Dual-Bridge Switch",
+        "datastore_standby_sync": "Datastore Standby DR Sync"
       },
       "cutoverConfirmTitle": "Cutover Mobility Migration?",
       "cutoverConfirmDesc": "Switch live traffic for job \"{{jobId}}\" from {{source}} to {{target}}?",
@@ -3263,7 +3340,19 @@
         "cancelled": "Cancelled",
         "rolled_back": "Rolled Back",
         "awaiting_cutover": "Awaiting Cutover"
-      }
+      },
+      "overwriteTargetLabel": "Allow overwriting existing data on target store",
+      "targetHasDataWarning": "Target store already contains data (~{{count}} documents). Enable explicit overwrite to proceed.",
+      "ownersLabel": "Domain Owners",
+      "ownersPlaceholder": "Optional comma-separated owners",
+      "maxIOPSLabel": "Max IOPS",
+      "concurrencyLabel": "Concurrency",
+      "detailHashesTitle": "Source vs Target Integrity Hashes",
+      "detailHashCollection": "Collection",
+      "detailHashSource": "Source Hash",
+      "detailHashTarget": "Target Hash",
+      "detailHashMatch": "Match",
+      "detailHashMismatch": "Mismatch"
     },
     "s3UploadMode": {
       "label": "Upload Transport Mode",
@@ -3289,6 +3378,32 @@
         "sse-s3": "AES-256 (SSE-S3)",
         "sse-kms": "AWS KMS (SSE-KMS)"
       }
+    },
+    "datastoreGroups": {
+      "title": "Datastore Read-Replica & Warm Standby DR Groups",
+      "desc": "Route read traffic to replicas and maintain warm standby datastores for rapid failover promotion.",
+      "addBtn": "Add Datastore Group",
+      "empty": "No datastore groups configured. Bindings route directly to individual datastores.",
+      "dialogTitle": "Configure Datastore Group",
+      "groupIdLabel": "Group ID",
+      "primaryLabel": "Primary Datastore",
+      "replicasLabel": "Read Replica Datastores",
+      "standbyLabel": "Warm Standby Datastore",
+      "readPreferenceLabel": "Read Preference",
+      "readPreferences": {
+        "primary": "Primary Only",
+        "prefer_replica": "Prefer Replica",
+        "replica_only_fallback_primary": "Replica Only (Fallback Primary)"
+      },
+      "syncIntervalLabel": "Standby Sync Interval (minutes)",
+      "promoteBtn": "Promote Standby",
+      "promoteConfirmTitle": "Promote Warm Standby to Primary?",
+      "promoteConfirmDesc": "Promote the warm standby datastore in group \"{{id}}\" to active primary? Ensure replication lag is acceptable before switching live writes.",
+      "promotedToast": "Standby promoted to primary for group {{id}}",
+      "savedToast": "Datastore group {{id}} saved",
+      "deletedToast": "Datastore group {{id}} deleted",
+      "deleteConfirmTitle": "Delete Datastore Group?",
+      "deleteConfirmDesc": "Delete datastore group \"{{id}}\"? Ensure no active role or domain bindings reference this group."
     }
   },
   "elevated": {
@@ -4086,6 +4201,80 @@
     "forbiddenTitle": "Access Forbidden",
     "forbiddenDesc": "You do not have the required permissions to view this page.",
     "goBack": "Go Back",
-    "backHome": "Back to Dashboard"
+    "backHome": "Back to Home",
+    "general": {
+      "title": "Something went wrong",
+      "description": "We apologize for the inconvenience. Please try again later."
+    },
+    "notFound": {
+      "title": "Page Not Found",
+      "description": "The page you are looking for does not exist or may have been moved."
+    },
+    "unauthorized": {
+      "title": "Unauthorized Access",
+      "description": "Please sign in with the appropriate credentials to access this resource."
+    },
+    "maintenance": {
+      "title": "Service Under Maintenance",
+      "description": "The service is temporarily unavailable for maintenance. Please check back shortly."
+    }
+  },
+  "diagnostics": {
+    "title": "Runtime Logs & Diagnostics",
+    "subtitle": "Inspect live sanitized backend logs, run allowlisted in-process diagnostic commands, and export structured AI debugging bundles.",
+    "tabs": {
+      "logs": "Live Logs",
+      "console": "Diagnostic Console",
+      "bundle": "AI Diagnostic Bundle"
+    },
+    "stats": {
+      "level": "Level",
+      "buffered": "Buffer",
+      "dropped": "Dropped",
+      "overrideUntil": "Override until {{time}}"
+    },
+    "logs": {
+      "title": "In-Memory Runtime Log Stream",
+      "description": "Structured backend logs captured directly from the process ring buffer with automatic secret redaction.",
+      "startStream": "Live Tail",
+      "pauseStream": "Pause Stream",
+      "copyAll": "Copy Filtered",
+      "minLevel": "Min Level",
+      "searchPlaceholder": "Search message or attributes...",
+      "categoryPlaceholder": "Category (e.g. http, lifecycle)",
+      "correlationPlaceholder": "Correlation / Request ID",
+      "levelControlTitle": "Temporary Runtime Log Level (Auto-Reset TTL)",
+      "applyLevel": "Apply TTL",
+      "resetLevel": "Reset to Base",
+      "levelUpdatedSuccess": "Log level set to {{level}} for {{minutes}} min",
+      "levelResetSuccess": "Log level restored to base configuration",
+      "streamLive": "Live SSE connected",
+      "streamError": "Log stream disconnected",
+      "snapshotMode": "Snapshot mode · {{count}} entries",
+      "autoScroll": "Auto-scroll",
+      "empty": "No matching runtime logs in memory buffer",
+      "copiedCount": "Copied {{count}} log lines"
+    },
+    "console": {
+      "title": "Safe Diagnostic Command Console",
+      "description": "Execute allowlisted in-process diagnostic commands with zero OS shell exposure. Use Tab to autocomplete and Up/Down for history.",
+      "allowlistBadge": "Allowlisted · No OS Shell",
+      "sudoDescription": "Mutating diagnostic commands require an elevated Sudo Bearer session.",
+      "welcome": "Type \"help\" or click any quick command chip above to inspect live process diagnostics.",
+      "inputPlaceholder": "Enter diagnostic command (e.g. health, runtime-stats, logs errors 20)...",
+      "run": "Run"
+    },
+    "bundle": {
+      "title": "AI / Agent Diagnostic Bundle",
+      "description": "Generate a single sanitized snapshot (Go runtime stats, readiness probes, and recent WARN/ERROR logs) ready to paste into an AI coding agent.",
+      "includeRuntime": "Go Runtime & Memory Stats",
+      "includeProbes": "Readiness Probes",
+      "includeLogs": "Recent Redacted Logs",
+      "generate": "Generate Bundle",
+      "generatedToast": "Diagnostic bundle generated",
+      "generatedAt": "Generated at {{time}}",
+      "copyForAgent": "Copy Markdown for AI Agent",
+      "copiedMarkdownToast": "Diagnostic bundle Markdown copied to clipboard"
+    }
   }
 }

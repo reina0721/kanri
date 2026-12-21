@@ -278,9 +278,12 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
   const selectedTeam = teams.find((tm) => tm.teamId === selectedTeamId) ?? null
 
   const visibleTreeNodes = useMemo<OrderedTeamNode[]>(() => {
+    const teamIdSet = new Set(teams.map((tm) => tm.teamId))
     const byParent = new Map<string, adminAPI.Team[]>()
     for (const tm of teams) {
-      const key = tm.parentTeamId || ''
+      // Only treat missing/non-existent parent references as true roots so collapsed descendants
+      // are never misclassified as orphans and promoted back to depth 0.
+      const key = tm.parentTeamId && teamIdSet.has(tm.parentTeamId) ? tm.parentTeamId : ''
       const arr = byParent.get(key) ?? []
       arr.push(tm)
       byParent.set(key, arr)
@@ -304,9 +307,12 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
     }
 
     const out: OrderedTeamNode[] = []
+    const visited = new Set<string>()
     const walk = (parentId: string, depth: number) => {
       for (const child of byParent.get(parentId) ?? []) {
+        if (visited.has(child.teamId)) continue
         if (q && !matchingIds.has(child.teamId)) continue
+        visited.add(child.teamId)
         const children = byParent.get(child.teamId) ?? []
         const hasChildren = q
           ? children.some((c) => matchingIds.has(c.teamId))
@@ -318,10 +324,28 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
       }
     }
     walk('', 0)
+    // Rescue only genuinely unreachable cyclic components (never descendants hidden by collapsedIds).
+    const hiddenByCollapse = new Set<string>()
+    const markHidden = (parentId: string) => {
+      for (const child of byParent.get(parentId) ?? []) {
+        if (hiddenByCollapse.has(child.teamId)) continue
+        hiddenByCollapse.add(child.teamId)
+        markHidden(child.teamId)
+      }
+    }
+    if (!q) {
+      for (const cid of collapsedIds) {
+        markHidden(cid)
+      }
+    }
     for (const tm of teams) {
+      if (visited.has(tm.teamId) || hiddenByCollapse.has(tm.teamId)) continue
       if (q && !matchingIds.has(tm.teamId)) continue
-      if (!out.some((x) => x.team.teamId === tm.teamId)) {
-        out.push({ team: tm, depth: 0, hasChildren: (byParent.get(tm.teamId)?.length ?? 0) > 0 })
+      visited.add(tm.teamId)
+      const children = byParent.get(tm.teamId) ?? []
+      out.push({ team: tm, depth: 0, hasChildren: children.length > 0 })
+      if (q || !collapsedIds.has(tm.teamId)) {
+        walk(tm.teamId, 1)
       }
     }
     return out
@@ -1290,7 +1314,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                 </div>
               ) : deleteImpactQ.data ? (
                 <>
-                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-5'>
                     <div className='rounded border bg-muted/30 p-2'>
                       <div className='text-[11px] text-muted-foreground'>
                         {t('teams.deleteImpactChildren')}

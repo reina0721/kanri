@@ -124,3 +124,7 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **可选 AI 知识助手与编辑器内辅助（`AiAssistantDrawer`、`DocumentView`）**
   - 按 `GET /api/v1/site/config` 中 `ai.enabled` 动态启停；提供右侧滑出式 AI 知识助手抽屉，支持针对当前空间或全库发起问答与混合语义检索，展示附带来源节点与版本链接的引用卡片。
   - 在文档视图与编辑器顶栏集成 AI 辅助菜单，一键触发文档摘要生成与自动标签建议。
+- [x] **现代化 Wiki 视觉表达与 TipTap v3 三模式编辑器**：
+  - 升级无边框对齐阅读画布，支持 YAML Frontmatter 解析（文档封面、图标、副标题/摘要、宽窄版面切换与 CJK+Latin 字数/预计阅读时间统计），补齐 `--table-header-bg`、标题锚点定位与 `prefers-reduced-motion` 支持。
+  - 升级代码块头部语言栏、换行切换与内联复制按钮；Mermaid 图表卡片支持居中自然尺寸、图表/源码切换、SVG 下载与全屏缩放灯箱；升级语义 Callout（`tip`/`note`/`warning`/`caution`）图标与自定义标题，并开启单美元行内 KaTeX 数学公式。
+  - 引入 `@tiptap/react` v3 所见即所得块级编辑器（含浮动格式菜单、表格操控、拖拽/粘贴上传与 Frontmatter 无损保留），支持 `WYSIWYG | Split | Markdown` 三模式切换与偏好持久化，并恢复草稿保留、本地自动保存、`?q=` 搜索定位、出链解析与 IME 快捷键保护。

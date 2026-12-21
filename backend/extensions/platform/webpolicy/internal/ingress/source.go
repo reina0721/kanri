@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
+	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 )
 
@@ -34,7 +35,15 @@ func (p *Policy) Context(r *http.Request) context.Context {
 			}
 		}
 	}
-	return p.scope.Capture(r.Context(), s)
+	ctx := p.scope.Capture(r.Context(), s)
+	var clientIP string
+	if s.Peer.IsValid() {
+		clientIP = s.Peer.String()
+	}
+	return audit.WithRequestMeta(ctx, audit.RequestMeta{
+		ClientIP:  clientIP,
+		UserAgent: r.UserAgent(),
+	})
 }
 
 func (p *Policy) trusted(a netip.Addr) bool {
@@ -177,6 +186,18 @@ func (p *Policy) ClientIP(r *http.Request) (netip.Addr, bool) {
 	}
 	addr := p.peer(r)
 	return addr, addr.IsValid()
+}
+
+// IsTrustedProxyRequest reports whether the direct peer of r belongs to ADMISSION_TRUSTED_PROXIES.
+func (p *Policy) IsTrustedProxyRequest(r *http.Request) bool {
+	if p == nil || r == nil {
+		return false
+	}
+	ap, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || ap.Addr().Zone() != "" {
+		return false
+	}
+	return p.trusted(ap.Addr().Unmap())
 }
 
 // SanitizeIP masks an IP address to a privacy-preserving prefix for session listings.

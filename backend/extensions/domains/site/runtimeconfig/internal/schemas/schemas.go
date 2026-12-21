@@ -225,8 +225,12 @@ func DefaultSystemBackupSchema() runtimecfg.SchemaSpec {
 			{Key: "backupIntervalHours", Type: runtimecfg.TypeInt, Default: 24, Min: &minInterval, Max: &maxInterval, HotReload: true, DescriptionKey: "system.backup.backup_interval_hours"},
 			{Key: "retentionCount", Type: runtimecfg.TypeInt, Default: 7, Min: &minRetention, Max: &maxRetention, HotReload: true, DescriptionKey: "system.backup.retention_count"},
 			{Key: "targetBlobStoreId", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "system.backup.target_blob_store_id"},
+			{Key: "targetBlobStoreIds", Type: runtimecfg.TypeStringList, Default: []string{}, HotReload: true, DescriptionKey: "system.backup.target_blob_store_ids"},
 			{Key: "includeBlobs", Type: runtimecfg.TypeBool, Default: false, HotReload: true, DescriptionKey: "system.backup.include_blobs"},
 			{Key: "encryptionKeyRef", Type: runtimecfg.TypeString, Default: "", HotReload: true, DescriptionKey: "system.backup.encryption_key_ref"},
+			{Key: "autoVerifyAfterBackup", Type: runtimecfg.TypeBool, Default: false, HotReload: true, DescriptionKey: "system.backup.auto_verify_after_backup"},
+			{Key: "verifyDrillIntervalHours", Type: runtimecfg.TypeInt, Default: 0, Min: &minInterval, Max: &maxInterval, HotReload: true, DescriptionKey: "system.backup.verify_drill_interval_hours"},
+			{Key: "useWriteFenceOnBackup", Type: runtimecfg.TypeBool, Default: false, HotReload: true, DescriptionKey: "system.backup.use_write_fence_on_backup"},
 		},
 	}
 }
@@ -297,7 +301,15 @@ func DefaultSiteBrandingSchema() runtimecfg.SchemaSpec {
 			{Key: "defaultLocale", Type: runtimecfg.TypeString, Default: def.DefaultLocale, Enum: []string{"en", "zh-Hans", "zh-Hant", "ja", "ko"}, HotReload: true, DescriptionKey: "site.branding.default_locale"},
 			{Key: "customFooterText", Type: runtimecfg.TypeString, Default: def.CustomFooterText, HotReload: true, DescriptionKey: "site.branding.custom_footer_text"},
 			{Key: "announcementEnabled", Type: runtimecfg.TypeBool, Default: def.AnnouncementEnabled, HotReload: true, DescriptionKey: "site.branding.announcement_enabled"},
+			{Key: "announcementLevel", Type: runtimecfg.TypeString, Default: def.AnnouncementLevel, Enum: []string{"info", "warning", "critical"}, HotReload: true, DescriptionKey: "site.branding.announcement_level"},
+			{Key: "announcementTitle", Type: runtimecfg.TypeString, Default: def.AnnouncementTitle, HotReload: true, DescriptionKey: "site.branding.announcement_title"},
 			{Key: "announcementText", Type: runtimecfg.TypeString, Default: def.AnnouncementText, HotReload: true, DescriptionKey: "site.branding.announcement_text"},
+			{Key: "announcementLinkUrl", Type: runtimecfg.TypeString, Default: def.AnnouncementLinkURL, HotReload: true, DescriptionKey: "site.branding.announcement_link_url"},
+			{Key: "announcementLinkLabel", Type: runtimecfg.TypeString, Default: def.AnnouncementLinkLabel, HotReload: true, DescriptionKey: "site.branding.announcement_link_label"},
+			{Key: "announcementStartsAt", Type: runtimecfg.TypeString, Default: def.AnnouncementStartsAt, HotReload: true, DescriptionKey: "site.branding.announcement_starts_at"},
+			{Key: "announcementEndsAt", Type: runtimecfg.TypeString, Default: def.AnnouncementEndsAt, HotReload: true, DescriptionKey: "site.branding.announcement_ends_at"},
+			{Key: "announcementDismissible", Type: runtimecfg.TypeBool, Default: def.AnnouncementDismissible, HotReload: true, DescriptionKey: "site.branding.announcement_dismissible"},
+			{Key: "announcementSurfaces", Type: runtimecfg.TypeStringList, Default: def.AnnouncementSurfaces, HotReload: true, DescriptionKey: "site.branding.announcement_surfaces"},
 			{Key: "supportEmail", Type: runtimecfg.TypeString, Default: def.SupportEmail, HotReload: true, DescriptionKey: "site.branding.support_email"},
 		},
 	}

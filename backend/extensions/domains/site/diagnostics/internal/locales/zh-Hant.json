@@ -1,0 +1,12 @@
+{
+  "diagnostics.disabled": "系統策略已關閉執行期診斷能力。",
+  "diagnostics.stream_disabled": "系統策略已關閉即時日誌串流。",
+  "diagnostics.too_many_streams": "目前節點開啟的即時日誌串流連線數已達上限。",
+  "diagnostics.console_disabled": "系統策略已關閉受控診斷命令終端。",
+  "diagnostics.mutating_disabled": "系統策略未啟用變更類診斷命令。",
+  "diagnostics.sudo_required": "此變更類診斷命令需要 Sudo 提權權杖。",
+  "diagnostics.unknown_command": "未知或不在白名單內的診斷命令，請執行 help 檢視可用命令。",
+  "diagnostics.invalid_input": "診斷參數或命令格式不合法。",
+  "diagnostics.unavailable": "目前節點日誌檢查器不可用。",
+  "diagnostics.internal": "執行診斷操作失敗。"
+}

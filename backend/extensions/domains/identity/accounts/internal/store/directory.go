@@ -548,3 +548,50 @@ func (d statusDirectoryView) BatchMustChangePasswordByAccountIDs(ctx context.Con
 	}
 	return out, nil
 }
+
+// AccountLoginMeta holds optional login/session activity metadata hydrated into admin user listings.
+type AccountLoginMeta = struct {
+	LastLoginAt        *int64
+	LastLoginIP        string
+	ActiveSessionCount int
+}
+
+// BatchLoginMetaByAccountIDs returns last login timestamp/IP and active session counts for accountIDs
+// derived from user_sessions without mutating user_auths during login.
+func (d statusDirectoryView) BatchLoginMetaByAccountIDs(ctx context.Context, accountIDs []string) (map[string]AccountLoginMeta, error) {
+	out := make(map[string]AccountLoginMeta, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	sessCol, err := d.store.col(ColUserSessions)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UnixMilli()
+	sessRows, err := datastore.FindAll[struct {
+		AccountID string `ds:"accountId"`
+		MaskedIP  string `ds:"maskedIp"`
+		CreatedAt int64  `ds:"createdAt"`
+		ExpiresAt int64  `ds:"expiresAt"`
+		RevokedAt *int64 `ds:"revokedAt"`
+	}](ctx, sessCol, datastore.In("accountId", accountIDs...), datastore.WithProjection("accountId", "maskedIp", "createdAt", "expiresAt", "revokedAt"))
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sessRows {
+		if s.AccountID == "" {
+			continue
+		}
+		meta := out[s.AccountID]
+		if s.CreatedAt > 0 && (meta.LastLoginAt == nil || s.CreatedAt > *meta.LastLoginAt) {
+			ts := s.CreatedAt
+			meta.LastLoginAt = &ts
+			meta.LastLoginIP = s.MaskedIP
+		}
+		if s.RevokedAt == nil && s.ExpiresAt > now {
+			meta.ActiveSessionCount++
+		}
+		out[s.AccountID] = meta
+	}
+	return out, nil
+}

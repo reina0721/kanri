@@ -12,5 +12,6 @@
   "storageadmin.job_not_found": "指定されたデータ移行ジョブが見つかりません",
   "storageadmin.invalid_transition": "現在のジョブ状態ではこの操作を実行できません",
   "storageadmin.concurrency_limit": "同時実行可能なデータ移行ジョブの上限に達しました",
-  "storageadmin.store_leased": "このストレージプールは進行中のデータ移行リースにより保護されています"
+  "storageadmin.store_leased": "このストレージプールは進行中のデータ移行リースにより保護されています",
+  "storageadmin.target_not_empty": "移行先データストアには既にデータが存在します。上書き移行する場合は対象コレクションのクリアを確認してください"
 }

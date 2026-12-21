@@ -83,3 +83,7 @@
 - [x] **Windows Hello Biometric Step-Up Unlock**
   - **Desktop**: `desktop-win/internal/winint/hello.go` & `hello_windows.go` invoke `credui.dll` (`CredUIPromptForWindowsCredentialsW`) for native Windows Hello (biometric/PIN) verification with time-bounded in-memory caching and explicit manual lock/unlock controls in `TrayHeader.tsx` and `SettingsView.tsx`.
   - **Dynamic Console Config**: `sync.clients.allowWindowsHelloUnlock`, `sync.clients.windowsHelloCacheMinutes`.
+- [x] **GitHub Releases Zero-Config Auto-Update & Portable Zip Self-Update**:
+  - Upgraded `internal/updater` with honest 5-state check reporting (`available` / `up_to_date` / `unconfigured` / `disabled` / `error`), relative Kanri server feed & proxy URL resolution (`/api/v1/sync/desktop/update-feed`), Kanri envelope decoding, HTTPS enforcement, fail-closed SHA-256 + optional Ed25519 signature verification, and Zip-Slip-safe portable `.zip` extraction + atomic replacement via `minio/selfupdate`.
+  - Fixed `desktopStore` and `SettingsView` so update check errors and unconfigured/disabled states are surfaced honestly instead of silently reporting "Up to date".
+  - **Dynamic Console Config**: `sync.clients.desktopUpdateSourceMode`, `desktopGithubRepo`, `desktopGithubMirrorPrefix`, `desktopGithubToken`, `desktopUpdateProxyDownload`, `desktopUpdateRequireSignature`, `desktopUpdateCheckIntervalMinutes`.

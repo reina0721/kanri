@@ -10,6 +10,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
@@ -264,6 +265,125 @@ func (h *Handler) DeleteBlobGroup() http.HandlerFunc {
 	})
 }
 
+func (h *Handler) ListDatastoreGroups() http.HandlerFunc {
+	return h.deps.Guard.RequirePermission(PermStorageRead, func(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+		w.Header().Set("Cache-Control", "no-store")
+		snap, err := h.deps.Manager.Snapshot(r.Context())
+		if err != nil {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "storageadmin.unavailable", nil)
+			return
+		}
+		groups := snap.DatastoreGroups
+		if groups == nil {
+			groups = map[string]storage.DatastoreGroupSpec{}
+		}
+		h.deps.Responder.OK(w, r, map[string]any{"items": groups})
+	})
+}
+
+func (h *Handler) UpsertDatastoreGroup() http.HandlerFunc {
+	return h.deps.Guard.RequireBearerOnly(PermStorageWrite, func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		w.Header().Set("Cache-Control", "no-store")
+		groupID := strings.TrimSpace(r.PathValue("groupId"))
+		if !storage.ValidStoreID(groupID) {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "storageadmin.invalid_store_id", nil)
+			return
+		}
+		var spec storage.DatastoreGroupSpec
+		if !h.deps.Responder.Decode(w, r, &spec) {
+			return
+		}
+		ev := audit.Event{
+			Action:  audit.Define("storage.datastore_group.upsert"),
+			Actor:   audit.UUID(p.AccountID),
+			Object:  audit.Ref("storage_datastore_group", groupID),
+			Outcome: audit.Denied,
+		}
+		defer func() { audit.Emit(r.Context(), h.deps.Audit, ev) }()
+
+		dgm, ok := h.deps.Manager.(storage.DatastoreGroupManager)
+		if !ok {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "storageadmin.unavailable", nil)
+			return
+		}
+		snap, err := dgm.UpsertDatastoreGroup(r.Context(), groupID, spec)
+		if err != nil {
+			ev.Outcome = audit.WriteFailure(err)
+			status, code := classifyStoreError(err)
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), status, code, nil)
+			return
+		}
+		ev.Outcome = audit.Succeeded
+		h.deps.Responder.OK(w, r, snap)
+	})
+}
+
+func (h *Handler) DeleteDatastoreGroup() http.HandlerFunc {
+	return h.deps.Guard.RequireBearerOnly(PermStorageWrite, func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		w.Header().Set("Cache-Control", "no-store")
+		groupID := strings.TrimSpace(r.PathValue("groupId"))
+		if !storage.ValidStoreID(groupID) {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "storageadmin.invalid_store_id", nil)
+			return
+		}
+		ev := audit.Event{
+			Action:  audit.Define("storage.datastore_group.delete"),
+			Actor:   audit.UUID(p.AccountID),
+			Object:  audit.Ref("storage_datastore_group", groupID),
+			Outcome: audit.Denied,
+		}
+		defer func() { audit.Emit(r.Context(), h.deps.Audit, ev) }()
+
+		dgm, ok := h.deps.Manager.(storage.DatastoreGroupManager)
+		if !ok {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "storageadmin.unavailable", nil)
+			return
+		}
+		snap, err := dgm.DeleteDatastoreGroup(r.Context(), groupID)
+		if err != nil {
+			ev.Outcome = audit.WriteFailure(err)
+			status, code := classifyStoreError(err)
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), status, code, nil)
+			return
+		}
+		ev.Outcome = audit.Succeeded
+		h.deps.Responder.OK(w, r, snap)
+	})
+}
+
+func (h *Handler) PromoteDatastoreStandby() http.HandlerFunc {
+	return h.deps.Guard.RequireBearerOnly(PermStorageWrite, func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		w.Header().Set("Cache-Control", "no-store")
+		groupID := strings.TrimSpace(r.PathValue("groupId"))
+		if !storage.ValidStoreID(groupID) {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusUnprocessableEntity, "storageadmin.invalid_store_id", nil)
+			return
+		}
+		ev := audit.Event{
+			Action:  audit.Define("storage.datastore_group.promote_standby"),
+			Actor:   audit.UUID(p.AccountID),
+			Object:  audit.Ref("storage_datastore_group", groupID),
+			Outcome: audit.Denied,
+		}
+		defer func() { audit.Emit(r.Context(), h.deps.Audit, ev) }()
+
+		dgm, ok := h.deps.Manager.(storage.DatastoreGroupManager)
+		if !ok {
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), http.StatusServiceUnavailable, "storageadmin.unavailable", nil)
+			return
+		}
+		snap, err := dgm.PromoteDatastoreStandby(r.Context(), groupID)
+		if err != nil {
+			ev.Outcome = audit.WriteFailure(err)
+			status, code := classifyStoreError(err)
+			transport.WriteError(h.deps.Responder, w, r, locales.Catalog(), status, code, nil)
+			return
+		}
+		ev.Outcome = audit.Succeeded
+		h.deps.Responder.OK(w, r, snap)
+	})
+}
+
 var (
 	auditMobilityCreate   = audit.Define("storage.mobility.create")
 	auditMobilityPause    = audit.Define("storage.mobility.pause")
@@ -285,6 +405,7 @@ type mobilityJobOptionsDTO struct {
 	Concurrency          int          `json:"concurrency,omitempty"`
 	ColdThresholdDays    int          `json:"coldThresholdDays,omitempty"`
 	AutoCutover          bool         `json:"autoCutover,omitempty"`
+	OverwriteTarget      bool         `json:"overwriteTarget,omitempty"`
 }
 
 type createMobilityJobRequest struct {
@@ -371,14 +492,17 @@ func toMobilityJobDTO(r mobility.JobRecord) mobilityJobDTO {
 }
 
 type mobilityPreviewDTO struct {
-	Allowed           bool     `json:"allowed"`
-	BlockedReasons    []string `json:"blockedReasons,omitempty"`
-	Warnings          []string `json:"warnings,omitempty"`
-	TxPartnerWarnings []string `json:"txPartnerWarnings,omitempty"`
-	Collections       []string `json:"collections,omitempty"`
-	EstimatedItems    int64    `json:"estimatedItems"`
-	EstimatedBytes    int64    `json:"estimatedBytes"`
-	RecommendedMode   string   `json:"recommendedMode,omitempty"`
+	Allowed           bool                       `json:"allowed"`
+	BlockedReasons    []string                   `json:"blockedReasons,omitempty"`
+	Warnings          []string                   `json:"warnings,omitempty"`
+	TxPartnerWarnings []string                   `json:"txPartnerWarnings,omitempty"`
+	Collections       []string                   `json:"collections,omitempty"`
+	EstimatedItems    int64                      `json:"estimatedItems"`
+	EstimatedBytes    int64                      `json:"estimatedBytes"`
+	RecommendedMode   string                     `json:"recommendedMode,omitempty"`
+	TargetHasData     bool                       `json:"targetHasData,omitempty"`
+	TargetDocCount    int64                      `json:"targetDocCount,omitempty"`
+	TargetCollections []datastore.CollectionStat `json:"targetCollections,omitempty"`
 }
 
 func (h *Handler) PreviewMobility() http.HandlerFunc {
@@ -552,6 +676,8 @@ func classifyMobilityError(err error) (int, string) {
 		return http.StatusUnprocessableEntity, "storageadmin.invalid_job"
 	case errors.Is(err, mobility.ErrInvalidTransition):
 		return http.StatusConflict, "storageadmin.invalid_transition"
+	case errors.Is(err, mobility.ErrTargetNotEmpty):
+		return http.StatusConflict, "storageadmin.target_not_empty"
 	case errors.Is(err, mobility.ErrConcurrencyLimit):
 		return http.StatusTooManyRequests, "storageadmin.concurrency_limit"
 	default:

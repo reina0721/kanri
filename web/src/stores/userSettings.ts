@@ -1,5 +1,6 @@
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import * as authAPI from '@/lib/api/auth'
+import { toContentWidth, type ContentWidth } from '@/lib/contentWidth'
 import { setActiveTimezone } from '@/lib/dateLocale'
 import i18next, { detectInitialLocale, normalizeLocale } from '@/lib/i18n'
 import { create } from 'zustand'
@@ -24,8 +25,10 @@ interface UserSettingsState {
   reducedMotion: boolean
   defaultViewMode: 'grid' | 'list'
   editorMode: EditorMode
+  contentWidth: ContentWidth
   autoSave: boolean
   toggleAutoSave: () => void
+  setContentWidth: (width: ContentWidth) => void
   setLocale: (locale: string, persistRemote?: boolean) => Promise<void>
   setTimezone: (timezone: string, persistRemote?: boolean) => void
   setThemeType: (mode: ThemeMode, persistRemote?: boolean) => void
@@ -98,8 +101,19 @@ export const useUserSettingsStore = create<UserSettingsState>((set) => ({
   reducedMotion: readStoredBool('kanri-reduced-motion'),
   defaultViewMode: 'list',
   editorMode: normalizeEditorMode(readStoredString('kanri-editor-mode')),
-  autoSave: false,
-  toggleAutoSave: () => set((s) => ({ autoSave: !s.autoSave })),
+  contentWidth: toContentWidth(readStoredString('kanri-content-width')),
+  autoSave: readStoredString('kanri-autosave') !== 'false',
+  toggleAutoSave: () =>
+    set((s) => {
+      const next = !s.autoSave
+      writeStoredString('kanri-autosave', next ? 'true' : 'false')
+      return { autoSave: next }
+    }),
+  setContentWidth: (width) => {
+    const norm = toContentWidth(width)
+    writeStoredString('kanri-content-width', norm)
+    set({ contentWidth: norm })
+  },
 
   setLocale: async (locale, persistRemote = true) => {
     const norm = normalizeLocale(locale)

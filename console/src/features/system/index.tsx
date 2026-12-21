@@ -25,6 +25,7 @@ import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminRoleOptions, fetchAdminUserUidOptions } from '@/lib/entity-pickers'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -80,6 +81,38 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
   }
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const hasPermission = useAuthStore((s) => s.hasPermission)
+  const canReadRuntime = hasPermission('admin.runtimeconfig.read', 'admin.runtimeconfig.write')
+  const canReadDiagnostics = hasPermission(
+    'admin.search.read',
+    'admin.search.write',
+    'admin.preview.read',
+    'admin.preview.write',
+    'admin.notifications.read',
+    'admin.notifications.write',
+    'admin.runtimeconfig.read',
+    'admin.cluster.read',
+  )
+  const canReadFlags = hasPermission('admin.featureflags.read', 'admin.featureflags.write')
+  const canWriteFlags = hasPermission('admin.featureflags.write')
+  const canReadInvitations = hasPermission('admin.invitations.read', 'admin.invitations.write')
+  const canReadSecrets = hasPermission('admin.secrets.read', 'admin.secrets.write')
+  const canReadCluster = hasPermission('admin.cluster.read')
+  const canReadMaintenance = hasPermission('admin.maintenance.read', 'admin.maintenance.write')
+  const canReadUpdate = hasPermission('admin.system_update.read', 'admin.system_update.write')
+  const canReconfigInfra = hasPermission('admin.storage.write', 'admin.runtimeconfig.write')
+  const canViewStorageTopology = hasPermission('admin.storage.read', 'admin.storage.write')
+
+  const allowedTabs: SystemTabId[] = [
+    ...(canReadRuntime ? (['runtime'] as const) : []),
+    ...(canReadDiagnostics ? (['diagnostics'] as const) : []),
+    ...(canReadFlags ? (['flags'] as const) : []),
+    ...(canReadInvitations ? (['invitations'] as const) : []),
+    ...(canReadSecrets ? (['secrets'] as const) : []),
+    ...(canReadCluster ? (['cluster'] as const) : []),
+    ...(canReadMaintenance ? (['maintenance'] as const) : []),
+    ...(canReadUpdate ? (['update'] as const) : []),
+  ]
 
   // Feature flags search & pagination
   const [flagSearch, setFlagSearch] = useState('')
@@ -109,23 +142,29 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
 
   // Infrastructure reconfiguration modal
   const [infraOpen, setInfraOpen] = useState(false)
-  const [activeTab, setActiveTabState] = useState<SystemTabId>(
-    namespace ? 'runtime' : (tab ?? 'runtime'),
-  )
+  const resolvedInitialTab: SystemTabId = (() => {
+    const requested: SystemTabId = namespace ? 'runtime' : (tab ?? 'runtime')
+    if (allowedTabs.length === 0 || allowedTabs.includes(requested)) return requested
+    return allowedTabs[0]
+  })()
+  const [activeTab, setActiveTabState] = useState<SystemTabId>(resolvedInitialTab)
   const [diagnosticsSection, setDiagnosticsSection] = useState<DiagnosticsSection>('search')
   const navSyncKey = `${namespace ?? ''}|${tab ?? ''}`
   const [prevNavSyncKey, setPrevNavSyncKey] = useState(navSyncKey)
   if (prevNavSyncKey !== navSyncKey) {
     setPrevNavSyncKey(navSyncKey)
-    if (namespace) {
+    if (namespace && canReadRuntime) {
       setActiveTabState('runtime')
-    } else if (tab) {
+    } else if (tab && (allowedTabs.length === 0 || allowedTabs.includes(tab))) {
       setActiveTabState(tab)
     }
   }
+  const effectiveActiveTab: SystemTabId =
+    allowedTabs.length > 0 && !allowedTabs.includes(activeTab) ? allowedTabs[0] : activeTab
 
   const setActiveTab = (next: string) => {
     const typed = next as SystemTabId
+    if (allowedTabs.length > 0 && !allowedTabs.includes(typed)) return
     setActiveTabState(typed)
     onTabChange?.(typed)
   }
@@ -138,12 +177,13 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
         page: flagPage,
         pageSize: flagPageSize,
       }),
-    enabled: activeTab === 'flags',
+    enabled: canReadFlags && effectiveActiveTab === 'flags',
   })
 
   const runtimeInfraQ = useQuery({
     queryKey: ['setup-runtime-status'],
     queryFn: () => adminAPI.getSetupStatus(),
+    enabled: canViewStorageTopology || canReconfigInfra || canReadCluster,
   })
 
   const createFlagMut = useMutation({
@@ -295,22 +335,26 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
                   )}
               </div>
               <div className='flex flex-wrap items-center gap-2'>
-                <Button size='sm' asChild data-testid='manage-storage-topology-btn'>
-                  <Link to='/storage'>
-                    <Database className='mr-1.5 size-3.5' />
-                    {t('system.infra.manageTopologyBtn')}
-                    <ArrowRight className='ml-1.5 size-3.5' />
-                  </Link>
-                </Button>
-                <Button
-                  size='sm'
-                  variant='outline'
-                  onClick={() => setInfraOpen(true)}
-                  data-testid='open-infra-reconfig-btn'
-                >
-                  <Settings2 className='mr-1.5 size-3.5' />
-                  {t('system.infra.reconfigBtn')}
-                </Button>
+                {canViewStorageTopology && (
+                  <Button size='sm' asChild data-testid='manage-storage-topology-btn'>
+                    <Link to='/storage'>
+                      <Database className='mr-1.5 size-3.5' />
+                      {t('system.infra.manageTopologyBtn')}
+                      <ArrowRight className='ml-1.5 size-3.5' />
+                    </Link>
+                  </Button>
+                )}
+                {canReconfigInfra && (
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => setInfraOpen(true)}
+                    data-testid='open-infra-reconfig-btn'
+                  >
+                    <Settings2 className='mr-1.5 size-3.5' />
+                    {t('system.infra.reconfigBtn')}
+                  </Button>
+                )}
               </div>
             </CardHeader>
             <CardContent className='space-y-4 text-sm'>
@@ -402,35 +446,51 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
         )}
 
         <Tabs
-          value={activeTab}
+          value={effectiveActiveTab}
           onValueChange={setActiveTab}
           className='space-y-4'
         >
           <TabsList className='inline-flex h-auto max-w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1'>
-            <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
-              {t('system.runtimeTab')}
-            </TabsTrigger>
-            <TabsTrigger value='diagnostics' data-testid='system-tab-diagnostics'>
-              {t('system.diagnosticsTab')}
-            </TabsTrigger>
-            <TabsTrigger value='flags' data-testid='system-tab-flags'>
-              {t('system.flagsTab')}
-            </TabsTrigger>
-            <TabsTrigger value='invitations' data-testid='system-tab-invitations'>
-              {t('system.invitationsTab')}
-            </TabsTrigger>
-            <TabsTrigger value='secrets' data-testid='system-tab-secrets'>
-              {t('system.secretsTab')}
-            </TabsTrigger>
-            <TabsTrigger value='cluster' data-testid='system-tab-cluster'>
-              {t('system.clusterTab')}
-            </TabsTrigger>
-            <TabsTrigger value='maintenance' data-testid='system-tab-maintenance'>
-              {t('system.maintenanceTab')}
-            </TabsTrigger>
-            <TabsTrigger value='update' data-testid='system-tab-update'>
-              {t('system.updateTab')}
-            </TabsTrigger>
+            {canReadRuntime && (
+              <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
+                {t('system.runtimeTab')}
+              </TabsTrigger>
+            )}
+            {canReadDiagnostics && (
+              <TabsTrigger value='diagnostics' data-testid='system-tab-diagnostics'>
+                {t('system.diagnosticsTab')}
+              </TabsTrigger>
+            )}
+            {canReadFlags && (
+              <TabsTrigger value='flags' data-testid='system-tab-flags'>
+                {t('system.flagsTab')}
+              </TabsTrigger>
+            )}
+            {canReadInvitations && (
+              <TabsTrigger value='invitations' data-testid='system-tab-invitations'>
+                {t('system.invitationsTab')}
+              </TabsTrigger>
+            )}
+            {canReadSecrets && (
+              <TabsTrigger value='secrets' data-testid='system-tab-secrets'>
+                {t('system.secretsTab')}
+              </TabsTrigger>
+            )}
+            {canReadCluster && (
+              <TabsTrigger value='cluster' data-testid='system-tab-cluster'>
+                {t('system.clusterTab')}
+              </TabsTrigger>
+            )}
+            {canReadMaintenance && (
+              <TabsTrigger value='maintenance' data-testid='system-tab-maintenance'>
+                {t('system.maintenanceTab')}
+              </TabsTrigger>
+            )}
+            {canReadUpdate && (
+              <TabsTrigger value='update' data-testid='system-tab-update'>
+                {t('system.updateTab')}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value='runtime'>
@@ -463,15 +523,17 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
                 className='max-w-sm'
                 data-testid='flags-search-input'
               />
-              <Button
-                type='button'
-                onClick={openCreateFlag}
-                className='gap-1.5'
-                data-testid='flags-create-btn'
-              >
-                <Plus className='size-4' />
-                <span>{t('system.createFlag')}</span>
-              </Button>
+              {canWriteFlags && (
+                <Button
+                  type='button'
+                  onClick={openCreateFlag}
+                  className='gap-1.5'
+                  data-testid='flags-create-btn'
+                >
+                  <Plus className='size-4' />
+                  <span>{t('system.createFlag')}</span>
+                </Button>
+              )}
             </div>
 
             <div className='space-y-2'>
@@ -545,41 +607,43 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
                       </div>
                       <p className='text-xs text-muted-foreground'>{f.description || '—'}</p>
                     </div>
-                    <div className='flex gap-1.5'>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='h-7 gap-1 text-xs'
-                        onClick={() => openEditFlag(f)}
-                        data-testid={`flag-edit-${f.key}`}
-                      >
-                        <Pencil className='size-3.5' />
-                        <span>{t('common.edit')}</span>
-                      </Button>
-                      <Button
-                        size='sm'
-                        variant={f.killSwitch ? 'outline' : 'destructive'}
-                        className='h-7 gap-1 text-xs'
-                        onClick={() => {
-                          setKillSwitchReason('')
-                          setKillSwitchTarget(f)
-                        }}
-                        data-testid={`flag-killswitch-${f.key}`}
-                      >
-                        <AlertOctagon className='size-3.5' />
-                        <span>{t('system.killSwitch')}</span>
-                      </Button>
-                      <Button
-                        size='icon'
-                        variant='ghost'
-                        className='h-7 w-7 text-destructive'
-                        onClick={() => setDeleteFlagTarget(f)}
-                        aria-label={t('common.delete')}
-                        data-testid={`flag-delete-${f.key}`}
-                      >
-                        <Trash2 className='size-3.5' />
-                      </Button>
-                    </div>
+                    {canWriteFlags && (
+                      <div className='flex gap-1.5'>
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          className='h-7 gap-1 text-xs'
+                          onClick={() => openEditFlag(f)}
+                          data-testid={`flag-edit-${f.key}`}
+                        >
+                          <Pencil className='size-3.5' />
+                          <span>{t('common.edit')}</span>
+                        </Button>
+                        <Button
+                          size='sm'
+                          variant={f.killSwitch ? 'outline' : 'destructive'}
+                          className='h-7 gap-1 text-xs'
+                          onClick={() => {
+                            setKillSwitchReason('')
+                            setKillSwitchTarget(f)
+                          }}
+                          data-testid={`flag-killswitch-${f.key}`}
+                        >
+                          <AlertOctagon className='size-3.5' />
+                          <span>{t('system.killSwitch')}</span>
+                        </Button>
+                        <Button
+                          size='icon'
+                          variant='ghost'
+                          className='h-7 w-7 text-destructive'
+                          onClick={() => setDeleteFlagTarget(f)}
+                          aria-label={t('common.delete')}
+                          data-testid={`flag-delete-${f.key}`}
+                        >
+                          <Trash2 className='size-3.5' />
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ))
               )}

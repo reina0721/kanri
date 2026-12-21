@@ -667,6 +667,7 @@ export function AclCenterPage({
                   <div className='space-y-1.5'>
                     <Label>{t('acl.treeNavigator')}</Label>
                     <SpaceTreeBrowser
+                      key={activeSpaceId}
                       spaceId={activeSpaceId}
                       spaceName={activeSpaceName || undefined}
                       selectedNodeId={nodeId}

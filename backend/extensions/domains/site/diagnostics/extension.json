@@ -1,0 +1,116 @@
+{
+  "format": 2,
+  "id": "domains.diagnostics",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.diagnostics.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "system.diagnostics"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.diagnostics.permissions",
+      "register": "RegisterPermissions",
+      "contributes": [
+        {
+          "to": "in.Permissions",
+          "slot": "rbac.permissions",
+          "major": 1,
+          "ids": [
+            "admin.diagnostics.read",
+            "admin.diagnostics.logs.level",
+            "admin.diagnostics.exec"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.diagnostics.http",
+      "register": "RegisterRoutes",
+      "requires": [
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Logs",
+          "name": "telemetry.log-inspector",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Probes",
+          "name": "probes.inspector",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Audit",
+          "name": "audit.recorder",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        },
+        {
+          "to": "in.RealtimeHub",
+          "name": "realtime.hub",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/admin/diagnostics/logs",
+            "GET /api/v1/admin/diagnostics/logs/stream",
+            "GET /api/v1/admin/diagnostics/logs/level",
+            "PUT /api/v1/admin/diagnostics/logs/level",
+            "GET /api/v1/admin/diagnostics/commands",
+            "POST /api/v1/admin/diagnostics/commands/exec",
+            "POST /api/v1/admin/diagnostics/bundle"
+          ]
+        }
+      ]
+    }
+  ]
+}

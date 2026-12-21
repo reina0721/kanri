@@ -42,12 +42,17 @@ var (
 
 // FilterInput carries raw filter values before validation and normalization.
 type FilterInput struct {
-	Action  string
-	Actor   string
-	Object  string
-	Outcome string
-	FromRaw string
-	ToRaw   string
+	Action        string
+	ActionPrefix  string
+	Category      string
+	Actor         string
+	Object        string
+	Outcome       string
+	ClientIP      string
+	CorrelationID string
+	SessionID     string
+	FromRaw       string
+	ToRaw         string
 }
 
 // ExportInput specifies parameters for a compliance export job.
@@ -74,6 +79,26 @@ func NormalizeFilter(in FilterInput, cfg policy.Config, now time.Time) (audit.Qu
 	if len(action) > maxFilterLength {
 		return audit.QueryFilter{}, ErrInvalidFilter
 	}
+	actionPrefix := strings.TrimSpace(in.ActionPrefix)
+	if len(actionPrefix) > maxFilterLength {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+	category := strings.ToLower(strings.TrimSpace(in.Category))
+	if len(category) > 32 {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+	clientIP := strings.TrimSpace(in.ClientIP)
+	if len(clientIP) > 64 {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+	corrID := strings.TrimSpace(in.CorrelationID)
+	if len(corrID) > 64 {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
+	sessionID := strings.TrimSpace(in.SessionID)
+	if len(sessionID) > 64 {
+		return audit.QueryFilter{}, ErrInvalidFilter
+	}
 
 	actor, err := ResolveReference(in.Actor)
 	if err != nil {
@@ -96,12 +121,17 @@ func NormalizeFilter(in FilterInput, cfg policy.Config, now time.Time) (audit.Qu
 	}
 
 	return audit.QueryFilter{
-		Action:  action,
-		Actor:   actor,
-		Object:  object,
-		Outcome: outcome,
-		From:    &from,
-		To:      &to,
+		Action:        action,
+		ActionPrefix:  actionPrefix,
+		Category:      category,
+		Actor:         actor,
+		Object:        object,
+		Outcome:       outcome,
+		ClientIP:      clientIP,
+		CorrelationID: corrID,
+		SessionID:     sessionID,
+		From:          &from,
+		To:            &to,
 	}, nil
 }
 
@@ -414,6 +444,11 @@ func EncodeCSV(facts []audit.Fact) ([]byte, error) {
 		"chainSeq",
 		"prevHash",
 		"entryHash",
+		"category",
+		"actorDisplay",
+		"objectDisplay",
+		"clientIp",
+		"summary",
 	}); err != nil {
 		return nil, err
 	}
@@ -437,6 +472,11 @@ func EncodeCSV(facts []audit.Fact) ([]byte, error) {
 			seqStr,
 			NeutralizeCSVCell(f.PrevHash),
 			NeutralizeCSVCell(f.EntryHash),
+			NeutralizeCSVCell(f.Category),
+			NeutralizeCSVCell(f.ActorDisplay),
+			NeutralizeCSVCell(f.ObjectDisplay),
+			NeutralizeCSVCell(f.ClientIP),
+			NeutralizeCSVCell(f.Summary),
 		}
 		if err := w.Write(row); err != nil {
 			return nil, err

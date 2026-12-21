@@ -114,10 +114,15 @@ type HTTPInputs struct {
 	ACL           httpapi.ACLEvaluator
 	PeerExtractor geoip.PeerExtractor
 	RuntimeCfg    runtimecfg.Reader
+	SafeHTTP      httpapi.HTTPDoer
 	Routes        transport.Routes
 }
 
 func RegisterHTTP(in HTTPInputs) error {
+	var resolver *httpapi.ReleaseResolver
+	if in.SafeHTTP != nil {
+		resolver = httpapi.NewReleaseResolver(in.SafeHTTP)
+	}
 	return httpapi.Handlers{
 		Store:         in.Store,
 		Engine:        in.Engine,
@@ -137,6 +142,8 @@ func RegisterHTTP(in HTTPInputs) error {
 		ACL:           in.ACL,
 		PeerExtractor: in.PeerExtractor,
 		RuntimeCfg:    in.RuntimeCfg,
+		SafeHTTP:      in.SafeHTTP,
+		Releases:      resolver,
 	}.Register(in.Routes)
 }
 

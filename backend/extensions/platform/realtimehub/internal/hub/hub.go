@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"hash/fnv"
 	"log/slog"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,6 +51,10 @@ type brokerMessage struct {
 type session struct {
 	id               string
 	accountID        string
+	surface          string
+	maskedIP         string
+	connectedAt      int64
+	lastActivityAt   atomic.Int64
 	send             chan realtime.Envelope
 	done             chan struct{}
 	closeOnce        sync.Once
@@ -194,17 +200,42 @@ func (h *Hub) observe(ctx context.Context, signal, op, outcome string) {
 // Callers must invoke SessionHandle.Close() or Hub.Unregister(connID) when the
 // connection's read/write loops finish.
 func (h *Hub) Register(accountID string) (api.SessionHandle, error) {
+	return h.RegisterWithLimit(accountID, h.maxConnsPerAccount)
+}
+
+// RegisterWithLimit registers a session enforcing a caller-supplied per-account connection limit
+// (falling back to the hub's startup default when limit <= 0), allowing hot-reloaded runtime policies.
+func (h *Hub) RegisterWithLimit(accountID string, maxConns int) (api.SessionHandle, error) {
+	return h.RegisterWithOptions(accountID, maxConns, api.ConnectionMeta{})
+}
+
+// RegisterWithOptions registers a session with optional surface/network metadata for live presence.
+func (h *Hub) RegisterWithOptions(accountID string, maxConns int, meta api.ConnectionMeta) (api.SessionHandle, error) {
 	if h.draining.Load() {
 		return api.SessionHandle{}, api.ErrDraining
 	}
+	if maxConns <= 0 {
+		maxConns = h.maxConnsPerAccount
+	}
+	nowMs := h.now().UnixMilli()
+	surface := strings.ToLower(strings.TrimSpace(meta.Surface))
+	switch surface {
+	case "web", "console", "desktop":
+	default:
+		surface = "web"
+	}
 	id := h.nodeID + "-" + strconv.FormatUint(h.seq.Add(1), 36)
 	s := &session{
-		id:        id,
-		accountID: accountID,
-		send:      make(chan realtime.Envelope, api.DefaultSendBufferSize),
-		done:      make(chan struct{}),
-		rooms:     make(map[string]struct{}),
+		id:          id,
+		accountID:   accountID,
+		surface:     surface,
+		maskedIP:    strings.TrimSpace(meta.MaskedIP),
+		connectedAt: nowMs,
+		send:        make(chan realtime.Envelope, api.DefaultSendBufferSize),
+		done:        make(chan struct{}),
+		rooms:       make(map[string]struct{}),
 	}
+	s.lastActivityAt.Store(nowMs)
 
 	h.connsMu.Lock()
 	if h.draining.Load() {
@@ -213,7 +244,7 @@ func (h *Hub) Register(accountID string) (api.SessionHandle, error) {
 	}
 	if accountID != "" {
 		acctConns := h.accounts[accountID]
-		if len(acctConns) >= h.maxConnsPerAccount {
+		if len(acctConns) >= maxConns {
 			h.connsMu.Unlock()
 			h.observe(context.Background(), "realtime.connections", "register", "limit_exceeded")
 			return api.SessionHandle{}, api.ErrTooManyConnections
@@ -488,6 +519,65 @@ func (h *Hub) ActiveConnections() int {
 	n := len(h.conns)
 	h.connsMu.RUnlock()
 	return n
+}
+
+func summarizeAccountPresence(accountID string, acctConns map[string]*session) api.OnlineAccountPresence {
+	p := api.OnlineAccountPresence{
+		AccountID:   accountID,
+		Connections: len(acctConns),
+	}
+	for _, s := range acctConns {
+		if s.surface != "" && !slices.Contains(p.Surfaces, s.surface) {
+			p.Surfaces = append(p.Surfaces, s.surface)
+		}
+		if p.ConnectedAt == 0 || (s.connectedAt > 0 && s.connectedAt < p.ConnectedAt) {
+			p.ConnectedAt = s.connectedAt
+		}
+		if last := s.lastActivityAt.Load(); last > p.LastActivityAt {
+			p.LastActivityAt = last
+		}
+	}
+	slices.Sort(p.Surfaces)
+	return p
+}
+
+// OnlineAccounts returns live presence snapshots for all currently connected accounts.
+func (h *Hub) OnlineAccounts() []api.OnlineAccountPresence {
+	h.connsMu.RLock()
+	out := make([]api.OnlineAccountPresence, 0, len(h.accounts))
+	for accountID, acctConns := range h.accounts {
+		if accountID == "" || len(acctConns) == 0 {
+			continue
+		}
+		out = append(out, summarizeAccountPresence(accountID, acctConns))
+	}
+	h.connsMu.RUnlock()
+	slices.SortFunc(out, func(a, b api.OnlineAccountPresence) int {
+		if a.LastActivityAt != b.LastActivityAt {
+			if a.LastActivityAt > b.LastActivityAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.AccountID, b.AccountID)
+	})
+	return out
+}
+
+// BatchAccountPresence returns live presence snapshots for the requested account IDs.
+func (h *Hub) BatchAccountPresence(accountIDs []string) map[string]api.OnlineAccountPresence {
+	out := make(map[string]api.OnlineAccountPresence, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out
+	}
+	h.connsMu.RLock()
+	for _, accountID := range accountIDs {
+		if acctConns := h.accounts[accountID]; len(acctConns) > 0 {
+			out[accountID] = summarizeAccountPresence(accountID, acctConns)
+		}
+	}
+	h.connsMu.RUnlock()
+	return out
 }
 
 // Drain stops new session admission, signals all active sessions with GoingAway,

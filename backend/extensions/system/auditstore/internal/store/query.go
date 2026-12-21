@@ -38,6 +38,11 @@ func buildQueryFilter(filter audit.QueryFilter) datastore.Filter {
 	var conds []datastore.Filter
 	if action := strings.TrimSpace(filter.Action); action != "" {
 		conds = append(conds, datastore.Eq("action", action))
+	} else if prefix := strings.TrimSpace(filter.ActionPrefix); prefix != "" {
+		conds = append(conds, datastore.Gte("action", prefix), datastore.Lt("action", prefix+"\uffff"))
+	}
+	if category := strings.TrimSpace(filter.Category); category != "" {
+		conds = append(conds, datastore.Eq("category", category))
 	}
 	if actor := strings.TrimSpace(filter.Actor); actor != "" {
 		conds = append(conds, datastore.Eq("actor", actor))
@@ -47,6 +52,15 @@ func buildQueryFilter(filter audit.QueryFilter) datastore.Filter {
 	}
 	if outcome := strings.TrimSpace(filter.Outcome); outcome != "" {
 		conds = append(conds, datastore.Eq("outcome", outcome))
+	}
+	if clientIP := strings.TrimSpace(filter.ClientIP); clientIP != "" {
+		conds = append(conds, datastore.Eq("clientIp", clientIP))
+	}
+	if corrID := strings.TrimSpace(filter.CorrelationID); corrID != "" {
+		conds = append(conds, datastore.Eq("correlationId", corrID))
+	}
+	if sessionID := strings.TrimSpace(filter.SessionID); sessionID != "" {
+		conds = append(conds, datastore.Eq("sessionId", sessionID))
 	}
 	if filter.From != nil {
 		conds = append(conds, datastore.Gte("occurredAt", filter.From.UTC()))
@@ -71,6 +85,14 @@ func (d document) toFact() audit.Fact {
 		PrevHash:      d.PrevHash,
 		EntryHash:     d.EntryHash,
 		HashVersion:   d.HashVersion,
+		Category:      d.Category,
+		ActorDisplay:  d.ActorDisplay,
+		ObjectDisplay: d.ObjectDisplay,
+		ClientIP:      d.ClientIP,
+		UserAgent:     d.UserAgent,
+		SessionID:     d.SessionID,
+		Summary:       d.Summary,
+		Details:       d.Details,
 	}
 }
 

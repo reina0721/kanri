@@ -207,21 +207,41 @@ func encodeDatastoreCursor(st datastoreCursorState) string {
 }
 
 func ensureTargetTablesOnly(ctx context.Context, descs []storage.DomainDescriptor, dstDS datastore.Store) error {
-	for _, d := range descs {
-		if err := d.EnsureTablesOnly(ctx, dstDS); err != nil {
-			return fmt.Errorf("ensure target tables for %s: %w", d.OwnerID, err)
-		}
+	if err := storage.BatchEnsureTablesOnly(ctx, dstDS, descs); err != nil {
+		return fmt.Errorf("ensure target tables: %w", err)
 	}
 	return nil
 }
 
 func ensureTargetIndexesOnly(ctx context.Context, descs []storage.DomainDescriptor, dstDS datastore.Store) error {
-	for _, d := range descs {
-		if err := d.EnsureIndexesOnly(ctx, dstDS); err != nil {
-			return fmt.Errorf("ensure target indexes for %s: %w", d.OwnerID, err)
-		}
+	if err := storage.BatchEnsureIndexesOnly(ctx, dstDS, descs); err != nil {
+		return fmt.Errorf("ensure target indexes: %w", err)
 	}
 	return nil
+}
+
+func (e *Engine) prepareTargetCollections(ctx context.Context, dstDS datastore.Store, descs []storage.DomainDescriptor, cols []string, rec *JobRecord, hasCursor bool) error {
+	if !hasCursor && len(cols) > 0 {
+		var nonEmpty []string
+		var docCount int64
+		if stats, err := dstDS.CollectionStats(ctx, cols); err == nil {
+			for _, st := range stats {
+				if st.EstimatedCount > 0 {
+					nonEmpty = append(nonEmpty, st.Name)
+					docCount += st.EstimatedCount
+				}
+			}
+		}
+		if docCount > 0 {
+			if !rec.Options.OverwriteTarget {
+				return fmt.Errorf("%w: target store %q already contains %d document(s)", ErrTargetNotEmpty, rec.TargetStoreID, docCount)
+			}
+			if err := datastore.TruncateCollections(ctx, dstDS, nonEmpty, true); err != nil {
+				return fmt.Errorf("truncate target collections: %w", err)
+			}
+		}
+	}
+	return ensureTargetTablesOnly(ctx, descs, dstDS)
 }
 
 func (e *Engine) execDatastoreSnapshotClone(ctx context.Context, rec *JobRecord, jobCtx jobs.JobContext) error {
@@ -243,7 +263,8 @@ func (e *Engine) execDatastoreSnapshotClone(ctx context.Context, rec *JobRecord,
 	// Embedded file-based datastore whole-store snapshot fast path (capability-based, vendor-neutral)
 	// when no domain slicing or PII redaction is requested and source/target share the same driver.
 	// Execute BEFORE opening target (so SQLite VACUUM INTO never collides with an open target handle).
-	if len(rec.Options.Owners) == 0 && !rec.Options.RedactPII {
+	_, hasCursor := parseDatastoreCursor(rec.Progress.LastCursor)
+	if !hasCursor && len(rec.Options.Owners) == 0 && !rec.Options.RedactPII && rec.Options.OverwriteTarget {
 		if sc, ok := datastore.AsSnapshotCopier(srcOpened.Datastore); ok {
 			if dstSpec, okSpec := doc.Stores[rec.TargetStoreID]; okSpec && srcOpened.Driver != "" && srcOpened.Driver == dstSpec.Driver {
 				if dstPath, okPath := dstSpec.Config["path"].(string); okPath && strings.TrimSpace(dstPath) != "" {
@@ -301,8 +322,9 @@ func (e *Engine) execDatastoreSnapshotClone(ctx context.Context, rec *JobRecord,
 		return errors.New("mobility: datastore handle unavailable on target")
 	}
 
-	// Create empty tables only (no secondary/unique indexes, no startup seeders) before bulk copy.
-	if err := ensureTargetTablesOnly(ctx, descs, dstOpened.Datastore); err != nil {
+	// Enforce clean-target check (or truncate + drop secondary indexes when overwriteTarget=true)
+	// before bulk copy so secondary unique-key collisions never happen.
+	if err := e.prepareTargetCollections(ctx, dstOpened.Datastore, descs, cols, rec, hasCursor); err != nil {
 		return err
 	}
 
@@ -360,8 +382,10 @@ func (e *Engine) execDatastoreOnlineMigrate(ctx context.Context, rec *JobRecord,
 		return errors.New("mobility: datastore handle unavailable on source or target")
 	}
 
-	// 1. Create empty tables only (NO indexes, NO domain seeders) before bulk copy!
-	if err := ensureTargetTablesOnly(ctx, descs, dstOpened.Datastore); err != nil {
+	// 1. Enforce clean-target check (or truncate + drop secondary indexes when overwriteTarget=true)
+	//    and create empty tables only (NO indexes, NO domain seeders) before bulk copy!
+	_, hasCursor := parseDatastoreCursor(rec.Progress.LastCursor)
+	if err := e.prepareTargetCollections(ctx, dstOpened.Datastore, descs, cols, rec, hasCursor); err != nil {
 		return err
 	}
 
@@ -541,7 +565,7 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 		stopped     bool
 		wg          sync.WaitGroup
 	)
-	const pageSize = int64(250)
+	const pageSize = int64(500)
 
 	setErr := func(err error) {
 		mu.Lock()
@@ -561,7 +585,6 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 					return
 				}
 				srcCol := srcDS.Collection(colName)
-				dstCol := dstDS.Collection(colName)
 
 				mu.Lock()
 				var lastID any
@@ -580,7 +603,7 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 					useKeyset    = true
 					srcDocHashes []string
 				)
-				// rtt-guard:bounded paginated collection scan with 250-doc batch inserts
+				// rtt-guard:bounded paginated collection scan with 500-doc batch upserts
 				for {
 					if sig, sigErr := e.checkControlSignal(workCtx, rec.JobID); sigErr != nil {
 						setErr(sigErr)
@@ -596,7 +619,11 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 						setErr(err)
 						return
 					}
-					e.adaptiveBackoffIfHot(workCtx, rec.SourceStoreID, rttThresholdMs, rec)
+					if e.adaptiveBackoffIfHot(workCtx, rec.SourceStoreID, rttThresholdMs) {
+						mu.Lock()
+						rec.Progress.BackoffEvents++
+						mu.Unlock()
+					}
 
 					var (
 						docs []map[string]any
@@ -629,21 +656,9 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 						srcDocHashes = append(srcDocHashes, canonicalHashDoc(clean))
 						batch = append(batch, clean)
 					}
-					if insErr := datastore.InsertBatch(workCtx, dstDS, colName, batch); insErr != nil {
-						// Fallback to idempotent per-doc upsert if target already holds some rows from an earlier resume/run.
-						// rtt-guard:bounded fallback upsert over 250-doc batch on duplicate key collision
-						for _, item := range batch {
-							m, _ := item.(map[string]any)
-							if idVal, ok := m["_id"]; ok {
-								if _, rErr := dstCol.Replace(workCtx, datastore.Eq("_id", idVal), m, datastore.WithUpsert(true)); rErr != nil {
-									setErr(fmt.Errorf("upsert collection %s: %w", colName, rErr))
-									return
-								}
-							} else if err2 := dstCol.Insert(workCtx, m); err2 != nil && !errors.Is(err2, datastore.ErrDuplicateKey) {
-								setErr(fmt.Errorf("insert collection %s: %w", colName, err2))
-								return
-							}
-						}
+					if upErr := datastore.UpsertBatch(workCtx, dstDS, colName, batch); upErr != nil {
+						setErr(fmt.Errorf("upsert collection %s: %w", colName, upErr))
+						return
 					}
 
 					skip += int64(len(docs))
@@ -712,7 +727,7 @@ func (e *Engine) copyCollections(ctx context.Context, rec *JobRecord, jobCtx job
 }
 
 func computeCollectionHash(ctx context.Context, col datastore.Collection, redactPII bool) (string, int64, error) {
-	const pageSize = int64(250)
+	const pageSize = int64(500)
 	var (
 		skip      int64
 		lastID    any
@@ -943,7 +958,7 @@ func (e *Engine) drainAndApplyCapturedChanges(ctx context.Context, srcDS, dstDS 
 }
 
 func reconcileCollectionFull(ctx context.Context, srcDS, dstDS datastore.Store, colName string) error {
-	const pageSize = int64(250)
+	const pageSize = int64(500)
 	srcCol := srcDS.Collection(colName)
 	dstCol := dstDS.Collection(colName)
 
@@ -1109,4 +1124,145 @@ func (e *Engine) performBindingCutover(ctx context.Context, rec *JobRecord) erro
 
 	_, err := e.manager.ApplyBindings(ctx, nextRoles, nextBindings)
 	return err
+}
+
+func (e *Engine) execDatastoreStandbySync(ctx context.Context, rec *JobRecord, jobCtx jobs.JobContext) error {
+	if e.coord == nil {
+		return errors.New("mobility coordinator unavailable")
+	}
+	doc := e.coord.TopologyDocumentCopy()
+	descs, cols, _ := e.resolveDatastoreScope(doc, rec.SourceStoreID, rec.Options.Owners)
+
+	srcOpened, relSrc, err := e.coord.OpenStoreTransient(ctx, rec.SourceStoreID)
+	if err != nil {
+		return err
+	}
+	defer relSrc()
+	dstOpened, relDst, err := e.coord.OpenStoreTransient(ctx, rec.TargetStoreID)
+	if err != nil {
+		return err
+	}
+	defer relDst()
+	if srcOpened.Datastore == nil || dstOpened.Datastore == nil {
+		return errors.New("mobility: datastore handle unavailable on source or target")
+	}
+
+	if err := ensureTargetTablesOnly(ctx, descs, dstOpened.Datastore); err != nil {
+		return err
+	}
+
+	rec.Status = StatusCopying
+	rec.Progress.CurrentPhase = "standby_sync"
+	rec.Progress.ProcessedItems = 0
+	rec.Progress.ProcessedBytes = 0
+	rec.Progress.VerifiedItems = 0
+	rec.Progress.SourceHashes = map[string]string{}
+	rec.Progress.TargetHashes = map[string]string{}
+	if err := e.saveJob(ctx, rec); err != nil {
+		return err
+	}
+
+	const pageSize = int64(500)
+	// rtt-guard:bounded incremental warm standby sync across domain collections
+	for _, colName := range cols {
+		if colName == "" || colName == JobsCollection {
+			continue
+		}
+		if sig, sigErr := e.checkControlSignal(ctx, rec.JobID); sigErr != nil {
+			return sigErr
+		} else if sig == StatusPaused || sig == StatusCancelled {
+			return nil
+		}
+
+		srcCol := srcOpened.Datastore.Collection(colName)
+		dstCol := dstOpened.Datastore.Collection(colName)
+		srcIDs := make(map[string]struct{})
+		var lastID any
+		var colBytes int64
+		var colDocs int64
+
+		for {
+			var (
+				docs []map[string]any
+				err  error
+			)
+			if lastID != nil {
+				docs, err = datastore.FindAll[map[string]any](ctx, srcCol, datastore.Gt("_id", lastID), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			} else {
+				docs, err = datastore.FindAll[map[string]any](ctx, srcCol, datastore.All(), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithPrimaryRead())
+			}
+			if err != nil {
+				return fmt.Errorf("standby sync read %s: %w", colName, err)
+			}
+			if len(docs) == 0 {
+				break
+			}
+			batch := make([]any, 0, len(docs))
+			for _, d := range docs {
+				if idVal, ok := d["_id"]; ok && idVal != nil {
+					srcIDs[fmt.Sprint(idVal)] = struct{}{}
+					lastID = idVal
+				}
+				if raw, mErr := json.Marshal(d); mErr == nil {
+					colBytes += int64(len(raw))
+				}
+				batch = append(batch, d)
+			}
+			if err := datastore.UpsertBatch(ctx, dstOpened.Datastore, colName, batch); err != nil {
+				return fmt.Errorf("standby sync upsert %s: %w", colName, err)
+			}
+			colDocs += int64(len(docs))
+			if int64(len(docs)) < pageSize {
+				break
+			}
+		}
+
+		// Delete reconciliation: remove target documents deleted from source.
+		var dstLastID any
+		for {
+			var (
+				docs []map[string]any
+				err  error
+			)
+			if dstLastID != nil {
+				docs, err = datastore.FindAll[map[string]any](ctx, dstCol, datastore.Gt("_id", dstLastID), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithProjection("_id"), datastore.WithPrimaryRead())
+			} else {
+				docs, err = datastore.FindAll[map[string]any](ctx, dstCol, datastore.All(), datastore.WithSort(datastore.Asc("_id")), datastore.WithLimit(pageSize), datastore.WithProjection("_id"), datastore.WithPrimaryRead())
+			}
+			if err != nil {
+				return fmt.Errorf("standby sync target scan %s: %w", colName, err)
+			}
+			if len(docs) == 0 {
+				break
+			}
+			for _, d := range docs {
+				if idVal, ok := d["_id"]; ok && idVal != nil {
+					dstLastID = idVal
+					if _, exists := srcIDs[fmt.Sprint(idVal)]; !exists {
+						if _, dErr := dstCol.DeleteOne(ctx, datastore.Eq("_id", idVal)); dErr != nil {
+							return fmt.Errorf("standby sync delete %s/%v: %w", colName, idVal, dErr)
+						}
+					}
+				}
+			}
+			if int64(len(docs)) < pageSize {
+				break
+			}
+		}
+
+		rec.Progress.ProcessedItems += colDocs
+		rec.Progress.ProcessedBytes += colBytes
+		rec.Progress.CurrentItem = colName
+		if err := e.checkpoint(ctx, rec, jobCtx); err != nil {
+			return err
+		}
+	}
+
+	if rec.Progress.ProcessedItems > rec.Progress.TotalItems {
+		rec.Progress.TotalItems = rec.Progress.ProcessedItems
+	}
+	if err := ensureTargetIndexesOnly(ctx, descs, dstOpened.Datastore); err != nil {
+		return err
+	}
+	return e.verifyCollections(ctx, rec, srcOpened.Datastore, dstOpened.Datastore, cols, false, nil, true)
 }

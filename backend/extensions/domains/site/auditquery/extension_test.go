@@ -42,7 +42,7 @@ func TestRegisterSchemaAndHTTP(t *testing.T) {
 	if err := RegisterSchema(SchemaInputs{Schemas: schemas}); err != nil {
 		t.Fatalf("RegisterSchema failed: %v", err)
 	}
-	if len(schemas.specs) != 2 || schemas.specs[0].Namespace != "auditquery" || schemas.specs[1].Namespace != "audit.siem" {
+	if len(schemas.specs) != 3 || schemas.specs[0].Namespace != "auditquery" || schemas.specs[1].Namespace != "audit.siem" || schemas.specs[2].Namespace != "audit.policy" {
 		t.Fatalf("unexpected schemas: %+v", schemas.specs)
 	}
 

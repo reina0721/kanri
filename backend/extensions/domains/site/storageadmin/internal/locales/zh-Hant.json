@@ -12,5 +12,6 @@
   "storageadmin.job_not_found": "找不到指定的資料遷移工作",
   "storageadmin.invalid_transition": "目前工作狀態不允許執行此操作",
   "storageadmin.concurrency_limit": "已達到並行資料遷移工作數量上限",
-  "storageadmin.store_leased": "該儲存池正受活躍的資料遷移租約保護，暫不可執行清理"
+  "storageadmin.store_leased": "該儲存池正受活躍的資料遷移租約保護，暫不可執行清理",
+  "storageadmin.target_not_empty": "目標資料庫已存在資料；如需覆寫遷移，請先確認清空目標集合"
 }

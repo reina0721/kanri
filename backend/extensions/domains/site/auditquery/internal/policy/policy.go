@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	Namespace     = "auditquery"
-	SIEMNamespace = "audit.siem"
+	Namespace       = "auditquery"
+	SIEMNamespace   = "audit.siem"
+	PolicyNamespace = "audit.policy"
 
 	minPageSize        = 1
 	maxPageSizeBound   = 500
@@ -208,6 +209,25 @@ func SIEMSchemaSpec() runtimecfg.SchemaSpec {
 			{Key: "maxRetries", Type: runtimecfg.TypeInt, Default: def.MaxRetries, Min: &minRetry, Max: &maxRetry, HotReload: true},
 			{Key: "s3FlushIntervalSeconds", Type: runtimecfg.TypeInt, Default: def.S3FlushIntervalSeconds, Min: &minS3, Max: &maxS3, HotReload: true},
 			{Key: "chainCheckpointInterval", Type: runtimecfg.TypeInt, Default: def.ChainCheckpointInterval, Min: &minCP, Max: &maxCP, HotReload: true},
+		},
+	}
+}
+
+// ActivityPolicySchemaSpec declares hot-reloadable granular user activity recording controls ("audit.policy").
+func ActivityPolicySchemaSpec() runtimecfg.SchemaSpec {
+	minDedupe, maxDedupe := 0.0, 3600.0
+	return runtimecfg.SchemaSpec{
+		Namespace: PolicyNamespace,
+		Owner:     "domains.auditquery",
+		Fields: []runtimecfg.FieldSpec{
+			{Key: "recordLoginSuccess", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "recordContentWrite", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "recordContentReadPreview", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "readDedupeSeconds", Type: runtimecfg.TypeInt, Default: 300, Min: &minDedupe, Max: &maxDedupe, HotReload: true},
+			{Key: "recordDownloadAndExport", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "recordSearchAndAi", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "captureClientIp", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+			{Key: "captureUserAgent", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
 		},
 	}
 }

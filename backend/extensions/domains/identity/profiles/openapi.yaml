@@ -225,6 +225,11 @@ paths:
           in: query
           schema:
             type: string
+        - name: online
+          in: query
+          description: Filter to users with active live realtime connections
+          schema:
+            type: boolean
         - name: sortBy
           in: query
           schema:
@@ -307,4 +312,19 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "422":
+          $ref: "#/components/responses/Error"
+  /api/v1/admin/presence/online:
+    get:
+      operationId: adminListOnlinePresence
+      tags: [identity, admin]
+      summary: List currently online authenticated users and active connection surfaces
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Online presence snapshot
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
           $ref: "#/components/responses/Error"

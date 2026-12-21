@@ -662,6 +662,7 @@ func TestMobilityFB0006SeededUniqueIndexResumeCtxCancelScrubAndReplicaSync(t *te
 		Kind:          mobility.KindDatastoreSnapshotClone,
 		SourceStoreID: "data-sqlite",
 		TargetStoreID: "data-resume",
+		Options:       mobility.JobOptions{OverwriteTarget: true},
 	}, "admin-1")
 	if err != nil {
 		t.Fatalf("CreateJob cancel test: %v", err)
@@ -779,5 +780,272 @@ func TestMobilityFB0006SeededUniqueIndexResumeCtxCancelScrubAndReplicaSync(t *te
 	badScrubDone, _, _ := eng.GetJob(ctx, badScrubJob.JobID)
 	if badScrubDone.Status != mobility.StatusFailed || len(badScrubDone.Progress.CorruptKeys) == 0 {
 		t.Fatalf("expected failed status and recorded corruptKeys, got %+v", badScrubDone)
+	}
+}
+
+type staleSnapshotInventory struct {
+	*fakeInventory
+	snap storage.BlobCompositionStats
+}
+
+func (s *staleSnapshotInventory) GetStoreInventorySnapshot(context.Context, string) (storage.BlobCompositionStats, int64, bool, error) {
+	return s.snap, 1000, true, nil
+}
+
+func TestPhase2_DirtyTargetOverwriteAndUniqueKeyCollision(t *testing.T) {
+	ctx := context.Background()
+	meta := memstore.New("meta")
+	src := memstore.New("src")
+	dst := memstore.New("dst")
+	defer func() {
+		_ = meta.Close(ctx)
+		_ = src.Close(ctx)
+		_ = dst.Close(ctx)
+	}()
+
+	_ = datastore.EnsureSchemas(ctx, meta, mobility.Schemas())
+
+	// Configure unique index on apiPath to simulate rbac-api-lists secondary unique key collisions.
+	rbacSpec := datastore.SchemaSpec{
+		Collection: "rbac-api-lists",
+		Indexes: []datastore.IndexSpec{
+			{Name: "apiPath_1", Keys: []datastore.IndexKey{{Field: "apiPath"}}, Unique: true},
+		},
+	}
+	if err := datastore.EnsureSchemas(ctx, src, []datastore.SchemaSpec{rbacSpec}); err != nil {
+		t.Fatalf("ensure src schema: %v", err)
+	}
+	if err := datastore.EnsureSchemas(ctx, dst, []datastore.SchemaSpec{rbacSpec}); err != nil {
+		t.Fatalf("ensure dst schema: %v", err)
+	}
+
+	// Source rows.
+	if err := src.Collection("rbac-api-lists").Insert(ctx, map[string]any{"_id": "src-1", "apiPath": "/api/v1/users"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.Collection("rbac-api-lists").Insert(ctx, map[string]any{"_id": "src-2", "apiPath": "/api/v1/boards"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dirty target row: DIFFERENT _id, SAME apiPath unique key!
+	if err := dst.Collection("rbac-api-lists").Insert(ctx, map[string]any{"_id": "dirty-99", "apiPath": "/api/v1/users"}); err != nil {
+		t.Fatal(err)
+	}
+
+	rbacDesc := storage.DomainDescriptor{
+		OwnerID:     "domains.rbac",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{"rbac-api-lists"},
+	}.WithSchemas([]datastore.SchemaSpec{rbacSpec}, nil)
+
+	coord := &fakeCoordManager{
+		doc: storage.TopologyDocument{
+			Version: storage.TopologyVersion,
+			Stores: map[string]storage.StoreSpec{
+				"src": {Kind: storage.KindDatastore, Driver: "mem"},
+				"dst": {Kind: storage.KindDatastore, Driver: "mem"},
+			},
+			Roles: storage.RoleBindings{Data: "src", Config: "meta", Jobs: "meta", Audit: "meta"},
+		},
+		descs: []storage.DomainDescriptor{rbacDesc},
+		opened: map[string]storage.OpenedStore{
+			"src": {ID: "src", Kind: storage.KindDatastore, Driver: "mem", Datastore: src},
+			"dst": {ID: "dst", Kind: storage.KindDatastore, Driver: "mem", Datastore: dst},
+		},
+	}
+	eng := mobility.NewEngine(mobility.EngineDeps{
+		Handle:  staticHandle{ds: meta},
+		Manager: coord,
+	})
+
+	// 1. Preview detects dirty target.
+	prev, err := eng.Preview(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreSnapshotClone,
+		SourceStoreID: "src",
+		TargetStoreID: "dst",
+	})
+	if err != nil {
+		t.Fatalf("Preview: %v", err)
+	}
+	if !prev.TargetHasData || prev.TargetDocCount != 1 {
+		t.Fatalf("expected TargetHasData=true TargetDocCount=1, got %+v", prev)
+	}
+
+	// 2. CreateJob without OverwriteTarget returns ErrTargetNotEmpty.
+	if _, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreSnapshotClone,
+		SourceStoreID: "src",
+		TargetStoreID: "dst",
+	}, "admin-1"); err == nil || !strings.Contains(err.Error(), mobility.ErrTargetNotEmpty.Error()) {
+		t.Fatalf("expected ErrTargetNotEmpty without OverwriteTarget, got %v", err)
+	}
+
+	// 3. CreateJob with OverwriteTarget=true truncates target, avoids unique-key collision, and matches canonical hashes.
+	jobRec, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindDatastoreSnapshotClone,
+		SourceStoreID: "src",
+		TargetStoreID: "dst",
+		Options:       mobility.JobOptions{OverwriteTarget: true},
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob with OverwriteTarget=true: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, jobRec.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob with OverwriteTarget=true: %v", err)
+	}
+	done, _, _ := eng.GetJob(ctx, jobRec.JobID)
+	if done.Status != mobility.StatusCompleted {
+		t.Fatalf("expected completed status, got %+v", done)
+	}
+	if done.Progress.SourceHashes["rbac-api-lists"] == "" || done.Progress.SourceHashes["rbac-api-lists"] != done.Progress.TargetHashes["rbac-api-lists"] {
+		t.Fatalf("expected 100%% matching canonical hashes, src=%q dst=%q", done.Progress.SourceHashes["rbac-api-lists"], done.Progress.TargetHashes["rbac-api-lists"])
+	}
+	dstCount, _ := dst.Collection("rbac-api-lists").Count(ctx, datastore.All())
+	if dstCount != 2 {
+		t.Fatalf("expected exactly 2 rows in target after overwrite, got %d", dstCount)
+	}
+}
+
+func TestPhase2_BitrotScrubRecountsLiveTargetsOverStalePreview(t *testing.T) {
+	ctx := context.Background()
+	meta := memstore.New("meta")
+	defer func() { _ = meta.Close(ctx) }()
+	_ = datastore.EnsureSchemas(ctx, meta, mobility.Schemas())
+
+	blob := newMemBlob()
+	inv := &staleSnapshotInventory{
+		fakeInventory: newFakeInventory(),
+		snap: storage.BlobCompositionStats{
+			CASCount:     50, // Deliberately stale snapshot count!
+			AvatarCount:  0,
+			PreviewCount: 0,
+		},
+	}
+
+	// Add 3 CAS blobs + 1 avatar + 1 preview = 5 live objects total.
+	for _, payload := range []string{"cas-a", "cas-b", "cas-c"} {
+		sum := sha256.Sum256([]byte(payload))
+		h := hex.EncodeToString(sum[:])
+		key := "cas/" + h[:2] + "/" + h
+		_, _ = blob.PutObject(ctx, objectstore.PutInput{Key: key, Body: bytes.NewReader([]byte(payload)), Size: int64(len(payload))})
+		inv.blobs = append(inv.blobs, mobility.BlobInfo{SHA256: h, ObjectKey: key, SizeBytes: int64(len(payload))})
+	}
+	_, _ = blob.PutObject(ctx, objectstore.PutInput{Key: "avatars/u1.png", Body: bytes.NewReader([]byte("av1")), Size: 3})
+	_, _ = blob.PutObject(ctx, objectstore.PutInput{Key: "previews/p1.jpg", Body: bytes.NewReader([]byte("pv12")), Size: 4})
+
+	coord := &fakeCoordManager{
+		doc: storage.TopologyDocument{
+			Version: storage.TopologyVersion,
+			Stores: map[string]storage.StoreSpec{
+				"blob-primary": {Kind: storage.KindBlob, Driver: "mem"},
+			},
+			Roles: storage.RoleBindings{Blob: "blob-primary", Config: "meta", Jobs: "meta", Audit: "meta"},
+		},
+		opened: map[string]storage.OpenedStore{
+			"blob-primary": {ID: "blob-primary", Kind: storage.KindBlob, Driver: "mem", Blob: blob},
+		},
+	}
+	eng := mobility.NewEngine(mobility.EngineDeps{
+		Handle:    staticHandle{ds: meta},
+		Manager:   coord,
+		Inventory: inv,
+	})
+
+	scrubJob, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:          mobility.KindBlobBitrotScrub,
+		SourceStoreID: "blob-primary",
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if scrubJob.Progress.TotalItems != 50 {
+		t.Fatalf("expected stale preview TotalItems=50 before execution, got %d", scrubJob.Progress.TotalItems)
+	}
+	if err := eng.ExecuteJob(ctx, scrubJob.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob: %v", err)
+	}
+	done, _, _ := eng.GetJob(ctx, scrubJob.JobID)
+	if done.Progress.TotalItems != 5 || done.Progress.ProcessedItems != 5 || done.Progress.VerifiedItems != 5 {
+		t.Fatalf("expected exact live recount TotalItems=5 ProcessedItems=5 VerifiedItems=5, got %+v", done.Progress)
+	}
+}
+
+func TestPhase4_DatastoreStandbySyncReconcilesDeletes(t *testing.T) {
+	ctx := context.Background()
+	meta := memstore.New("meta")
+	src := memstore.New("src")
+	standby := memstore.New("standby")
+	defer func() {
+		_ = meta.Close(ctx)
+		_ = src.Close(ctx)
+		_ = standby.Close(ctx)
+	}()
+	_ = datastore.EnsureSchemas(ctx, meta, mobility.Schemas())
+
+	col := "boards"
+	_ = src.Collection(col).Insert(ctx, map[string]any{"_id": "b1", "name": "Alpha-v2"})
+	_ = src.Collection(col).Insert(ctx, map[string]any{"_id": "b2", "name": "Beta"})
+	// Standby has stale Alpha-v1 and deleted b3.
+	_ = standby.Collection(col).Insert(ctx, map[string]any{"_id": "b1", "name": "Alpha-v1"})
+	_ = standby.Collection(col).Insert(ctx, map[string]any{"_id": "b3", "name": "DeletedOnSource"})
+
+	desc := storage.DomainDescriptor{
+		OwnerID:     "domains.boards",
+		DefaultRole: storage.RoleData,
+		Needs:       []storage.StoreKind{storage.KindDatastore},
+		Collections: []string{col},
+	}
+	coord := &fakeCoordManager{
+		doc: storage.TopologyDocument{
+			Version: storage.TopologyVersion,
+			Stores: map[string]storage.StoreSpec{
+				"src":     {Kind: storage.KindDatastore, Driver: "mem"},
+				"standby": {Kind: storage.KindDatastore, Driver: "mem"},
+			},
+			DatastoreGroups: map[string]storage.DatastoreGroupSpec{
+				"dg-main": {
+					PrimaryStoreID:          "src",
+					StandbyStoreID:          "standby",
+					StandbySyncIntervalMins: 15,
+				},
+			},
+			Roles: storage.RoleBindings{Data: "src", Config: "meta", Jobs: "meta", Audit: "meta"},
+		},
+		descs: []storage.DomainDescriptor{desc},
+		opened: map[string]storage.OpenedStore{
+			"src":     {ID: "src", Kind: storage.KindDatastore, Driver: "mem", Datastore: src},
+			"standby": {ID: "standby", Kind: storage.KindDatastore, Driver: "mem", Datastore: standby},
+		},
+	}
+	eng := mobility.NewEngine(mobility.EngineDeps{
+		Handle:  staticHandle{ds: meta},
+		Manager: coord,
+	})
+
+	jobRec, err := eng.CreateJob(ctx, mobility.CreateJobInput{
+		Kind:    mobility.KindDatastoreStandbySync,
+		Options: mobility.JobOptions{GroupID: "dg-main"},
+	}, "admin-1")
+	if err != nil {
+		t.Fatalf("CreateJob standby_sync: %v", err)
+	}
+	if err := eng.ExecuteJob(ctx, jobRec.JobID, jobs.JobContext{}); err != nil {
+		t.Fatalf("ExecuteJob standby_sync: %v", err)
+	}
+	done, _, _ := eng.GetJob(ctx, jobRec.JobID)
+	if done.Status != mobility.StatusCompleted {
+		t.Fatalf("expected completed, got %+v", done)
+	}
+	if done.Progress.SourceHashes[col] == "" || done.Progress.SourceHashes[col] != done.Progress.TargetHashes[col] {
+		t.Fatalf("expected matching hashes after standby sync, src=%q dst=%q", done.Progress.SourceHashes[col], done.Progress.TargetHashes[col])
+	}
+	var b3 map[string]any
+	if found, _ := standby.Collection(col).FindOne(ctx, datastore.Eq("_id", "b3"), &b3); found {
+		t.Fatalf("expected deleted doc b3 to be reconciled away from standby, found %+v", b3)
+	}
+	var b1 map[string]any
+	if found, _ := standby.Collection(col).FindOne(ctx, datastore.Eq("_id", "b1"), &b1); !found || b1["name"] != "Alpha-v2" {
+		t.Fatalf("expected b1 updated to Alpha-v2 on standby, found=%v doc=%+v", found, b1)
 	}
 }

@@ -179,38 +179,57 @@ func LoadSecurityHeaders(ctx context.Context, reader runtimecfg.Reader) (Securit
 	}, ver, nil
 }
 
-// SiteBrandingPolicy holds console-editable site identity and public URL settings.
+// SiteBrandingPolicy holds console-editable site identity, announcements, and public URL settings.
 type SiteBrandingPolicy struct {
-	SiteName            string
-	SiteTagline         string
-	LogoURL             string
-	FaviconURL          string
-	PublicBaseURL       string
-	DefaultLocale       string
-	CustomFooterText    string
-	SupportEmail        string
-	AnnouncementEnabled bool
-	AnnouncementText    string
+	SiteName                string
+	SiteTagline             string
+	LogoURL                 string
+	FaviconURL              string
+	PublicBaseURL           string
+	DefaultLocale           string
+	CustomFooterText        string
+	SupportEmail            string
+	AnnouncementEnabled     bool
+	AnnouncementText        string
+	AnnouncementTitle       string
+	AnnouncementLevel       string
+	AnnouncementLinkURL     string
+	AnnouncementLinkLabel   string
+	AnnouncementStartsAt    string
+	AnnouncementEndsAt      string
+	AnnouncementDismissible bool
+	AnnouncementSurfaces    []string
 }
 
 type siteBrandingJSON struct {
-	SiteName            string `json:"siteName"`
-	SiteTagline         string `json:"siteTagline"`
-	LogoURL             string `json:"logoUrl"`
-	FaviconURL          string `json:"faviconUrl"`
-	PublicBaseURL       string `json:"publicBaseUrl"`
-	DefaultLocale       string `json:"defaultLocale"`
-	CustomFooterText    string `json:"customFooterText"`
-	SupportEmail        string `json:"supportEmail"`
-	AnnouncementEnabled bool   `json:"announcementEnabled"`
-	AnnouncementText    string `json:"announcementText"`
+	SiteName                string   `json:"siteName"`
+	SiteTagline             string   `json:"siteTagline"`
+	LogoURL                 string   `json:"logoUrl"`
+	FaviconURL              string   `json:"faviconUrl"`
+	PublicBaseURL           string   `json:"publicBaseUrl"`
+	DefaultLocale           string   `json:"defaultLocale"`
+	CustomFooterText        string   `json:"customFooterText"`
+	SupportEmail            string   `json:"supportEmail"`
+	AnnouncementEnabled     bool     `json:"announcementEnabled"`
+	AnnouncementText        string   `json:"announcementText"`
+	AnnouncementTitle       string   `json:"announcementTitle"`
+	AnnouncementLevel       string   `json:"announcementLevel"`
+	AnnouncementLinkURL     string   `json:"announcementLinkUrl"`
+	AnnouncementLinkLabel   string   `json:"announcementLinkLabel"`
+	AnnouncementStartsAt    string   `json:"announcementStartsAt"`
+	AnnouncementEndsAt      string   `json:"announcementEndsAt"`
+	AnnouncementDismissible bool     `json:"announcementDismissible"`
+	AnnouncementSurfaces    []string `json:"announcementSurfaces"`
 }
 
 // DefaultSiteBrandingPolicy returns clean defaults for namespace "site.branding".
 func DefaultSiteBrandingPolicy() SiteBrandingPolicy {
 	return SiteBrandingPolicy{
-		SiteName:      "Kanri",
-		DefaultLocale: "en",
+		SiteName:                "Kanri",
+		DefaultLocale:           "en",
+		AnnouncementLevel:       "info",
+		AnnouncementDismissible: true,
+		AnnouncementSurfaces:    []string{"web", "console", "desktop"},
 	}
 }
 
@@ -218,31 +237,55 @@ func DefaultSiteBrandingPolicy() SiteBrandingPolicy {
 func LoadSiteBranding(ctx context.Context, reader runtimecfg.Reader) (SiteBrandingPolicy, int64, error) {
 	def := DefaultSiteBrandingPolicy()
 	loaded, ver, err := runtimecfg.Load(ctx, reader, "site.branding", siteBrandingJSON{
-		SiteName:            def.SiteName,
-		SiteTagline:         def.SiteTagline,
-		LogoURL:             def.LogoURL,
-		FaviconURL:          def.FaviconURL,
-		PublicBaseURL:       def.PublicBaseURL,
-		DefaultLocale:       def.DefaultLocale,
-		CustomFooterText:    def.CustomFooterText,
-		SupportEmail:        def.SupportEmail,
-		AnnouncementEnabled: def.AnnouncementEnabled,
-		AnnouncementText:    def.AnnouncementText,
+		SiteName:                def.SiteName,
+		SiteTagline:             def.SiteTagline,
+		LogoURL:                 def.LogoURL,
+		FaviconURL:              def.FaviconURL,
+		PublicBaseURL:           def.PublicBaseURL,
+		DefaultLocale:           def.DefaultLocale,
+		CustomFooterText:        def.CustomFooterText,
+		SupportEmail:            def.SupportEmail,
+		AnnouncementEnabled:     def.AnnouncementEnabled,
+		AnnouncementText:        def.AnnouncementText,
+		AnnouncementTitle:       def.AnnouncementTitle,
+		AnnouncementLevel:       def.AnnouncementLevel,
+		AnnouncementLinkURL:     def.AnnouncementLinkURL,
+		AnnouncementLinkLabel:   def.AnnouncementLinkLabel,
+		AnnouncementStartsAt:    def.AnnouncementStartsAt,
+		AnnouncementEndsAt:      def.AnnouncementEndsAt,
+		AnnouncementDismissible: def.AnnouncementDismissible,
+		AnnouncementSurfaces:    def.AnnouncementSurfaces,
 	})
 	if err != nil {
 		return def, ver, err
 	}
+	level := loaded.AnnouncementLevel
+	if level != "info" && level != "warning" && level != "critical" {
+		level = "info"
+	}
+	surfaces := loaded.AnnouncementSurfaces
+	if len(surfaces) == 0 {
+		surfaces = def.AnnouncementSurfaces
+	}
 	return SiteBrandingPolicy{
-		SiteName:            loaded.SiteName,
-		SiteTagline:         loaded.SiteTagline,
-		LogoURL:             loaded.LogoURL,
-		FaviconURL:          loaded.FaviconURL,
-		PublicBaseURL:       loaded.PublicBaseURL,
-		DefaultLocale:       loaded.DefaultLocale,
-		CustomFooterText:    loaded.CustomFooterText,
-		SupportEmail:        loaded.SupportEmail,
-		AnnouncementEnabled: loaded.AnnouncementEnabled,
-		AnnouncementText:    loaded.AnnouncementText,
+		SiteName:                loaded.SiteName,
+		SiteTagline:             loaded.SiteTagline,
+		LogoURL:                 loaded.LogoURL,
+		FaviconURL:              loaded.FaviconURL,
+		PublicBaseURL:           loaded.PublicBaseURL,
+		DefaultLocale:           loaded.DefaultLocale,
+		CustomFooterText:        loaded.CustomFooterText,
+		SupportEmail:            loaded.SupportEmail,
+		AnnouncementEnabled:     loaded.AnnouncementEnabled,
+		AnnouncementText:        loaded.AnnouncementText,
+		AnnouncementTitle:       loaded.AnnouncementTitle,
+		AnnouncementLevel:       level,
+		AnnouncementLinkURL:     loaded.AnnouncementLinkURL,
+		AnnouncementLinkLabel:   loaded.AnnouncementLinkLabel,
+		AnnouncementStartsAt:    loaded.AnnouncementStartsAt,
+		AnnouncementEndsAt:      loaded.AnnouncementEndsAt,
+		AnnouncementDismissible: loaded.AnnouncementDismissible,
+		AnnouncementSurfaces:    surfaces,
 	}, ver, nil
 }
 

@@ -21,6 +21,11 @@
           "name": "telemetry.level-binding",
           "version": "1.0.0",
           "from": "result.LevelBinding"
+        },
+        {
+          "name": "telemetry.log-inspector",
+          "version": "1.0.0",
+          "from": "result.LogInspector"
         }
       ],
       "unitSink": "in.Units",

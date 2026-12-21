@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 const SCOPE_OPTIONS: adminAPI.RbacScopeKind[] = ['global', 'team', 'managed_teams', 'subordinates']
@@ -43,6 +44,17 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
   const qc = useQueryClient()
   const bearer = useAuthStore((s) => s.bearerToken)
   const canWriteRbac = useAuthStore((s) => s.hasPermission('admin.rbac.users.write'))
+  const canWriteTeams = useAuthStore((s) => s.hasPermission('admin.teams.write'))
+
+  const rbacCfgQ = useQuery({
+    queryKey: ['rc-namespace', 'security.rbac'],
+    queryFn: () => adminAPI.getRuntimeConfigNamespace('security.rbac'),
+    enabled: canWriteRbac,
+    retry: false,
+  })
+  const requireElevatedBearer = Boolean(
+    rbacCfgQ.data?.values?.requireElevatedBearerForRbacMutations,
+  )
 
   const [bindOpen, setBindOpen] = useState(false)
   const [selectedRoleId, setSelectedRoleId] = useState('')
@@ -148,6 +160,9 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
 
   return (
     <div className='space-y-5'>
+      {canWriteRbac && requireElevatedBearer && (
+        <ElevatedBearerBar description={t('rbac.elevatedBearerHint')} />
+      )}
       {data?.roleBoundProtected && (
         <div
           className='flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200'
@@ -285,68 +300,74 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
             </div>
             <p className='mt-0.5 text-xs text-muted-foreground'>{t('teams.scpDesc')}</p>
           </div>
-          <Button
-            size='sm'
-            variant='outline'
-            className='h-8 shrink-0 text-xs'
-            disabled={saveScpMut.isPending}
-            onClick={() => saveScpMut.mutate()}
-            data-testid='team-scp-save-btn'
-          >
-            {t('teams.scpSave')}
-          </Button>
+          {canWriteTeams && (
+            <Button
+              size='sm'
+              variant='outline'
+              className='h-8 shrink-0 text-xs'
+              disabled={saveScpMut.isPending}
+              onClick={() => saveScpMut.mutate()}
+              data-testid='team-scp-save-btn'
+            >
+              {t('teams.scpSave')}
+            </Button>
+          )}
         </div>
 
-        <div className='flex flex-wrap items-center gap-1.5'>
-          <span className='text-[11px] text-muted-foreground'>{t('teams.scpQuickPresets')}:</span>
-          {(['acl:download', 'acl:share', 'acl:delete', 'acl:*', 'admin.*'] as const).map((pat) => {
-            const active = scpPatterns.includes(pat)
-            return (
+        {canWriteTeams && (
+          <>
+            <div className='flex flex-wrap items-center gap-1.5'>
+              <span className='text-[11px] text-muted-foreground'>{t('teams.scpQuickPresets')}:</span>
+              {(['acl:download', 'acl:share', 'acl:delete', 'acl:*', 'admin.*'] as const).map((pat) => {
+                const active = scpPatterns.includes(pat)
+                return (
+                  <Button
+                    key={pat}
+                    type='button'
+                    size='sm'
+                    variant={active ? 'destructive' : 'outline'}
+                    className='h-6 px-2 font-mono text-[10px]'
+                    onClick={() =>
+                      setScpOverride(
+                        active ? scpPatterns.filter((x) => x !== pat) : [...scpPatterns, pat],
+                      )
+                    }
+                    data-testid={`team-scp-preset-${pat}`}
+                  >
+                    {active ? `− ${pat}` : `+ ${pat}`}
+                  </Button>
+                )
+              })}
+            </div>
+
+            <div className='flex gap-2'>
+              <Input
+                value={scpDraft}
+                onChange={(e) => setScpDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addScpPattern()
+                  }
+                }}
+                placeholder={t('teams.scpPlaceholder')}
+                className='h-8 bg-background font-mono text-xs'
+                data-testid='team-scp-input'
+              />
               <Button
-                key={pat}
                 type='button'
                 size='sm'
-                variant={active ? 'destructive' : 'outline'}
-                className='h-6 px-2 font-mono text-[10px]'
-                onClick={() =>
-                  setScpOverride(
-                    active ? scpPatterns.filter((x) => x !== pat) : [...scpPatterns, pat],
-                  )
-                }
-                data-testid={`team-scp-preset-${pat}`}
+                variant='secondary'
+                className='h-8 shrink-0 text-xs'
+                onClick={addScpPattern}
+                data-testid='team-scp-add-btn'
               >
-                {active ? `− ${pat}` : `+ ${pat}`}
+                {t('teams.scpAdd')}
               </Button>
-            )
-          })}
-        </div>
-
-        <div className='flex gap-2'>
-          <Input
-            value={scpDraft}
-            onChange={(e) => setScpDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                addScpPattern()
-              }
-            }}
-            placeholder={t('teams.scpPlaceholder')}
-            className='h-8 bg-background font-mono text-xs'
-            data-testid='team-scp-input'
-          />
-          <Button
-            type='button'
-            size='sm'
-            variant='secondary'
-            className='h-8 shrink-0 text-xs'
-            onClick={addScpPattern}
-            data-testid='team-scp-add-btn'
-          >
-            {t('teams.scpAdd')}
-          </Button>
-        </div>
+            </div>
+          </>
+        )}
 
         {scpPatterns.length === 0 ? (
           <p className='text-xs text-muted-foreground'>{t('teams.scpEmpty')}</p>
@@ -355,14 +376,16 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
             {scpPatterns.map((pat) => (
               <Badge key={pat} variant='destructive' className='gap-1 font-mono text-[11px]'>
                 <span>{pat}</span>
-                <button
-                  type='button'
-                  className='rounded hover:bg-white/20'
-                  onClick={() => setScpOverride(scpPatterns.filter((x) => x !== pat))}
-                  aria-label={t('common.delete')}
-                >
-                  <X className='size-3' />
-                </button>
+                {canWriteTeams && (
+                  <button
+                    type='button'
+                    className='rounded hover:bg-white/20'
+                    onClick={() => setScpOverride(scpPatterns.filter((x) => x !== pat))}
+                    aria-label={t('common.delete')}
+                  >
+                    <X className='size-3' />
+                  </button>
+                )}
               </Badge>
             ))}
           </div>

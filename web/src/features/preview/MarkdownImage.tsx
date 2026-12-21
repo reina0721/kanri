@@ -35,13 +35,14 @@ export function MarkdownImage({
     [resolvedSrc],
   )
 
-  return (
+  const imgEl = (
     <img
       src={versionedSrc || undefined}
       alt={alt}
       crossOrigin={isKanriApiUrl(versionedSrc) ? 'use-credentials' : undefined}
       data-lightbox-src={versionedSrc || undefined}
       data-lightbox-alt={alt || ''}
+      className={`rounded-lg border border-border/50 transition-opacity ${rest.className ?? ''}`.trim()}
       style={{
         display: 'inline-block',
         marginTop: 0,
@@ -109,4 +110,17 @@ export function MarkdownImage({
       }}
     />
   )
+
+  if (rest.title) {
+    return (
+      <figure className="my-5 flex flex-col items-center gap-2">
+        {imgEl}
+        <figcaption className="text-center text-xs text-muted-foreground">
+          {rest.title}
+        </figcaption>
+      </figure>
+    )
+  }
+
+  return imgEl
 }

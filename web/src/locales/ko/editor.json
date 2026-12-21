@@ -83,7 +83,11 @@
     "calloutTip": "팁 콜아웃",
     "calloutImportant": "중요 콜아웃",
     "calloutWarning": "경고 콜아웃",
-    "calloutCaution": "주의 콜아웃"
+    "calloutCaution": "주의 콜아웃",
+    "linkPrompt": "URL을 입력하세요"
+  },
+  "wysiwyg": {
+    "placeholder": "문서를 작성하거나 상단 도구 모음으로 제목, 표, 코드 블록, 다이어그램을 삽입하세요…"
   },
   "pageEditor": {
     "savedToast": "페이지가 저장되었습니다",

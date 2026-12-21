@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/extensions/system/telemetry/internal/logging"
 	"github.com/reina0721/kanri/backend/kernel/host"
@@ -26,6 +27,7 @@ type LoggerInputs struct {
 type LoggerOutputs struct {
 	Logger       *slog.Logger
 	LevelBinding *LevelBinding
+	LogInspector telemetry.LogInspector
 }
 
 func BindManaged(in LoggerInputs) (result LoggerOutputs, err error) {
@@ -38,7 +40,11 @@ func BindManaged(in LoggerInputs) (result LoggerOutputs, err error) {
 		return LoggerOutputs{}, err
 	}
 	logger := output.Logger()
-	return LoggerOutputs{Logger: logger, LevelBinding: &LevelBinding{output: output, base: in.Level, logger: logger}}, nil
+	return LoggerOutputs{
+		Logger:       logger,
+		LevelBinding: &LevelBinding{output: output, base: in.Level, logger: logger},
+		LogInspector: output.Inspector(),
+	}, nil
 }
 
 // BindLevel grants an actuator only for the logger paired with this selection.

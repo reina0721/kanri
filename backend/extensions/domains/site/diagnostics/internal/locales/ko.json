@@ -1,0 +1,12 @@
+{
+  "diagnostics.disabled": "시스템 정책에 의해 런타임 진단 기능이 비활성화되어 있습니다.",
+  "diagnostics.stream_disabled": "시스템 정책에 의해 실시간 로그 스트리밍이 비활성화되어 있습니다.",
+  "diagnostics.too_many_streams": "이 노드의 동시 로그 스트림 연결 수가 한도에 도달했습니다.",
+  "diagnostics.console_disabled": "시스템 정책에 의해 진단 명령 콘솔이 비활성화되어 있습니다.",
+  "diagnostics.mutating_disabled": "변경 진단 명령은 시스템 정책에 의해 비활성화되어 있습니다.",
+  "diagnostics.sudo_required": "이 진단 명령은 Sudo 권한 상승 토큰이 필요합니다.",
+  "diagnostics.unknown_command": "알 수 없거나 허용되지 않은 진단 명령입니다. help를 실행하여 확인하세요.",
+  "diagnostics.invalid_input": "진단 매개변수 또는 명령 인수가 올바르지 않습니다.",
+  "diagnostics.unavailable": "이 노드에서는 로그 검사기를 사용할 수 없습니다.",
+  "diagnostics.internal": "진단 작업 실행에 실패했습니다."
+}

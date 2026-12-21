@@ -31,7 +31,8 @@
           "major": 1,
           "ids": [
             "auditquery",
-            "audit.siem"
+            "audit.siem",
+            "audit.policy"
           ],
           "to": "in.Schemas"
         }

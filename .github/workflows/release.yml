@@ -130,6 +130,8 @@ jobs:
             ./tools/go run ./tools/localrelease -publish-feed -target all \
               -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL" \
               -feed-dir "$RUNNER_TEMP/update-feed"
+            mkdir -p "$RUNNER_TEMP/assets/update-feed"
+            cp -r "$RUNNER_TEMP/update-feed"/* "$RUNNER_TEMP/assets/update-feed/"
           else
             echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
           fi
@@ -175,6 +177,9 @@ jobs:
       - name: Build and package Windows Desktop client
         working-directory: desktop-win
         shell: pwsh
+        env:
+          KANRI_DESKTOP_UPDATE_PRIVKEY: ${{ secrets.KANRI_DESKTOP_UPDATE_PRIVKEY }}
+          KANRI_DESKTOP_UPDATE_PUBKEY: ${{ secrets.KANRI_DESKTOP_UPDATE_PUBKEY }}
         run: |
           $ErrorActionPreference = 'Stop'
           pnpm --dir frontend install --frozen-lockfile
@@ -182,7 +187,11 @@ jobs:
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v$ver" }
           $baseUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag"
           $out = "$env:RUNNER_TEMP\desktop-win-assets"
-          go run ./cmd/kanri-pack -version $ver -channel "${{ needs.package.outputs.channel }}" -arch amd64 -download-base-url $baseUrl -require-installer -out $out
+          $packArgs = @('-version', $ver, '-channel', "${{ needs.package.outputs.channel }}", '-arch', 'amd64', '-download-base-url', $baseUrl, '-require-installer', '-out', $out)
+          if ($env:KANRI_DESKTOP_UPDATE_PUBKEY) {
+            $packArgs += @('-update-pub-key', $env:KANRI_DESKTOP_UPDATE_PUBKEY)
+          }
+          go run ./cmd/kanri-pack @packArgs
           Move-Item -Force "$out\SHA256SUMS" "$out\SHA256SUMS.desktop-win"
           Remove-Item -Force -ErrorAction SilentlyContinue "$out\kanri-desktop.exe", "$out\kanri-syncd.exe", "$out\kanri.ico"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

@@ -672,13 +672,19 @@ func (h *APIHandler) registerRoutes() {
 	})
 
 	h.mux.HandleFunc("/api/desktop/updater/check", func(w http.ResponseWriter, r *http.Request) {
-		pol := h.activeEngine().Config().Effective()
-		preferInst := h.activeEngine().OSIntegrationStatus().Installed
-		res, err := h.updater.CheckWithMode(r.Context(), pol.DesktopUpdateFeedURL, pol.DesktopUpdateChannel, preferInst)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err)
-			return
+		eng := h.activeEngine()
+		pol := eng.Config().Effective()
+		var serverURL string
+		if snap := eng.Snapshot(r.Context()); snap.Account != nil {
+			serverURL = snap.Account.ServerURL
 		}
+		preferInst := eng.OSIntegrationStatus().Installed
+		res, _ := h.updater.CheckWithOptions(r.Context(), updater.CheckOptions{
+			ServerURL:       serverURL,
+			FeedURL:         pol.DesktopUpdateFeedURL,
+			Channel:         pol.DesktopUpdateChannel,
+			PreferInstaller: preferInst,
+		})
 		writeJSON(w, http.StatusOK, res)
 	})
 	h.mux.HandleFunc("/api/desktop/updater/apply", func(w http.ResponseWriter, r *http.Request) {
@@ -688,7 +694,11 @@ func (h *APIHandler) registerRoutes() {
 		if !decodeJSON(w, r, &req) {
 			return
 		}
-		if err := h.updater.Apply(r.Context(), req.Artifact); err != nil {
+		var serverURL string
+		if snap := h.activeEngine().Snapshot(r.Context()); snap.Account != nil {
+			serverURL = snap.Account.ServerURL
+		}
+		if err := h.updater.ApplyWithServer(r.Context(), serverURL, req.Artifact); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}

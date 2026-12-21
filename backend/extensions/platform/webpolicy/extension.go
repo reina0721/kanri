@@ -69,11 +69,16 @@ func BindAdmission(in LayerInputs) error {
 	if in.SecurityHeaders != nil {
 		headerProvider = in.SecurityHeaders.provider
 	}
+	var isTrustedProxy func(*http.Request) bool
+	if checker, ok := in.RequestSource.(interface{ IsTrustedProxyRequest(*http.Request) bool }); ok {
+		isTrustedProxy = checker.IsTrustedProxyRequest
+	}
 	secCfg := security.Config{
 		HSTSHeader:        in.Settings.SecurityHSTSHeader,
 		FrameOptions:      in.Settings.SecurityFrameOptions,
 		ReferrerPolicy:    in.Settings.SecurityReferrerPolicy,
 		PermissionsPolicy: in.Settings.SecurityPermissions,
+		IsTrustedProxy:    isTrustedProxy,
 	}
 	for _, l := range []transport.Layer{
 		{ID: "access-log", Order: 10, Wrap: access.Observe(in.Logger, in.Observer)},

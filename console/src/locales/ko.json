@@ -62,7 +62,8 @@
     "groupDirectory": "개요 및 디렉터리",
     "groupContent": "콘텐츠 및 협업",
     "groupSecurity": "보안 및 컴플라이언스",
-    "groupPlatform": "플랫폼 및 인프라"
+    "groupPlatform": "플랫폼 및 인프라",
+    "diagnostics": "런타임 로그 및 진단 콘솔"
   },
   "common": {
     "create": "생성",
@@ -351,7 +352,11 @@
       "aclSimDesc": "이 화면에서 바로 임의 공간에 대한 실효 권한과 조직 SCP 상한 차단 여부를 진단합니다.",
       "openAclCenterBtn": "세밀한 권한 센터 열기",
       "revokeSingleSessionDesc": "활성 세션 \"{{session}}\"을(를) 해지할까요? 해당 기기는 즉시 로그아웃됩니다.",
-      "removeSingleTeamDesc": "이 사용자를 팀 \"{{team}}\"에서 제거할까요? 팀을 통해 상속된 권한이 회수됩니다."
+      "removeSingleTeamDesc": "이 사용자를 팀 \"{{team}}\"에서 제거할까요? 팀을 통해 상속된 권한이 회수됩니다.",
+      "activityTab": "활동 기록",
+      "activityBearerNotice": "이 사용자의 감사 활동 기록을 보려면 Sudo Bearer 세션을 잠금 해제하세요.",
+      "activityRecentTitle": "최근 감사 작업 (최근 25건)",
+      "openInAuditLogs": "전체 감사 로그에서 보기"
     },
     "csv": {
       "title": "직원 일괄 가져오기 (CSV)",
@@ -604,7 +609,15 @@
       "confirm": "소유권 이관",
       "success": "스페이스 {{spaces}}개 및 문서 {{nodes}}개를 이관했습니다."
     },
-    "banned": "차단됨"
+    "banned": "차단됨",
+    "presence": {
+      "label": "온라인 상태",
+      "online": "온라인",
+      "offline": "오프라인",
+      "onlineOnly": "온라인만 보기 ({{count}})",
+      "onlineTooltip": "온라인 (활성 연결 {{connections}}개 · {{surfaces}})",
+      "lastLogin": "최근 로그인"
+    }
   },
   "teams": {
     "title": "부서 및 팀 관리",
@@ -1106,7 +1119,17 @@
     "policyBandwidth": "대역폭 제한",
     "policyUnlimited": "무제한",
     "policyWipeAndUpdate": "원격 초기화 및 업데이트 채널",
-    "policyOnDemand": "온디맨드 동기화"
+    "policyOnDemand": "온디맨드 동기화",
+    "releases": {
+      "title": "데스크톱 릴리스 및 업데이트 배포",
+      "description": "동기화 원본: {{repo}} · 기본 채널: {{channel}}",
+      "syncNow": "릴리스 동기화",
+      "refreshedToast": "데스크톱 릴리스 목록이 동기화되었습니다",
+      "proxyEnabled": "서버 프록시 다운로드 활성",
+      "mirrorEnabled": "미러 접두사 활성",
+      "empty": "동기화된 데스크톱 릴리스가 없습니다.",
+      "artifactCount": "아티팩트 {{count}}개"
+    }
   },
   "rbac": {
     "title": "콘솔 역할 및 RBAC",
@@ -1415,7 +1438,10 @@
       "dlqColError": "최근 오류",
       "dlqEmpty": "데드 레터 큐가 비어 있습니다.",
       "dlqRetrySuccess": "DLQ 배치를 다시 전송했습니다"
-    }
+    },
+    "categoryFilter": "카테고리",
+    "clientIpFilter": "클라이언트 IP",
+    "correlationFilter": "상관 요청 ID"
   },
   "system": {
     "title": "시스템 설정 및 운영",
@@ -1575,7 +1601,14 @@
           "defaultHydrationMode": "기본 클라우드 파일 모드",
           "allowMultiAccount": "다중 계정 프로필 허용",
           "allowWindowsHelloUnlock": "Windows Hello 생체 인식 잠금 해제 허용",
-          "windowsHelloCacheMinutes": "Windows Hello 잠금 해제 캐시 시간 (분)"
+          "windowsHelloCacheMinutes": "Windows Hello 잠금 해제 캐시 시간 (분)",
+          "desktopUpdateSourceMode": "데스크톱 업데이트 소스 모드",
+          "desktopGithubRepo": "GitHub Releases 저장소 (owner/repo)",
+          "desktopGithubMirrorPrefix": "GitHub 다운로드 미러 접두사",
+          "desktopGithubToken": "GitHub API 토큰 (선택 사항)",
+          "desktopUpdateProxyDownload": "서버를 통해 업데이트 다운로드 프록시",
+          "desktopUpdateRequireSignature": "Ed25519 서명 검증 필수",
+          "desktopUpdateCheckIntervalMinutes": "백그라운드 업데이트 확인 간격(분)"
         },
         "ai_assistant": {
           "enabled": "AI 지식 어시스턴트 활성화",
@@ -1958,7 +1991,15 @@
           "customFooterText": "사용자 지정 푸터 텍스트",
           "announcementEnabled": "전역 공지 배너 활성화",
           "announcementText": "전역 공지 내용",
-          "supportEmail": "지원 문의 이메일"
+          "supportEmail": "지원 문의 이메일",
+          "announcementLevel": "공지 중요도",
+          "announcementTitle": "공지 배너 제목",
+          "announcementLinkUrl": "공지 링크 URL",
+          "announcementLinkLabel": "공지 링크 텍스트",
+          "announcementStartsAt": "공지 시작 시각 (RFC3339)",
+          "announcementEndsAt": "공지 종료 시각 (RFC3339)",
+          "announcementDismissible": "사용자 닫기 허용",
+          "announcementSurfaces": "대상 클라이언트 (web, console, desktop)"
         },
         "site_portal": {
           "consoleUrl": "관리 콘솔 URL",
@@ -2030,7 +2071,11 @@
           "retentionCount": "보관 백업 스냅샷 수",
           "targetBlobStoreId": "백업 대상 블롭 스토어 ID",
           "includeBlobs": "백업에 파일 블롭 포함",
-          "encryptionKeyRef": "백업 암호화 키 참조"
+          "encryptionKeyRef": "백업 암호화 키 참조",
+          "targetBlobStoreIds": "대상 백업 Blob 저장소 ID 목록(다중 대상)",
+          "autoVerifyAfterBackup": "백업 완료 후 무결성 자동 검증",
+          "verifyDrillIntervalHours": "백업 복원 검증 드릴 간격(시간)",
+          "useWriteFenceOnBackup": "백업 스냅샷 중 쓰기 펜스 사용"
         },
         "system_cluster": {
           "heartbeatIntervalSeconds": "노드 하트비트 간격(초)",
@@ -2055,6 +2100,26 @@
           "retentionDays": "전달 완료 이벤트 보존(일)",
           "deadLetterMaxKeep": "데드레터 최대 보관 수",
           "leaseSeconds": "아웃박스 워커 임대 시간(초)"
+        },
+        "system_diagnostics": {
+          "enabled": "런타임 진단 기능 활성화",
+          "ringBufferCapacity": "로그 링 버퍼 용량",
+          "liveStreamEnabled": "실시간 SSE 로그 스트림 활성화",
+          "maxConcurrentStreams": "최대 동시 로그 스트림 수",
+          "maxLevelOverrideMinutes": "로그 레벨 임시 변경 최대 TTL(분)",
+          "commandConsoleEnabled": "진단 명령 콘솔 활성화",
+          "allowMutatingCommands": "상태 변경 진단 명령 허용(Sudo 필수)",
+          "bundleMaxLogEntries": "AI 번들 최대 로그 항목 수"
+        },
+        "audit_policy": {
+          "recordLoginSuccess": "로그인 성공 기록",
+          "recordContentWrite": "문서 쓰기 작업 기록",
+          "recordContentReadPreview": "문서 조회/미리보기 기록",
+          "readDedupeSeconds": "조회 이벤트 중복 제거 창(초)",
+          "recordDownloadAndExport": "다운로드 및 PDF 내보내기 기록",
+          "recordSearchAndAi": "검색 및 AI 질의 기록",
+          "captureClientIp": "감사 기록에 클라이언트 IP 저장",
+          "captureUserAgent": "감사 기록에 User-Agent 저장"
         }
       },
       "fieldDescs": {
@@ -2998,7 +3063,11 @@
       "deleteConfirmDesc": "topology.json에서 스토어 \"{{id}}\"를 제거하시겠습니까? 실제 파일이나 외부 DB 데이터는 삭제되지 않습니다.",
       "budgetGbLabel": "소프트 용량 예산 (GB)",
       "budgetGbPlaceholder": "선택적 경고 상한 (예: 500)",
-      "cloneBtn": "설정 복제"
+      "cloneBtn": "설정 복제",
+      "warnThresholdPctLabel": "경고 임계값 (%)",
+      "critThresholdPctLabel": "위험 임계값 (%)",
+      "capacityBudgetLabel": "소프트 예산: {{budget}}",
+      "capacityUsedLabel": "{{used}} / {{budget}}"
     },
     "bindings": {
       "rolesTitle": "전역 기본 역할 바인딩",
@@ -3006,7 +3075,7 @@
       "roleSelectAria": "{{role}} 역할 스토어 선택",
       "fallbackToData": "data 역할 상속 ({{store}})",
       "restartNoticeBadge": "재시작 필요",
-      "controlPlaneRestartHint": "config 또는 pubsub 변경은 topology.json에 저장되며 백엔드 재시작 후 적용됩니다.",
+      "controlPlaneRestartHint": "config 변경 사항은 topology.json에 저장되며 백엔드 재시작이 필요합니다.",
       "domainsTitle": "도메인 / 플러그인별 재정의 매트릭스",
       "domainsDesc": "소유 컬렉션과 일관성 보장을 확인하고 필요한 도메인을 전용 스토어에 개별 할당합니다.",
       "searchDomainsPlaceholder": "도메인 또는 컬렉션 검색...",
@@ -3023,7 +3092,10 @@
       "inheritDefaultOption": "기본 역할 상속 ({{role}}: {{store}})",
       "pendingChanges": "적용 대기 중인 바인딩 변경 {{count}}건",
       "resetBtn": "초기화",
-      "previewApplyBtn": "미리보기 및 적용"
+      "previewApplyBtn": "미리보기 및 적용",
+      "physicalStoresGroup": "물리 저장소",
+      "blobGroupsGroup": "Blob 그룹",
+      "datastoreGroupsGroup": "데이터스토어 그룹"
     },
     "preview": {
       "title": "바인딩 전환 영향 미리보기 및 확인",
@@ -3068,7 +3140,11 @@
         "system": "시스템 및 감사"
       },
       "inheritedCount": "{{count}}개 상속",
-      "storeUsageSummary": "역할 {{roles}}개 · 도메인 {{domains}}개"
+      "storeUsageSummary": "역할 {{roles}}개 · 도메인 {{domains}}개",
+      "groupBadge": "그룹",
+      "primaryEdge": "프라이머리",
+      "replicaEdge": "복제본",
+      "standbyEdge": "대기"
     },
     "capacity": {
       "physicalUsed": "고유 물리 스토리지 (CAS)",
@@ -3229,7 +3305,8 @@
         "datastore_snapshot_clone": "데이터스토어 스냅샷 복제",
         "datastore_online_migrate": "데이터스토어 온라인 마이그레이션",
         "cache_switch": "캐시 무중단 전환",
-        "pubsub_switch": "PubSub 듀얼 브리지 전환"
+        "pubsub_switch": "PubSub 듀얼 브리지 전환",
+        "datastore_standby_sync": "데이터스토어 스탠바이 DR 동기화"
       },
       "cutoverConfirmTitle": "마이그레이션 컷오버를 실행하시겠습니까?",
       "cutoverConfirmDesc": "작업 \"{{jobId}}\"의 라이브 트래픽을 {{source}}에서 {{target}}(으)로 전환하시겠습니까?",
@@ -3263,7 +3340,19 @@
         "cancelled": "취소됨",
         "rolled_back": "롤백됨",
         "awaiting_cutover": "컷오버 대기 중"
-      }
+      },
+      "overwriteTargetLabel": "대상 저장소의 기존 데이터 덮어쓰기 허용",
+      "targetHasDataWarning": "대상 저장소에 이미 데이터가 있습니다(약 {{count}}개 문서). 계속하려면 명시적 덮어쓰기를 활성화하세요.",
+      "ownersLabel": "도메인 소유자",
+      "ownersPlaceholder": "선택 사항(쉼표로 구분)",
+      "maxIOPSLabel": "최대 IOPS",
+      "concurrencyLabel": "동시성",
+      "detailHashesTitle": "원본 vs 대상 무결성 해시",
+      "detailHashCollection": "컬렉션",
+      "detailHashSource": "원본 해시",
+      "detailHashTarget": "대상 해시",
+      "detailHashMatch": "일치",
+      "detailHashMismatch": "불일치"
     },
     "s3UploadMode": {
       "label": "업로드 전송 모드 (uploadMode)",
@@ -3289,6 +3378,32 @@
         "sse-s3": "AES-256 (SSE-S3)",
         "sse-kms": "AWS KMS (SSE-KMS)"
       }
+    },
+    "datastoreGroups": {
+      "title": "데이터스토어 읽기 복제본 및 웜 스탠바이 DR 그룹",
+      "desc": "읽기 트래픽을 복제본으로 라우팅하고 빠른 장애 조치 승격을 위한 웜 스탠바이 데이터스토어를 유지합니다.",
+      "addBtn": "데이터스토어 그룹 추가",
+      "empty": "구성된 데이터스토어 그룹이 없습니다. 바인딩이 개별 데이터스토어로 직접 라우팅됩니다.",
+      "dialogTitle": "데이터스토어 그룹 구성",
+      "groupIdLabel": "그룹 ID",
+      "primaryLabel": "프라이머리 데이터스토어",
+      "replicasLabel": "읽기 복제본 저장소",
+      "standbyLabel": "웜 스탠바이 저장소",
+      "readPreferenceLabel": "읽기 기본 설정",
+      "readPreferences": {
+        "primary": "프라이머리 전용",
+        "prefer_replica": "복제본 우선",
+        "replica_only_fallback_primary": "복제본 전용(프라이머리 폴백)"
+      },
+      "syncIntervalLabel": "스탠바이 동기화 간격(분)",
+      "promoteBtn": "스탠바이 승격",
+      "promoteConfirmTitle": "웜 스탠바이를 프라이머리로 승격하시겠습니까?",
+      "promoteConfirmDesc": "그룹 \"{{id}}\"의 웜 스탠바이를 활성 프라이머리로 승격하시겠습니까? 쓰기 전환 전 복제 지연이 허용 가능한지 확인하세요.",
+      "promotedToast": "그룹 {{id}}의 스탠바이를 프라이머리로 승격했습니다",
+      "savedToast": "데이터스토어 그룹 {{id}}이(가) 저장되었습니다",
+      "deletedToast": "데이터스토어 그룹 {{id}}이(가) 삭제되었습니다",
+      "deleteConfirmTitle": "데이터스토어 그룹을 삭제하시겠습니까?",
+      "deleteConfirmDesc": "데이터스토어 그룹 \"{{id}}\"을(를) 삭제하시겠습니까? 활성 역할이나 도메인 바인딩이 이 그룹을 참조하지 않는지 확인하세요."
     }
   },
   "elevated": {
@@ -4086,6 +4201,80 @@
     "forbiddenTitle": "접근 권한 없음",
     "forbiddenDesc": "이 페이지를 보려면 필요한 관리자 권한이 있어야 합니다.",
     "goBack": "뒤로 가기",
-    "backHome": "대시보드로 돌아가기"
+    "backHome": "홈으로 돌아가기",
+    "general": {
+      "title": "문제가 발생했습니다",
+      "description": "불편을 드려 죄송합니다. 잠시 후 다시 시도해 주세요."
+    },
+    "notFound": {
+      "title": "페이지를 찾을 수 없습니다",
+      "description": "요청하신 페이지가 존재하지 않거나 이동되었습니다."
+    },
+    "unauthorized": {
+      "title": "권한이 없는 접근입니다",
+      "description": "이 리소스에 접근하려면 적절한 자격 증명으로 로그인해 주세요."
+    },
+    "maintenance": {
+      "title": "시스템 점검 중입니다",
+      "description": "점검으로 인해 일시적으로 이용할 수 없습니다. 잠시 후 다시 접속해 주세요."
+    }
+  },
+  "diagnostics": {
+    "title": "런타임 로그 및 진단 콘솔",
+    "subtitle": "민감 정보가 마스킹된 백엔드 실시간 로그 조회, 허용 목록 진단 명령 실행 및 AI 디버깅 번들 내보내기를 제공합니다.",
+    "tabs": {
+      "logs": "실시간 로그",
+      "console": "진단 콘솔",
+      "bundle": "AI 진단 번들"
+    },
+    "stats": {
+      "level": "레벨",
+      "buffered": "버퍼",
+      "dropped": "드롭됨",
+      "overrideUntil": "{{time}}까지 임시 적용"
+    },
+    "logs": {
+      "title": "인메모리 런타임 로그 스트림",
+      "description": "백엔드 프로세스 링 버퍼에서 구조화된 로그를 수집하며 비밀번호와 토큰을 자동 마스킹합니다.",
+      "startStream": "실시간 추적",
+      "pauseStream": "추적 일시중지",
+      "copyAll": "필터링된 로그 복사",
+      "minLevel": "최소 레벨",
+      "searchPlaceholder": "메시지 또는 속성 검색...",
+      "categoryPlaceholder": "카테고리 (예: http, lifecycle)",
+      "correlationPlaceholder": "Correlation / 요청 ID",
+      "levelControlTitle": "임시 로그 레벨 조정 (만료 시 자동 복원)",
+      "applyLevel": "임시 적용",
+      "resetLevel": "기본값 복원",
+      "levelUpdatedSuccess": "로그 레벨이 {{minutes}}분 동안 {{level}}(으)로 설정되었습니다",
+      "levelResetSuccess": "로그 레벨이 기본 설정으로 복원되었습니다",
+      "streamLive": "SSE 실시간 연결됨",
+      "streamError": "로그 스트림 연결이 끊겼습니다",
+      "snapshotMode": "스냅샷 모드 · {{count}}개 항목",
+      "autoScroll": "자동 스크롤",
+      "empty": "메모리 버퍼에 일치하는 런타임 로그가 없습니다",
+      "copiedCount": "{{count}}개 로그를 복사했습니다"
+    },
+    "console": {
+      "title": "안전 진단 명령 콘솔",
+      "description": "OS 셸 노출 없이 허용 목록에 등록된 프로세스 내 진단 명령만 실행합니다. Tab 자동완성 및 화살표 기록을 지원합니다.",
+      "allowlistBadge": "허용 목록 · OS 셸 없음",
+      "sudoDescription": "상태 변경 진단 명령을 실행하려면 Sudo Bearer 세션이 필요합니다.",
+      "welcome": "\"help\"를 입력하거나 위의 빠른 명령 버튼을 클릭하여 실시간 진단을 확인하세요.",
+      "inputPlaceholder": "진단 명령 입력 (예: health, runtime-stats, logs errors 20)...",
+      "run": "실행"
+    },
+    "bundle": {
+      "title": "AI / Agent 진단 번들",
+      "description": "Go 런타임 지표, 준비 상태 프로브 및 최근 WARN/ERROR 로그를 마스킹된 단일 Markdown 스냅샷으로 생성합니다.",
+      "includeRuntime": "Go 런타임 및 메모리 지표",
+      "includeProbes": "준비 상태 프로브 결과",
+      "includeLogs": "최근 마스킹된 로그",
+      "generate": "번들 생성",
+      "generatedToast": "진단 번들이 생성되었습니다",
+      "generatedAt": "생성 시각: {{time}}",
+      "copyForAgent": "AI Agent용 Markdown 복사",
+      "copiedMarkdownToast": "진단 번들 Markdown이 클립보드에 복사되었습니다"
+    }
   }
 }

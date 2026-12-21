@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/reina0721/kanri/backend/contracts/infra/telemetry"
 	"github.com/reina0721/kanri/backend/kernel/operation"
 )
 
@@ -23,13 +24,23 @@ type Output struct {
 	regMu   sync.Mutex
 	pending operations
 	owners  map[string]struct{}
+	ring    *RingBuffer
 }
 
 func New(w io.Writer, level slog.Level) *Output {
 	out := new(Output)
 	out.level.Set(level)
 	out.sink = slog.NewJSONHandler(w, &slog.HandlerOptions{Level: &out.level})
+	out.ring = NewRingBuffer(out, level, defaultRingCapacity)
 	return out
+}
+
+// Inspector returns the bounded in-memory log inspector attached to this Output.
+func (o *Output) Inspector() telemetry.LogInspector {
+	if o == nil {
+		return nil
+	}
+	return o.ring
 }
 
 func (o *Output) Logger() *slog.Logger { return slog.New(handler{output: o}) }
@@ -67,9 +78,10 @@ func (o *Output) FreezeOperations() {
 }
 
 type handler struct {
-	output  *Output
-	bound   fields
-	grouped bool
+	output     *Output
+	bound      fields
+	boundAttrs []slog.Attr
+	grouped    bool
 }
 
 // RegisterOperations takes a single immutable copy while the route owner is
@@ -133,17 +145,22 @@ func (h handler) Handle(ctx context.Context, input slog.Record) error {
 	msg, category := event(input.Message)
 	r := slog.NewRecord(input.Time, input.Level, msg, 0)
 	r.AddAttrs(slog.String("category", category))
+	var ownerLabel, opLabel, corrID, traceID string
 	if ctx != nil {
 		if info, ok := operation.From(ctx); ok {
 			if len(info.Owner) <= 128 && len(info.Name) <= 256 {
 				if _, ok := (*h.output.labels.Load())[label{info.Owner, info.Name}]; ok {
+					ownerLabel = info.Owner
+					opLabel = info.Name
 					r.AddAttrs(slog.String("owner", info.Owner), slog.String("operation", info.Name))
 				}
 			}
 			if validID(info.CorrelationID) {
+				corrID = info.CorrelationID
 				r.AddAttrs(slog.String("correlation_id", info.CorrelationID))
 			}
 			if validID(info.TraceLink) {
+				traceID = info.TraceLink
 				r.AddAttrs(slog.String("trace_id", info.TraceLink))
 			}
 		}
@@ -157,6 +174,23 @@ func (h handler) Handle(ctx context.Context, input slog.Record) error {
 		})
 	}
 	f.appendTo(&r, msg)
+	if h.output.ring != nil {
+		diagMsg := sanitizeStringValue(input.Message, maxDiagMsgBytes)
+		if diagMsg == "" {
+			diagMsg = msg
+		}
+		h.output.ring.Append(telemetry.LogEntry{
+			Time:          input.Time.UTC(),
+			Level:         levelString(input.Level),
+			Category:      category,
+			Message:       diagMsg,
+			Owner:         ownerLabel,
+			Operation:     opLabel,
+			CorrelationID: corrID,
+			TraceID:       traceID,
+			Attrs:         collectSafeDiagnosticAttrs(h.boundAttrs, input),
+		})
+	}
 	return h.output.sink.Handle(ctx, r)
 }
 
@@ -168,6 +202,17 @@ func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 			if budget == 0 {
 				break
 			}
+		}
+		if len(attrs) > 0 && len(h.boundAttrs) < maxDiagAttrs {
+			combined := make([]slog.Attr, 0, min(len(h.boundAttrs)+len(attrs), maxDiagAttrs))
+			combined = append(combined, h.boundAttrs...)
+			for _, a := range attrs {
+				if len(combined) >= maxDiagAttrs {
+					break
+				}
+				combined = append(combined, a)
+			}
+			h.boundAttrs = combined
 		}
 	}
 	return h

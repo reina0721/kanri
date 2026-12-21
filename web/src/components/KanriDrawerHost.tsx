@@ -1,19 +1,39 @@
-import { AclDrawer } from '@/features/acl/AclDrawer'
-import { AiAssistantDrawer } from '@/features/ai/AiAssistantDrawer'
-import { ApprovalsDrawer } from '@/features/approvals/ApprovalsDrawer'
-import { CommentsDrawer } from '@/features/comments/CommentsDrawer'
-import { FeedbackDrawer } from '@/features/feedback/FeedbackDrawer'
-import { HistoryDrawer } from '@/features/history/HistoryDrawer'
-import { NotificationsDrawer } from '@/features/notifications/NotificationsDrawer'
-import { ShareModal } from '@/features/shares/ShareModal'
 import { useDrawersStore } from '@/stores/drawers'
+import { lazy, Suspense } from 'react'
+
+const AclDrawer = lazy(() => import('@/features/acl/AclDrawer').then((m) => ({ default: m.AclDrawer })))
+const AiAssistantDrawer = lazy(() =>
+  import('@/features/ai/AiAssistantDrawer').then((m) => ({ default: m.AiAssistantDrawer })),
+)
+const ApprovalsDrawer = lazy(() =>
+  import('@/features/approvals/ApprovalsDrawer').then((m) => ({ default: m.ApprovalsDrawer })),
+)
+const CommentsDrawer = lazy(() =>
+  import('@/features/comments/CommentsDrawer').then((m) => ({ default: m.CommentsDrawer })),
+)
+const FeedbackDrawer = lazy(() =>
+  import('@/features/feedback/FeedbackDrawer').then((m) => ({ default: m.FeedbackDrawer })),
+)
+const HistoryDrawer = lazy(() =>
+  import('@/features/history/HistoryDrawer').then((m) => ({ default: m.HistoryDrawer })),
+)
+const NotificationsDrawer = lazy(() =>
+  import('@/features/notifications/NotificationsDrawer').then((m) => ({
+    default: m.NotificationsDrawer,
+  })),
+)
+const ShareModal = lazy(() =>
+  import('@/features/shares/ShareModal').then((m) => ({ default: m.ShareModal })),
+)
 
 export function KanriDrawerHost() {
   const active = useDrawersStore((s) => s.active)
   const close = useDrawersStore((s) => s.close)
 
+  if (active.type === null) return null
+
   return (
-    <>
+    <Suspense fallback={null}>
       {active.type === 'acl' && (
         <AclDrawer open spaceId={active.spaceId} node={active.node ?? null} onClose={close} />
       )}
@@ -69,6 +89,6 @@ export function KanriDrawerHost() {
           onClose={close}
         />
       )}
-    </>
+    </Suspense>
   )
 }

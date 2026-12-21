@@ -31,7 +31,21 @@
   "mermaid": {
     "renderError": "Mermaid 다이어그램을 렌더링할 수 없습니다.",
     "chunkLoadError": "Kanri의 새 버전이 배포되어 다이어그램을 불러올 수 없습니다. 페이지를 새로 고쳐 주세요.",
-    "noSvgOutput": "Mermaid 출력에 SVG 요소가 없습니다"
+    "noSvgOutput": "Mermaid 출력에 SVG 요소가 없습니다",
+    "diagramView": "다이어그램",
+    "sourceView": "소스",
+    "downloadSvg": "SVG 다운로드",
+    "expand": "확대 보기"
+  },
+  "callout": {
+    "info": "정보",
+    "success": "성공",
+    "warning": "경고",
+    "error": "오류",
+    "note": "참고",
+    "tip": "팁",
+    "important": "중요",
+    "caution": "주의"
   },
   "headline": {
     "linkToSection": "섹션 링크"
@@ -135,7 +149,10 @@
     "copyTooltip": "코드 복사",
     "copiedTooltip": "복사됨",
     "copyAriaLabel": "코드 복사",
-    "copiedAriaLabel": "코드 복사됨"
+    "copiedAriaLabel": "코드 복사됨",
+    "wrapTooltip": "줄 바꿈 전환",
+    "copyShort": "복사",
+    "copiedShort": "복사됨"
   },
   "designToggle": {
     "switchToLight": "라이트 모드로 전환",

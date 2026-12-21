@@ -31,7 +31,21 @@
   "mermaid": {
     "renderError": "Mermaid 図を表示できませんでした。",
     "chunkLoadError": "Kanri の新しいバージョンが公開されているため図を読み込めませんでした。ページを再読み込みしてください。",
-    "noSvgOutput": "Mermaid の出力に SVG 要素が含まれていません"
+    "noSvgOutput": "Mermaid の出力に SVG 要素が含まれていません",
+    "diagramView": "図表",
+    "sourceView": "ソース",
+    "downloadSvg": "SVG をダウンロード",
+    "expand": "拡大表示"
+  },
+  "callout": {
+    "info": "情報",
+    "success": "成功",
+    "warning": "警告",
+    "error": "エラー",
+    "note": "補足",
+    "tip": "ヒント",
+    "important": "重要",
+    "caution": "注意"
   },
   "headline": {
     "linkToSection": "セクションへのリンク"
@@ -135,7 +149,10 @@
     "copyTooltip": "コードをコピー",
     "copiedTooltip": "コピー済み",
     "copyAriaLabel": "コードをコピー",
-    "copiedAriaLabel": "コードをコピー済み"
+    "copiedAriaLabel": "コードをコピー済み",
+    "wrapTooltip": "折り返しを切り替え",
+    "copyShort": "コピー",
+    "copiedShort": "コピー済"
   },
   "designToggle": {
     "switchToLight": "ライトモードに切り替え",

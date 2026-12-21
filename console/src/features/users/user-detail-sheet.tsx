@@ -101,7 +101,6 @@ export function UserDetailSheet({
   const [deleteReason, setDeleteReason] = useState('')
   const [purgeConfirmName, setPurgeConfirmName] = useState('')
   const [nowMs] = useState(() => Date.now())
-
   const [confirmAction, setConfirmAction] = useState<
     | null
     | { kind: 'reset-factor'; requestId: string }
@@ -119,6 +118,22 @@ export function UserDetailSheet({
     | { kind: 'revoke-all-acl' }
     | { kind: 'delete-single-acl'; spaceId: string; ruleId: string }
   >(null)
+  const [prevUserUid, setPrevUserUid] = useState<number | undefined>(user?.uid)
+  if (user?.uid !== prevUserUid) {
+    setPrevUserUid(user?.uid)
+    setTab('profile')
+    setNewPassword('')
+    setRevokeSessionsOverride(null)
+    setMustChangePwdOverride(null)
+    setNewEmail('')
+    setRevokeSessionsOnEmail(true)
+    setMemorialReason('')
+    setAddTeamId('')
+    setAddTeamLabel('')
+    setDeleteReason('')
+    setPurgeConfirmName('')
+    setConfirmAction(null)
+  }
 
   const detailUserQ = useQuery({
     queryKey: ['admin-user-detail', user?.uid],
@@ -190,6 +205,18 @@ export function UserDetailSheet({
     queryKey: ['admin-user-acl-audit', user?.accountId],
     queryFn: () => adminAPI.auditUserACL(user!.accountId),
     enabled: open && Boolean(user) && tab === 'access',
+  })
+
+  const activityQ = useQuery({
+    queryKey: ['admin-user-activity', user?.accountId, bearer],
+    queryFn: () =>
+      adminAPI.queryAuditLogs(bearer.trim(), {
+        actor: `uuid:${user!.accountId}`,
+        page: 1,
+        pageSize: 25,
+      }),
+    enabled: open && Boolean(user) && tab === 'activity' && Boolean(bearer.trim()),
+    retry: false,
   })
 
   const refreshDetail = () => {
@@ -440,7 +467,8 @@ export function UserDetailSheet({
     onError: (err) => toast.error(parseAdminError(err).message),
   })
 
-  const isLocked = Boolean(liveUser?.lockedUntil && Date.parse(liveUser.lockedUntil) > nowMs)
+  const effectiveNowMs = detailUserQ.dataUpdatedAt || nowMs
+  const isLocked = Boolean(liveUser?.lockedUntil && Date.parse(liveUser.lockedUntil) > effectiveNowMs)
 
   return (
     <>
@@ -467,11 +495,12 @@ export function UserDetailSheet({
               onValueChange={setTab}
               className='flex flex-1 flex-col overflow-hidden pt-4'
             >
-              <TabsList className='grid w-full grid-cols-4'>
+              <TabsList className='grid w-full grid-cols-5'>
                 <TabsTrigger value='profile'>{t('users.detail.profileTab')}</TabsTrigger>
                 <TabsTrigger value='security'>{t('users.detail.securityTab')}</TabsTrigger>
                 <TabsTrigger value='pats'>{t('users.detail.patsTab')}</TabsTrigger>
                 <TabsTrigger value='access'>{t('users.detail.accessTab')}</TabsTrigger>
+                <TabsTrigger value='activity'>{t('users.detail.activityTab')}</TabsTrigger>
               </TabsList>
 
               <div className='flex-1 overflow-y-auto py-4 pr-1'>
@@ -504,6 +533,27 @@ export function UserDetailSheet({
                       <Badge variant='secondary' className='ml-1 text-[10px]'>
                         {liveUser.lifecycleState || 'active'}
                       </Badge>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.presence.label')}: </span>
+                      <Badge
+                        variant='outline'
+                        className={`ml-1 text-[10px] ${
+                          liveUser.isOnline
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                            : ''
+                        }`}
+                      >
+                        {liveUser.isOnline
+                          ? `${t('users.presence.online')} (${(liveUser.onlineSurfaces ?? ['web']).join(', ')})`
+                          : t('users.presence.offline')}
+                      </Badge>
+                    </div>
+                    <div>
+                      <span className='text-muted-foreground'>{t('users.presence.lastLogin')}: </span>
+                      <span className='font-mono'>
+                        {liveUser.lastLoginAt ? formatDate(liveUser.lastLoginAt) : '—'}
+                      </span>
                     </div>
                     {liveUser.mustChangePassword && (
                       <div className='col-span-2'>
@@ -1015,7 +1065,7 @@ export function UserDetailSheet({
                                 purgeConfirmName.trim().toLowerCase() !==
                                   liveUser.username.toLowerCase()
                               }
-                              onClick={() => purgeMut.mutate()}
+                              onClick={() => setConfirmAction({ kind: 'purge' })}
                               data-testid='user-detail-purge-btn'
                             >
                               {purgeMut.isPending ? (
@@ -1295,6 +1345,77 @@ export function UserDetailSheet({
                       </div>
                     )}
                   </div>
+                </TabsContent>
+
+                <TabsContent value='activity' className='mt-0 space-y-3'>
+                  <ElevatedBearerBar
+                    description={t('users.detail.activityBearerNotice')}
+                  />
+                  {bearer.trim() && (
+                    <div className='space-y-2'>
+                      <div className='flex items-center justify-between text-xs text-muted-foreground'>
+                        <span>{t('users.detail.activityRecentTitle')}</span>
+                        <a
+                          href={`/audit-logs?actor=${encodeURIComponent(`uuid:${liveUser.accountId}`)}`}
+                          className='text-primary hover:underline'
+                        >
+                          {t('users.detail.openInAuditLogs')}
+                        </a>
+                      </div>
+                      {activityQ.isLoading ? (
+                        <Loader2 className='mx-auto my-6 size-4 animate-spin text-muted-foreground' />
+                      ) : activityQ.isError ? (
+                        <p className='rounded-md border border-destructive/30 p-3 text-xs text-destructive'>
+                          {parseAdminError(activityQ.error).message}
+                        </p>
+                      ) : (activityQ.data?.items ?? []).length === 0 ? (
+                        <p className='py-6 text-center text-xs text-muted-foreground'>
+                          {t('common.empty')}
+                        </p>
+                      ) : (
+                        <div className='space-y-1.5'>
+                          {(activityQ.data?.items ?? []).map((ev) => (
+                            <div
+                              key={ev.id}
+                              className='rounded-md border px-3 py-2 text-xs space-y-0.5'
+                            >
+                              <div className='flex items-center justify-between gap-2'>
+                                <div className='flex items-center gap-1.5 min-w-0'>
+                                  {ev.category && (
+                                    <Badge variant='outline' className='h-4 px-1 text-[10px]'>
+                                      {ev.category}
+                                    </Badge>
+                                  )}
+                                  <span className='font-mono font-medium truncate'>
+                                    {ev.action}
+                                  </span>
+                                </div>
+                                <Badge
+                                  variant={
+                                    ev.outcome === 'denied' || ev.outcome === 'failed'
+                                      ? 'destructive'
+                                      : 'secondary'
+                                  }
+                                  className='h-4 px-1.5 text-[10px] shrink-0'
+                                >
+                                  {ev.outcome}
+                                </Badge>
+                              </div>
+                              {(ev.summary || ev.objectDisplay) && (
+                                <p className='text-[11px] text-muted-foreground truncate'>
+                                  {ev.summary || ev.objectDisplay}
+                                </p>
+                              )}
+                              <div className='flex items-center justify-between text-[10px] text-muted-foreground font-mono'>
+                                <span>{formatDate(ev.occurredAt)}</span>
+                                <span>{ev.clientIp || ev.correlationId.slice(0, 12)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </TabsContent>
               </div>
             </Tabs>

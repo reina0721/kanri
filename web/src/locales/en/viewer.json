@@ -31,7 +31,21 @@
   "mermaid": {
     "renderError": "Unable to render Mermaid diagram.",
     "chunkLoadError": "This diagram couldn't load because a newer version of Kanri is available. Reload the page to fix this.",
-    "noSvgOutput": "No SVG element in Mermaid output"
+    "noSvgOutput": "No SVG element in Mermaid output",
+    "diagramView": "Diagram",
+    "sourceView": "Source",
+    "downloadSvg": "Download SVG",
+    "expand": "Zoom diagram"
+  },
+  "callout": {
+    "info": "Info",
+    "success": "Success",
+    "warning": "Warning",
+    "error": "Error",
+    "note": "Note",
+    "tip": "Tip",
+    "important": "Important",
+    "caution": "Caution"
   },
   "headline": {
     "linkToSection": "Link to section"
@@ -135,7 +149,10 @@
     "copyTooltip": "Copy code",
     "copiedTooltip": "Copied",
     "copyAriaLabel": "Copy code",
-    "copiedAriaLabel": "Code copied"
+    "copiedAriaLabel": "Code copied",
+    "wrapTooltip": "Toggle word wrap",
+    "copyShort": "Copy",
+    "copiedShort": "Copied"
   },
   "designToggle": {
     "switchToLight": "Switch to light mode",

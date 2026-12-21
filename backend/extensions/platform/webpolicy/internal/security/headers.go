@@ -32,6 +32,7 @@ type Config struct {
 	FrameOptions      string
 	ReferrerPolicy    string
 	PermissionsPolicy string
+	IsTrustedProxy    func(*http.Request) bool
 }
 
 // Middleware returns an HTTP layer that attaches security headers to every response,
@@ -73,7 +74,7 @@ func Middleware(cfg Config, provider Provider) func(http.Handler) http.Handler {
 			setHeaderIfEnabled(h, "Permissions-Policy", effective.PermissionsPolicy)
 
 			hsts := effective.HSTS
-			if hsts == "" && isHTTPSRequest(r) {
+			if hsts == "" && isHTTPSRequest(r, cfg.IsTrustedProxy) {
 				hsts = DefaultHSTS
 			}
 			setHeaderIfEnabled(h, "Strict-Transport-Security", hsts)
@@ -106,12 +107,15 @@ func setHeaderIfEnabled(h http.Header, name, value string) {
 	h.Set(name, value)
 }
 
-func isHTTPSRequest(r *http.Request) bool {
+func isHTTPSRequest(r *http.Request, isTrustedProxy func(*http.Request) bool) bool {
 	if r == nil {
 		return false
 	}
 	if r.TLS != nil {
 		return true
+	}
+	if isTrustedProxy != nil && !isTrustedProxy(r) {
+		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
 }

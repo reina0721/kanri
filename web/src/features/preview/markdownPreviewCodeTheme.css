@@ -4,13 +4,14 @@
 
 .page-viewer__content .inline-code,
 .markdown-editor__preview .inline-code {
-  border-radius: 0.25rem;
-  padding: 0.25rem 0.5rem;
+  border-radius: 0.3rem;
+  padding: 0.125rem 0.375rem;
   /* `em`, not `rem`: inline code must track the size of its surroundings, so
      it grows with the heading it sits in (#1743) while keeping the same share
      of the surrounding text as in body copy. */
-  font-size: 0.75em;
+  font-size: 0.85em;
   font-weight: 500;
+  font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   /* Long inline code wraps (e.g. in table cells); give every line its own
      padding and rounded corners instead of one box sliced at the breaks
      (#1802). */
@@ -145,10 +146,63 @@
   position: relative;
   max-width: 100%;
   min-width: 0;
-  /* Own block-level spacing (replaces the inner <pre> margins which are
-     now zeroed out below). */
   margin-top: 1.5em;
   margin-bottom: 1.5em;
+  overflow: hidden;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in oklab, var(--hljs-foreground) 12%, transparent);
+  background: var(--hljs-background);
+}
+
+.page-viewer__content .markdown-code-block__header,
+.markdown-editor__preview .markdown-code-block__header,
+.page-history__preview-body .markdown-code-block__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--hljs-foreground) 10%, transparent);
+  background: color-mix(in oklab, var(--hljs-foreground) 4%, var(--hljs-background));
+  color: color-mix(in oklab, var(--hljs-foreground) 70%, transparent);
+  font-size: 0.75rem;
+}
+
+.page-viewer__content .markdown-code-block__lang,
+.markdown-editor__preview .markdown-code-block__lang,
+.page-history__preview-body .markdown-code-block__lang {
+  font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.page-viewer__content .markdown-code-block__toolbar,
+.markdown-editor__preview .markdown-code-block__toolbar,
+.page-history__preview-body .markdown-code-block__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.page-viewer__content .markdown-code-block__header-btn,
+.markdown-editor__preview .markdown-code-block__header-btn,
+.page-history__preview-body .markdown-code-block__header-btn {
+  height: 1.625rem;
+  width: 1.625rem;
+  color: inherit;
+}
+
+.page-viewer__content .markdown-code-block__copy-inline,
+.markdown-editor__preview .markdown-code-block__copy-inline,
+.page-history__preview-body .markdown-code-block__copy-inline {
+  height: 1.625rem;
+  gap: 0.35rem;
+  padding: 0 0.5rem;
+  font-size: 0.7rem;
+  color: inherit;
 }
 
 /* When a heading precedes a code block, remove the top margin so only
@@ -167,32 +221,23 @@
   margin-top: 0;
   margin-bottom: 0;
   overflow-x: auto;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
 }
 
-.page-viewer__content .markdown-code-block__actions,
-.markdown-editor__preview .markdown-code-block__actions,
-.page-history__preview-body .markdown-code-block__actions {
-  position: absolute;
-  top: -1rem;
-  right: 0.75rem;
-  z-index: 1;
+.page-viewer__content .markdown-code-block--wrapped pre code,
+.markdown-editor__preview .markdown-code-block--wrapped pre code,
+.page-history__preview-body .markdown-code-block--wrapped pre code {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
-.page-viewer__content .markdown-code-block__copy-button,
-.markdown-editor__preview .markdown-code-block__copy-button,
-.page-history__preview-body .markdown-code-block__copy-button {
-  height: 2rem;
-  width: 2rem;
-  border-color: color-mix(in oklab, var(--hljs-foreground) 12%, transparent);
-  background: color-mix(in oklab, var(--hljs-background) 92%, transparent);
-  color: var(--hljs-foreground);
-}
-
-.page-viewer__content .markdown-code-block__copy-button:hover,
-.markdown-editor__preview .markdown-code-block__copy-button:hover,
-.page-history__preview-body .markdown-code-block__copy-button:hover {
-  background: color-mix(in oklab, var(--hljs-background) 82%, white 10%);
-  color: var(--hljs-foreground);
+.page-viewer__content .markdown-code-block--wrapped .markdown-code-block__line-content,
+.markdown-editor__preview .markdown-code-block--wrapped .markdown-code-block__line-content,
+.page-history__preview-body .markdown-code-block--wrapped .markdown-code-block__line-content {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .page-viewer__content pre code.hljs,
@@ -200,13 +245,9 @@
 .page-history__preview-body pre code.hljs {
   display: block;
   overflow-x: auto;
-  padding: 1em;
-}
-
-.page-viewer__content .markdown-code-block pre code.hljs,
-.markdown-editor__preview .markdown-code-block pre code.hljs,
-.page-history__preview-body .markdown-code-block pre code.hljs {
-  padding-right: 3.5rem;
+  padding: 0.9rem 1rem;
+  font-size: 0.84rem;
+  line-height: 1.6;
 }
 
 .page-viewer__content .markdown-code-block--line-numbers pre code,

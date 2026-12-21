@@ -394,6 +394,9 @@ func (s *Service) PutNamespace(ctx context.Context, namespace string, values map
 		return api.NamespaceRecord{}, err
 	}
 	s.invalidateNamespace(ctx, namespace)
+	if latest, ok, getErr := s.backend.GetNamespace(ctx, namespace); getErr == nil && ok {
+		return latest, nil
+	}
 	return rec, nil
 }
 
@@ -463,6 +466,9 @@ func (s *Service) RollbackNamespace(ctx context.Context, namespace string, targe
 		return api.NamespaceRecord{}, err
 	}
 	s.invalidateNamespace(ctx, namespace)
+	if latest, ok, getErr := s.backend.GetNamespace(ctx, namespace); getErr == nil && ok {
+		return latest, nil
+	}
 	return rec, nil
 }
 
@@ -606,6 +612,9 @@ func (s *Service) UpdateFlag(ctx context.Context, key string, in api.PatchFlagIn
 		return api.FeatureFlag{}, err
 	}
 	s.invalidateFlag(ctx, key)
+	if latest, ok, getErr := s.backend.GetFlag(ctx, key); getErr == nil && ok {
+		return latest, nil
+	}
 	return cur, nil
 }
 
@@ -668,6 +677,9 @@ func (s *Service) SetKillSwitch(ctx context.Context, key string, active bool, ac
 		return api.FeatureFlag{}, err
 	}
 	s.invalidateFlag(ctx, key)
+	if latest, ok, getErr := s.backend.GetFlag(ctx, key); getErr == nil && ok {
+		return latest, nil
+	}
 	return cur, nil
 }
 

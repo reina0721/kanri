@@ -31,7 +31,21 @@
   "mermaid": {
     "renderError": "無法渲染 Mermaid 圖表。",
     "chunkLoadError": "由於 Kanri 已更新至新版本，此圖表暫時無法載入，請重新整理頁面。",
-    "noSvgOutput": "Mermaid 輸出中沒有 SVG 元素"
+    "noSvgOutput": "Mermaid 輸出中沒有 SVG 元素",
+    "diagramView": "圖表",
+    "sourceView": "原始碼",
+    "downloadSvg": "下載 SVG",
+    "expand": "放大檢視"
+  },
+  "callout": {
+    "info": "資訊",
+    "success": "成功",
+    "warning": "警告",
+    "error": "錯誤",
+    "note": "附註",
+    "tip": "秘訣",
+    "important": "重要",
+    "caution": "注意"
   },
   "headline": {
     "linkToSection": "連結至此標題"
@@ -135,7 +149,10 @@
     "copyTooltip": "複製程式碼",
     "copiedTooltip": "已複製",
     "copyAriaLabel": "複製程式碼",
-    "copiedAriaLabel": "程式碼已複製"
+    "copiedAriaLabel": "程式碼已複製",
+    "wrapTooltip": "切換自動換行",
+    "copyShort": "複製",
+    "copiedShort": "已複製"
   },
   "designToggle": {
     "switchToLight": "切換至淺色模式",

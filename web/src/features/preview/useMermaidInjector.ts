@@ -187,9 +187,9 @@ export function useMermaidInjector({
         ) as SVGSVGElement | null
         if (!newSvg)
           throw new Error(i18next.t('mermaid.noSvgOutput', { ns: 'viewer' }))
-        newSvg.setAttribute('width', '100%')
-        newSvg.removeAttribute('height')
-        newSvg.setAttribute('preserveAspectRatio', 'xMinYMin meet')
+        newSvg.style.maxWidth = '100%'
+        newSvg.style.height = 'auto'
+        newSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
         if (dataLine != null) newSvg.setAttribute('data-line', String(dataLine))
 
         const oldSVG = el.querySelector('svg')

@@ -10,6 +10,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
+	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/storageadmin/internal/httpapi"
@@ -37,11 +38,12 @@ func RegisterSetup(in SetupInputs) error {
 }
 
 type EngineInputs struct {
-	Router    datastore.Router
-	Manager   storage.TopologyManager
-	Inventory BlobInventory
-	Enqueuer  jobs.Enqueuer
-	Clock     clock.Source
+	Router     datastore.Router
+	Manager    storage.TopologyManager
+	Inventory  BlobInventory
+	Enqueuer   jobs.Enqueuer
+	Clock      clock.Source
+	RuntimeCfg runtimecfg.Reader
 }
 
 type EngineOutputs struct {
@@ -53,11 +55,12 @@ func RegisterEngine(in EngineInputs) (out EngineOutputs, err error) {
 		return EngineOutputs{}, errors.New("domains.storageadmin.engine requires datastore router and topology manager")
 	}
 	eng := mobility.NewEngine(mobility.EngineDeps{
-		Handle:    in.Router.For(mobility.OwnerID),
-		Manager:   in.Manager,
-		Inventory: in.Inventory,
-		Enqueuer:  in.Enqueuer,
-		Clock:     in.Clock,
+		Handle:     in.Router.For(mobility.OwnerID),
+		Manager:    in.Manager,
+		Inventory:  in.Inventory,
+		Enqueuer:   in.Enqueuer,
+		Clock:      in.Clock,
+		RuntimeCfg: in.RuntimeCfg,
 	})
 	return EngineOutputs{Engine: &MobilityService{eng: eng}}, nil
 }

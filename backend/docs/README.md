@@ -23,6 +23,7 @@
   - [ADR: Organization Hierarchy Governance, Reporting Lines, and Unified RBAC Authorization](changelog/adr/2026-12-16-org-hierarchy-rbac-unified-authorization.md)
   - [ADR: Three-Plane Authorization Unification (Teams × RBAC × Fine-Grained ACL)](changelog/adr/2026-12-16-three-plane-authorization-teams-rbac-acl.md)
   - [ADR: Data Mobility Reliability, Storage & Identity Security Hardening, and OpenAPI Contract Fidelity](changelog/adr/2026-12-21-mobility-reliability-security-and-contract-hardening.md)
+  - [ADR: PostgreSQL Performance Restoration, Zero-Collision Data Mobility, Datastore Groups & 3-2-1 Encrypted Backups](changelog/adr/2026-12-21-pg-perf-mobility-datastore-groups-and-backups.md)
 - **Upgrade Guides**
   - [Email Two-Factor Enrollment](changelog/upgrades/v1-email-factor-enrollment.md)
 - **Feature Checklists**

@@ -110,9 +110,10 @@ type TopologySnapshot struct {
 	EnvOverrides []string                 `json:"envOverrides"`
 	Roles        RoleBindings             `json:"roles"`
 	RoleLocks    map[Role]bool            `json:"roleLocks"`
-	Stores       []RedactedStoreSpec      `json:"stores"`
-	BlobGroups   map[string]BlobGroupSpec `json:"blobGroups,omitempty"`
-	Domains      []ResolvedDomainView     `json:"domains"`
+	Stores          []RedactedStoreSpec           `json:"stores"`
+	BlobGroups      map[string]BlobGroupSpec      `json:"blobGroups,omitempty"`
+	DatastoreGroups map[string]DatastoreGroupSpec `json:"datastoreGroups,omitempty"`
+	Domains         []ResolvedDomainView          `json:"domains"`
 	Drivers      []DriverMeta             `json:"drivers"`
 }
 
@@ -167,6 +168,14 @@ type TopologyManager interface {
 type BlobGroupManager interface {
 	UpsertBlobGroup(ctx context.Context, groupID string, spec BlobGroupSpec) (TopologySnapshot, error)
 	DeleteBlobGroup(ctx context.Context, groupID string) (TopologySnapshot, error)
+}
+
+// DatastoreGroupManager is an optional extension implemented by TopologyManager to manage
+// datastore read-replica and warm standby DR groups.
+type DatastoreGroupManager interface {
+	UpsertDatastoreGroup(ctx context.Context, groupID string, spec DatastoreGroupSpec) (TopologySnapshot, error)
+	DeleteDatastoreGroup(ctx context.Context, groupID string) (TopologySnapshot, error)
+	PromoteDatastoreStandby(ctx context.Context, groupID string) (TopologySnapshot, error)
 }
 
 // MobilityCoordinator is an optional extension implemented by TopologyManager for

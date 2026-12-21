@@ -21,35 +21,51 @@ const (
 var errConflict = errors.New("audit fact identifier conflict")
 
 type document struct {
-	ID          string    `json:"_id"`
-	Correlation string    `json:"correlationId"`
-	Action      string    `json:"action"`
-	Actor       string    `json:"actor,omitempty"`
-	Object      string    `json:"object,omitempty"`
-	Outcome     string    `json:"outcome"`
-	Occurred    time.Time `json:"occurredAt"`
-	Confirmed   time.Time `json:"confirmedAt"`
-	Expires     time.Time `json:"expiresAt"`
-	ChainStream string    `json:"chainStream,omitempty"`
-	ChainSeq    int64     `json:"chainSeq"`
-	PrevHash    string    `json:"prevHash,omitempty"`
-	EntryHash   string    `json:"entryHash,omitempty"`
-	HashVersion int       `json:"hashVersion,omitempty"`
+	ID            string    `json:"_id"`
+	Correlation   string    `json:"correlationId"`
+	Action        string    `json:"action"`
+	Actor         string    `json:"actor,omitempty"`
+	Object        string    `json:"object,omitempty"`
+	Outcome       string    `json:"outcome"`
+	Occurred      time.Time `json:"occurredAt"`
+	Confirmed     time.Time `json:"confirmedAt"`
+	Expires       time.Time `json:"expiresAt"`
+	ChainStream   string    `json:"chainStream,omitempty"`
+	ChainSeq      int64     `json:"chainSeq"`
+	PrevHash      string    `json:"prevHash,omitempty"`
+	EntryHash     string    `json:"entryHash,omitempty"`
+	HashVersion   int       `json:"hashVersion,omitempty"`
+	Category      string    `json:"category,omitempty"`
+	ActorDisplay  string    `json:"actorDisplay,omitempty"`
+	ObjectDisplay string    `json:"objectDisplay,omitempty"`
+	ClientIP      string    `json:"clientIp,omitempty"`
+	UserAgent     string    `json:"userAgent,omitempty"`
+	SessionID     string    `json:"sessionId,omitempty"`
+	Summary       string    `json:"summary,omitempty"`
+	Details       string    `json:"details,omitempty"`
 }
 
 func entry(f audit.Fact, days int, confirmed time.Time) document {
 	at := f.OccurredAt.UTC().Truncate(time.Millisecond)
 	now := confirmed.UTC().Truncate(time.Millisecond)
 	return document{
-		ID:          f.ID,
-		Correlation: f.CorrelationID,
-		Action:      f.Action,
-		Actor:       f.Actor,
-		Object:      f.Object,
-		Outcome:     f.Outcome,
-		Occurred:    at,
-		Confirmed:   now,
-		Expires:     now.AddDate(0, 0, days),
+		ID:            f.ID,
+		Correlation:   f.CorrelationID,
+		Action:        f.Action,
+		Actor:         f.Actor,
+		Object:        f.Object,
+		Outcome:       f.Outcome,
+		Occurred:      at,
+		Confirmed:     now,
+		Expires:       now.AddDate(0, 0, days),
+		Category:      f.Category,
+		ActorDisplay:  f.ActorDisplay,
+		ObjectDisplay: f.ObjectDisplay,
+		ClientIP:      f.ClientIP,
+		UserAgent:     f.UserAgent,
+		SessionID:     f.SessionID,
+		Summary:       f.Summary,
+		Details:       f.Details,
 	}
 }
 
@@ -87,13 +103,21 @@ func Schemas() []datastore.SchemaSpec {
 				},
 				{
 					Name:          "audit_facts_stream_seq_unique",
-					Keys:          []datastore.IndexKey{{Field: "chainStream"}, {Field: "chainSeq"}},
+					Keys:          []datastore.IndexKey{{Field: "chainStream"}, {Field: "chainSeq", KeyType: datastore.ValueNumber}},
 					Unique:        true,
 					PartialFilter: datastore.Gt("chainSeq", int64(0)),
 				},
 				{
 					Name: "audit_facts_unsealed",
-					Keys: []datastore.IndexKey{{Field: "chainSeq"}, {Field: "occurredAt"}},
+					Keys: []datastore.IndexKey{{Field: "chainSeq", KeyType: datastore.ValueNumber}, {Field: "occurredAt"}},
+				},
+				{
+					Name: "audit_facts_category_occurred_desc",
+					Keys: []datastore.IndexKey{{Field: "category"}, {Field: "occurredAt", Desc: true}},
+				},
+				{
+					Name: "audit_facts_correlation_occurred_desc",
+					Keys: []datastore.IndexKey{{Field: "correlationId"}, {Field: "occurredAt", Desc: true}},
 				},
 			},
 		},

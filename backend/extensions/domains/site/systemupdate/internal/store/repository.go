@@ -2,13 +2,18 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	secretport "github.com/reina0721/kanri/backend/contracts/infra/secrets"
 	"github.com/reina0721/kanri/backend/extensions/domains/site/systemupdate/internal/control"
 )
 
-const primaryConfigKey = "site"
+const (
+	primaryConfigKey = "site"
+	bearerTokenAAD   = "systemupdate:source:bearer_token"
+)
 
 type configDocument struct {
 	ConfigKey          string    `json:"configKey"`
@@ -37,10 +42,79 @@ type operationDocument struct {
 
 type Repository struct {
 	handle datastore.Handle
+	cipher secretport.EnvelopeCipher
 }
 
-func NewRepository(handle datastore.Handle) *Repository {
-	return &Repository{handle: handle}
+func NewRepository(handle datastore.Handle, ciphers ...secretport.EnvelopeCipher) *Repository {
+	var c secretport.EnvelopeCipher
+	if len(ciphers) > 0 {
+		c = ciphers[0]
+	}
+	return &Repository{handle: handle, cipher: c}
+}
+
+func (r *Repository) sealToken(plain string) (string, error) {
+	if plain == "" || r.cipher == nil || !r.cipher.Enabled() {
+		return plain, nil
+	}
+	return r.cipher.Encrypt([]byte(plain), []byte(bearerTokenAAD))
+}
+
+func (r *Repository) openToken(stored string) (string, error) {
+	if stored == "" || !strings.HasPrefix(stored, secretport.EnvelopePrefix) {
+		return stored, nil
+	}
+	if r.cipher == nil {
+		return "", secretport.ErrCipherDisabled
+	}
+	raw, err := r.cipher.Decrypt(stored, []byte(bearerTokenAAD))
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// RotateEnvelopes re-wraps persisted update source bearer tokens onto the active KEK.
+func (r *Repository) RotateEnvelopes(ctx context.Context) (secretport.RotationResult, error) {
+	res := secretport.RotationResult{Target: "systemupdate"}
+	if r.cipher == nil || !r.cipher.Enabled() {
+		return res, secretport.ErrCipherDisabled
+	}
+	st, err := r.store()
+	if err != nil {
+		res.Error = "store_unavailable"
+		return res, err
+	}
+	var doc configDocument
+	found, err := st.Collection(ConfigCollection).FindOne(ctx, datastore.Eq("configKey", primaryConfigKey), &doc, datastore.WithOnePrimaryRead())
+	if err != nil {
+		res.Error = "load_failed"
+		return res, err
+	}
+	if !found || doc.BearerToken == "" {
+		return res, nil
+	}
+	res.Scanned = 1
+	plain, err := r.openToken(doc.BearerToken)
+	if err != nil {
+		res.Failed = 1
+		res.Error = "decrypt_failed"
+		return res, err
+	}
+	sealed, err := r.sealToken(plain)
+	if err != nil {
+		res.Failed = 1
+		res.Error = "encrypt_failed"
+		return res, err
+	}
+	doc.BearerToken = sealed
+	if _, err := st.Collection(ConfigCollection).Replace(ctx, datastore.Eq("configKey", primaryConfigKey), doc, datastore.WithUpsert(true)); err != nil {
+		res.Failed = 1
+		res.Error = "save_failed"
+		return res, err
+	}
+	res.Rotated = 1
+	return res, nil
 }
 
 func (r *Repository) store() (datastore.Store, error) {
@@ -60,12 +134,16 @@ func (r *Repository) LoadConfig(ctx context.Context) (control.SourceRecord, bool
 	if err != nil || !found {
 		return control.SourceRecord{}, false, err
 	}
+	plainToken, err := r.openToken(doc.BearerToken)
+	if err != nil {
+		return control.SourceRecord{}, false, err
+	}
 	return control.SourceRecord{
 		Mode:               doc.Mode,
 		CustomFeedURL:      doc.CustomFeedURL,
 		Channel:            doc.Channel,
 		AuthMode:           doc.AuthMode,
-		BearerToken:        doc.BearerToken,
+		BearerToken:        plainToken,
 		SecretResource:     doc.SecretResource,
 		LastSequence:       doc.LastSequence,
 		UpdatedByAccountID: doc.UpdatedByAccountID,
@@ -78,13 +156,17 @@ func (r *Repository) SaveConfig(ctx context.Context, rec control.SourceRecord) e
 	if err != nil {
 		return err
 	}
+	sealedToken, err := r.sealToken(rec.BearerToken)
+	if err != nil {
+		return err
+	}
 	doc := configDocument{
 		ConfigKey:          primaryConfigKey,
 		Mode:               rec.Mode,
 		CustomFeedURL:      rec.CustomFeedURL,
 		Channel:            rec.Channel,
 		AuthMode:           rec.AuthMode,
-		BearerToken:        rec.BearerToken,
+		BearerToken:        sealedToken,
 		SecretResource:     rec.SecretResource,
 		LastSequence:       rec.LastSequence,
 		UpdatedByAccountID: rec.UpdatedByAccountID,

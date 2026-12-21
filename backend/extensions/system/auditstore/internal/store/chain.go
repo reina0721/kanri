@@ -81,8 +81,14 @@ func sealDocument(doc *document, stream string, seq int64, prevHash string) {
 	doc.ChainStream = stream
 	doc.ChainSeq = seq
 	doc.PrevHash = prevHash
-	doc.HashVersion = audit.CurrentHashVersion
-	doc.EntryHash = audit.ComputeEntryHash(doc.toFact())
+	fact := doc.toFact()
+	if fact.HasEnrichedMeta() {
+		doc.HashVersion = audit.EnrichedHashVersion
+	} else {
+		doc.HashVersion = audit.CurrentHashVersion
+	}
+	fact.HashVersion = doc.HashVersion
+	doc.EntryHash = audit.ComputeEntryHash(fact)
 }
 
 // SealPending seals committed audit facts that were staged inside a caller transaction (chainSeq == 0).

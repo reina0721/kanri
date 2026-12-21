@@ -119,11 +119,21 @@ export type AuditLogsTab = 'search' | 'siem'
 
 interface AuditLogsPageProps {
   initialTab?: AuditLogsTab
+  initialActor?: string
+  initialCategory?: string
+  initialAction?: string
+  initialClientIp?: string
+  initialCorrelationId?: string
   onTabChange?: (tab: AuditLogsTab) => void
 }
 
 export function AuditLogsPage({
   initialTab = 'search',
+  initialActor = '',
+  initialCategory = '',
+  initialAction = '',
+  initialClientIp = '',
+  initialCorrelationId = '',
   onTabChange,
 }: AuditLogsPageProps = {}) {
   const { t } = useTranslation()
@@ -136,8 +146,11 @@ export function AuditLogsPage({
   }
   const canAuditWrite = useAuthStore((s) => s.hasPermission('admin.audit.write'))
 
-  const [action, setAction] = useState('')
-  const [actorInput, setActorInput] = useState('')
+  const [action, setAction] = useState(initialAction)
+  const [category, setCategory] = useState(initialCategory)
+  const [clientIp, setClientIp] = useState(initialClientIp)
+  const [correlationId, setCorrelationId] = useState(initialCorrelationId)
+  const [actorInput, setActorInput] = useState(initialActor)
   const [selectedActorId, setSelectedActorId] = useState('')
   const [selectedActorLabel, setSelectedActorLabel] = useState('')
   const [objectKind, setObjectKind] = useState('')
@@ -184,6 +197,9 @@ export function AuditLogsPage({
     const to = toLocal ? new Date(toLocal).toISOString() : undefined
     return {
       action: action.trim() || undefined,
+      category: category || undefined,
+      clientIp: clientIp.trim() || undefined,
+      correlationId: correlationId.trim() || undefined,
       actor,
       object,
       outcome: outcome || undefined,
@@ -467,6 +483,44 @@ export function AuditLogsPage({
                     </div>
                   </div>
 
+                  <div className='grid gap-3 sm:grid-cols-3'>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.categoryFilter')}</Label>
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+                      >
+                        <option value=''>{t('common.all')}</option>
+                        <option value='auth'>auth</option>
+                        <option value='content'>content</option>
+                        <option value='security'>security</option>
+                        <option value='directory'>directory</option>
+                        <option value='sync'>sync</option>
+                        <option value='platform'>platform</option>
+                        <option value='system'>system</option>
+                      </select>
+                    </div>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.clientIpFilter')}</Label>
+                      <Input
+                        value={clientIp}
+                        onChange={(e) => setClientIp(e.target.value)}
+                        placeholder='e.g. 192.168.1.10'
+                        className='font-mono text-xs'
+                      />
+                    </div>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>{t('auditLogs.correlationFilter')}</Label>
+                      <Input
+                        value={correlationId}
+                        onChange={(e) => setCorrelationId(e.target.value)}
+                        placeholder='Request / Correlation ID'
+                        className='font-mono text-xs'
+                      />
+                    </div>
+                  </div>
+
                   <div className='flex flex-wrap items-end justify-between gap-3'>
                     <div className='flex flex-wrap items-end gap-3'>
                       <div className='space-y-1'>
@@ -549,16 +603,24 @@ export function AuditLogsPage({
                           </Badge>
                         </TableCell>
                         <TableCell
-                          className='max-w-[150px] truncate font-mono text-xs'
-                          title={row.actor}
+                          className='max-w-[160px] truncate font-mono text-xs'
+                          title={row.actorDisplay ? `${row.actorDisplay} (${row.actor})` : row.actor}
                         >
-                          {row.actor}
+                          {row.actorDisplay || row.actor}
+                          {row.clientIp && (
+                            <div className='text-[10px] text-muted-foreground'>{row.clientIp}</div>
+                          )}
                         </TableCell>
                         <TableCell
-                          className='max-w-[150px] truncate font-mono text-xs'
-                          title={row.object}
+                          className='max-w-[180px] truncate font-mono text-xs'
+                          title={row.objectDisplay ? `${row.objectDisplay} (${row.object})` : row.object}
                         >
-                          {row.object}
+                          {row.objectDisplay || row.object}
+                          {row.summary && (
+                            <div className='truncate font-sans text-[10px] text-muted-foreground'>
+                              {row.summary}
+                            </div>
+                          )}
                         </TableCell>
                         <TableCell className='font-mono text-xs text-muted-foreground'>
                           {row.chainSeq ? `#${row.chainSeq}` : '—'}

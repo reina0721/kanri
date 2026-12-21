@@ -46,6 +46,19 @@ type Guard interface {
 	RequirePermission(string, func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
 }
 
+type OnlineAccountPresence = struct {
+	AccountID      string
+	Connections    int
+	Surfaces       []string
+	ConnectedAt    int64
+	LastActivityAt int64
+}
+
+type PresenceReader interface {
+	OnlineAccounts() []OnlineAccountPresence
+	BatchAccountPresence(accountIDs []string) map[string]OnlineAccountPresence
+}
+
 type Handlers struct {
 	Store      api.Store
 	Names      api.Names
@@ -58,6 +71,7 @@ type Handlers struct {
 	Audit      audit.Recorder
 	Admission  admission.Policy
 	Clock      clock.Source
+	Presence   PresenceReader
 }
 
 type PermissionScope = struct {
@@ -125,6 +139,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/admin/users", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminListUsers)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/users/{uid}", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminGetUser)},
 		{Method: http.MethodPatch, Path: "/api/v1/admin/users/{uid}/profile", Permission: "admin.users.write", Handle: h.Guard.RequirePermission("admin.users.write", h.adminPatchProfile)},
+		{Method: http.MethodGet, Path: "/api/v1/admin/presence/online", Permission: "admin.users.read", Handle: h.Guard.RequirePermission("admin.users.read", h.adminListOnlinePresence)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "profiles"
@@ -172,6 +187,13 @@ type profileDTO struct {
 	AuthenticatorType  string         `json:"authenticatorType,omitempty"`
 	MFAEnabled         *bool          `json:"mfaEnabled,omitempty"`
 	MustChangePassword bool           `json:"mustChangePassword,omitempty"`
+	LastLoginAt        string         `json:"lastLoginAt,omitempty"`
+	LastLoginIP        string         `json:"lastLoginIp,omitempty"`
+	ActiveSessionCount int            `json:"activeSessionCount,omitempty"`
+	IsOnline           bool           `json:"isOnline"`
+	OnlineConnections  int            `json:"onlineConnections,omitempty"`
+	OnlineSurfaces     []string       `json:"onlineSurfaces,omitempty"`
+	LastActivityAt     string         `json:"lastActivityAt,omitempty"`
 	Teams              []teamBadgeDTO `json:"teams,omitempty"`
 	CreatedAt         string         `json:"createdAt,omitempty"`
 	UpdatedAt         string         `json:"updatedAt,omitempty"`
@@ -261,6 +283,11 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 			dto.ScheduledPurgeAt = formatMillis(*p.ScheduledPurgeAt)
 		}
 		dto.MustChangePassword = p.MustChangePassword
+		if p.LastLoginAt != nil {
+			dto.LastLoginAt = formatMillis(*p.LastLoginAt)
+		}
+		dto.LastLoginIP = p.LastLoginIP
+		dto.ActiveSessionCount = p.ActiveSessionCount
 		if p.AuthenticatorType != "" {
 			dto.AuthenticatorType = p.AuthenticatorType
 			enabled := p.AuthenticatorType == "totp" || p.AuthenticatorType == "email"
@@ -875,7 +902,18 @@ func (h Handlers) adminGetUser(w http.ResponseWriter, r *http.Request, p access.
 		h.writeErr(w, r, http.StatusForbidden, "profiles.forbidden")
 		return
 	}
-	h.Responder.OK(w, r, toProfileDTO(prof, true))
+	dto := toProfileDTO(prof, true)
+	if h.Presence != nil {
+		if pm := h.Presence.BatchAccountPresence([]string{prof.AccountID}); len(pm) > 0 {
+			if pr, ok := pm[prof.AccountID]; ok && pr.Connections > 0 {
+				dto.IsOnline = true
+				dto.OnlineConnections = pr.Connections
+				dto.OnlineSurfaces = pr.Surfaces
+				dto.LastActivityAt = formatMillis(pr.LastActivityAt)
+			}
+		}
+	}
+	h.Responder.OK(w, r, dto)
 }
 
 func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -938,14 +976,61 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, p acces
 		q.AllowedTeamIDs = sc.AllowedTeamIDs
 		q.AllowedAccountIDs = sc.AllowedAccountIDs
 	}
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("online")), "true") || strings.TrimSpace(r.URL.Query().Get("online")) == "1" {
+		var onlineIDs []string
+		if h.Presence != nil {
+			for _, pr := range h.Presence.OnlineAccounts() {
+				if pr.Connections > 0 && pr.AccountID != "" {
+					onlineIDs = append(onlineIDs, pr.AccountID)
+				}
+			}
+		}
+		if len(onlineIDs) == 0 {
+			h.Responder.OK(w, r, []profileDTO{}, &transport.Meta{
+				Page: &transport.PageMeta{Page: pq.Page, PageSize: pq.PageSize, Total: 0, HasMore: false},
+			})
+			return
+		}
+		if q.ScopeRestricted {
+			allowedSet := make(map[string]struct{}, len(q.AllowedAccountIDs))
+			for _, id := range q.AllowedAccountIDs {
+				allowedSet[id] = struct{}{}
+			}
+			var intersected []string
+			for _, id := range onlineIDs {
+				if _, ok := allowedSet[id]; ok {
+					intersected = append(intersected, id)
+				}
+			}
+			q.AllowedAccountIDs = intersected
+		} else {
+			q.ScopeRestricted = true
+			q.AllowedAccountIDs = onlineIDs
+		}
+	}
 	items, total, err := h.Store.AdminListUsers(r.Context(), q)
 	if err != nil {
 		h.writeErr(w, r, http.StatusServiceUnavailable, "profiles.unavailable")
 		return
 	}
+	var presenceMap map[string]OnlineAccountPresence
+	if h.Presence != nil && len(items) > 0 {
+		ids := make([]string, 0, len(items))
+		for _, it := range items {
+			ids = append(ids, it.AccountID)
+		}
+		presenceMap = h.Presence.BatchAccountPresence(ids)
+	}
 	out := make([]profileDTO, 0, len(items))
 	for _, it := range items {
-		out = append(out, toProfileDTO(it, true))
+		dto := toProfileDTO(it, true)
+		if pr, ok := presenceMap[it.AccountID]; ok && pr.Connections > 0 {
+			dto.IsOnline = true
+			dto.OnlineConnections = pr.Connections
+			dto.OnlineSurfaces = pr.Surfaces
+			dto.LastActivityAt = formatMillis(pr.LastActivityAt)
+		}
+		out = append(out, dto)
 	}
 	hasMore := int64(pq.Page*pq.PageSize) < total
 	h.Responder.OK(w, r, out, &transport.Meta{
@@ -955,6 +1040,80 @@ func (h Handlers) adminListUsers(w http.ResponseWriter, r *http.Request, p acces
 			Total:    total,
 			HasMore:  hasMore,
 		},
+	})
+}
+
+type onlinePresenceItemDTO struct {
+	AccountID      string   `json:"accountId"`
+	UID            int64    `json:"uid,omitempty"`
+	Username       string   `json:"username,omitempty"`
+	Nickname       string   `json:"nickname,omitempty"`
+	Avatar         string   `json:"avatar,omitempty"`
+	Department     string   `json:"department,omitempty"`
+	Connections    int      `json:"connections"`
+	Surfaces       []string `json:"surfaces,omitempty"`
+	ConnectedAt    string   `json:"connectedAt,omitempty"`
+	LastActivityAt string   `json:"lastActivityAt,omitempty"`
+}
+
+func (h Handlers) adminListOnlinePresence(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	if h.Presence == nil {
+		h.Responder.OK(w, r, map[string]any{
+			"totalOnlineUsers":       0,
+			"totalActiveConnections": 0,
+			"items":                  []onlinePresenceItemDTO{},
+		})
+		return
+	}
+	raw := h.Presence.OnlineAccounts()
+	sc := h.resolveScope(r.Context(), p, "admin.users.read")
+	allowedSet := make(map[string]struct{}, len(sc.AllowedAccountIDs))
+	for _, id := range sc.AllowedAccountIDs {
+		allowedSet[id] = struct{}{}
+	}
+	ids := make([]string, 0, len(raw))
+	for _, pr := range raw {
+		if !sc.Global {
+			if _, ok := allowedSet[pr.AccountID]; !ok {
+				continue
+			}
+		}
+		ids = append(ids, pr.AccountID)
+	}
+	var cards map[string]api.ProfileCard
+	if h.Cards != nil && len(ids) > 0 {
+		cards, _ = h.Cards.BatchByAccountIDs(r.Context(), ids)
+	}
+	totalConns := 0
+	items := make([]onlinePresenceItemDTO, 0, len(ids))
+	for _, pr := range raw {
+		if !sc.Global {
+			if _, ok := allowedSet[pr.AccountID]; !ok {
+				continue
+			}
+		}
+		totalConns += pr.Connections
+		item := onlinePresenceItemDTO{
+			AccountID:      pr.AccountID,
+			Connections:    pr.Connections,
+			Surfaces:       pr.Surfaces,
+			ConnectedAt:    formatMillis(pr.ConnectedAt),
+			LastActivityAt: formatMillis(pr.LastActivityAt),
+		}
+		if card, ok := cards[pr.AccountID]; ok {
+			item.UID = card.UID
+			item.Username = card.Username
+			item.Nickname = card.Nickname
+			item.Avatar = card.Avatar
+			item.Department = card.Department
+		}
+		items = append(items, item)
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"totalOnlineUsers":       len(items),
+		"totalActiveConnections": totalConns,
+		"items":                  items,
 	})
 }
 

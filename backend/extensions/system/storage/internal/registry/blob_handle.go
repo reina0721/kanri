@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"sync/atomic"
 	"time"
@@ -262,10 +263,28 @@ func (h *blobHandle) DeleteObject(ctx context.Context, key string) error {
 		return err
 	}
 	err = s.primary.DeleteObject(ctx, key)
-	if s.mode == "read_fallback" {
-		for _, fb := range s.readFallbacks {
-			// Best-effort delete from fallback pools so deleted objects cannot resurrect via fallback reads.
-			_ = fb.store.DeleteObject(ctx, key)
+	if s.mode == "read_fallback" || s.mode == "active_standby" {
+		seen := make(map[string]bool, len(s.readFallbacks)+len(s.syncReplicas))
+		propagate := func(members []blobMember) {
+			for _, m := range members {
+				if m.store == nil || seen[m.storeID] {
+					continue
+				}
+				seen[m.storeID] = true
+				if delErr := m.store.DeleteObject(ctx, key); delErr != nil && !errors.Is(delErr, objectstore.ErrNotFound) {
+					slog.WarnContext(ctx, "blob standby delete propagation failed",
+						"owner", h.ownerID,
+						"mode", s.mode,
+						"replicaStoreId", m.storeID,
+						"key", key,
+						"err", delErr,
+					)
+				}
+			}
+		}
+		propagate(s.readFallbacks)
+		if s.mode == "active_standby" {
+			propagate(s.syncReplicas)
 		}
 	}
 	return err
@@ -291,6 +310,27 @@ func (h *blobHandle) PresignGet(ctx context.Context, in objectstore.PresignInput
 	s, err := h.loadPrimary()
 	if err != nil {
 		return objectstore.PresignGrant{}, err
+	}
+	if s.mode == "active_standby" && s.readFailover && len(s.readFallbacks) > 0 {
+		if primaryCircuitOpen(s.primary) {
+			for _, fb := range s.readFallbacks {
+				if grant, fbErr := fb.store.PresignGet(ctx, in); fbErr == nil {
+					return grant, nil
+				}
+			}
+		}
+		grant, pErr := s.primary.PresignGet(ctx, in)
+		if pErr == nil {
+			return grant, nil
+		}
+		if !errors.Is(pErr, objectstore.ErrInvalidKey) {
+			for _, fb := range s.readFallbacks {
+				if fbGrant, fbErr := fb.store.PresignGet(ctx, in); fbErr == nil {
+					return fbGrant, nil
+				}
+			}
+		}
+		return objectstore.PresignGrant{}, pErr
 	}
 	if s.mode == "read_fallback" && len(s.readFallbacks) > 0 {
 		if _, headErr := s.primary.HeadObject(ctx, in.Key); errors.Is(headErr, objectstore.ErrNotFound) {

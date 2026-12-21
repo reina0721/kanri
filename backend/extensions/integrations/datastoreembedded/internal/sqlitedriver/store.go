@@ -1265,7 +1265,7 @@ func translateSQLiteFilter(f datastore.Filter, args *[]any) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return "NOT (" + p + ")", nil
+		return "NOT COALESCE((" + p + "), 0)", nil
 	}
 
 	if err := datastore.ValidateFieldPath(f.Field); err != nil {

@@ -3,6 +3,8 @@ package mobility
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
 )
@@ -10,7 +12,7 @@ import (
 // execEphemeralSwitch performs a zero-restart Cache or Pub/Sub baton pass (Idle -> Active -> Draining)
 // by saving a rollback binding snapshot and invoking TopologyManager.ApplyBindings, which activates
 // Registry's dual-read Cache drain window or dual-publish SHA-256 deduplicating PubSub bridge.
-func (e *Engine) execEphemeralSwitch(ctx context.Context, rec *JobRecord, _ storage.StoreKind) error {
+func (e *Engine) execEphemeralSwitch(ctx context.Context, rec *JobRecord, kind storage.StoreKind) error {
 	if e.coord == nil || e.manager == nil {
 		return errors.New("mobility coordinator unavailable")
 	}
@@ -20,6 +22,19 @@ func (e *Engine) execEphemeralSwitch(ctx context.Context, rec *JobRecord, _ stor
 		return nil
 	}
 	doc := e.coord.TopologyDocumentCopy()
+	srcID := strings.TrimSpace(rec.SourceStoreID)
+	if len(rec.Options.Owners) == 0 && rec.Options.BindRole == "" {
+		switch kind {
+		case storage.KindCache:
+			if doc.Roles.Cache != srcID {
+				return fmt.Errorf("%w: source store %q is not currently bound to cache role (%q)", ErrInvalidJob, srcID, doc.Roles.Cache)
+			}
+		case storage.KindPubSub:
+			if doc.Roles.PubSub != srcID {
+				return fmt.Errorf("%w: source store %q is not currently bound to pubsub role (%q)", ErrInvalidJob, srcID, doc.Roles.PubSub)
+			}
+		}
+	}
 	if rec.RollbackRoles == nil {
 		origRoles := doc.Roles
 		origBindings := doc.Clone().Bindings

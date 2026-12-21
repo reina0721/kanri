@@ -61,6 +61,8 @@
 | [ISS-043](#iss-043-console-多处-404-契约失配运行时配置缺防覆盖与五语覆盖不全及实测界面缺陷) | `P1` | `contract` / `i18n` / `ux` | `console` | `fixed` | Console 汇报线与孤儿清理 5 处接口路径 404、`feedback` 未分配筛选参数错位、`MutationCache` 缺 401 统一处理；专属配置页与通用配置页加载失败仍可误点保存覆盖、`TypeJSON`/多行 PEM 密钥与 `float` 输入受限、仅覆盖 4/38 个命名空间翻译；实测存在顶栏快捷键未本地化、`/users` 裸露 UUID 与原始角色键、`/sync-clients` 操作列裁切与 OS 前缀重复、无路由级权限守卫及残留模板死代码 |
 | [ISS-044](#iss-044-双人在线卡顿分享弹窗变形复制失败与-403-及全栈跨端契约与可靠性加固) | `P0` | `perf` / `bug` / `security` / `ux` | `backend`, `web`, `console`, `deploy` | `fixed` | 多人并发登录严重卡顿（SQLite 单池读写阻塞、热点查询缺缓存与 `json_each` 全表扫描、Yjs 逐帧落盘、SSE 缺省事件名丢帧、远端 CAS 缺读穿缓存及水印流无 ETag 协商）；分享弹窗三列错位、非 HTTPS 复制失败、明文 HTTP 分享访客 Cookie 被拒致 403 且右上角误显 5 分钟流过期而非链接有效期；同步闭环全栈多处安全、契约、隔离会话与 UI 缺陷 |
 | [ISS-045](#iss-045-用户反馈-5-项评估中缺陷闭环与全栈存储数据流转身份安全契约精筛加固) | `P0` | `architecture` / `bug` / `security` / `contract` / `ux` | `backend`, `web`, `console`, `deploy` | `fixed` | 闭环 `FB-0002`（改密误报不合法）、`FB-0003`（`.mjs` MIME/SPA 兜底致 PDF.js Worker 失败及 `.doc`/`.xls`/`.et` 预览失败）、`FB-0006`（SQLite→PG 迁移 159% 计数重复与索引报错、`blob_bitrot_scrub` `4/0` 误显回滚）、`FB-0007`（含尾随空格 `.doc` 上传报错 `Failed to fetch`）、`FB-0009`（398 小文件哈希卡死无一键取消及缺一键删除）与 `Signal 0`（`/feedback` KPI 展示 `—`/`0`）；同步加固数据流转底座、S3/Redis 复用、认证/联邦/子树安全、多 Profile 对齐、备份加密与离线恢复、OpenAPI 保真门禁及 Console 全量契约与 RBAC 门禁 |
+| [ISS-046](#iss-046-postgresql-性能回退修复脏目标零冲突迁移多池容灾恢复与-3-2-1-多目标加密备份架构升级) | `P0` | `perf` / `architecture` / `bug` / `dr` | `backend`, `console`, `deploy` | `fixed` | 修复 `pgdriver` `CASE WHEN jsonb_typeof` 表达式索引失配致全表扫描、`ORDER BY` 双键破坏索引排序、`MaxConns=4` 死代码、旧截断索引孤儿与 `cache_describe` 缺失；根治 `data-sqlite → gates-data-pg` `rbac-api-lists` 唯一索引冲突与 54s 串行 DDL 卡顿（528→16 RTT）及 `blob_bitrot_scrub` `382/50`；恢复 `blobGroups` 绑定/故障转移/删扩散/冷层读取、`BudgetBytes` 与诚实本地磁盘遥测；落地 `datastoreGroups` 只读副本路由、温备增量同步（`datastore_standby_sync`）、多目标 3-2-1 加密协调备份与定时恢复演练及可选 `litestream` Compose Profile |
+| [ISS-047](#iss-047-wiki-内容表达与-tiptap-所见即所得升级实时运行日志与安全诊断终端组织树折叠修复在线态与细粒度审计-v2-及-github-releases-桌面端自动更新闭环) | `P1` | `feature` / `bug` / `security` / `ux` | `backend`, `web`, `console`, `desktop-win`, `deploy` | `fixed` | 修复 Console `/teams` 折叠组织树子节点展开为根节点并排、`/system` 缺 RBAC 细粒度门禁、`/acl` 切换空间未重置树状态、`/users` 详情表单残留与 4 个错误页未汉化；恢复 Web 编辑器 `draft` 草稿保留、自动保存、`?q=` 搜索定位、出链解析与 IME 防误触，并全面升级 Wiki 视觉表达与 TipTap v3 三模式编辑；修复后端 `systemupdate` 令牌明文落库、会话吊销未断 WS/SSE、未鉴权旧实时通道、HSTS 伪造与配置乐观锁竞态；新增实时脱敏日志流/安全诊断终端/AI 诊断包、用户实时在线态与操作轨迹审计 v2、计划公告横幅及 GitHub Releases 桌面/服务端自动更新闭环 |
 
 ---
 
@@ -71,6 +73,50 @@
 ---
 
 ## 已完成清单
+
+### ISS-047 Wiki 内容表达与 TipTap 所见即所得升级、实时运行日志与安全诊断终端、组织树折叠修复、在线态与细粒度审计 v2 及 GitHub Releases 桌面端自动更新闭环
+
+- **状态**：`fixed`（2026-12-21）
+- **级别**：`P1`（多端体验/功能坍塌、后台排障盲区、安全与并发隐患及桌面端无法自动更新）
+- **影响端**：`backend`、`web`、`console`、`desktop-win`、`deploy`
+- **发现日期**：2026-12-21
+- **复现现象**：
+  - Web Wiki 文档阅读排版单调、缺少 Frontmatter 封面/图标/副标题/阅读时长/宽窄切换、代码块复制按钮遮挡首行、Mermaid 无缩放与源码切换、`--table-header-bg` 未定义、缺少所见即所得块级编辑器；且存在 `draft` 草稿回滚、`autoSave` 空转、`?q=` 搜索高亮未接线与全局快捷键未拦截中文 IME 组合键等早期设计回退。
+  - Console `/teams` 折叠组织节点时孤儿兜底循环误将隐藏子节点提升为 `depth: 0` 根节点并排展示；`/system` 多标签页缺少写权限门禁；`/acl` 切空间未重置树组件；`/users` 切人表单残留；4 个错误页硬编码英文且 503 含死按钮。
+  - 后台缺少实时运行日志流、动态日志级别调整、安全诊断命令终端与 AI Agent 排障诊断包，无法查看用户实时在线态/最近登录与细粒度操作记录。
+  - 桌面端因 `desktopUpdateFeedUrl` 默认为空且 `desktopStore` 吞错返回 `null` 恒误报「已是最新」，不支持便携版 `.zip` 原子替换，CI 发布流未上传服务端 `update-feed` 且未接线桌面签名密钥。
+  - 后端存在 `systemupdate.BearerToken` 明文入库、管理员吊销会话未断开实时连接、旧 `video:`/`room:` 通道未鉴权、HSTS 无条件信任 `X-Forwarded-Proto`、`runtimeconfig` 版本更新并发竞态与 `flushPendingLastSeen` SQLite 999 参数上限风险。
+- **修复摘要**：
+  - **全栈回退修复与安全加固**：修复 `/teams` 折叠逻辑与 5 卡删除影响网格，补齐 `/system`、`/teams`、`/acl`、`/users` 权限/状态/确认门禁与 4 错误页 5 语汉化；Web 恢复 `draft`/自动保存/`?q=`/`outgoingLinks`/IME 守卫与按需懒加载抽屉/Yjs；后端加密 `systemupdate.BearerToken` 并接入信封轮换、会话吊销联动断开实时连接、分批 `flushPendingLastSeen`、移除未鉴权旧频道并修复 `Drain()` 与热重载限流、可信代理校验 HSTS 及 `runtimeconfig` 事务锁版本更新。
+  - **Web Wiki 视觉与 TipTap v3 三模式编辑**：引入 `remark-frontmatter` 与 `@tiptap/*` v3，落地无边框阅读画布、Frontmatter 封面/图标/副标题/阅读统计、默认/宽屏切换、代码块语言栏/换行/内联复制、Mermaid 居中缩放弹窗/源码切换/SVG 下载、语义 Callout 图标与自定义标题及 `WYSIWYG | Split | Markdown` 三模式无缝切换。
+  - **实时运行日志、安全诊断终端与 AI 诊断包**：`system/telemetry` 增加有界脱敏内存环形缓冲区与 TTL 级别控制；新增 `domains/site/diagnostics` 域及 Console `/diagnostics` 三页签工作台（实时 SSE 日志追踪、12 条零 OS Shell 白名单诊断命令、一键复制 Markdown/JSON AI 诊断包），8 项策略支持 `system.diagnostics` 热重载。
+  - **实时在线态、细粒度审计 v2 与计划公告**：`realtimehub` 追踪在线连接与端类型，`profiles` 暴露 `GET /api/v1/admin/presence/online` 并为 `/users` 注入在线态/最近登录/活跃会话数与「操作记录」页签；`audit` 扩展 v2 归属字段（IP/UA/分类/摘要/对象可读名）且保持 v1 哈希链 100% 兼容，新增 `audit.policy` 热配与 `/audit-logs` URL 深链过滤；`site.branding` 增强定时生效、级别、端定向与可关闭公告横幅。
+  - **GitHub Releases 桌面与服务端自动更新闭环**：`sync.clients` 新增 7 项 GitHub Releases 源/镜像前缀/代理下载/签名策略热配与 4 个接口（含 SSRF 白名单流式下载代理）；`site/config` 自动投射默认更新源；`desktop-win` 实现诚实 5 态结果、相对服务器地址解析、HTTPS 强校验、Zip-Slip 安全便携 `.zip` 原子升级及单元测试；`.github/workflows/release.yml` 补齐服务端 `update-feed` 上传与桌面端签名密钥接线；Console `/sync-clients` 增加版本同步与分发卡片。
+- **验收标准**：
+  - [x] 后端全 6 Profile `extcatalog check`、`surfacecheck check`、`devgo --task vet`、`devgo --task test-l1`、`tests/arch/...`、`doccheck`（0 问题）全绿。
+  - [x] Web、Console、Desktop-Win 全套契约检查、5 语种 100% i18n、ESLint、单元测试与生产构建全绿。
+
+---
+
+### ISS-046 PostgreSQL 性能回退修复、脏目标零冲突迁移、多池容灾恢复与 3-2-1 多目标加密备份架构升级
+
+- **状态**：`fixed`（2026-12-21）
+- **级别**：`P0`（PostgreSQL 全表扫描回退、数据库迁移阻断与 54s 卡顿、多池与容灾设计坍塌）
+- **影响端**：`backend`、`console`、`deploy`
+- **发现日期**：2026-12-21
+- **复现现象**：
+  - `data-sqlite → gates-data-pg` 在 `planning` 卡顿 ~54 秒停在 `0/11790 (0%)` 后报错 `upsert collection rbac-api-lists: datastore: duplicate key: duplicate key value violates unique constraint "idx_col_rbac_api_lists_apiPath_unique"`。
+  - `blob_bitrot_scrub` 显示 `382/50 (100%) · 1.2 GB`。
+  - 源码深筛发现 `pgdriver` 在 `d4d04f0` 引入 `CASE WHEN jsonb_typeof` 索引后未同步过滤/排序表达式，导致数值/布尔查询全表扫描、`ORDER BY` 无法走索引、默认池死代码锁死 `MaxConns=4`、`>60` 字符旧索引孤儿残留且 `EnsureTablesOnly` 串行 33 次清空 `_kanri_ttl_specs`；Console 无法绑定 `BlobGroups`、`BudgetBytes` 静默丢失、`DeleteStore` 可破坏未绑定组、冷层 `DeleteSourceAfter` 404、`RuntimeCfg` 未注入 `mobility.Engine` 且缺少 `datastoreGroups` 读写分离/温备同步与多目标 3-2-1 备份。
+- **修复摘要**：
+  - **PG 性能恢复与三驱动对齐**：共享 `pgTypedNumberExpr`/`pgTypedBoolExpr` 贯通 `indexClause`/`pgCompareExpr`/`OpIn`/`buildPGLiteralFilter` 并内联布尔字面量；`pgdriver` 缓存索引字段类型恢复单键 `ORDER BY`；修复默认 `MaxConns=25`、切换 `QueryExecModeCacheDescribe`、升级期清理旧截断索引、`replaceFast` 单载荷 `EXCLUDED.doc`、GIN `?| $N::text[]` 与慢路径 `pgx.Batch`；三驱动实现 `UpsertBatch`、`EnsureTablesOnly` 与 `TruncateCollections`；修复 `sqlitedriver` `OpNot` 与 `tx.PrepareContext`，补齐 `mongodriver` `Count` 主读偏好，为 `auditstore.chainSeq` 与 `jobs.priority` 补齐 `ValueNumber`。
+  - **高速零冲突迁移与坏块计数**：`Preview` 探测目标库残留数据（`targetHasData`/`targetDocCount`/`targetCollections`），新迁移遇非空目标需显式 `overwriteTarget: true`（否则返 `409 storageadmin.target_not_empty`）并批量 `TruncateCollections(..., true)`；迁移 DDL 改用 `BatchEnsureTablesOnly`/`BatchEnsureIndexesOnly`，复制改用 `pageSize=500` + `UpsertBatch`，修复 `adaptiveBackoffIfHot` 并发竞争并节流；`blob_bitrot_scrub` 强制实测重算全量对象并新增 `avatars/`/`previews/` 断点游标与 15 分钟租约续约心跳；注入 `runtimecfg.Reader` 至 `storageadmin.engine`。
+  - **多池恢复、`datastoreGroups` 与 3-2-1 加密备份**：`DeleteStore` 保护全部未绑定组并执行 `nextDoc.Validate()`；`blobHandle` 补齐 `active_standby` `PresignGet` 故障转移与 `DeleteObject` 删扩散，冷层流回退支持按需临时打开空闲池；`StoreSpec` 直存 `BudgetBytes` 并修复本地磁盘遥测口径；`Registry.Init` 启动收敛镜像拓扑；PubSub 切换正确标记 `draining`；新增 `DatastoreGroupSpec`、`dsHandle` 读写分离路由、`datastore_standby_sync` 温备同步与 `/api/v1/admin/storage/datastore-groups*`（含 `promote-standby`）；`system.backup` 与 `maintenance` 支持多目标 `targetBlobStoreIds`（展开 `BlobGroup`）、写围栏、`autoVerifyAfterBackup` 与 `backup.verify-drill`；`deploy/compose` 新增可选 `litestream` Profile 与 PG PITR 运维指南。
+  - **Console `/storage` 对齐**：支持绑定并可视化 `BlobGroups`/`DatastoreGroups`，修复 `blob_replica_sync` 选择器与 `CONTROL_PLANE_RESTART_ROLES`，补齐 `targetHasData`/`overwriteTarget`、`DeleteSourceAfter`（分层）、`sourceHashes`/`targetHashes` 校验对比、存储卡容量条及全量 5 语种键。
+- **验收标准**：
+  - [x] 全 6 Profile `extcatalog check`、5 二进制编译、`surfacecheck`（0 破坏性变更，5 项新增）、`vet`、`test-l1`、`tests/arch`、Running Mode `/healthz` + `/readyz` 启动实测与 Console 全套门禁通过。
+
+---
 
 ### ISS-045 用户反馈 5 项评估中缺陷闭环与全栈存储、数据流转、身份安全、契约精筛加固
 

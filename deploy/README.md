@@ -206,6 +206,13 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 - **反向代理模板（`deploy/proxy/`）**：提供 `nginx.conf`、`Caddyfile` 与 `traefik.yml`，完整配置 WebSocket/SSE 透传、大文件上传超时、安全响应头与转发标头。
 - **多架构 OCI 镜像与签名发布**：[发布流程](../.github/workflows/release.yml) 在标签发布时执行 `localrelease -audit`（漏洞报告、CycloneDX SBOM、许可证清单）与 `-publish-feed`（Ed25519 签名 `Update Feed v1`），并向 GHCR 推送 `linux/amd64` 与 `linux/arm64` 多架构镜像。
 
+## Continuous WAL / PITR (SQLite Litestream v0.5 & PostgreSQL WAL-G / pgBackRest)
+
+Kanri 内置的 `system.backup` 提供应用层多目标 3-2-1 加密（`KBAK1` AES-256-GCM）快照与定期校验演练。需要秒级 RPO / 时间点恢复（PITR）时，在数据库层配合连续 WAL 归档工具使用：
+
+- **SQLite（Litestream v0.5）**：复制 [litestream.yml.example](compose/litestream.yml.example) 为 `deploy/compose/litestream.yml`，填写对象存储桶与区域并设置 `LITESTREAM_ACCESS_KEY_ID` / `LITESTREAM_SECRET_ACCESS_KEY`，通过 `docker compose --profile litestream up -d` 启动边车复制。恢复时先停止后端，执行 `litestream restore -config /etc/litestream.yml -timestamp <RFC3339> /data/kanri.sqlite` 后重新启动。
+- **PostgreSQL（WAL-G 或 pgBackRest）**：在 PostgreSQL 主库开启 `wal_level = replica`、`archive_mode = on`，并将 `archive_command` 指向 `wal-g wal-push %p` 或 `pgbackrest --stanza=kanri archive-push %p`。定期执行全量基础备份，并在演练环境中用 `recovery_target_time` 验证 PITR 恢复流程。
+
 [发布流程](../.github/workflows/release.yml) 在 `main` 推送时构建并测试候选产物。发布时向远端推送指向 `main` 历史中某次提交的版本标签。标签决定版本号、后端构建渠道和 GitHub Release 类型。版本号由三段无前导零的非负整数组成，预览后缀用点分隔，支持字母、数字和连字符。标签最长 128 个字符，不含 `+` 构建元数据。
 
 每个标签都触发独立构建。三端安装、升级和回退测试通过后，流程将同一次构建的附件上传到草稿，核对 SHA-256 后公开发布，再从公开下载地址执行部署验证。

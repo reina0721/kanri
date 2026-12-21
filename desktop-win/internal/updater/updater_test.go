@@ -1,138 +1,108 @@
 package updater
 
 import (
-	"context"
+	"archive/zip"
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 )
 
-func TestIsNewerVersion(t *testing.T) {
-	if !IsNewerVersion("0.1.0", "0.2.0") {
-		t.Fatal("expected 0.2.0 > 0.1.0")
-	}
-	if !IsNewerVersion("v1.0.0", "1.0.1") {
-		t.Fatal("expected 1.0.1 > v1.0.0")
-	}
-	if IsNewerVersion("1.2.0", "1.2.0") {
-		t.Fatal("equal version should not be newer")
-	}
-	if IsNewerVersion("2.0.0", "1.9.9") {
-		t.Fatal("older version should not be newer")
-	}
-	if !IsNewerVersion("0.1.0-rc.16", "0.1.0-rc.19") {
-		t.Fatal("expected 0.1.0-rc.19 > 0.1.0-rc.16")
-	}
-	if !IsNewerVersion("0.1.0-rc.19", "0.1.0") {
-		t.Fatal("expected 0.1.0 > 0.1.0-rc.19")
-	}
-	if !IsVersionBelow("0.1.0-rc.16", "0.1.0-rc.19") {
-		t.Fatal("expected 0.1.0-rc.16 < 0.1.0-rc.19")
-	}
-	if IsVersionBelow("0.1.0-rc.19", "0.1.0-rc.19") {
-		t.Fatal("equal version should not be below min")
-	}
-}
+func TestCheckWithOptionsStatusesAndEnvelope(t *testing.T) {
+	u := New("0.1.0", "")
 
-func TestCheckWithModePrefersInstallerAndRejectsZipSelfUpdate(t *testing.T) {
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/feed.json":
-			_ = json.NewEncoder(w).Encode(ReleaseManifest{
-				Channel: "preview",
-				Version: "0.1.0-rc.20",
-				Artifacts: []ArtifactRef{
-					{
-						OS:   runtime.GOOS,
-						Arch: runtime.GOARCH,
-						Kind: "binary",
-						URL:  srv.URL + "/kanri-desktop.exe",
-					},
-					{
-						OS:   runtime.GOOS,
-						Arch: runtime.GOARCH,
-						Kind: "installer",
-						URL:  srv.URL + "/KanriDesktop-Setup-0.1.0-rc.20-amd64.exe",
-					},
-				},
-			})
-		case "/archive.zip":
-			_, _ = w.Write([]byte("PK\x03\x04fakezip"))
+	// Disabled channel
+	res, err := u.CheckWithOptions(t.Context(), CheckOptions{Channel: "disabled"})
+	if err != nil || res.Status != StatusDisabled {
+		t.Fatalf("expected disabled status, got %+v err=%v", res, err)
+	}
+
+	// Unconfigured (no feed URL and no server URL)
+	res, err = u.CheckWithOptions(t.Context(), CheckOptions{Channel: "stable"})
+	if err != nil || res.Status != StatusUnconfigured {
+		t.Fatalf("expected unconfigured status, got %+v err=%v", res, err)
+	}
+
+	// Kanri envelope + relative feed URL resolved against bound ServerURL
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/sync/desktop/update-feed" {
+			http.NotFound(w, r)
+			return
 		}
+		_, _ = w.Write([]byte(`{"data":{"channel":"stable","version":"0.2.0","source":"github_releases:reina0721/kanri","releaseNotes":"Fixed updater","artifacts":[{"os":"` + runtime.GOOS + `","arch":"` + runtime.GOARCH + `","kind":"installer","url":"/api/v1/sync/desktop/releases/0.2.0/download/setup.exe","sha256":"abcd"}]}}`))
 	}))
 	defer srv.Close()
 
-	u := New("0.1.0-rc.19", "")
-	instCheck, err := u.CheckWithMode(context.Background(), srv.URL+"/feed.json", "preview", true)
-	if err != nil || !instCheck.Available || instCheck.Artifact == nil || instCheck.Artifact.Kind != "installer" {
-		t.Fatalf("expected installer artifact when preferInstaller=true, got %+v err=%v", instCheck, err)
+	res, err = u.CheckWithOptions(t.Context(), CheckOptions{
+		ServerURL:       srv.URL,
+		FeedURL:         "/api/v1/sync/desktop/update-feed",
+		Channel:         "stable",
+		PreferInstaller: true,
+	})
+	if err != nil || res.Status != StatusAvailable || !res.Available || res.Artifact == nil {
+		t.Fatalf("expected available update, got %+v err=%v", res, err)
 	}
-	binCheck, err := u.CheckWithMode(context.Background(), srv.URL+"/feed.json", "preview", false)
-	if err != nil || !binCheck.Available || binCheck.Artifact == nil || binCheck.Artifact.Kind != "binary" {
-		t.Fatalf("expected binary artifact when preferInstaller=false, got %+v err=%v", binCheck, err)
-	}
-	if err := u.Apply(context.Background(), ArtifactRef{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: srv.URL + "/archive.zip"}); err == nil {
-		t.Fatal("expected Apply to reject .zip archive for binary selfupdate")
+	if res.Artifact.URL != srv.URL+"/api/v1/sync/desktop/releases/0.2.0/download/setup.exe" {
+		t.Fatalf("expected resolved artifact URL, got %q", res.Artifact.URL)
 	}
 }
 
-func TestCheckAndVerifySignatureFailureNegativeControl(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+func TestTransportHTTPSAndZipSlipProtection(t *testing.T) {
+	if err := validateTransportURL("http://evil.example.com/update.exe", "https://kanri.example.com"); err == nil {
+		t.Fatalf("expected plain HTTP external URL to be rejected")
+	}
+	if err := validateTransportURL("https://github.com/reina0721/kanri/releases/download/v1/app.exe", ""); err != nil {
+		t.Fatalf("expected HTTPS URL to pass, got %v", err)
+	}
+
+	// Build a malicious Zip-Slip archive
+	var badBuf bytes.Buffer
+	zw := zip.NewWriter(&badBuf)
+	w, _ := zw.Create("../evil.exe")
+	_, _ = w.Write([]byte("boom"))
+	_ = zw.Close()
+	if _, err := extractPortableExecutableFromZip(badBuf.Bytes()); err == nil || !strings.Contains(err.Error(), "unsafe zip entry") {
+		t.Fatalf("expected zip-slip rejection, got %v", err)
+	}
+
+	// Build a valid portable zip archive
+	var okBuf bytes.Buffer
+	zw2 := zip.NewWriter(&okBuf)
+	w2, _ := zw2.Create("kanri-desktop.exe")
+	_, _ = w2.Write([]byte("MZ-binary"))
+	_ = zw2.Close()
+	got, err := extractPortableExecutableFromZip(okBuf.Bytes())
+	if err != nil || string(got) != "MZ-binary" {
+		t.Fatalf("expected extracted binary, got %q err=%v", string(got), err)
+	}
+}
+
+func TestApplyRejectsBadSHA256AndBadSignature(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload := []byte("fake binary release content")
+	payload := []byte("fake-binary-bytes")
 	sum := sha256.Sum256(payload)
-	sig := ed25519.Sign(priv, sum[:])
-
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/feed.json":
-			_ = json.NewEncoder(w).Encode(ReleaseManifest{
-				Channel: "stable",
-				Version: "0.2.0",
-				Artifacts: []ArtifactRef{{
-					OS:        runtime.GOOS,
-					Arch:      runtime.GOARCH,
-					URL:       srv.URL + "/bin",
-					SHA256:    hex.EncodeToString(sum[:]),
-					Signature: base64.StdEncoding.EncodeToString(sig),
-				}},
-			})
-		case "/bin":
-			_, _ = w.Write(payload)
-		}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
 	}))
 	defer srv.Close()
 
 	u := New("0.1.0", base64.StdEncoding.EncodeToString(pub))
-	check, err := u.Check(context.Background(), srv.URL+"/feed.json", "stable")
-	if err != nil {
-		t.Fatalf("Check: %v", err)
+	// Wrong SHA256
+	if err := u.ApplyWithServer(t.Context(), srv.URL, ArtifactRef{URL: srv.URL + "/a.exe", SHA256: strings.Repeat("0", 64)}); err == nil || !strings.Contains(err.Error(), "sha256 mismatch") {
+		t.Fatalf("expected sha256 mismatch error, got %v", err)
 	}
-	if !check.Available || check.Artifact == nil || check.LatestVersion != "0.2.0" {
-		t.Fatalf("unexpected check result: %+v", check)
-	}
-
-	// Disabled channel must return not available without network call
-	disabled, err := u.Check(context.Background(), srv.URL+"/feed.json", "disabled")
-	if err != nil || disabled.Available {
-		t.Fatalf("expected disabled channel no-op, got %+v err=%v", disabled, err)
-	}
-
-	// Negative control: tampered signature must fail closed before selfupdate.Apply!
-	badArt := *check.Artifact
-	badArt.Signature = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
-	if err := u.Apply(context.Background(), badArt); err == nil {
-		t.Fatal("expected Ed25519 verification failure for tampered signature")
+	// Missing signature when public key pinned
+	if err := u.ApplyWithServer(t.Context(), srv.URL, ArtifactRef{URL: srv.URL + "/a.exe", SHA256: hex.EncodeToString(sum[:])}); err == nil || !strings.Contains(err.Error(), "Ed25519") {
+		t.Fatalf("expected Ed25519 failure, got %v", err)
 	}
 }

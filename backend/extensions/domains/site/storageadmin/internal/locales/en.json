@@ -12,5 +12,6 @@
   "storageadmin.job_not_found": "Data mobility job not found",
   "storageadmin.invalid_transition": "Requested action is not valid for the current job state",
   "storageadmin.concurrency_limit": "Maximum concurrent data mobility jobs limit reached",
-  "storageadmin.store_leased": "Storage pool is protected by an active data mobility lease"
+  "storageadmin.store_leased": "Storage pool is protected by an active data mobility lease",
+  "storageadmin.target_not_empty": "Target datastore already contains data; confirm overwrite to truncate target collections before migrating"
 }

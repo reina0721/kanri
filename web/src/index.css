@@ -168,6 +168,7 @@
     --scrollbar-thumb: 214 20% 75%;
     --scrollbar-thumb-hover: 214 20% 85%;
 
+    --table-header-bg: 210 40% 96%;
     --table-header-border: 214 32% 91%;
   }
 
@@ -249,6 +250,7 @@
     --scrollbar-thumb: 220 8% 40%;
     --scrollbar-thumb-hover: 220 8% 55%;
 
+    --table-header-bg: 222 22% 15%;
     --table-header-border: 220 14% 26%;
   }
 
@@ -651,7 +653,7 @@
   }
 
   .app-layout__main-content-area {
-    @apply flex min-w-0 flex-1 flex-col items-stretch transition-all duration-200;
+    @apply flex min-w-0 flex-1 flex-col items-stretch;
   }
 
   .app-layout__main-column {
@@ -2365,28 +2367,36 @@
 
   /* Markdown content tweaks */
   /* Shared spacing follows every surface's prose baseline so defaults cannot override it. */
+  .page-viewer__content :where(h1, h2, h3, h4, h5, h6),
+  .markdown-editor__preview :where(h1, h2, h3, h4, h5, h6),
+  .page-history__preview-body :where(h1, h2, h3, h4, h5, h6) {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    scroll-margin-top: 76px;
+  }
+
   .page-viewer__content :where(h1),
   .markdown-editor__preview :where(h1),
   .page-history__preview-body :where(h1) {
-    @apply mt-10 mb-3;
+    @apply mt-10 mb-4 text-3xl font-bold;
   }
 
   .page-viewer__content :where(h2),
   .markdown-editor__preview :where(h2),
   .page-history__preview-body :where(h2) {
-    @apply mt-10 mb-3;
+    @apply mt-10 mb-3 border-b border-border/50 pb-2 text-2xl font-semibold;
   }
 
   .page-viewer__content :where(h3),
   .markdown-editor__preview :where(h3),
   .page-history__preview-body :where(h3) {
-    @apply mt-8 mb-2;
+    @apply mt-8 mb-2 text-xl font-semibold;
   }
 
   .page-viewer__content :where(h4, h5, h6),
   .markdown-editor__preview :where(h4, h5, h6),
   .page-history__preview-body :where(h4, h5, h6) {
-    @apply mt-6 mb-2;
+    @apply mt-6 mb-2 font-semibold;
   }
 
   .page-viewer__content :where(h1, h2, h3, h4, h5, h6):first-child,
@@ -2422,12 +2432,12 @@
   }
 
   @media screen {
-    /* One reading column keeps prose, media and technical blocks aligned. */
+    /* Align article content cleanly with its outer .page-viewer container (780px default / 1120px wide). */
     .page-viewer__content {
       inline-size: 100%;
       min-inline-size: 0;
-      max-inline-size: 680px;
-      margin-inline: auto;
+      max-inline-size: 100%;
+      margin-inline: 0;
     }
 
     /* Match the article's phone/desktop gutters and center within the reserved TOC space. */
@@ -2496,7 +2506,7 @@
       @apply text-base leading-[1.65] sm:text-[17px];
     }
 
-    /* Limit prose without narrowing the space available to media and technical blocks. */
+    /* Limit prose slightly on ultra-wide monitors without breaking left alignment with the page header. */
     :is(
         .page-viewer__content,
         .markdown-editor__preview,
@@ -2505,7 +2515,7 @@
       :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, dl):not(
         :has(img, video, audio, iframe, pre, table)
       ) {
-      max-inline-size: 680px;
+      max-inline-size: 78ch;
     }
 
     :is(
@@ -2581,24 +2591,32 @@
   }
 
   .table-wrapper {
-    @apply max-w-full overflow-auto;
+    @apply my-5 max-w-full overflow-auto rounded-lg border border-border/70;
   }
 
   .table-wrapper table {
-    @apply w-fit max-w-full border-collapse;
+    @apply w-full min-w-max border-collapse text-sm;
   }
 
-  .table-wrapper tbody tr:nth-child(odd) {
-    @apply bg-surface-alt;
+  .table-wrapper tbody tr:nth-child(even) {
+    @apply bg-surface-alt/40;
+  }
+
+  .table-wrapper tbody tr:hover {
+    @apply bg-surface-alt/80 transition-colors;
   }
 
   .table-wrapper th,
   .table-wrapper td {
-    @apply border-border border px-4 py-2;
+    @apply border-border/60 border-b px-4 py-2.5 text-left align-top;
+  }
+
+  .table-wrapper tbody tr:last-child td {
+    @apply border-b-0;
   }
 
   .table-wrapper thead {
-    @apply bg-table-header-bg;
+    @apply bg-table-header-bg text-xs font-semibold uppercase tracking-wide text-muted-foreground;
   }
 
   .table-wrapper th:first-child,
@@ -2729,7 +2747,69 @@
   .markdown-editor__preview .markdown-shoutout__title,
   .page-viewer__content .markdown-shoutout__title,
   .page-history__preview-body .markdown-shoutout__title {
-    @apply text-page-text mt-0 mb-2 text-sm font-semibold;
+    @apply text-page-text mt-0 mb-2 flex items-center gap-2 text-sm font-semibold;
+  }
+
+  /* TipTap WYSIWYG Wiki Editor Canvas */
+  .tiptap-wiki-editor {
+    min-height: 60vh;
+    font-size: 16px;
+    line-height: 1.7;
+  }
+
+  .tiptap-wiki-editor p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    color: hsl(var(--muted-foreground));
+    pointer-events: none;
+    height: 0;
+  }
+
+  .tiptap-wiki-editor ul[data-type='taskList'] {
+    list-style: none;
+    padding-left: 0;
+  }
+
+  .tiptap-wiki-editor ul[data-type='taskList'] li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .tiptap-wiki-editor ul[data-type='taskList'] li > label {
+    margin-top: 0.25rem;
+    user-select: none;
+  }
+
+  .tiptap-wiki-editor table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.25rem 0;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    border: 1px solid hsl(var(--border));
+  }
+
+  .tiptap-wiki-editor th,
+  .tiptap-wiki-editor td {
+    border: 1px solid hsl(var(--border));
+    padding: 0.5rem 0.75rem;
+    min-width: 80px;
+    vertical-align: top;
+  }
+
+  .tiptap-wiki-editor th {
+    background: hsl(var(--table-header-bg));
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .tiptap-wiki-editor pre {
+    border-radius: 0.625rem;
+    padding: 0.9rem 1rem;
+    background: hsl(var(--surface-alt));
+    border: 1px solid hsl(var(--border));
+    overflow-x: auto;
   }
 
   .markdown-editor__preview .markdown-shoutout__content > :first-child,
@@ -3857,7 +3937,18 @@
 
   .code,
   pre {
-    font-family: 'Courier New', Courier, monospace !important;
+    font-family: ui-monospace, 'JetBrains Mono', 'Cascadia Code', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -3874,23 +3965,27 @@
   }
 
   main article .anchor,
+  .page-viewer__content .anchor,
   #markdown-preview-container .anchor {
     position: relative;
   }
 
-  main article .anchor .headline-anchor .headline-anchor__icon svg {
+  main article .anchor .headline-anchor .headline-anchor__icon svg,
+  .page-viewer__content .anchor .headline-anchor .headline-anchor__icon svg {
     @apply text-headline-anchor-icon;
   }
 
   /* The heading text sits inside this link; prose gives links weight 500,
      which flattened every heading level to 500 (#1918). */
   main article .anchor .headline-anchor,
+  .page-viewer__content .anchor .headline-anchor,
   #markdown-preview-container .anchor .headline-anchor {
     @apply text-page-text;
     font-weight: inherit;
   }
 
   main article .anchor .headline-anchor--full,
+  .page-viewer__content .anchor .headline-anchor--full,
   #markdown-preview-container .anchor .headline-anchor--full {
     @apply relative no-underline;
   }
@@ -3903,11 +3998,14 @@
     @apply hidden;
   }
 
-  main article .anchor .headline-anchor .headline-anchor__icon {
-    @apply absolute top-1/2 -left-7 -translate-y-1/2 opacity-0 transition-opacity duration-200;
+  main article .anchor .headline-anchor .headline-anchor__icon,
+  .page-viewer__content .anchor .headline-anchor .headline-anchor__icon {
+    @apply absolute top-1/2 -left-6 -translate-y-1/2 opacity-0 transition-opacity duration-150;
   }
 
-  main article .anchor .headline-anchor:hover .headline-anchor__icon {
+  main article .anchor .headline-anchor:hover .headline-anchor__icon,
+  .page-viewer__content .anchor .headline-anchor:hover .headline-anchor__icon,
+  .page-viewer__content .anchor .headline-anchor:focus-visible .headline-anchor__icon {
     @apply opacity-100;
   }
 }

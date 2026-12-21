@@ -447,9 +447,132 @@ paths:
           required: true
           schema:
             type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
       responses:
         "200":
           description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+  /api/v1/admin/storage/datastore-groups:
+    get:
+      operationId: listAdminStorageDatastoreGroups
+      summary: List configured datastore read-replica and warm standby DR groups
+      tags: [System, Storage]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Map of configured datastore groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: object
+                        additionalProperties:
+                          $ref: '#/components/schemas/DatastoreGroupSpec'
+  /api/v1/admin/storage/datastore-groups/{groupId}:
+    put:
+      operationId: upsertAdminStorageDatastoreGroup
+      summary: Create or update a datastore read-replica and warm standby DR group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatastoreGroupSpec'
+      responses:
+        "200":
+          description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+    delete:
+      operationId: deleteAdminStorageDatastoreGroup
+      summary: Delete an unreferenced datastore group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Updated topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/TopologySnapshot'
+  /api/v1/admin/storage/datastore-groups/{groupId}/promote-standby:
+    post:
+      operationId: promoteAdminStorageDatastoreStandby
+      summary: Promote the warm standby datastore to primary within a datastore group
+      tags: [System, Storage]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: groupId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Updated topology snapshot after standby promotion
           content:
             application/json:
               schema:
@@ -883,6 +1006,23 @@ components:
           enum: [async, sync]
         writeFenceTimeoutMs:
           type: integer
+    DatastoreGroupSpec:
+      type: object
+      required: [primaryStoreId]
+      properties:
+        primaryStoreId:
+          type: string
+        readReplicaStoreIds:
+          type: array
+          items:
+            type: string
+        standbyStoreId:
+          type: string
+        readPreference:
+          type: string
+          enum: [primary, prefer_replica, replica_only_fallback_primary]
+        standbySyncIntervalMins:
+          type: integer
     TopologySnapshot:
       type: object
       required: [version, configPath, roles, stores, domains, drivers]
@@ -915,6 +1055,10 @@ components:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/BlobGroupSpec'
+        datastoreGroups:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DatastoreGroupSpec'
         domains:
           type: array
           items:
@@ -1026,13 +1170,15 @@ components:
           type: integer
         autoCutover:
           type: boolean
+        overwriteTarget:
+          type: boolean
     CreateMobilityJobRequest:
       type: object
       required: [kind, sourceStoreId]
       properties:
         kind:
           type: string
-          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, datastore_standby_sync, cache_switch, pubsub_switch]
         sourceStoreId:
           type: string
         targetStoreId:
@@ -1069,6 +1215,23 @@ components:
           format: int64
         recommendedMode:
           type: string
+        targetHasData:
+          type: boolean
+        targetDocCount:
+          type: integer
+          format: int64
+        targetCollections:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              exists:
+                type: boolean
+              estimatedCount:
+                type: integer
+                format: int64
     MobilityJobProgress:
       type: object
       required: [totalItems, processedItems, skippedItems, failedItems, totalBytes, processedBytes, verifiedItems]
@@ -1126,7 +1289,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, cache_switch, pubsub_switch]
+          enum: [blob_delta_clone, blob_online_migrate, blob_replica_sync, blob_bitrot_scrub, blob_tier_rebalance, datastore_snapshot_clone, datastore_online_migrate, datastore_standby_sync, cache_switch, pubsub_switch]
         status:
           type: string
           enum: [queued, planning, copying, catching_up, verifying, cutting_over, draining, completed, paused, failed, cancelled, rolled_back]

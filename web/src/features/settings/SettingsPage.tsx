@@ -745,11 +745,12 @@ export function SettingsPage() {
             <div className="space-y-1.5">
               <Label>{t('settings.editorModeLabel')}</Label>
               <select
-                value={editorMode === 'wysiwyg' ? 'split' : editorMode}
+                value={editorMode}
                 onChange={(e) => setEditorMode(e.target.value as EditorMode, true)}
                 data-testid="settings-editor-mode-select"
                 className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
+                <option value="wysiwyg">{t('settings.editorModeWysiwyg')}</option>
                 <option value="split">{t('settings.editorModeSplit')}</option>
                 <option value="markdown">{t('settings.editorModeMarkdown')}</option>
               </select>

@@ -83,7 +83,11 @@
     "calloutTip": "技巧提示",
     "calloutImportant": "重要提示",
     "calloutWarning": "警告提示",
-    "calloutCaution": "危險提示"
+    "calloutCaution": "危險提示",
+    "linkPrompt": "請輸入連結網址"
+  },
+  "wysiwyg": {
+    "placeholder": "開始撰寫文件內容，或使用上方工具列插入標題、表格、程式碼區塊與圖表…"
   },
   "pageEditor": {
     "savedToast": "頁面已儲存",

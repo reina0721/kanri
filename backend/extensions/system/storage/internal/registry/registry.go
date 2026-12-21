@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
@@ -132,79 +131,6 @@ func (c *DescriptorCollection) Freeze() []storage.DomainDescriptor {
 	return out
 }
 
-type activeDatastoreSlot struct {
-	storeID string
-	store   datastore.Store
-}
-
-type dsHandle struct {
-	ownerID string
-	slot    atomic.Pointer[activeDatastoreSlot]
-
-	mu        sync.Mutex
-	nextCBID  uint64
-	callbacks map[uint64]func()
-}
-
-func newDSHandle(ownerID string) *dsHandle {
-	return &dsHandle{ownerID: ownerID, callbacks: map[uint64]func(){}}
-}
-
-func (h *dsHandle) OwnerID() string { return h.ownerID }
-
-func (h *dsHandle) StoreID() string {
-	if s := h.slot.Load(); s != nil {
-		return s.storeID
-	}
-	return ""
-}
-
-func (h *dsHandle) Store() (datastore.Store, error) {
-	if s := h.slot.Load(); s != nil && s.store != nil {
-		return s.store, nil
-	}
-	return nil, datastore.ErrUnavailable
-}
-
-func (h *dsHandle) OnSwitch(fn func()) func() {
-	if fn == nil {
-		return func() {}
-	}
-	h.mu.Lock()
-	h.nextCBID++
-	id := h.nextCBID
-	h.callbacks[id] = fn
-	h.mu.Unlock()
-	return func() {
-		h.mu.Lock()
-		delete(h.callbacks, id)
-		h.mu.Unlock()
-	}
-}
-
-func (h *dsHandle) swap(storeID string, st datastore.Store) []func() {
-	prev := h.slot.Swap(&activeDatastoreSlot{storeID: storeID, store: st})
-	changed := prev != nil && (prev.storeID != storeID || prev.store != st)
-	if !changed {
-		return nil
-	}
-	h.mu.Lock()
-	cbs := make([]func(), 0, len(h.callbacks))
-	for _, fn := range h.callbacks {
-		cbs = append(cbs, fn)
-	}
-	h.mu.Unlock()
-	return cbs
-}
-
-func runSwitchCallbacks(cbs []func()) {
-	for _, fn := range cbs {
-		if fn != nil {
-			fn()
-		}
-	}
-}
-
 // DriverCatalog implements storage.DriverCatalog over a DriverCollection.
 type DriverCatalog struct {
 	col *DriverCollection
@@ -289,9 +215,10 @@ type Registry struct {
 }
 
 var (
-	_ storage.TopologyManager     = (*Registry)(nil)
-	_ storage.BlobGroupManager    = (*Registry)(nil)
-	_ storage.MobilityCoordinator = (*Registry)(nil)
+	_ storage.TopologyManager       = (*Registry)(nil)
+	_ storage.BlobGroupManager      = (*Registry)(nil)
+	_ storage.DatastoreGroupManager = (*Registry)(nil)
+	_ storage.MobilityCoordinator   = (*Registry)(nil)
 )
 
 func New(topoStore storage.TopologyStore, httpClient *http.Client, drivers *DriverCollection, descriptors *DescriptorCollection) *Registry {
@@ -455,41 +382,71 @@ func (r *Registry) Init(ctx context.Context, res host.ResourceScope, _ host.Task
 		return errors.Join(err, r.closeAll(context.Background()))
 	}
 
+	// Converge with a newer shared topology snapshot mirrored in the config datastore, if present.
+	if sharedDoc, ok := r.loadSharedTopologyFromConfigStore(ctx); ok {
+		isNewer := sharedDoc.Revision > doc.Revision ||
+			(sharedDoc.Revision == doc.Revision && sharedDoc.ConfiguredAt > doc.ConfiguredAt)
+		if isNewer {
+			doc = sharedDoc.Clone()
+			// Best-effort mirror to local topology.json so restarts stay consistent.
+			_ = r.topoStore.Save(ctx, doc)
+			r.mu.Lock()
+			r.doc = doc
+			r.activePubSub = doc.Roles.Get(storage.RolePubSub)
+			r.mu.Unlock()
+			for _, id := range r.referencedStoreIDs(doc, descs) {
+				spec := doc.Stores[id]
+				if !activeKinds[spec.Kind] {
+					continue
+				}
+				r.mu.RLock()
+				_, alreadyOpen := r.opened[id]
+				r.mu.RUnlock()
+				if alreadyOpen {
+					continue
+				}
+				if opened, oErr := r.openOne(ctx, id, spec, doc.SigningSecret); oErr == nil {
+					r.mu.Lock()
+					r.opened[id] = opened
+					r.health[id] = storage.StoreHealth{
+						State:         "ready",
+						Message:       "connected",
+						EngineVersion: opened.EngineVersion,
+						CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+					}
+					r.mu.Unlock()
+				}
+			}
+		}
+	}
+
 	var bindings []boundDescriptor
 	for _, desc := range descs {
 		if !slices.Contains(desc.Needs, storage.KindDatastore) {
 			continue
 		}
-		storeID, _, _ := doc.ResolveStoreID(desc.OwnerID, desc.DefaultRole, storage.KindDatastore)
+		storeRef, _, _ := doc.ResolveStoreID(desc.OwnerID, desc.DefaultRole, storage.KindDatastore)
+		primaryID := doc.ResolvePrimaryDatastoreStoreID(storeRef)
 		r.mu.RLock()
-		opened, ok := r.opened[storeID]
+		opened, ok := r.opened[primaryID]
 		r.mu.RUnlock()
 		if !ok || opened.Datastore == nil {
-			return fmt.Errorf("owner %q resolved to missing datastore %q", desc.OwnerID, storeID)
+			return fmt.Errorf("owner %q resolved to missing datastore %q", desc.OwnerID, storeRef)
 		}
-		bindings = append(bindings, boundDescriptor{desc, storeID, opened.Datastore})
+		bindings = append(bindings, boundDescriptor{desc, primaryID, opened.Datastore})
 	}
 	if err := prepareBindings(ctx, bindings); err != nil {
 		return err
 	}
-	var initSwitchCBs []func()
-	for _, binding := range bindings {
-		initSwitchCBs = append(initSwitchCBs, r.handleFor(binding.descriptor.OwnerID).swap(binding.storeID, binding.store)...)
-	}
-
-	// Also populate handles requested via Router.For(ownerID) before Init that weren't in descriptors.
 	r.mu.Lock()
+	initSwitchCBs := r.refreshDSHandlesLocked()
+	// Also populate any handles requested via Router.For(ownerID) before Init that weren't in descriptors.
 	for ownerID, h := range r.dsHandles {
 		if h.StoreID() != "" {
 			continue
 		}
-		role := storage.RoleData
-		if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
-			role = desc.DefaultRole
-		}
-		storeID, _, _ := doc.ResolveStoreID(ownerID, role, storage.KindDatastore)
-		if opened, ok := r.opened[storeID]; ok && opened.Datastore != nil {
-			initSwitchCBs = append(initSwitchCBs, h.swap(storeID, opened.Datastore)...)
+		if slot := r.buildDatastoreSlotLocked(ownerID); slot != nil {
+			initSwitchCBs = append(initSwitchCBs, h.swapSlot(slot)...)
 		}
 	}
 	r.refreshBlobHandlesLocked()
@@ -645,6 +602,12 @@ func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []stor
 			}
 			return
 		}
+		if grp, isGroup := doc.ResolveDatastoreGroup(id); isGroup {
+			for _, mid := range datastoreGroupMemberIDs(grp) {
+				seen[mid] = true
+			}
+			return
+		}
 		seen[id] = true
 	}
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub} {
@@ -655,6 +618,18 @@ func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []stor
 		add(b.Cache)
 		add(b.Blob)
 		add(b.PubSub)
+	}
+	// Protect members of ALL declared BlobGroups and DatastoreGroups (even unbound ones)
+	// so DeleteStore can never leave dangling group references.
+	for _, grp := range doc.BlobGroups {
+		for _, mid := range blobGroupMemberIDs(grp) {
+			seen[mid] = true
+		}
+	}
+	for _, grp := range doc.DatastoreGroups {
+		for _, mid := range datastoreGroupMemberIDs(grp) {
+			seen[mid] = true
+		}
 	}
 	for _, d := range descs {
 		for _, k := range d.Needs {
@@ -670,6 +645,14 @@ func (r *Registry) referencedStoreIDs(doc storage.TopologyDocument, descs []stor
 	return out
 }
 
+func runSwitchCallbacks(cbs []func()) {
+	for _, fn := range cbs {
+		if fn != nil {
+			fn()
+		}
+	}
+}
+
 func (r *Registry) handleFor(ownerID string) *dsHandle {
 	r.mu.Lock()
 	h, ok := r.dsHandles[ownerID]
@@ -679,13 +662,8 @@ func (r *Registry) handleFor(ownerID string) *dsHandle {
 		r.dsHandles[ownerID] = h
 		// If already initialized, populate immediately.
 		if len(r.opened) > 0 {
-			role := storage.RoleData
-			if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
-				role = desc.DefaultRole
-			}
-			storeID, _, _ := r.doc.ResolveStoreID(ownerID, role, storage.KindDatastore)
-			if opened, ok := r.opened[storeID]; ok && opened.Datastore != nil {
-				switchCBs = h.swap(storeID, opened.Datastore)
+			if slot := r.buildDatastoreSlotLocked(ownerID); slot != nil {
+				switchCBs = h.swapSlot(slot)
 			}
 		}
 	}
@@ -816,6 +794,12 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 					continue
 				}
 			}
+			if role == storage.RoleData || role == storage.RoleAudit || role == storage.RoleJobs {
+				if grp, ok := doc.ResolveDatastoreGroup(id); ok {
+					roleUsage[grp.PrimaryStoreID] = append(roleUsage[grp.PrimaryStoreID], role)
+					continue
+				}
+			}
 			roleUsage[id] = append(roleUsage[id], role)
 		}
 	}
@@ -832,6 +816,8 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 			usageTarget := sid
 			if k == storage.KindBlob {
 				usageTarget = doc.ResolvePrimaryBlobStoreID(sid)
+			} else if k == storage.KindDatastore {
+				usageTarget = doc.ResolvePrimaryDatastoreStoreID(sid)
 			}
 			if usageTarget != "" && !slices.Contains(ownerUsage[usageTarget], d.OwnerID) {
 				ownerUsage[usageTarget] = append(ownerUsage[usageTarget], d.OwnerID)
@@ -872,17 +858,18 @@ func (r *Registry) Snapshot(ctx context.Context) (storage.TopologySnapshot, erro
 	}
 
 	return storage.TopologySnapshot{
-		Version:      doc.Version,
-		ConfiguredAt: doc.ConfiguredAt,
-		ConfigPath:   configPath,
-		LocalKeys:    append([]string{}, doc.LocalKeys...),
-		EnvOverrides: envOverrides,
-		Roles:        doc.Roles,
-		RoleLocks:    roleLocks,
-		Stores:       stores,
-		BlobGroups:   doc.BlobGroups,
-		Domains:      domains,
-		Drivers:      r.Drivers(),
+		Version:         doc.Version,
+		ConfiguredAt:    doc.ConfiguredAt,
+		ConfigPath:      configPath,
+		LocalKeys:       append([]string{}, doc.LocalKeys...),
+		EnvOverrides:    envOverrides,
+		Roles:           doc.Roles,
+		RoleLocks:       roleLocks,
+		Stores:          stores,
+		BlobGroups:      doc.BlobGroups,
+		DatastoreGroups: doc.DatastoreGroups,
+		Domains:         domains,
+		Drivers:         r.Drivers(),
 	}, nil
 }
 
@@ -893,7 +880,7 @@ func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []s
 	if _, draining := r.drainingStores[storeID]; draining {
 		return storage.LifecycleDraining
 	}
-	// Check active direct bindings & BlobGroup primary references.
+	// Check active direct bindings & BlobGroup/DatastoreGroup primary references.
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs, storage.RoleCache, storage.RoleBlob, storage.RolePubSub} {
 		ref := doc.Roles.Get(role)
 		if ref == storeID {
@@ -901,6 +888,11 @@ func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []s
 		}
 		if role == storage.RoleBlob {
 			if grp, ok := doc.ResolveBlobGroup(ref); ok && grp.PrimaryStoreID == storeID {
+				return storage.LifecycleActive
+			}
+		}
+		if role == storage.RoleData || role == storage.RoleAudit || role == storage.RoleJobs {
+			if grp, ok := doc.ResolveDatastoreGroup(ref); ok && grp.PrimaryStoreID == storeID {
 				return storage.LifecycleActive
 			}
 		}
@@ -912,6 +904,9 @@ func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []s
 		if grp, ok := doc.ResolveBlobGroup(b.Blob); ok && grp.PrimaryStoreID == storeID {
 			return storage.LifecycleActive
 		}
+		if grp, ok := doc.ResolveDatastoreGroup(b.Datastore); ok && grp.PrimaryStoreID == storeID {
+			return storage.LifecycleActive
+		}
 	}
 	for _, d := range descs {
 		for _, k := range d.Needs {
@@ -921,6 +916,11 @@ func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []s
 			}
 			if k == storage.KindBlob {
 				if grp, ok := doc.ResolveBlobGroup(ref); ok && grp.PrimaryStoreID == storeID {
+					return storage.LifecycleActive
+				}
+			}
+			if k == storage.KindDatastore {
+				if grp, ok := doc.ResolveDatastoreGroup(ref); ok && grp.PrimaryStoreID == storeID {
 					return storage.LifecycleActive
 				}
 			}
@@ -943,6 +943,28 @@ func (r *Registry) deriveLifecycleLocked(doc storage.TopologyDocument, descs []s
 	for gid := range referencedGroups {
 		grp := doc.BlobGroups[gid]
 		if slices.Contains(grp.ReplicaStoreIDs, storeID) || slices.Contains(grp.FallbackStoreIDs, storeID) {
+			return storage.LifecycleReplica
+		}
+	}
+	// Check active DatastoreGroup readReplica/standby membership.
+	referencedDSGroups := map[string]bool{}
+	for _, role := range []storage.Role{storage.RoleData, storage.RoleAudit, storage.RoleJobs} {
+		if ref := doc.Roles.Get(role); ref != "" {
+			if _, ok := doc.ResolveDatastoreGroup(ref); ok {
+				referencedDSGroups[ref] = true
+			}
+		}
+	}
+	for _, b := range doc.Bindings {
+		if b.Datastore != "" {
+			if _, ok := doc.ResolveDatastoreGroup(b.Datastore); ok {
+				referencedDSGroups[b.Datastore] = true
+			}
+		}
+	}
+	for gid := range referencedDSGroups {
+		grp := doc.DatastoreGroups[gid]
+		if slices.Contains(grp.ReadReplicaStoreIDs, storeID) || strings.TrimSpace(grp.StandbyStoreID) == storeID {
 			return storage.LifecycleReplica
 		}
 	}
@@ -1198,6 +1220,9 @@ func (r *Registry) DeleteStore(ctx context.Context, storeID string) error {
 	delete(nextDoc.Stores, storeID)
 	nextDoc.Revision++
 	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+	if err := nextDoc.Validate(); err != nil {
+		return err
+	}
 	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
 		return err
 	}
@@ -1570,27 +1595,15 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	nextPubSubID := nextDoc.Roles.Get(storage.RolePubSub)
 	r.doc = nextDoc
 
+	// Refresh datastore handles (including DatastoreGroup read replicas) atomically.
 	for _, imp := range preview.Impacts {
-		if imp.Kind == storage.KindDatastore {
-			if target, ok := r.opened[imp.ToStoreID]; ok && target.Datastore != nil {
-				if h, ok := r.dsHandles[imp.OwnerID]; ok {
-					switchCBs = append(switchCBs, h.swap(imp.ToStoreID, target.Datastore)...)
-				}
-			}
-		}
 		if !slices.Contains(switched, imp.OwnerID) {
 			switched = append(switched, imp.OwnerID)
 		}
 	}
-	// Also update any dynamically requested datastore handles that lack a DomainDescriptor.
 	for ownerID, h := range r.dsHandles {
-		role := storage.RoleData
-		if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
-			role = desc.DefaultRole
-		}
-		storeID, _, _ := nextDoc.ResolveStoreID(ownerID, role, storage.KindDatastore)
-		if target, ok := r.opened[storeID]; ok && target.Datastore != nil {
-			if cbs := h.swap(storeID, target.Datastore); len(cbs) > 0 {
+		if slot := r.buildDatastoreSlotLocked(ownerID); slot != nil {
+			if cbs := h.swapSlot(slot); len(cbs) > 0 {
 				switchCBs = append(switchCBs, cbs...)
 				if !slices.Contains(switched, ownerID) {
 					switched = append(switched, ownerID)
@@ -1663,6 +1676,10 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 			continue
 		}
 		if pubsubChanged && id == prevPubSubID && oldPubSubStore != nil {
+			r.drainingStores[id] = &drainingStoreEntry{
+				opened: *oldPubSubStore,
+				until:  time.Now().Add(pubsubGrace),
+			}
 			r.health[id] = storage.StoreHealth{State: "idle", Message: "draining pubsub bridge"}
 			continue
 		}
@@ -1675,6 +1692,7 @@ func (r *Registry) ApplyBindings(ctx context.Context, roles storage.RoleBindings
 	if pubsubChanged {
 		r.brokerFacade.BeginBridge(ctx, oldBroker, newBroker, pubsubGrace, func() {
 			r.mu.Lock()
+			delete(r.drainingStores, prevPubSubID)
 			if _, stillOpen := r.opened[prevPubSubID]; !stillOpen {
 				r.health[prevPubSubID] = storage.StoreHealth{State: "idle", Message: "not bound"}
 			}
@@ -1844,6 +1862,54 @@ func (r *Registry) scheduleDrainingCloseLocked(storeID string, st storage.Opened
 		}
 	})
 	r.drainingStores[storeID] = entry
+}
+
+func (r *Registry) buildDatastoreSlotLocked(ownerID string) *activeDatastoreSlot {
+	role := storage.RoleData
+	if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
+		role = desc.DefaultRole
+	}
+	ref, _, _ := r.doc.ResolveStoreID(ownerID, role, storage.KindDatastore)
+	if ref == "" {
+		return nil
+	}
+	if grp, isGroup := r.doc.ResolveDatastoreGroup(ref); isGroup {
+		primaryID := strings.TrimSpace(grp.PrimaryStoreID)
+		primaryOpened, ok := r.opened[primaryID]
+		if !ok || primaryOpened.Datastore == nil {
+			return nil
+		}
+		slot := &activeDatastoreSlot{
+			storeID:  primaryID,
+			primary:  primaryOpened.Datastore,
+			readPref: grp.ReadPreference,
+		}
+		for _, rid := range grp.ReadReplicaStoreIDs {
+			rid = strings.TrimSpace(rid)
+			if rep, ok := r.opened[rid]; ok && rep.Datastore != nil {
+				slot.readReplicas = append(slot.readReplicas, replicaSlot{storeID: rid, store: rep.Datastore})
+			}
+		}
+		return slot
+	}
+	st, ok := r.opened[ref]
+	if !ok || st.Datastore == nil {
+		return nil
+	}
+	return &activeDatastoreSlot{
+		storeID: ref,
+		primary: st.Datastore,
+	}
+}
+
+func (r *Registry) refreshDSHandlesLocked() []func() {
+	var switchCBs []func()
+	for ownerID, h := range r.dsHandles {
+		if slot := r.buildDatastoreSlotLocked(ownerID); slot != nil {
+			switchCBs = append(switchCBs, h.swapSlot(slot)...)
+		}
+	}
+	return switchCBs
 }
 
 func (r *Registry) buildBlobRouteSlotLocked(ownerID string) *blobRouteSlot {
@@ -2025,6 +2091,20 @@ func (b *blobRouter) LocalTokensByID(storeID string) objectstore.LocalTokenHandl
 		return st.LocalTokens
 	}
 	return nil
+}
+
+// OpenStoreTransient opens an idle cold-tier blob pool on demand and returns a release func
+// that closes the transient handle once streaming completes.
+func (b *blobRouter) OpenStoreTransient(ctx context.Context, storeID string) (objectstore.Store, func(), error) {
+	opened, rel, err := b.reg.OpenStoreTransient(ctx, storeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if opened.Blob == nil {
+		rel()
+		return nil, nil, objectstore.ErrUnavailable
+	}
+	return opened.Blob, rel, nil
 }
 
 type pubsubRouter struct{ reg *Registry }

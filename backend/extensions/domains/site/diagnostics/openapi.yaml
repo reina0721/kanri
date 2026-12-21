@@ -1,0 +1,399 @@
+paths:
+  /api/v1/admin/diagnostics/logs:
+    get:
+      operationId: queryAdminDiagnosticsLogs
+      summary: Query sanitized in-memory runtime logs with level, category, operation, correlationId, and keyword filters
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+            enum: [DEBUG, INFO, WARN, ERROR]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: operation
+          in: query
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          schema:
+            type: string
+        - name: traceId
+          in: query
+          schema:
+            type: string
+        - name: sinceSeq
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2000
+      responses:
+        "200":
+          description: Sanitized runtime log entries and buffer stats
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [items, latestSeq, stats]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DiagnosticsLogEntry"
+                      latestSeq:
+                        type: integer
+                        format: int64
+                      stats:
+                        $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/admin/diagnostics/logs/stream:
+    get:
+      operationId: streamAdminDiagnosticsLogs
+      summary: Stream live sanitized runtime logs over Server-Sent Events (SSE)
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: level
+          in: query
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: correlationId
+          in: query
+          schema:
+            type: string
+        - name: sinceSeq
+          in: query
+          schema:
+            type: integer
+            format: int64
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: SSE stream of DiagnosticsLogEntry events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/admin/diagnostics/logs/level:
+    get:
+      operationId: getAdminDiagnosticsLogLevel
+      summary: Inspect current runtime log verbosity, ring buffer stats, and override expiry
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Runtime log level and ring buffer metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setAdminDiagnosticsLogLevel
+      summary: Temporarily override runtime log verbosity with auto-reset TTL
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level]
+              properties:
+                level:
+                  type: string
+                  enum: [debug, info, warn, error, reset]
+                ttlSeconds:
+                  type: integer
+                  minimum: 0
+      responses:
+        "200":
+          description: Updated runtime log level and expiry state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsLogStats"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/admin/diagnostics/commands:
+    get:
+      operationId: listAdminDiagnosticsCommands
+      summary: List allowlisted in-process diagnostic commands available in Admin Console
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Command console policy and registered command catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [enabled, allowMutatingCommands, commands]
+                    properties:
+                      enabled:
+                        type: boolean
+                      allowMutatingCommands:
+                        type: boolean
+                      commands:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/DiagnosticsCommandDescriptor"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/admin/diagnostics/commands/exec:
+    post:
+      operationId: execAdminDiagnosticsCommand
+      summary: Execute a single allowlisted in-process diagnostic command (audited; mutating commands require Sudo Bearer)
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [command]
+              properties:
+                command:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+      responses:
+        "200":
+          description: Command execution output and structured payload
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsCommandResult"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/admin/diagnostics/bundle:
+    post:
+      operationId: generateAdminDiagnosticsBundle
+      summary: Generate a sanitized structured AI/Agent diagnostic bundle containing runtime stats, health probes, and recent logs
+      tags: [system, diagnostics, admin]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                includeLogs:
+                  type: boolean
+                includeProbes:
+                  type: boolean
+                includeRuntime:
+                  type: boolean
+                minLevel:
+                  type: string
+                  enum: [DEBUG, INFO, WARN, ERROR]
+                format:
+                  type: string
+                  enum: [markdown, json]
+      responses:
+        "200":
+          description: Sanitized diagnostic bundle in Markdown and structured JSON form
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DiagnosticsBundleResponse"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+
+components:
+  schemas:
+    DiagnosticsLogEntry:
+      type: object
+      required: [seq, time, level, category, message]
+      properties:
+        seq:
+          type: integer
+          format: int64
+        time:
+          type: string
+          format: date-time
+        level:
+          type: string
+        category:
+          type: string
+        message:
+          type: string
+        owner:
+          type: string
+        operation:
+          type: string
+        correlationId:
+          type: string
+        traceId:
+          type: string
+        attrs:
+          type: object
+          additionalProperties: true
+    DiagnosticsLogStats:
+      type: object
+      required: [capacity, buffered, totalCaptured, droppedEvents, activeSubscribers, currentLevel, baseLevel]
+      properties:
+        capacity:
+          type: integer
+        buffered:
+          type: integer
+        totalCaptured:
+          type: integer
+          format: int64
+        droppedEvents:
+          type: integer
+          format: int64
+        activeSubscribers:
+          type: integer
+        currentLevel:
+          type: string
+        baseLevel:
+          type: string
+        overrideExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    DiagnosticsCommandDescriptor:
+      type: object
+      required: [name, usage, description, category, mutating]
+      properties:
+        name:
+          type: string
+        usage:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        mutating:
+          type: boolean
+    DiagnosticsCommandResult:
+      type: object
+      required: [command, ok, output, durationMs, executedAt]
+      properties:
+        command:
+          type: string
+        ok:
+          type: boolean
+        output:
+          type: string
+        data:
+          nullable: true
+        durationMs:
+          type: integer
+          format: int64
+        executedAt:
+          type: string
+          format: date-time
+    DiagnosticsBundleResponse:
+      type: object
+      required: [generatedAt, format, markdown, snapshot]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+        format:
+          type: string
+        markdown:
+          type: string
+        snapshot:
+          type: object
+          additionalProperties: true

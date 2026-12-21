@@ -19,6 +19,36 @@ paths:
           schema:
             type: string
             maxLength: 160
+        - name: actionPrefix
+          in: query
+          description: Action prefix filter (for example `spaces.node.` or `accounts.`).
+          schema:
+            type: string
+            maxLength: 160
+        - name: category
+          in: query
+          description: Operational category filter (`auth`, `content`, `security`, `directory`, `sync`, `platform`, `system`).
+          schema:
+            type: string
+            maxLength: 32
+        - name: clientIp
+          in: query
+          description: Exact client IP address filter.
+          schema:
+            type: string
+            maxLength: 64
+        - name: correlationId
+          in: query
+          description: Request correlation ID filter.
+          schema:
+            type: string
+            maxLength: 64
+        - name: sessionId
+          in: query
+          description: Session identifier filter.
+          schema:
+            type: string
+            maxLength: 64
         - name: actor
           in: query
           description: Stored hashed actor reference or raw `uid:<id>` / `uuid:<id>` helper expression.
@@ -268,6 +298,22 @@ components:
           type: string
         hashVersion:
           type: integer
+        category:
+          type: string
+        actorDisplay:
+          type: string
+        objectDisplay:
+          type: string
+        clientIp:
+          type: string
+        userAgent:
+          type: string
+        sessionId:
+          type: string
+        summary:
+          type: string
+        details:
+          type: string
     AuditLogsPagePayload:
       type: object
       required: [items]

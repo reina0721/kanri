@@ -304,9 +304,23 @@ type siteFeaturesPolicyDTO struct {
 	MobileOfflineCacheEnabled bool `json:"mobileOfflineCacheEnabled"`
 }
 
+type siteAnnouncementDTO struct {
+	Enabled     bool     `json:"enabled"`
+	Level       string   `json:"level"`
+	Title       string   `json:"title,omitempty"`
+	Message     string   `json:"message,omitempty"`
+	LinkURL     string   `json:"linkUrl,omitempty"`
+	LinkLabel   string   `json:"linkLabel,omitempty"`
+	StartsAt    string   `json:"startsAt,omitempty"`
+	EndsAt      string   `json:"endsAt,omitempty"`
+	Dismissible bool     `json:"dismissible"`
+	Surfaces    []string `json:"surfaces,omitempty"`
+}
+
 type siteConfigDTO struct {
 	AnnouncementEnabled bool                  `json:"announcementEnabled"`
 	AnnouncementText    string                `json:"announcementText,omitempty"`
+	Announcement        *siteAnnouncementDTO  `json:"announcement,omitempty"`
 	SiteName            string                `json:"siteName"`
 	SiteTagline         string                `json:"siteTagline,omitempty"`
 	LogoURL             string                `json:"logoUrl,omitempty"`
@@ -1174,7 +1188,16 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			RemoteWipePolicy:          syncPol.strDefault("remoteWipePolicy", "prompt"),
 			DesktopMinAppVersion:      strings.TrimSpace(syncPol.str("desktopMinAppVersion")),
 			DesktopUpdateChannel:      syncPol.strDefault("desktopUpdateChannel", "stable"),
-			DesktopUpdateFeedURL:      strings.TrimSpace(syncPol.str("desktopUpdateFeedUrl")),
+			DesktopUpdateFeedURL: func() string {
+				if custom := strings.TrimSpace(syncPol.str("desktopUpdateFeedUrl")); custom != "" {
+					return custom
+				}
+				if syncPol.strDefault("desktopUpdateSourceMode", "github_releases") == "github_releases" &&
+					syncPol.strDefault("desktopUpdateChannel", "stable") != "disabled" {
+					return "/api/v1/sync/desktop/update-feed"
+				}
+				return ""
+			}(),
 			DesktopDownloadURL:        strings.TrimSpace(syncPol.str("desktopDownloadUrl")),
 			AllowWindowsServiceMode:   syncPol.enabledDefault("allowWindowsServiceMode", true),
 			AllowExplorerIntegration:  syncPol.enabledDefault("allowExplorerIntegration", true),
@@ -1226,6 +1249,33 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			}
 		}
 	}
+	now := clock.Now(h.Clock).UTC()
+	annActive := cfg.AnnouncementEnabled && (strings.TrimSpace(cfg.AnnouncementText) != "" || strings.TrimSpace(cfg.AnnouncementTitle) != "")
+	if annActive && strings.TrimSpace(cfg.AnnouncementStartsAt) != "" {
+		if ts, err := time.Parse(time.RFC3339, strings.TrimSpace(cfg.AnnouncementStartsAt)); err == nil && now.Before(ts) {
+			annActive = false
+		}
+	}
+	if annActive && strings.TrimSpace(cfg.AnnouncementEndsAt) != "" {
+		if ts, err := time.Parse(time.RFC3339, strings.TrimSpace(cfg.AnnouncementEndsAt)); err == nil && now.After(ts) {
+			annActive = false
+		}
+	}
+	var annDTO *siteAnnouncementDTO
+	if annActive {
+		annDTO = &siteAnnouncementDTO{
+			Enabled:     true,
+			Level:       cfg.AnnouncementLevel,
+			Title:       strings.TrimSpace(cfg.AnnouncementTitle),
+			Message:     strings.TrimSpace(cfg.AnnouncementText),
+			LinkURL:     strings.TrimSpace(cfg.AnnouncementLinkURL),
+			LinkLabel:   strings.TrimSpace(cfg.AnnouncementLinkLabel),
+			StartsAt:    strings.TrimSpace(cfg.AnnouncementStartsAt),
+			EndsAt:      strings.TrimSpace(cfg.AnnouncementEndsAt),
+			Dismissible: cfg.AnnouncementDismissible,
+			Surfaces:    cfg.AnnouncementSurfaces,
+		}
+	}
 	return siteConfigDTO{
 		SiteName:            cfg.SiteName,
 		SiteTagline:         cfg.SiteTagline,
@@ -1235,8 +1285,9 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 		DefaultLocale:       cfg.DefaultLocale,
 		CustomFooterText:    cfg.CustomFooterText,
 		SupportEmail:        cfg.SupportEmail,
-		AnnouncementEnabled: cfg.AnnouncementEnabled,
+		AnnouncementEnabled: annActive,
 		AnnouncementText:    cfg.AnnouncementText,
+		Announcement:        annDTO,
 		Portal: sitePortalDTO{
 			ConsoleURL:                 portal.ConsoleURL,
 			UploadMultipartThresholdMB: portal.UploadMultipartThresholdMB,

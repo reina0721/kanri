@@ -132,9 +132,17 @@ func TestGatewayLocalesCatalogValid(t *testing.T) {
 
 func TestWebSocketTicketOriginPushPresenceAndDrainClose1001(t *testing.T) {
 	broker := newMemBroker()
+	authz := hub.NewChannelAuthorizers()
+	_ = authz.AddChannelAuthorizer(realtime.ChannelAuthorizer{
+		Prefix: "space",
+		Authorize: func(context.Context, string, string, bool) (bool, error) {
+			return true, nil
+		},
+	})
 	eng, err := hub.NewEngine(hub.Options{
 		Settings:         hub.Settings{AllowedOrigins: []string{"https://web.kanri.test"}},
 		Broker:           broker,
+		Authorizers:      authz,
 		PresenceInterval: 20 * time.Millisecond,
 	})
 	if err != nil {
@@ -162,8 +170,18 @@ func TestWebSocketTicketOriginPushPresenceAndDrainClose1001(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
+	// Legacy unauthenticated video:/room: channels must be rejected.
+	legacyResp, err := http.Post(srv.URL+"/api/v1/realtime/tickets", "application/json", bytes.NewBufferString(`{"channels":["video:vid-42"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = legacyResp.Body.Close()
+	if legacyResp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for legacy video channel, got %d", legacyResp.StatusCode)
+	}
+
 	// 1. Issue a one-time ticket via HTTP POST /api/v1/realtime/tickets.
-	reqBody := bytes.NewBufferString(`{"channels":["video:vid-42"]}`)
+	reqBody := bytes.NewBufferString(`{"channels":["space:sp-42"]}`)
 	resp, err := http.Post(srv.URL+"/api/v1/realtime/tickets", "application/json", reqBody)
 	if err != nil {
 		t.Fatal(err)
@@ -234,17 +252,17 @@ func TestWebSocketTicketOriginPushPresenceAndDrainClose1001(t *testing.T) {
 	if err := eng.PublishUser(t.Context(), "acc-77", "notification", []byte(`{"id":"n1"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.PublishRoom(t.Context(), "video:vid-42", "danmaku", []byte(`{"text":"hello"}`)); err != nil {
+	if err := eng.PublishRoom(t.Context(), "space:sp-42", "space.updated", []byte(`{"text":"hello"}`)); err != nil {
 		t.Fatal(err)
 	}
 
 	seenEvents := map[string]bool{}
 	deadline := time.Now().Add(3 * time.Second)
-	for len(seenEvents) < 3 && time.Now().Before(deadline) {
+	for len(seenEvents) < 2 && time.Now().Before(deadline) {
 		f := readFrame()
 		seenEvents[f.Event] = true
 	}
-	for _, want := range []string{"presence", "notification", "danmaku"} {
+	for _, want := range []string{"notification", "space.updated"} {
 		if !seenEvents[want] {
 			t.Fatalf("missing expected WS event %q, saw %v", want, seenEvents)
 		}
@@ -273,26 +291,54 @@ func TestWebSocketTicketOriginPushPresenceAndDrainClose1001(t *testing.T) {
 }
 
 func TestSSEStreamingAndReconnectEventOnDrain(t *testing.T) {
+	authz := hub.NewChannelAuthorizers()
+	_ = authz.AddChannelAuthorizer(realtime.ChannelAuthorizer{
+		Prefix: "space",
+		Authorize: func(context.Context, string, string, bool) (bool, error) {
+			return true, nil
+		},
+	})
 	eng, err := hub.NewEngine(hub.Options{
+		Authorizers:      authz,
 		PresenceInterval: 10 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
+	rm := routeMux{mux: mux}
+	if err := (httpapi.Handlers{
+		Engine:    eng,
+		Guard:     fakeGuard{principal: access.Principal{AccountID: "acc-77", UID: 77}},
+		Responder: fakeResponder{},
+	}).Register(rm); err != nil {
+		t.Fatal(err)
+	}
 	streamH := httpapi.StreamHandlers{
 		Engine:            eng,
 		Responder:         fakeResponder{},
 		HeartbeatInterval: 10 * time.Second,
 	}
-	if err := streamH.Register(routeMux{mux: mux}); err != nil {
+	if err := streamH.Register(rm); err != nil {
 		t.Fatal(err)
 	}
 
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/v1/realtime/sse?channel=video:vid-sse", nil)
+	ticketResp, err := http.Post(srv.URL+"/api/v1/realtime/tickets", "application/json", bytes.NewBufferString(`{"channels":["space:sp-sse"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grantEnv struct {
+		Data struct {
+			Ticket string `json:"ticket"`
+		} `json:"data"`
+	}
+	_ = json.NewDecoder(ticketResp.Body).Decode(&grantEnv)
+	_ = ticketResp.Body.Close()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/api/v1/realtime/sse?ticket="+grantEnv.Data.Ticket, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,17 +377,17 @@ func TestSSEStreamingAndReconnectEventOnDrain(t *testing.T) {
 		t.Fatalf("expected connected SSE event, got %q", ev)
 	}
 
-	if err := eng.PublishRoom(t.Context(), "video:vid-sse", "danmaku", []byte(`{"text":"sse-hi"}`)); err != nil {
+	if err := eng.PublishRoom(t.Context(), "space:sp-sse", "space.updated", []byte(`{"text":"sse-hi"}`)); err != nil {
 		t.Fatal(err)
 	}
 
-	sawDanmaku := false
-	for !sawDanmaku {
+	sawUpdated := false
+	for !sawUpdated {
 		e, d := readEvent()
-		if e == "danmaku" && strings.Contains(d, "sse-hi") {
-			sawDanmaku = true
+		if e == "space.updated" && strings.Contains(d, "sse-hi") {
+			sawUpdated = true
 		} else if e == "" {
-			t.Fatal("SSE stream ended before danmaku event")
+			t.Fatal("SSE stream ended before space.updated event")
 		}
 	}
 

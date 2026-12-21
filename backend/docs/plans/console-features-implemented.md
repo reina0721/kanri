@@ -76,8 +76,8 @@
 ## 4. 存储拓扑、容量与 GC、运行配置与系统运维
 
 - [x] **异构多存储拓扑、单节点遥测、多池协作与统一数据流转（`/storage`）**
-  - 物理存储池卡片独立展示「连通健康」与「生命周期角色」徽标（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、软预算配置（GB）、一键「克隆配置」及滑出式「节点遥测与运维抽屉」（物理/预算容量水位、进程内实时 I/O 吞吐与熔断状态、Recharts 5 层对象构成、立即盘点、租约安全孤儿清理，以及完整五语本地化的 Datastore/Cache/PubSub 引擎统计）。
-  - 新增「数据流转与多池协作」页签：支持多池 `blobGroups` 编排（单活 / 主备异步复制与故障转移 / 迁移只读回退）、9 类数据流转向导（Blob 增量克隆/在线迁移/副本同步含组选择器/坏块自愈/冷热分层、Datastore 脱敏快照克隆与 `TxPartners` 预警/在线迁移、Cache/PubSub 无重启切换）、干跑预检、覆盖全 12 种 `MobilityJobStatus` 生命周期状态与 7 态活跃轮询、基于后端 `can*` 控制位与 `rollbackRoles` 的精准操作门禁、内联 Sudo 解锁提示，以及带完整 `errorMessage` 一键复制的任务详情弹窗。
+  - 物理存储池卡片独立展示「连通健康」与「生命周期角色」徽标（`idle`/`active`/`replica`/`syncing`/`migrating`/`draining`）、软预算配置（`budgetBytes`/`warnThresholdPct`/`critThresholdPct` 直存顶层并恢复卡片容量水位条）、一键「克隆配置」及滑出式「节点遥测与运维抽屉」（物理/预算容量水位与诚实本地磁盘分离、进程内实时 I/O 吞吐与熔断状态、Recharts 5 层对象构成、立即盘点、租约安全孤儿清理，以及完整五语本地化的 Datastore/Cache/PubSub 引擎统计）；`BindingsPanel` 与 `TopologyGraph` 支持直接绑定并可视化 `BlobGroups` 与 `DatastoreGroups`（移除 `pubsub` 误标需重启徽标）。
+  - 新增「数据流转与多池协作」页签：支持多池 `blobGroups` 编排（单活 / 主备异步复制与故障转移 / 迁移只读回退）、**`datastoreGroups` 读写分离与温备灾备组管理**（主库 / 只读副本 / 温备同步周期 / 一键提升备库 `promote-standby` 配 Sudo 与 `ConfirmDialog`）、10 类数据流转向导（含 `datastore_standby_sync` 温备同步；`blob_replica_sync`/`datastore_standby_sync` 自动隐藏无关源/目标选择器；`blob_tier_rebalance` 开放 `deleteSourceAfter`；非空目标弹出 `targetHasData` 警示与显式 `overwriteTarget` 开关；支持 `owners`/`maxIOPS`/`concurrency` 高级选项）、干跑预检、覆盖全 12 种 `MobilityJobStatus` 生命周期状态与 7 态活跃轮询、基于后端 `can*` 控制位与 `rollbackRoles` 的精准操作门禁、内联 Sudo 解锁提示，以及带完整 `errorMessage` 一键复制与 `sourceHashes`/`targetHashes` 校验对比表的任务详情弹窗。
   - 后台任务控制面板支持取消运行中/待执行任务（`POST /api/v1/admin/jobs/{jobId}/cancel`）与失败/死信任务重试（`POST /api/v1/admin/jobs/{jobId}/retry`）。
 - [x] **全量 OpenAPI 契约类型生成、安全修复、写权限全覆盖与包体优化（`/acl`, `/sync-clients`, `/rbac`, `/system` 等）**
   - 接入全量后端 OpenAPI 3.1 → TypeScript 类型生成与漂移门禁（`pnpm run api:check`）；修复提权 Bearer 401 误触整站登出、全局 401 去重与 `/sign-in?redirect=` 保留、移除 `queryKey` 令牌明文、Sudo 锁定清空密钥明文、空权限侧栏兜底放行、`/system`/`/teams`/`/sync-clients`/`/users`/`/rbac` DTO 契约漂移、全站 10+ 页面写操作 RBAC 门禁与 4 处高危操作 `ConfirmDialog`、6 处诚实加载/错误态、11 个路由 URL `validateSearch` 同步、非活跃语言包按需懒加载与 `manualChunks` 分包，并清理 27 个模板死文件（`knip` 零死文件）。
@@ -104,3 +104,10 @@
   - 在运行时配置 `preview.renderer` 单元内嵌结构化热生效策略面板（`OfficePreviewPolicyCard`）：配置转换引擎路由策略（`external_preferred`/`external_required`/`libreoffice_cli`/`builtin_only`）、Gotenberg 电子表格横向/单页适配/原生书签大纲/PDF/A 与内嵌图降采样参数（`gotenbergImageMaxDpi`/`gotenbergImageQuality`）、本地无头 LibreOffice 路径、源文件体积上限与并发数。
   - 提供安全浏览与防泄密治理配置：客户端原生只读渲染策略（`disabled`/`download_allowed_only`/`always_with_overlay` 及安全风险警示）、水印交付模式（`watermarkDeliveryMode`：`tiered` / `server_always`）、电子表格行列/分页上限、`preview_only` 隐藏工作表与公式脱敏开关、高密栅格防泄密预览模式（同步在 `/compliance` 文档密级标签表单补齐 `forceRasterPreview` 开关与徽标）、各格式默认视图（表格/幻灯片 vs PDF）以及按扩展名启停的格式白/黑名单安全矩阵。
   - 升级系统诊断中心文档预览标签页（`OfficePreviewDiagnosticsExtras`）：展示按引擎来源（`gotenberg`/`libreoffice_cli`/`builtin`）与状态拆分的缓存产物计数与占用体积、L1 `hotcache`/PDF 线性化器可用状态、缓存表格快照与基础光栅页计数、格式支持矩阵、Gotenberg 子模块健康、本地无头 LibreOffice 与栅格化器探活、结构化失败明细列表、带 `ConfirmDialog` 二次确认的缓存清理/失败重试动作，以及交互式样例转换自检（`.docx`/`.xlsx`/`.pptx` 端到端耗时、页数、引擎与错误码回显）。
+- [x] **运行日志与安全诊断工作台（`/diagnostics`）**：
+  - 新增平台侧栏 `/diagnostics` 页面（`admin.diagnostics.*` RBAC 路由守卫），内置三页签：SSE 实时脱敏日志流（级别/关键词/分类/Correlation ID 过滤与 TTL 临时日志级别调整）、零 OS Shell 白名单诊断命令终端（Tab 补全、历史回溯、快捷命令与 Sudo Bearer 提权）以及一键复制 Markdown / 下载 JSON 的 AI 诊断包生成器。
+- [x] **员工实时在线态、操作记录轨迹、审计 v2 与桌面端发布分发**：
+  - `/users` 新增实时在线状态指示点、活跃端徽章、最近登录时间、在线人数实时统计与「仅看在线」筛选；员工详情抽屉新增第 5 页签「操作记录」并支持一键跳转 `/audit-logs` 对应筛选视图。
+  - `/audit-logs` 支持 URL 参数直达（`actor`/`category`/`action`/`ip`/`correlationId`），新增分类、客户端 IP 与关联 ID 过滤及人类可读对象/摘要展示。
+  - `/sync-clients` 新增「桌面端版本与更新分发」卡片，支持查看当前更新源策略、同步的 GitHub Releases 列表并一键手动触发刷新；同步补齐 `system.diagnostics`、`audit.policy`、`site.branding` 公告与 `sync.clients` 更新源全量 5 语种配置翻译。
+  - 修复 `/teams` 折叠组织树子节点展开为根节点并排的缺陷并新增多层级浏览器回归测试；补齐 `/system`、`/teams`、`/acl`、`/users` 权限/状态/确认门禁，并完成 401/404/500/503 错误页 5 语种本地化。

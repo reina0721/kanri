@@ -43,11 +43,12 @@ type preparedCollection struct {
 	name, table, fingerprint string
 	indexes                  []preparedIndex
 	rules                    []ttlRule
+	fieldTypes               map[string]datastore.ValueType
 }
 
 type preparedIndex struct {
-	name, fingerprint, clause string
-	unique                    bool
+	name, legacyName, fingerprint, clause string
+	unique                                bool
 }
 
 func (idx preparedIndex) ddl(table, name string) string {
@@ -75,9 +76,9 @@ func indexClause(idx datastore.IndexSpec) (string, error) {
 		case k.Field == "_id":
 			expr = "id"
 		case k.KeyType == datastore.ValueNumber:
-			expr = fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'number' THEN (%s)::double precision END)", pgJSONBPath(k.Field), pgTextPath(k.Field))
+			expr = pgTypedNumberExpr(k.Field)
 		case k.KeyType == datastore.ValueBool:
-			expr = fmt.Sprintf("(CASE WHEN jsonb_typeof(%s) = 'boolean' THEN (%s)::boolean END)", pgJSONBPath(k.Field), pgTextPath(k.Field))
+			expr = pgTypedBoolExpr(k.Field)
 		default:
 			expr = "(" + pgTextPath(k.Field) + ")"
 		}
@@ -128,6 +129,7 @@ func compileSchemas(specs []datastore.SchemaSpec) ([]preparedCollection, error) 
 				continue
 			}
 			name := safePGIndexName(tbl, idx.Name)
+			legacyName := legacyTruncatedPGIndexName(tbl, idx.Name)
 			clause, err := indexClause(idx)
 			if err != nil {
 				return nil, err
@@ -136,7 +138,20 @@ func compileSchemas(specs []datastore.SchemaSpec) ([]preparedCollection, error) 
 			if err != nil {
 				return nil, err
 			}
-			col.indexes = append(col.indexes, preparedIndex{name: name, fingerprint: sig, clause: clause, unique: idx.Unique && !idx.Multikey})
+			col.indexes = append(col.indexes, preparedIndex{name: name, legacyName: legacyName, fingerprint: sig, clause: clause, unique: idx.Unique && !idx.Multikey})
+			if !idx.Multikey {
+				for _, k := range idx.Keys {
+					if k.Field == "" || k.Field == "_id" {
+						continue
+					}
+					if col.fieldTypes == nil {
+						col.fieldTypes = make(map[string]datastore.ValueType)
+					}
+					if prev, exists := col.fieldTypes[k.Field]; !exists || (prev == "" && k.KeyType != "") {
+						col.fieldTypes[k.Field] = k.KeyType
+					}
+				}
+			}
 			if idx.TTL && !idx.Multikey {
 				col.rules = append(col.rules, ttlRule{collection: spec.Collection, indexName: idx.Name, field: idx.Keys[0].Field, expireAfter: idx.ExpireAfter})
 			}
@@ -191,6 +206,21 @@ func (s *Store) publishSchemas(cols []preparedCollection) {
 	s.schemaEpoch++
 	for _, c := range cols {
 		s.ensured[c.table] = true
+		if len(c.fieldTypes) > 0 {
+			if s.fieldTypes == nil {
+				s.fieldTypes = make(map[string]map[string]datastore.ValueType)
+			}
+			ft := s.fieldTypes[c.table]
+			if ft == nil {
+				ft = make(map[string]datastore.ValueType, len(c.fieldTypes))
+				s.fieldTypes[c.table] = ft
+			}
+			for field, typ := range c.fieldTypes {
+				if typ != "" || ft[field] == "" {
+					ft[field] = typ
+				}
+			}
+		}
 		for k, rule := range s.ttlRules {
 			if rule.collection == c.name {
 				delete(s.ttlRules, k)
@@ -379,12 +409,27 @@ func objectSignatures(cols []preparedCollection) (names, sigs []string) {
 
 func (s *Store) prepareObjects(ctx context.Context, tx pgx.Tx, cols []preparedCollection) error {
 	names, sigs := objectSignatures(cols)
-	objects, err := s.catalogObjects(ctx, tx, names)
+	lookupNames := names
+	var legacyCandidates []string
+	for _, col := range cols {
+		for _, idx := range col.indexes {
+			if idx.legacyName != "" && idx.legacyName != idx.name {
+				legacyCandidates = append(legacyCandidates, idx.legacyName)
+			}
+		}
+	}
+	if len(legacyCandidates) > 0 {
+		lookupNames = make([]string, 0, len(names)+len(legacyCandidates))
+		lookupNames = append(lookupNames, names...)
+		lookupNames = append(lookupNames, legacyCandidates...)
+	}
+	objects, err := s.catalogObjects(ctx, tx, lookupNames)
 	if err != nil {
 		return err
 	}
 	var tables, drops, indexes pgx.Batch
 	var existing []pendingIndex
+	var legacyDrops []string
 	for _, col := range cols {
 		table := s.qualifiedTable(col.table)
 		obj, ok := objects[col.table]
@@ -394,6 +439,12 @@ func (s *Store) prepareObjects(ctx context.Context, tx pgx.Tx, cols []preparedCo
 			return fmt.Errorf("postgres schema object %q is not a table", col.table)
 		}
 		for _, idx := range col.indexes {
+			if idx.legacyName != "" && idx.legacyName != idx.name {
+				if legacyObj, hasLegacy := objects[idx.legacyName]; hasLegacy && legacyObj.kind == "i" && legacyObj.table == col.table {
+					drops.Queue("DROP INDEX IF EXISTS " + s.qualifiedTable(idx.legacyName))
+					legacyDrops = append(legacyDrops, idx.legacyName)
+				}
+			}
 			obj, ok := objects[idx.name]
 			switch {
 			case !ok:
@@ -425,6 +476,11 @@ func (s *Store) prepareObjects(ctx context.Context, tx pgx.Tx, cols []preparedCo
 			if err := tx.SendBatch(ctx, b).Close(); err != nil {
 				return err
 			}
+		}
+	}
+	if len(legacyDrops) > 0 {
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s WHERE name = ANY($1::text[])`, s.qualifiedTable("_kanri_schema_objects")), legacyDrops); err != nil {
+			return err
 		}
 	}
 	changed := false

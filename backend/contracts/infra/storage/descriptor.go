@@ -79,19 +79,18 @@ func (d DomainDescriptor) WithSchemas(specs []datastore.SchemaSpec, seed func(co
 }
 
 // EnsureTablesOnly idempotently creates empty collections/tables declared by d without
-// building secondary/unique indexes or running startup seed callbacks. This is used by
-// data mobility before bulk copy so seeded documents never collide with copied source rows.
+// building secondary/unique indexes, running startup seed callbacks, or clobbering TTL specs.
 func (d DomainDescriptor) EnsureTablesOnly(ctx context.Context, ds datastore.Store) error {
 	if d.SchemaPlan == nil || len(d.SchemaPlan.Schemas) == 0 {
 		return nil
 	}
-	emptySpecs := make([]datastore.SchemaSpec, 0, len(d.SchemaPlan.Schemas))
+	cols := make([]string, 0, len(d.SchemaPlan.Schemas))
 	for _, spec := range d.SchemaPlan.Schemas {
-		emptySpecs = append(emptySpecs, datastore.SchemaSpec{
-			Collection: spec.Collection,
-		})
+		if spec.Collection != "" {
+			cols = append(cols, spec.Collection)
+		}
 	}
-	return datastore.EnsureSchemas(ctx, ds, emptySpecs)
+	return datastore.EnsureTablesOnly(ctx, ds, cols)
 }
 
 // EnsureIndexesOnly builds all declared indexes on ds without executing startup seed callbacks.
@@ -105,6 +104,49 @@ func (d DomainDescriptor) EnsureIndexesOnly(ctx context.Context, ds datastore.St
 		return d.Prepare(ctx, ds)
 	}
 	return nil
+}
+
+// BatchEnsureTablesOnly creates all declared empty collections/tables across descs in a single
+// batched driver call without touching indexes or TTL specs.
+func BatchEnsureTablesOnly(ctx context.Context, ds datastore.Store, descs []DomainDescriptor) error {
+	seen := make(map[string]bool)
+	cols := make([]string, 0, len(descs)*2)
+	for _, d := range descs {
+		if d.SchemaPlan != nil {
+			for _, spec := range d.SchemaPlan.Schemas {
+				if spec.Collection != "" && !seen[spec.Collection] {
+					seen[spec.Collection] = true
+					cols = append(cols, spec.Collection)
+				}
+			}
+		}
+		for _, c := range d.Collections {
+			if c != "" && !seen[c] {
+				seen[c] = true
+				cols = append(cols, c)
+			}
+		}
+	}
+	return datastore.EnsureTablesOnly(ctx, ds, cols)
+}
+
+// BatchEnsureIndexesOnly aggregates all SchemaSpecs across descs and executes a single
+// batched datastore.EnsureSchemas call so PG builds all indexes in one DDL transaction.
+func BatchEnsureIndexesOnly(ctx context.Context, ds datastore.Store, descs []DomainDescriptor) error {
+	specs := make([]datastore.SchemaSpec, 0, len(descs)*2)
+	for _, d := range descs {
+		if d.SchemaPlan != nil && len(d.SchemaPlan.Schemas) > 0 {
+			specs = append(specs, d.SchemaPlan.Schemas...)
+		} else if d.Prepare != nil {
+			if err := d.Prepare(ctx, ds); err != nil {
+				return err
+			}
+		}
+	}
+	if len(specs) == 0 {
+		return nil
+	}
+	return datastore.EnsureSchemas(ctx, ds, specs)
 }
 
 // DescriptorSink accepts passive DomainDescriptor contributions ("storage.descriptors@1").

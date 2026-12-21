@@ -143,7 +143,7 @@ export function scrollToSearchQuery(
   }: ScrollToSearchQueryOptions = {},
 ): () => void {
   const trimmed = query.trim()
-  if (trimmed.length < 3) return () => {}
+  if (trimmed.length < 1) return () => {}
 
   const scrollContainer = document.getElementById(
     SCROLL_CONTAINER_ID,

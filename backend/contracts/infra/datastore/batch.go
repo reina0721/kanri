@@ -414,3 +414,93 @@ func InsertBatch(ctx context.Context, ds Store, collection string, docs []any) e
 	}
 	return nil
 }
+
+// BatchUpserter is an optional Store capability upserting multiple documents by _id
+// in a single database round trip (or single transaction on embedded engines).
+type BatchUpserter interface {
+	UpsertBatch(ctx context.Context, collection string, docs []any) error
+}
+
+// UpsertBatch upserts docs by _id in one round trip when supported by ds, falling back
+// to InsertBatch or sequential Replace(WithUpsert(true)) calls otherwise.
+func UpsertBatch(ctx context.Context, ds Store, collection string, docs []any) error {
+	if len(docs) == 0 {
+		return nil
+	}
+	if ds == nil {
+		return ErrUnavailable
+	}
+	if bu, ok := ds.(BatchUpserter); ok {
+		return bu.UpsertBatch(ctx, collection, docs)
+	}
+	col := ds.Collection(collection)
+	for _, d := range docs {
+		if m, ok := d.(map[string]any); ok {
+			if idVal, hasID := m["_id"]; hasID && idVal != nil {
+				if _, err := col.Replace(ctx, Eq("_id", idVal), m, WithUpsert(true)); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if err := col.Insert(ctx, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TablesEnsurer is an optional Store capability that creates empty tables/collections
+// without building secondary indexes, overwriting schema fingerprints, or modifying TTL specs.
+type TablesEnsurer interface {
+	EnsureTablesOnly(ctx context.Context, collections []string) error
+}
+
+// EnsureTablesOnly creates empty collections/tables without touching indexes or TTL specs.
+func EnsureTablesOnly(ctx context.Context, ds Store, collections []string) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	if ds == nil {
+		return ErrUnavailable
+	}
+	if te, ok := ds.(TablesEnsurer); ok {
+		return te.EnsureTablesOnly(ctx, collections)
+	}
+	specs := make([]SchemaSpec, 0, len(collections))
+	for _, c := range collections {
+		if c != "" {
+			specs = append(specs, SchemaSpec{Collection: c})
+		}
+	}
+	return EnsureSchemas(ctx, ds, specs)
+}
+
+// CollectionCleaner is an optional Store capability that clears existing rows and
+// optionally drops secondary/unique indexes on target collections before bulk copy.
+type CollectionCleaner interface {
+	TruncateCollections(ctx context.Context, collections []string, dropSecondaryIndexes bool) error
+}
+
+// TruncateCollections clears target collections and optionally drops non-primary indexes
+// when supported by ds. Falls back to DeleteMany(All()) per collection.
+func TruncateCollections(ctx context.Context, ds Store, collections []string, dropSecondaryIndexes bool) error {
+	if len(collections) == 0 {
+		return nil
+	}
+	if ds == nil {
+		return ErrUnavailable
+	}
+	if cc, ok := ds.(CollectionCleaner); ok {
+		return cc.TruncateCollections(ctx, collections, dropSecondaryIndexes)
+	}
+	for _, c := range collections {
+		if c == "" {
+			continue
+		}
+		if _, err := ds.Collection(c).DeleteMany(ctx, All()); err != nil {
+			return err
+		}
+	}
+	return nil
+}

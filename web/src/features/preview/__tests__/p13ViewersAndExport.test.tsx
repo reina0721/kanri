@@ -1,4 +1,5 @@
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
+import userEvent from '@testing-library/user-event'
 import { PdfCanvasViewer } from '@/features/preview/PdfCanvasViewer'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
 import { ZipPreviewViewer } from '@/features/preview/ZipPreviewViewer'
@@ -426,8 +427,11 @@ describe('P1-3 Multimedia & Document Viewers Enhancement', () => {
       </QueryClientProvider>,
     )
 
+    const moreBtn = await screen.findByTestId('doc-more-actions-btn')
+    await userEvent.click(moreBtn)
     expect(await screen.findByTestId('doc-print-btn')).toBeVisible()
-    expect(screen.getByTestId('doc-export-btn')).toBeVisible()
+    expect(screen.getByTestId('doc-export-pdf')).toBeVisible()
+    await userEvent.keyboard('{Escape}')
 
     // Without download capability, print & export controls MUST be hidden
     const previewOnlyNode: SpaceNode = {
@@ -448,8 +452,10 @@ describe('P1-3 Multimedia & Document Viewers Enhancement', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
+    await waitFor(() => expect(screen.getByTestId('preview-only-badge')).toBeVisible())
+    await userEvent.click(screen.getByTestId('doc-more-actions-btn'))
     await waitFor(() => expect(screen.queryByTestId('doc-print-btn')).toBeNull())
-    expect(screen.queryByTestId('doc-export-btn')).toBeNull()
+    expect(screen.queryByTestId('doc-export-pdf')).toBeNull()
   })
 
   it('FilePreviewView shows Office failure+Retry UI with AbortSignal and renews video preview token on error preserving currentTime', async () => {

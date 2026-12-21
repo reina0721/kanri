@@ -297,8 +297,16 @@ export function UsersPage({
 
   const [detailUser, setDetailUser] = useState<adminAPI.UserProfile | null>(null)
   const [offboardUser, setOffboardUser] = useState<adminAPI.UserProfile | null>(null)
+  const [onlineOnly, setOnlineOnly] = useState(false)
 
   const isRecycleBin = state.status === 'soft_deleted'
+
+  const presenceQ = useQuery({
+    queryKey: ['admin-online-presence'],
+    queryFn: () => adminAPI.getAdminOnlinePresence(),
+    refetchInterval: 30_000,
+    retry: false,
+  })
 
   const usersQ = useQuery({
     queryKey: [
@@ -313,6 +321,7 @@ export function UsersPage({
       state.sortOrder,
       state.page,
       state.pageSize,
+      onlineOnly,
     ],
     queryFn: () =>
       adminAPI.listAdminUsers({
@@ -321,6 +330,7 @@ export function UsersPage({
         teamId: state.teamId || undefined,
         includeSubteams: state.teamId && state.includeSubteams ? true : undefined,
         role: state.role || undefined,
+        online: onlineOnly || undefined,
         createdAfter: computeCreatedAfter(state.datePreset, Date.now()),
         sortBy: state.sortBy,
         sortOrder: state.sortOrder,
@@ -716,7 +726,7 @@ export function UsersPage({
   ]
 
   const hasActiveFilters = Boolean(
-    state.q || state.teamId || state.role || state.datePreset,
+    state.q || state.teamId || state.role || state.datePreset || onlineOnly,
   )
 
   const handleStatusSwitch = (nextStatus: StatusFilter) => {
@@ -1059,6 +1069,28 @@ export function UsersPage({
                 <SelectItem value='90d'>{t('users.filters.date90d')}</SelectItem>
               </SelectContent>
             </Select>
+            <Button
+              type='button'
+              size='sm'
+              variant={onlineOnly ? 'default' : 'outline'}
+              className='h-9 gap-1.5 text-xs'
+              onClick={() => {
+                setOnlineOnly((prev) => !prev)
+                patchState({ page: 1 })
+              }}
+              data-testid='users-online-only-btn'
+            >
+              <span
+                className={`inline-block size-2 rounded-full ${
+                  onlineOnly ? 'bg-emerald-300' : 'bg-emerald-500'
+                }`}
+              />
+              <span>
+                {t('users.presence.onlineOnly', {
+                  count: presenceQ.data?.totalOnlineUsers ?? 0,
+                })}
+              </span>
+            </Button>
             {hasActiveFilters && (
               <Button
                 type='button'
@@ -1068,6 +1100,7 @@ export function UsersPage({
                 onClick={() => {
                   setSearchInput('')
                   setFilterTeamLabel('')
+                  setOnlineOnly(false)
                   patchState({ q: '', teamId: '', includeSubteams: false, role: '', datePreset: '', page: 1 })
                 }}
                 data-testid='users-clear-filters-btn'
@@ -1406,7 +1439,30 @@ export function UsersPage({
                           onClick={() => setDetailUser(u)}
                           className='text-left hover:underline'
                         >
-                          <div className='font-medium'>{u.nickname || u.username}</div>
+                          <div className='flex items-center gap-1.5 font-medium'>
+                            <span
+                              className={`inline-block size-2 shrink-0 rounded-full ${
+                                u.isOnline ? 'bg-emerald-500' : 'bg-muted-foreground/30'
+                              }`}
+                              title={
+                                u.isOnline
+                                  ? t('users.presence.onlineTooltip', {
+                                      surfaces: (u.onlineSurfaces ?? ['web']).join(', '),
+                                      connections: u.onlineConnections ?? 1,
+                                    })
+                                  : t('users.presence.offline')
+                              }
+                            />
+                            <span>{u.nickname || u.username}</span>
+                            {u.isOnline && (u.onlineSurfaces?.length ?? 0) > 0 && (
+                              <Badge
+                                variant='outline'
+                                className='h-4 border-emerald-500/40 bg-emerald-500/10 px-1 text-[9px] text-emerald-700 dark:text-emerald-300'
+                              >
+                                {u.onlineSurfaces!.join('·')}
+                              </Badge>
+                            )}
+                          </div>
                         </button>
                         <div
                           className='text-xs text-muted-foreground'
@@ -1414,6 +1470,13 @@ export function UsersPage({
                         >
                           @{u.username} · {u.email}
                         </div>
+                        {u.lastLoginAt && (
+                          <div className='text-[11px] text-muted-foreground/80'>
+                            {t('users.presence.lastLogin')}:{' '}
+                            {formatTimestamp(u.lastLoginAt, i18n.language)}
+                            {u.activeSessionCount ? ` · ${u.activeSessionCount}` : ''}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         {renderStatusBadges(u)}

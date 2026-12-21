@@ -17,8 +17,11 @@ import (
 )
 
 var (
-	ErrBlobGroupNotFound = errors.New("storage: blob group not found")
-	ErrBlobGroupInUse    = errors.New("storage: blob group is currently referenced by a role or binding")
+	ErrBlobGroupNotFound      = errors.New("storage: blob group not found")
+	ErrBlobGroupInUse         = errors.New("storage: blob group is currently referenced by a role or binding")
+	ErrDatastoreGroupNotFound = errors.New("storage: datastore group not found")
+	ErrDatastoreGroupInUse    = errors.New("storage: datastore group is currently referenced by a role or binding")
+	ErrNoStandbyConfigured    = errors.New("storage: datastore group has no standby store configured")
 )
 
 // SetSettingsProviders attaches passive Console-driven storage policy providers.
@@ -177,19 +180,22 @@ func (r *Registry) InspectStoreTelemetry(ctx context.Context, storeID string) (s
 				out.Health.Message = "circuit breaker open after repeated I/O errors"
 			}
 		}
+		isLocalFS := strings.EqualFold(spec.Driver, "local")
 		if vs, ok := objectstore.AsVolumeStatser(opened.Blob); ok {
 			vCtx, vCancel := context.WithTimeout(ctx, 2*time.Second)
 			if stats, err := vs.VolumeStats(vCtx); err == nil && stats.Supported {
 				s := stats
 				out.Volume = &s
-				out.UsedBytes = s.UsedBytes
+				if !isLocalFS || out.BudgetBytes <= 0 {
+					out.UsedBytes = s.UsedBytes
+				}
 				if out.BudgetBytes <= 0 && s.TotalBytes > 0 {
 					out.UtilizationPct = pctOf(s.UsedBytes, s.TotalBytes)
 				}
 			}
 			vCancel()
 		}
-		if out.BudgetBytes > 0 && out.UsedBytes > 0 {
+		if !isLocalFS && out.BudgetBytes > 0 && out.UsedBytes > 0 {
 			out.UtilizationPct = pctOf(out.UsedBytes, out.BudgetBytes)
 		}
 
@@ -273,6 +279,15 @@ func extractStoreBudget(spec storage.StoreSpec, def storage.TelemetrySettings) (
 		if v := int(asInt64(spec.Config["critThresholdPct"])); v > 0 && v <= 100 {
 			critPct = v
 		}
+	}
+	if spec.BudgetBytes > 0 {
+		budget = spec.BudgetBytes
+	}
+	if spec.WarnThresholdPct > 0 && spec.WarnThresholdPct <= 100 {
+		warnPct = spec.WarnThresholdPct
+	}
+	if spec.CritThresholdPct > 0 && spec.CritThresholdPct <= 100 {
+		critPct = spec.CritThresholdPct
 	}
 	return budget, warnPct, critPct
 }
@@ -622,16 +637,7 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 	r.mu.Lock()
 	prevDoc := r.doc
 	r.doc = nextDoc
-	for ownerID, h := range r.dsHandles {
-		role := storage.RoleData
-		if desc, ok := r.descByOwner[ownerID]; ok && desc.DefaultRole != "" {
-			role = desc.DefaultRole
-		}
-		storeID, _, _ := nextDoc.ResolveStoreID(ownerID, role, storage.KindDatastore)
-		if target, ok := r.opened[storeID]; ok && target.Datastore != nil {
-			switchCBs = append(switchCBs, h.swap(storeID, target.Datastore)...)
-		}
-	}
+	switchCBs = append(switchCBs, r.refreshDSHandlesLocked()...)
 	r.refreshBlobHandlesLocked()
 	drainingByOwner := map[string]drainingCacheRef{}
 	keepDrainingCache := map[string]bool{}
@@ -690,7 +696,21 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 
 	if prevPubSubID != nextPubSubID {
 		grace := time.Duration(r.CurrentRuntimeSettings(ctx).Mobility.PubSubBridgeSeconds) * time.Second
+		if oldPubSubStore != nil && grace > 0 {
+			r.mu.Lock()
+			r.drainingStores[prevPubSubID] = &drainingStoreEntry{
+				opened: *oldPubSubStore,
+				until:  time.Now().Add(grace),
+			}
+			r.mu.Unlock()
+		}
 		r.brokerFacade.BeginBridge(ctx, oldBroker, newBroker, grace, func() {
+			r.mu.Lock()
+			delete(r.drainingStores, prevPubSubID)
+			if _, stillOpen := r.opened[prevPubSubID]; !stillOpen {
+				r.health[prevPubSubID] = storage.StoreHealth{State: "idle", Message: "not bound"}
+			}
+			r.mu.Unlock()
 			if oldPubSubStore != nil && oldPubSubStore.Close != nil {
 				// Best-effort close of bridged pubsub store after reload grace period.
 				_ = oldPubSubStore.Close(context.Background())
@@ -705,6 +725,283 @@ func (r *Registry) ReloadFromTopologyStore(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func datastoreGroupMemberIDs(grp storage.DatastoreGroupSpec) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	add(grp.PrimaryStoreID)
+	for _, id := range grp.ReadReplicaStoreIDs {
+		add(id)
+	}
+	add(grp.StandbyStoreID)
+	return out
+}
+
+// UpsertDatastoreGroup creates or updates a datastore read-replica/standby group and hot-swaps live handles.
+func (r *Registry) UpsertDatastoreGroup(ctx context.Context, groupID string, spec storage.DatastoreGroupSpec) (storage.TopologySnapshot, error) {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
+	groupID = strings.TrimSpace(groupID)
+	if !storage.ValidStoreID(groupID) {
+		return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrInvalidStoreID, groupID)
+	}
+	if spec.ReadPreference == "" {
+		spec.ReadPreference = "primary"
+	}
+
+	r.mu.RLock()
+	nextDoc := r.doc.Clone()
+	descs := append([]storage.DomainDescriptor(nil), r.descriptors...)
+	r.mu.RUnlock()
+
+	if nextDoc.DatastoreGroups == nil {
+		nextDoc.DatastoreGroups = make(map[string]storage.DatastoreGroupSpec)
+	}
+	nextDoc.DatastoreGroups[groupID] = spec.Clone()
+	nextDoc.Revision++
+	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+	if err := nextDoc.Validate(); err != nil {
+		return storage.TopologySnapshot{}, err
+	}
+
+	for _, mid := range datastoreGroupMemberIDs(spec) {
+		pr := r.ProbeStore(ctx, mid, nextDoc.Stores[mid])
+		if !pr.OK {
+			return storage.TopologySnapshot{}, fmt.Errorf("datastore group member %q probe failed (%s): %s", mid, pr.Code, pr.Message)
+		}
+	}
+
+	neededIDs := r.referencedStoreIDs(nextDoc, descs)
+	newlyOpened := make([]string, 0)
+	for _, id := range neededIDs {
+		stSpec := nextDoc.Stores[id]
+		if stSpec.Kind != storage.KindDatastore {
+			continue
+		}
+		r.mu.RLock()
+		_, exists := r.opened[id]
+		r.mu.RUnlock()
+		if exists {
+			continue
+		}
+		opened, err := r.openOne(ctx, id, stSpec, nextDoc.SigningSecret)
+		if err != nil {
+			r.closeMany(context.Background(), newlyOpened)
+			return storage.TopologySnapshot{}, fmt.Errorf("open datastore group member %q: %w", id, err)
+		}
+		r.mu.Lock()
+		r.opened[id] = opened
+		r.health[id] = storage.StoreHealth{
+			State:         "ready",
+			Message:       "connected",
+			EngineVersion: opened.EngineVersion,
+			CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+		}
+		r.mu.Unlock()
+		newlyOpened = append(newlyOpened, id)
+	}
+
+	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
+		r.closeMany(context.Background(), newlyOpened)
+		return storage.TopologySnapshot{}, err
+	}
+
+	r.mu.Lock()
+	r.doc = nextDoc
+	switchCBs := r.refreshDSHandlesLocked()
+	var unreferenced []storage.OpenedStore
+	for id, st := range r.opened {
+		if !slices.Contains(neededIDs, id) {
+			unreferenced = append(unreferenced, st)
+			delete(r.opened, id)
+			r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
+		}
+	}
+	broker := r.resolvePubSubLocked("")
+	r.mu.Unlock()
+
+	runSwitchCallbacks(switchCBs)
+	for _, st := range unreferenced {
+		if st.Close != nil {
+			// Best-effort close of unreferenced datastore member after group update.
+			_ = st.Close(ctx)
+		}
+	}
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":      "storage.datastore_group.updated",
+			"instanceId": r.instanceID,
+			"groupId":    groupID,
+			"revision":   nextDoc.Revision,
+			"at":         nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
+	}
+	return r.Snapshot(ctx)
+}
+
+// DeleteDatastoreGroup removes an unreferenced DatastoreGroup from topology.
+func (r *Registry) DeleteDatastoreGroup(ctx context.Context, groupID string) (storage.TopologySnapshot, error) {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
+	groupID = strings.TrimSpace(groupID)
+	r.mu.RLock()
+	nextDoc := r.doc.Clone()
+	descs := append([]storage.DomainDescriptor(nil), r.descriptors...)
+	r.mu.RUnlock()
+
+	if _, ok := nextDoc.DatastoreGroups[groupID]; !ok {
+		return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrDatastoreGroupNotFound, groupID)
+	}
+	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs} {
+		if nextDoc.Roles.Get(role) == groupID {
+			return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrDatastoreGroupInUse, groupID)
+		}
+	}
+	for _, b := range nextDoc.Bindings {
+		if strings.TrimSpace(b.Datastore) == groupID {
+			return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrDatastoreGroupInUse, groupID)
+		}
+	}
+
+	delete(nextDoc.DatastoreGroups, groupID)
+	nextDoc.Revision++
+	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+	if err := nextDoc.Validate(); err != nil {
+		return storage.TopologySnapshot{}, err
+	}
+	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
+		return storage.TopologySnapshot{}, err
+	}
+
+	neededIDs := r.referencedStoreIDs(nextDoc, descs)
+	r.mu.Lock()
+	r.doc = nextDoc
+	switchCBs := r.refreshDSHandlesLocked()
+	var unreferenced []storage.OpenedStore
+	for id, st := range r.opened {
+		if !slices.Contains(neededIDs, id) {
+			unreferenced = append(unreferenced, st)
+			delete(r.opened, id)
+			r.health[id] = storage.StoreHealth{State: "idle", Message: "not bound"}
+		}
+	}
+	broker := r.resolvePubSubLocked("")
+	r.mu.Unlock()
+
+	runSwitchCallbacks(switchCBs)
+	for _, st := range unreferenced {
+		if st.Close != nil {
+			// Best-effort close of unreferenced datastore store after group deletion.
+			_ = st.Close(ctx)
+		}
+	}
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":      "storage.datastore_group.deleted",
+			"instanceId": r.instanceID,
+			"groupId":    groupID,
+			"revision":   nextDoc.Revision,
+			"at":         nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
+	}
+	return r.Snapshot(ctx)
+}
+
+// PromoteDatastoreStandby promotes the configured standby store of a DatastoreGroup to primary,
+// bumping Revision, mirroring to config store, and broadcasting storage:topology-changed.
+func (r *Registry) PromoteDatastoreStandby(ctx context.Context, groupID string) (storage.TopologySnapshot, error) {
+	r.mutMu.Lock()
+	defer r.mutMu.Unlock()
+
+	groupID = strings.TrimSpace(groupID)
+	r.mu.RLock()
+	nextDoc := r.doc.Clone()
+	r.mu.RUnlock()
+
+	grp, ok := nextDoc.DatastoreGroups[groupID]
+	if !ok {
+		return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrDatastoreGroupNotFound, groupID)
+	}
+	standbyID := strings.TrimSpace(grp.StandbyStoreID)
+	if standbyID == "" {
+		return storage.TopologySnapshot{}, fmt.Errorf("%w: %q", ErrNoStandbyConfigured, groupID)
+	}
+	pr := r.ProbeStore(ctx, standbyID, nextDoc.Stores[standbyID])
+	if !pr.OK {
+		return storage.TopologySnapshot{}, fmt.Errorf("standby store %q probe failed (%s): %s", standbyID, pr.Code, pr.Message)
+	}
+
+	oldPrimary := strings.TrimSpace(grp.PrimaryStoreID)
+	grp.PrimaryStoreID = standbyID
+	grp.StandbyStoreID = oldPrimary
+	nextDoc.DatastoreGroups[groupID] = grp
+	nextDoc.Revision++
+	nextDoc.ConfiguredAt = time.Now().UTC().Format(time.RFC3339)
+	if err := nextDoc.Validate(); err != nil {
+		return storage.TopologySnapshot{}, err
+	}
+
+	r.mu.RLock()
+	_, alreadyOpen := r.opened[standbyID]
+	r.mu.RUnlock()
+	if !alreadyOpen {
+		opened, err := r.openOne(ctx, standbyID, nextDoc.Stores[standbyID], nextDoc.SigningSecret)
+		if err != nil {
+			return storage.TopologySnapshot{}, fmt.Errorf("open promoted standby %q: %w", standbyID, err)
+		}
+		r.mu.Lock()
+		r.opened[standbyID] = opened
+		r.health[standbyID] = storage.StoreHealth{
+			State:         "ready",
+			Message:       "connected",
+			EngineVersion: opened.EngineVersion,
+			CheckedAt:     time.Now().UTC().Format(time.RFC3339),
+		}
+		r.mu.Unlock()
+	}
+
+	if err := r.topoStore.Save(ctx, nextDoc); err != nil {
+		return storage.TopologySnapshot{}, err
+	}
+
+	r.mu.Lock()
+	r.doc = nextDoc
+	switchCBs := r.refreshDSHandlesLocked()
+	broker := r.resolvePubSubLocked("")
+	r.mu.Unlock()
+
+	runSwitchCallbacks(switchCBs)
+	r.mirrorTopologyToConfigStore(ctx, nextDoc)
+	if broker != nil {
+		payload, _ := json.Marshal(map[string]any{
+			"event":          "storage.datastore_group.promoted",
+			"instanceId":     r.instanceID,
+			"groupId":        groupID,
+			"newPrimaryId":   standbyID,
+			"priorPrimaryId": oldPrimary,
+			"revision":       nextDoc.Revision,
+			"at":             nextDoc.ConfiguredAt,
+		})
+		// Best-effort cluster topology notice; local topology.json save already succeeded.
+		_ = broker.Publish(ctx, "storage:topology-changed", payload)
+	}
+	return r.Snapshot(ctx)
 }
 
 func blobGroupMemberIDs(grp storage.BlobGroupSpec) []string {

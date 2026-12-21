@@ -137,8 +137,18 @@ export const useDesktopStore = create<DesktopStoreState>((set, get) => ({
       const res = await desktopBridge.checkUpdate()
       set({ updateInfo: res })
       return res
-    } catch {
-      return null
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      const fallback: UpdateCheckResult = {
+        status: 'error',
+        available: false,
+        currentVersion: get().snapshot?.appVersion ?? '',
+        latestVersion: get().snapshot?.appVersion ?? '',
+        channel: get().snapshot?.policy.desktopUpdateChannel ?? 'stable',
+        error: msg,
+      }
+      set({ updateInfo: fallback })
+      return fallback
     }
   },
 }))

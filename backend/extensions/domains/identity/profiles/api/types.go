@@ -110,6 +110,9 @@ type Profile struct {
 	ScheduledPurgeAt   *int64
 	AuthenticatorType  string
 	MustChangePassword bool
+	LastLoginAt        *int64
+	LastLoginIP        string
+	ActiveSessionCount int
 	Teams              []TeamBadge
 	CreatedAt          int64
 	UpdatedAt          int64

@@ -17,11 +17,13 @@ const (
 	OwnerID        = "domains.storageadmin"
 	JobsCollection = "storage_mobility_jobs"
 
-	HandlerIDMobilityRun       = "storage.mobility.run"
-	HandlerIDBlobReplicaSync   = "storage.mobility.blob-replica-sync"
-	HandlerIDBlobBitrotScrub   = "storage.mobility.blob-bitrot-scrub"
-	ScheduleIDBlobReplicaSync  = "storage.mobility.blob-replica-sync-schedule"
-	ScheduleIDBlobBitrotScrub  = "storage.mobility.blob-bitrot-scrub-schedule"
+	HandlerIDMobilityRun           = "storage.mobility.run"
+	HandlerIDBlobReplicaSync       = "storage.mobility.blob-replica-sync"
+	HandlerIDBlobBitrotScrub       = "storage.mobility.blob-bitrot-scrub"
+	HandlerIDDatastoreStandbySync  = "storage.mobility.datastore-standby-sync"
+	ScheduleIDBlobReplicaSync      = "storage.mobility.blob-replica-sync-schedule"
+	ScheduleIDBlobBitrotScrub      = "storage.mobility.blob-bitrot-scrub-schedule"
+	ScheduleIDDatastoreStandbySync = "storage.mobility.datastore-standby-sync-schedule"
 )
 
 type JobKind string
@@ -34,6 +36,7 @@ const (
 	KindBlobTierRebalance      JobKind = "blob_tier_rebalance"
 	KindDatastoreSnapshotClone JobKind = "datastore_snapshot_clone"
 	KindDatastoreOnlineMigrate JobKind = "datastore_online_migrate"
+	KindDatastoreStandbySync   JobKind = "datastore_standby_sync"
 	KindCacheSwitch            JobKind = "cache_switch"
 	KindPubSubSwitch           JobKind = "pubsub_switch"
 )
@@ -41,7 +44,7 @@ const (
 func (k JobKind) Valid() bool {
 	switch k {
 	case KindBlobDeltaClone, KindBlobOnlineMigrate, KindBlobReplicaSync, KindBlobBitrotScrub, KindBlobTierRebalance,
-		KindDatastoreSnapshotClone, KindDatastoreOnlineMigrate,
+		KindDatastoreSnapshotClone, KindDatastoreOnlineMigrate, KindDatastoreStandbySync,
 		KindCacheSwitch, KindPubSubSwitch:
 		return true
 	default:
@@ -53,7 +56,7 @@ func (k JobKind) ExpectedStoreKind() storage.StoreKind {
 	switch k {
 	case KindBlobDeltaClone, KindBlobOnlineMigrate, KindBlobReplicaSync, KindBlobBitrotScrub, KindBlobTierRebalance:
 		return storage.KindBlob
-	case KindDatastoreSnapshotClone, KindDatastoreOnlineMigrate:
+	case KindDatastoreSnapshotClone, KindDatastoreOnlineMigrate, KindDatastoreStandbySync:
 		return storage.KindDatastore
 	case KindCacheSwitch:
 		return storage.KindCache
@@ -96,6 +99,7 @@ var (
 	ErrInvalidTransition = errors.New("mobility: invalid job state transition")
 	ErrConcurrencyLimit  = errors.New("mobility: maximum concurrent mobility jobs reached")
 	ErrTxPartnerSplit    = errors.New("mobility: domain slice splits transactional partners without explicit acknowledgement")
+	ErrTargetNotEmpty    = errors.New("mobility: target datastore is not empty")
 )
 
 // Structural unnamed-struct aliases matching domains/storage/blobs/api.InventoryManager
@@ -138,6 +142,7 @@ type JobOptions struct {
 	Concurrency          int
 	ColdThresholdDays    int
 	AutoCutover          bool
+	OverwriteTarget      bool
 }
 
 type CreateJobInput struct {
@@ -214,6 +219,9 @@ type PreviewResult struct {
 	EstimatedItems    int64
 	EstimatedBytes    int64
 	RecommendedMode   string
+	TargetHasData     bool
+	TargetDocCount    int64
+	TargetCollections []datastore.CollectionStat
 }
 
 // Schemas declares the storage_mobility_jobs collection owned by domains.storageadmin.

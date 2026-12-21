@@ -148,6 +148,61 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
     [snapshot.stores],
   )
 
+  const blobGroupEntries = useMemo(
+    () => Object.entries(snapshot.blobGroups ?? {}),
+    [snapshot.blobGroups],
+  )
+  const datastoreGroupEntries = useMemo(
+    () => Object.entries(snapshot.datastoreGroups ?? {}),
+    [snapshot.datastoreGroups],
+  )
+  const blobGroupMap = snapshot.blobGroups ?? {}
+  const datastoreGroupMap = snapshot.datastoreGroups ?? {}
+
+  const renderBindingOptions = (
+    kind: StorageKind,
+    compatibleStores: RedactedStoreSpec[],
+    allowGroups: boolean,
+  ) => {
+    const groups =
+      !allowGroups
+        ? []
+        : kind === 'blob'
+          ? blobGroupEntries
+          : kind === 'datastore'
+            ? datastoreGroupEntries
+            : []
+    if (groups.length === 0) {
+      return compatibleStores.map((st) => (
+        <option key={st.id} value={st.id}>
+          {st.id} ({driverBadgeLabel(st.driver, snapshot.drivers)})
+        </option>
+      ))
+    }
+    const groupLabel =
+      kind === 'blob'
+        ? t('storage.bindings.blobGroupsGroup')
+        : t('storage.bindings.datastoreGroupsGroup')
+    return (
+      <>
+        <optgroup label={t('storage.bindings.physicalStoresGroup')}>
+          {compatibleStores.map((st) => (
+            <option key={st.id} value={st.id}>
+              {st.id} ({driverBadgeLabel(st.driver, snapshot.drivers)})
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label={groupLabel}>
+          {groups.map(([gid, spec]) => (
+            <option key={gid} value={gid}>
+              {gid} (primary: {spec.primaryStoreId})
+            </option>
+          ))}
+        </optgroup>
+      </>
+    )
+  }
+
   const pendingCount = useMemo(
     () => countPendingBindingChanges(snapshot, draftRoles, draftBindings),
     [snapshot, draftRoles, draftBindings],
@@ -291,11 +346,7 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                           })}
                         </option>
                       )}
-                      {compatibleStores.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.id} ({driverBadgeLabel(st.driver, snapshot.drivers)})
-                        </option>
-                      ))}
+                      {renderBindingOptions(expectedKind, compatibleStores, role !== 'config')}
                     </select>
                     {requiresRestart && (
                       <p className='text-[11px] text-amber-700 dark:text-amber-300'>
@@ -440,6 +491,13 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                                     kind,
                                   )
                                   const st = storeById.get(resolved.storeId)
+                                  const groupPrimary = !st
+                                    ? (kind === 'blob'
+                                        ? blobGroupMap[resolved.storeId]?.primaryStoreId
+                                        : kind === 'datastore'
+                                          ? datastoreGroupMap[resolved.storeId]?.primaryStoreId
+                                          : undefined)
+                                    : undefined
 
                                   return (
                                     <div
@@ -456,6 +514,14 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                                         <span className='text-[10px] text-muted-foreground'>
                                           ({st.driver})
                                         </span>
+                                      )}
+                                      {groupPrimary && (
+                                        <Badge
+                                          variant='outline'
+                                          className='border-primary/40 bg-primary/5 text-[10px] text-primary'
+                                        >
+                                          {t('storage.topology.groupBadge')} → {groupPrimary}
+                                        </Badge>
                                       )}
                                       {resolved.overridden ? (
                                         <Badge
@@ -535,11 +601,7 @@ export function BindingsPanel({ snapshot, onApplied }: BindingsPanelProps) {
                                             store: inheritedStoreId || '—',
                                           })}
                                         </option>
-                                        {compatibleStores.map((st) => (
-                                          <option key={st.id} value={st.id}>
-                                            {st.id} ({driverBadgeLabel(st.driver, snapshot.drivers)})
-                                          </option>
-                                        ))}
+                                        {renderBindingOptions(kind, compatibleStores, true)}
                                       </select>
                                     </div>
                                   )

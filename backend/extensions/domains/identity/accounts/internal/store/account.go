@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -436,10 +437,22 @@ func (s *Store) flushPendingLastSeen(ctx context.Context) {
 			maxTS = ts
 		}
 	}
-	_, _ = col.UpdateMany(ctx,
-		datastore.And(datastore.In("sessionId", ids...), datastore.Eq("revokedAt", nil)),
-		datastore.NewUpdate().Set("lastSeenAt", maxTS),
-	)
+	// Chunk updates to stay well below SQLite's bind-parameter ceiling (999) and avoid silent drop.
+	const maxChunk = 500
+	for start := 0; start < len(ids); start += maxChunk {
+		end := start + maxChunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		// rtt-guard:bounded chunks pending last-seen flush into fixed 500-ID batches to stay under bind parameter limits
+		if _, err := col.UpdateMany(ctx,
+			datastore.And(datastore.In("sessionId", ids[start:end]...), datastore.Eq("revokedAt", nil)),
+			datastore.NewUpdate().Set("lastSeenAt", maxTS),
+		); err != nil {
+			// Best-effort telemetry; log warning instead of silent discard.
+			slog.Default().Warn("session last-seen flush failed", "count", end-start, "error", err.Error())
+		}
+	}
 }
 
 func (s *Store) nowMillis() int64 {

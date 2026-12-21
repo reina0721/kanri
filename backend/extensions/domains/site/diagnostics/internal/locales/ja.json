@@ -1,0 +1,12 @@
+{
+  "diagnostics.disabled": "ランタイム診断機能はシステムポリシーにより無効になっています。",
+  "diagnostics.stream_disabled": "リアルタイムログストリームはシステムポリシーにより無効になっています。",
+  "diagnostics.too_many_streams": "このノードで開いているログストリーム数が上限に達しました。",
+  "diagnostics.console_disabled": "診断コマンドコンソールはシステムポリシーにより無効になっています。",
+  "diagnostics.mutating_disabled": "変更を伴う診断コマンドはシステムポリシーにより無効になっています。",
+  "diagnostics.sudo_required": "この診断コマンドを実行するには Sudo 昇格トークンが必要です。",
+  "diagnostics.unknown_command": "不明または許可されていない診断コマンドです。help を実行して確認してください。",
+  "diagnostics.invalid_input": "診断パラメーターまたはコマンド引数が無効です。",
+  "diagnostics.unavailable": "このノードではログインスペクターを利用できません。",
+  "diagnostics.internal": "診断操作の実行に失敗しました。"
+}

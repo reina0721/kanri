@@ -1,0 +1,17 @@
+# Litestream v0.5 configuration template for continuous SQLite WAL replication.
+# Copy to deploy/compose/litestream.yml, adjust paths/URLs, and start with:
+#   docker compose --profile litestream up -d
+#
+# Credentials are injected via LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY.
+
+dbs:
+  - path: /data/kanri.sqlite
+    replicas:
+      - type: s3
+        bucket: your-kanri-backup-bucket
+        path: litestream/kanri
+        endpoint: https://s3.amazonaws.com
+        region: us-east-1
+        sync-interval: 1s
+        retention: 168h
+        validation-interval: 12h

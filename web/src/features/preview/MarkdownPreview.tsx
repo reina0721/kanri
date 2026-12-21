@@ -31,8 +31,18 @@ import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
 import remarkFlexibleMarkers from 'remark-flexible-markers'
+import remarkFrontmatter from 'remark-frontmatter'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Flame,
+  Info,
+  Lightbulb,
+  StickyNote,
+} from 'lucide-react'
 import { extractTocEntries } from './extractTocEntries'
 import Headline from './Headline'
 import MarkdownCodeBlock from './MarkdownCodeBlock'
@@ -247,7 +257,29 @@ function MarkdownBlockquoteRenderer({
     shoutoutConfig,
   )
 
-  const title = getSemanticShoutoutTitle(shoutoutConfig.kind)
+  const title = shoutoutConfig.customTitle || getSemanticShoutoutTitle(shoutoutConfig.kind)
+  const CalloutIcon = (() => {
+    switch (shoutoutConfig.kind) {
+      case 'tip':
+        return Lightbulb
+      case 'important':
+        return AlertCircle
+      case 'warning':
+      case 'orange':
+        return AlertTriangle
+      case 'caution':
+      case 'error':
+      case 'red':
+        return Flame
+      case 'success':
+      case 'green':
+        return CheckCircle2
+      case 'note':
+        return StickyNote
+      default:
+        return Info
+    }
+  })()
 
   return (
     <aside
@@ -256,7 +288,12 @@ function MarkdownBlockquoteRenderer({
       data-callout={shoutoutConfig.kind}
       className={`markdown-shoutout markdown-shoutout--${shoutoutConfig.kind} ${className ?? ''}`.trim()}
     >
-      {title ? <p className="markdown-shoutout__title">{title}</p> : null}
+      {title ? (
+        <p className="markdown-shoutout__title">
+          <CalloutIcon className="markdown-shoutout__icon size-4 shrink-0" aria-hidden="true" />
+          <span>{title}</span>
+        </p>
+      ) : null}
       <div className="markdown-shoutout__content">{contentChildren}</div>
     </aside>
   )
@@ -383,7 +420,8 @@ const MARKDOWN_COMPONENTS: Components = {
 }
 
 const REMARK_PLUGINS: React.ComponentProps<typeof ReactMarkdown>['remarkPlugins'] = [
-  [remarkMath, { singleDollarTextMath: false }],
+  remarkFrontmatter,
+  [remarkMath, { singleDollarTextMath: true }],
   remarkGfm,
   remarkFlexibleMarkers,
   remarkImageSize,

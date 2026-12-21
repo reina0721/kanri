@@ -62,7 +62,8 @@
     "groupDirectory": "概要とディレクトリ",
     "groupContent": "コンテンツとコラボレーション",
     "groupSecurity": "セキュリティとコンプライアンス",
-    "groupPlatform": "プラットフォームとインフラ"
+    "groupPlatform": "プラットフォームとインフラ",
+    "diagnostics": "実行ログと診断コンソール"
   },
   "common": {
     "create": "作成",
@@ -351,7 +352,11 @@
       "aclSimDesc": "この画面のまま任意スペースでの実効ファイル権限と組織 SCP 上限による制限を確認できます。",
       "openAclCenterBtn": "ACL センターを開く",
       "revokeSingleSessionDesc": "アクティブセッション「{{session}}」を失効させますか？該当デバイスは直ちにサインアウトされます。",
-      "removeSingleTeamDesc": "このユーザーをチーム「{{team}}」から削除しますか？チーム経由で継承された権限は取り消されます。"
+      "removeSingleTeamDesc": "このユーザーをチーム「{{team}}」から削除しますか？チーム経由で継承された権限は取り消されます。",
+      "activityTab": "操作履歴",
+      "activityBearerNotice": "このユーザーの監査操作履歴を表示するには Sudo Bearer セッションを解除してください。",
+      "activityRecentTitle": "最近の監査操作（最新 25 件）",
+      "openInAuditLogs": "監査ログですべて見る"
     },
     "csv": {
       "title": "従業員 CSV 一括インポート",
@@ -604,7 +609,15 @@
       "confirm": "所有権を移管",
       "success": "{{spaces}} 件のスペースと {{nodes}} 件のドキュメントを移管しました。"
     },
-    "banned": "利用停止"
+    "banned": "利用停止",
+    "presence": {
+      "label": "オンライン状態",
+      "online": "オンライン",
+      "offline": "オフライン",
+      "onlineOnly": "オンラインのみ ({{count}})",
+      "onlineTooltip": "オンライン（アクティブ接続 {{connections}} 件 · {{surfaces}}）",
+      "lastLogin": "最終ログイン"
+    }
   },
   "teams": {
     "title": "部署・チーム管理",
@@ -1106,7 +1119,17 @@
     "policyBandwidth": "帯域幅上限",
     "policyUnlimited": "無制限",
     "policyWipeAndUpdate": "リモートワイプと更新チャネル",
-    "policyOnDemand": "オンデマンド同期"
+    "policyOnDemand": "オンデマンド同期",
+    "releases": {
+      "title": "デスクトップリリースと更新配信",
+      "description": "同期元: {{repo}} · デフォルトチャネル: {{channel}}",
+      "syncNow": "リリースを同期",
+      "refreshedToast": "デスクトップリリースを同期しました",
+      "proxyEnabled": "サーバープロキシ配信有効",
+      "mirrorEnabled": "ミラープレフィックス有効",
+      "empty": "同期されたデスクトップリリースはまだありません。",
+      "artifactCount": "{{count}} 個の成果物"
+    }
   },
   "rbac": {
     "title": "管理ロール・RBAC",
@@ -1415,7 +1438,10 @@
       "dlqColError": "最終エラー",
       "dlqEmpty": "デッドレターキューは空です。",
       "dlqRetrySuccess": "DLQ バッチを再送しました"
-    }
+    },
+    "categoryFilter": "カテゴリ",
+    "clientIpFilter": "クライアント IP",
+    "correlationFilter": "Correlation ID"
   },
   "system": {
     "title": "システム設定と運用",
@@ -1575,7 +1601,14 @@
           "defaultHydrationMode": "既定のクラウドファイルモード",
           "allowMultiAccount": "マルチアカウントプロファイルを許可",
           "allowWindowsHelloUnlock": "Windows Hello 生体認証ロック解除を許可",
-          "windowsHelloCacheMinutes": "Windows Hello ロック解除キャッシュ（分）"
+          "windowsHelloCacheMinutes": "Windows Hello ロック解除キャッシュ（分）",
+          "desktopUpdateSourceMode": "デスクトップ更新ソースモード",
+          "desktopGithubRepo": "GitHub Releases リポジトリ (owner/repo)",
+          "desktopGithubMirrorPrefix": "GitHub ダウンロードミラープレフィックス",
+          "desktopGithubToken": "GitHub API トークン（任意）",
+          "desktopUpdateProxyDownload": "サーバー経由で更新ファイルをプロキシ配信",
+          "desktopUpdateRequireSignature": "Ed25519 署名検証を必須化",
+          "desktopUpdateCheckIntervalMinutes": "バックグラウンド更新確認間隔（分）"
         },
         "ai_assistant": {
           "enabled": "AI ナレッジアシスタントを有効化",
@@ -1958,7 +1991,15 @@
           "customFooterText": "カスタムフッターテキスト",
           "announcementEnabled": "全社お知らせバナーを有効化",
           "announcementText": "お知らせテキスト",
-          "supportEmail": "サポート連絡先メール"
+          "supportEmail": "サポート連絡先メール",
+          "announcementLevel": "お知らせ重要度",
+          "announcementTitle": "お知らせバナータイトル",
+          "announcementLinkUrl": "お知らせリンク URL",
+          "announcementLinkLabel": "お知らせリンクラベル",
+          "announcementStartsAt": "公開開始日時 (RFC3339)",
+          "announcementEndsAt": "公開終了日時 (RFC3339)",
+          "announcementDismissible": "ユーザーによる非表示を許可",
+          "announcementSurfaces": "表示対象 (web, console, desktop)"
         },
         "site_portal": {
           "consoleUrl": "管理コンソール URL",
@@ -2030,7 +2071,11 @@
           "retentionCount": "バックアップ保持世代数",
           "targetBlobStoreId": "バックアップ先ブロブストア ID",
           "includeBlobs": "バックアップにファイル本体を含める",
-          "encryptionKeyRef": "バックアップ暗号化キー参照"
+          "encryptionKeyRef": "バックアップ暗号化キー参照",
+          "targetBlobStoreIds": "バックアップ先オブジェクトストア ID（複数指定）",
+          "autoVerifyAfterBackup": "バックアップ完了後に整合性を自動検証",
+          "verifyDrillIntervalHours": "リストア検証ドリル間隔（時間）",
+          "useWriteFenceOnBackup": "バックアップスナップショット中にライトフェンスを使用"
         },
         "system_cluster": {
           "heartbeatIntervalSeconds": "ノードハートビート間隔（秒）",
@@ -2055,6 +2100,26 @@
           "retentionDays": "配信済みイベント保持日数",
           "deadLetterMaxKeep": "デッドレター最大保持件数",
           "leaseSeconds": "アウトボックスワーカーリース時間（秒）"
+        },
+        "system_diagnostics": {
+          "enabled": "実行ログと診断機能を有効化",
+          "ringBufferCapacity": "ログリングバッファ容量",
+          "liveStreamEnabled": "SSE ライブログストリームを有効化",
+          "maxConcurrentStreams": "最大同時ログストリーム数",
+          "maxLevelOverrideMinutes": "ログレベル一時変更の最大 TTL（分）",
+          "commandConsoleEnabled": "診断コマンドコンソールを有効化",
+          "allowMutatingCommands": "変更系診断コマンドを許可（Sudo 必須）",
+          "bundleMaxLogEntries": "AI バンドル内の最大ログ件数"
+        },
+        "audit_policy": {
+          "recordLoginSuccess": "ログイン成功を記録",
+          "recordContentWrite": "ドキュメント書き込みを記録",
+          "recordContentReadPreview": "閲覧・プレビューを記録",
+          "readDedupeSeconds": "閲覧イベント重複排除ウィンドウ（秒）",
+          "recordDownloadAndExport": "ダウンロードと PDF エクスポートを記録",
+          "recordSearchAndAi": "検索と AI クエリを記録",
+          "captureClientIp": "クライアント IP を記録",
+          "captureUserAgent": "User-Agent を記録"
         }
       },
       "fieldDescs": {
@@ -2998,7 +3063,11 @@
       "deleteConfirmDesc": "topology.json からストア「{{id}}」を削除しますか？物理ファイルや外部 DB のデータは削除されません。",
       "budgetGbLabel": "ソフト容量予算 (GB)",
       "budgetGbPlaceholder": "任意のアラート上限 (例: 500)",
-      "cloneBtn": "設定を複製"
+      "cloneBtn": "設定を複製",
+      "warnThresholdPctLabel": "警告しきい値 (%)",
+      "critThresholdPctLabel": "重大しきい値 (%)",
+      "capacityBudgetLabel": "ソフト予算: {{budget}}",
+      "capacityUsedLabel": "{{used}} / {{budget}}"
     },
     "bindings": {
       "rolesTitle": "グローバル既定ロールバインディング",
@@ -3006,7 +3075,7 @@
       "roleSelectAria": "ロール {{role}} のストアを選択",
       "fallbackToData": "data ロールを継承 ({{store}})",
       "restartNoticeBadge": "要再起動",
-      "controlPlaneRestartHint": "config または pubsub の変更は topology.json に保存され、バックエンド再起動後に反映されます。",
+      "controlPlaneRestartHint": "config の変更は topology.json に保存され、バックエンドの再起動が必要です。",
       "domainsTitle": "ドメイン・プラグイン別オーバーライド一覧",
       "domainsDesc": "所有コレクションと整合性モードを確認し、必要に応じて個別ストアへ割り当てます。",
       "searchDomainsPlaceholder": "ドメインまたはコレクションを検索...",
@@ -3023,7 +3092,10 @@
       "inheritDefaultOption": "既定ロールを継承 ({{role}}: {{store}})",
       "pendingChanges": "{{count}} 件の未適用変更があります",
       "resetBtn": "リセット",
-      "previewApplyBtn": "影響をプレビューして適用"
+      "previewApplyBtn": "影響をプレビューして適用",
+      "physicalStoresGroup": "物理ストア",
+      "blobGroupsGroup": "Blob グループ",
+      "datastoreGroupsGroup": "データストアグループ"
     },
     "preview": {
       "title": "バインディング切替のプレビューと確認",
@@ -3068,7 +3140,11 @@
         "system": "システム・監査"
       },
       "inheritedCount": "{{count}} 件継承",
-      "storeUsageSummary": "{{roles}} ロール · {{domains}} ドメイン"
+      "storeUsageSummary": "{{roles}} ロール · {{domains}} ドメイン",
+      "groupBadge": "グループ",
+      "primaryEdge": "プライマリ",
+      "replicaEdge": "レプリカ",
+      "standbyEdge": "スタンバイ"
     },
     "capacity": {
       "physicalUsed": "物理実使用量 (CAS)",
@@ -3229,7 +3305,8 @@
         "datastore_snapshot_clone": "データストア スナップショット複製",
         "datastore_online_migrate": "データストア オンライン移行",
         "cache_switch": "キャッシュ無停止切替",
-        "pubsub_switch": "PubSub デュアルブリッジ切替"
+        "pubsub_switch": "PubSub デュアルブリッジ切替",
+        "datastore_standby_sync": "データストアスタンバイ DR 同期"
       },
       "cutoverConfirmTitle": "移行のカットオーバーを実行しますか？",
       "cutoverConfirmDesc": "ジョブ「{{jobId}}」の本番トラフィックを {{source}} から {{target}} へ切り替えますか？",
@@ -3263,7 +3340,19 @@
         "cancelled": "キャンセル済み",
         "rolled_back": "ロールバック済み",
         "awaiting_cutover": "切替待機中"
-      }
+      },
+      "overwriteTargetLabel": "ターゲットストアの既存データの上書きを許可",
+      "targetHasDataWarning": "ターゲットストアに既にデータが存在します（約 {{count}} 件）。続行するには明示的な上書きを有効にしてください。",
+      "ownersLabel": "ドメインオーナー",
+      "ownersPlaceholder": "任意（カンマ区切り）",
+      "maxIOPSLabel": "最大 IOPS",
+      "concurrencyLabel": "並列数",
+      "detailHashesTitle": "ソース vs ターゲット整合性ハッシュ",
+      "detailHashCollection": "コレクション",
+      "detailHashSource": "ソースハッシュ",
+      "detailHashTarget": "ターゲットハッシュ",
+      "detailHashMatch": "一致",
+      "detailHashMismatch": "不一致"
     },
     "s3UploadMode": {
       "label": "アップロード転送モード (uploadMode)",
@@ -3289,6 +3378,32 @@
         "sse-s3": "AES-256 (SSE-S3)",
         "sse-kms": "AWS KMS (SSE-KMS)"
       }
+    },
+    "datastoreGroups": {
+      "title": "データストア読み取りレプリカ & ウォームスタンバイ DR グループ",
+      "desc": "読み取りトラフィックをレプリカにルーティングし、迅速なフェイルオーバー昇格用のウォームスタンバイを維持します。",
+      "addBtn": "データストアグループを追加",
+      "empty": "データストアグループは設定されていません。バインディングは個別のデータストアに直接ルーティングされます。",
+      "dialogTitle": "データストアグループの設定",
+      "groupIdLabel": "グループ ID",
+      "primaryLabel": "プライマリデータストア",
+      "replicasLabel": "読み取りレプリカ",
+      "standbyLabel": "ウォームスタンバイ",
+      "readPreferenceLabel": "読み取り優先度",
+      "readPreferences": {
+        "primary": "プライマリのみ",
+        "prefer_replica": "レプリカ優先",
+        "replica_only_fallback_primary": "レプリカのみ（プライマリへフォールバック）"
+      },
+      "syncIntervalLabel": "スタンバイ同期間隔（分）",
+      "promoteBtn": "スタンバイを昇格",
+      "promoteConfirmTitle": "ウォームスタンバイをプライマリに昇格しますか？",
+      "promoteConfirmDesc": "グループ「{{id}}」のウォームスタンバイをアクティブプライマリに昇格しますか？書き込み切り替え前にレプリケーション遅延を確認してください。",
+      "promotedToast": "グループ {{id}} のスタンバイをプライマリに昇格しました",
+      "savedToast": "データストアグループ {{id}} を保存しました",
+      "deletedToast": "データストアグループ {{id}} を削除しました",
+      "deleteConfirmTitle": "データストアグループを削除しますか？",
+      "deleteConfirmDesc": "データストアグループ「{{id}}」を削除しますか？アクティブなロールまたはドメインバインディングがこのグループを参照していないことを確認してください。"
     }
   },
   "elevated": {
@@ -4086,6 +4201,80 @@
     "forbiddenTitle": "アクセスが拒否されました",
     "forbiddenDesc": "このページを表示するために必要な権限がありません。",
     "goBack": "戻る",
-    "backHome": "ダッシュボードへ戻る"
+    "backHome": "ホームへ戻る",
+    "general": {
+      "title": "エラーが発生しました",
+      "description": "ご不便をおかけして申し訳ありません。しばらくしてから再度お試しください。"
+    },
+    "notFound": {
+      "title": "ページが見つかりません",
+      "description": "お探しのページは存在しないか、移動された可能性があります。"
+    },
+    "unauthorized": {
+      "title": "アクセス権限がありません",
+      "description": "このリソースにアクセスするには適切な認証情報でサインインしてください。"
+    },
+    "maintenance": {
+      "title": "メンテナンス中です",
+      "description": "現在メンテナンスのため一時的に利用できません。しばらくお待ちください。"
+    }
+  },
+  "diagnostics": {
+    "title": "実行ログと診断コンソール",
+    "subtitle": "マスク済みバックエンドログのリアルタイム表示、許可リスト診断コマンド実行、AI デバッグバンドル生成を行います。",
+    "tabs": {
+      "logs": "ライブログ",
+      "console": "診断コンソール",
+      "bundle": "AI 診断バンドル"
+    },
+    "stats": {
+      "level": "レベル",
+      "buffered": "バッファ",
+      "dropped": "破棄",
+      "overrideUntil": "{{time}} まで一時変更"
+    },
+    "logs": {
+      "title": "メモリ内実行ログストリーム",
+      "description": "プロセス内リングバッファから構造化ログを取得し、機密情報を自動マスクして表示します。",
+      "startStream": "ライブ追跡",
+      "pauseStream": "一時停止",
+      "copyAll": "フィルタ結果をコピー",
+      "minLevel": "最小レベル",
+      "searchPlaceholder": "メッセージまたは属性を検索...",
+      "categoryPlaceholder": "カテゴリ (例: http, lifecycle)",
+      "correlationPlaceholder": "Correlation / リクエスト ID",
+      "levelControlTitle": "一時的なログレベル変更（期限後自動リセット）",
+      "applyLevel": "一時適用",
+      "resetLevel": "基本設定に戻す",
+      "levelUpdatedSuccess": "ログレベルを {{minutes}} 分間 {{level}} に設定しました",
+      "levelResetSuccess": "ログレベルを基本設定に戻しました",
+      "streamLive": "SSE ライブ接続中",
+      "streamError": "ログストリームが切断されました",
+      "snapshotMode": "スナップショット · {{count}} 件",
+      "autoScroll": "自動スクロール",
+      "empty": "一致する実行ログはバッファにありません",
+      "copiedCount": "{{count}} 件のログをコピーしました"
+    },
+    "console": {
+      "title": "安全診断コマンドコンソール",
+      "description": "OS シェルを一切使わずに許可リスト内の診断コマンドを実行します。Tab 補完と上下キー履歴に対応。",
+      "allowlistBadge": "許可リスト · OS シェルなし",
+      "sudoDescription": "変更系診断コマンドには Sudo Bearer セッションが必要です。",
+      "welcome": "\"help\" を入力するか上のクイックコマンドをクリックして診断を実行してください。",
+      "inputPlaceholder": "診断コマンドを入力 (例: health, runtime-stats, logs errors 20)...",
+      "run": "実行"
+    },
+    "bundle": {
+      "title": "AI / Agent 診断バンドル",
+      "description": "Go ランタイム指標・プローブ結果・直近の WARN/ERROR ログをマスク済み Markdown にまとめ、AI エージェントへ即座に共有できます。",
+      "includeRuntime": "Go ランタイムとメモリ指標",
+      "includeProbes": "レディネスプローブ結果",
+      "includeLogs": "直近のマスク済みログ",
+      "generate": "バンドルを作成",
+      "generatedToast": "診断バンドルを作成しました",
+      "generatedAt": "作成日時: {{time}}",
+      "copyForAgent": "AI Agent 用 Markdown をコピー",
+      "copiedMarkdownToast": "診断バンドルをクリップボードにコピーしました"
+    }
   }
 }

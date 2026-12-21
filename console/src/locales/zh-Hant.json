@@ -62,7 +62,8 @@
     "groupDirectory": "概覽與組織目錄",
     "groupContent": "內容與協作",
     "groupSecurity": "安全與合規",
-    "groupPlatform": "平台與基礎設施"
+    "groupPlatform": "平台與基礎設施",
+    "diagnostics": "執行日誌與診斷終端"
   },
   "common": {
     "create": "建立",
@@ -351,7 +352,11 @@
       "aclSimDesc": "無需跳轉頁面，直接檢驗該員工在任意資料空間上的實效操作能力及是否命中組織安全天花板。",
       "openAclCenterBtn": "前往精細權限中心",
       "revokeSingleSessionDesc": "確認撤銷活躍工作階段「{{session}}」？該裝置將立即登出。",
-      "removeSingleTeamDesc": "確認將此使用者自團隊「{{team}}」移除？透過該團隊繼承的權限將被收回。"
+      "removeSingleTeamDesc": "確認將此使用者自團隊「{{team}}」移除？透過該團隊繼承的權限將被收回。",
+      "activityTab": "操作紀錄",
+      "activityBearerNotice": "解鎖 Sudo Bearer 工作階段後即可檢視該使用者的合規操作軌跡。",
+      "activityRecentTitle": "近期稽核操作紀錄（最近 25 筆）",
+      "openInAuditLogs": "在稽核日誌中檢視全部"
     },
     "csv": {
       "title": "批次匯入員工 (CSV)",
@@ -604,7 +609,15 @@
       "confirm": "確認交接",
       "success": "資產交接完成：共轉移 {{spaces}} 個空間與 {{nodes}} 個文件/檔案。"
     },
-    "banned": "已封鎖"
+    "banned": "已封鎖",
+    "presence": {
+      "label": "線上狀態",
+      "online": "線上",
+      "offline": "離線",
+      "onlineOnly": "僅看線上 ({{count}})",
+      "onlineTooltip": "目前線上（{{connections}} 個活躍連線 · {{surfaces}}）",
+      "lastLogin": "最近登入"
+    }
   },
   "teams": {
     "title": "組織架構與部門團隊",
@@ -1106,7 +1119,17 @@
     "policyBandwidth": "全域限速上限",
     "policyUnlimited": "不限速",
     "policyWipeAndUpdate": "遠端清除與更新通道",
-    "policyOnDemand": "按需拉取"
+    "policyOnDemand": "按需拉取",
+    "releases": {
+      "title": "桌面端版本與更新分發",
+      "description": "同步來源：{{repo}} · 預設通道：{{channel}}",
+      "syncNow": "立即同步版本",
+      "refreshedToast": "已從上游同步桌面端版本清單",
+      "proxyEnabled": "伺服器代理下載已啟用",
+      "mirrorEnabled": "鏡像加速前綴已啟用",
+      "empty": "尚未同步到桌面端發行版本。",
+      "artifactCount": "{{count}} 個安裝檔產物"
+    }
   },
   "rbac": {
     "title": "控制台角色與 RBAC 權限",
@@ -1415,7 +1438,10 @@
       "dlqColError": "最近錯誤",
       "dlqEmpty": "目前死信佇列為空。",
       "dlqRetrySuccess": "死信批次已重新投遞成功"
-    }
+    },
+    "categoryFilter": "事件分類",
+    "clientIpFilter": "用戶端 IP",
+    "correlationFilter": "關聯請求 ID"
   },
   "system": {
     "title": "系統設定與維運",
@@ -1575,7 +1601,14 @@
           "defaultHydrationMode": "預設雲端檔案保留模式",
           "allowMultiAccount": "允許多帳號並發設定檔",
           "allowWindowsHelloUnlock": "允許 Windows Hello 生物辨識解鎖",
-          "windowsHelloCacheMinutes": "Windows Hello 解鎖快取時長（分鐘）"
+          "windowsHelloCacheMinutes": "Windows Hello 解鎖快取時長（分鐘）",
+          "desktopUpdateSourceMode": "桌面端更新來源模式",
+          "desktopGithubRepo": "GitHub Releases 儲存庫（owner/repo）",
+          "desktopGithubMirrorPrefix": "GitHub 下載鏡像前綴（選填）",
+          "desktopGithubToken": "GitHub API Token（私有庫/提額選填）",
+          "desktopUpdateProxyDownload": "經由伺服器串流代理下載安裝檔",
+          "desktopUpdateRequireSignature": "強制驗證 Ed25519 發行簽章",
+          "desktopUpdateCheckIntervalMinutes": "用戶端背景自動檢查更新間隔（分鐘）"
         },
         "ai_assistant": {
           "enabled": "啟用 AI 知識助手",
@@ -1958,7 +1991,15 @@
           "customFooterText": "頁尾自訂版權/備案文案",
           "announcementEnabled": "啟用全站頂部公告橫幅",
           "announcementText": "全站公告內容",
-          "supportEmail": "技術支援聯絡信箱"
+          "supportEmail": "技術支援聯絡信箱",
+          "announcementLevel": "公告級別（資訊/警告/緊急）",
+          "announcementTitle": "公告橫幅標題",
+          "announcementLinkUrl": "公告跳轉連結 URL",
+          "announcementLinkLabel": "公告連結按鈕文案",
+          "announcementStartsAt": "公告生效時間（RFC3339）",
+          "announcementEndsAt": "公告結束時間（RFC3339）",
+          "announcementDismissible": "允許使用者關閉公告橫幅",
+          "announcementSurfaces": "生效端（web / console / desktop）"
         },
         "site_portal": {
           "consoleUrl": "管理控制台存取位址",
@@ -2030,7 +2071,11 @@
           "retentionCount": "保留歷史備份份數",
           "targetBlobStoreId": "備份目標物件儲存 ID",
           "includeBlobs": "備份中包含檔案二進位物件",
-          "encryptionKeyRef": "備份加密金鑰參照"
+          "encryptionKeyRef": "備份加密金鑰參照",
+          "targetBlobStoreIds": "目標備份物件儲存 ID 清單（多目標）",
+          "autoVerifyAfterBackup": "備份完成後自動校驗完整性",
+          "verifyDrillIntervalHours": "備份還原演練校驗間隔（小時）",
+          "useWriteFenceOnBackup": "備份快照期間啟用寫入圍欄"
         },
         "system_cluster": {
           "heartbeatIntervalSeconds": "叢集節點心跳回報間隔（秒）",
@@ -2055,6 +2100,26 @@
           "retentionDays": "已投遞事件保留天數",
           "deadLetterMaxKeep": "死信佇列最大保留筆數",
           "leaseSeconds": "發件箱任務租約時長（秒）"
+        },
+        "system_diagnostics": {
+          "enabled": "啟用執行日誌與診斷能力",
+          "ringBufferCapacity": "記憶體日誌環形緩衝區容量",
+          "liveStreamEnabled": "啟用 SSE 即時日誌流",
+          "maxConcurrentStreams": "單節點最大並行日誌流數",
+          "maxLevelOverrideMinutes": "日誌級別臨時覆寫最長 TTL（分鐘）",
+          "commandConsoleEnabled": "啟用安全診斷命令終端",
+          "allowMutatingCommands": "允許變更類診斷命令（需 Sudo）",
+          "bundleMaxLogEntries": "AI 診斷包最大包含日誌筆數"
+        },
+        "audit_policy": {
+          "recordLoginSuccess": "記錄成功登入事件",
+          "recordContentWrite": "記錄文件寫入操作（新增/編輯/刪除）",
+          "recordContentReadPreview": "記錄文件閱讀與預覽事件",
+          "readDedupeSeconds": "閱讀事件去重視窗（秒）",
+          "recordDownloadAndExport": "記錄檔案下載與 PDF 匯出",
+          "recordSearchAndAi": "記錄搜尋與 AI 問答事件",
+          "captureClientIp": "稽核記錄保留用戶端 IP",
+          "captureUserAgent": "稽核記錄保留 User-Agent"
         }
       },
       "fieldDescs": {
@@ -2998,7 +3063,11 @@
       "deleteConfirmDesc": "確定從 topology.json 移除實例「{{id}}」？此操作不會刪除底層本機檔案或外部資料庫資料。",
       "budgetGbLabel": "容量軟預算上限 (GB)",
       "budgetGbPlaceholder": "選填警示上限，例如 500",
-      "cloneBtn": "複製設定"
+      "cloneBtn": "複製設定",
+      "warnThresholdPctLabel": "警示閾值 (%)",
+      "critThresholdPctLabel": "嚴重閾值 (%)",
+      "capacityBudgetLabel": "軟配額：{{budget}}",
+      "capacityUsedLabel": "{{used}} / {{budget}}"
     },
     "bindings": {
       "rolesTitle": "全域預設角色繫結",
@@ -3006,7 +3075,7 @@
       "roleSelectAria": "為角色 {{role}} 選擇儲存實例",
       "fallbackToData": "跟隨 data 角色（{{store}}）",
       "restartNoticeBadge": "需重啟生效",
-      "controlPlaneRestartHint": "修改 config 或 pubsub 角色將寫入 topology.json，需重啟後端程序生效。",
+      "controlPlaneRestartHint": "修改 config 將儲存至 topology.json，需要重新啟動後端生效。",
       "domainsTitle": "按域 / 外掛覆寫矩陣",
       "domainsDesc": "檢視各業務域獨佔集合、一致性模式，並按需將特定域獨立路由至專用儲存實例。",
       "searchDomainsPlaceholder": "搜尋域識別碼或集合名稱...",
@@ -3023,7 +3092,10 @@
       "inheritDefaultOption": "繼承預設角色 ({{role}}: {{store}})",
       "pendingChanges": "有 {{count}} 項待提交的繫結變更",
       "resetBtn": "重設變更",
-      "previewApplyBtn": "預覽影響並套用"
+      "previewApplyBtn": "預覽影響並套用",
+      "physicalStoresGroup": "實體儲存",
+      "blobGroupsGroup": "物件儲存群組",
+      "datastoreGroupsGroup": "資料儲存群組"
     },
     "preview": {
       "title": "繫結切換影響預覽與確認",
@@ -3068,7 +3140,11 @@
         "system": "系統與合規"
       },
       "inheritedCount": "{{count}} 域繼承",
-      "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域"
+      "storeUsageSummary": "{{roles}} 角色 · {{domains}} 域",
+      "groupBadge": "群組",
+      "primaryEdge": "主",
+      "replicaEdge": "副本",
+      "standbyEdge": "熱備"
     },
     "capacity": {
       "physicalUsed": "實體去重佔用 (CAS)",
@@ -3229,7 +3305,8 @@
         "datastore_snapshot_clone": "資料庫快照複製 (支援脫敏)",
         "datastore_online_migrate": "資料庫線上遷移",
         "cache_switch": "快取無重啟平滑切換",
-        "pubsub_switch": "訊息匯流排雙橋無重啟切換"
+        "pubsub_switch": "訊息匯流排雙橋無重啟切換",
+        "datastore_standby_sync": "資料儲存熱備容災同步"
       },
       "cutoverConfirmTitle": "執行遷移切流？",
       "cutoverConfirmDesc": "確定將遷移作業「{{jobId}}」的即時流量自 {{source}} 切換至 {{target}} 嗎？",
@@ -3263,7 +3340,19 @@
         "cancelled": "已取消",
         "rolled_back": "已回滾",
         "awaiting_cutover": "待切流"
-      }
+      },
+      "overwriteTargetLabel": "允許覆寫目標儲存中的既有資料",
+      "targetHasDataWarning": "目標儲存已包含資料（約 {{count}} 筆文件）。請明確勾選覆寫以繼續。",
+      "ownersLabel": "網域擁有者",
+      "ownersPlaceholder": "選填，以逗號分隔的網域 ID",
+      "maxIOPSLabel": "最大 IOPS",
+      "concurrencyLabel": "並行數",
+      "detailHashesTitle": "來源與目標完整性雜湊比較",
+      "detailHashCollection": "集合",
+      "detailHashSource": "來源雜湊",
+      "detailHashTarget": "目標雜湊",
+      "detailHashMatch": "一致",
+      "detailHashMismatch": "不一致"
     },
     "s3UploadMode": {
       "label": "上傳傳輸模式 (uploadMode)",
@@ -3289,6 +3378,32 @@
         "sse-s3": "AES-256 (SSE-S3)",
         "sse-kms": "AWS KMS (SSE-KMS)"
       }
+    },
+    "datastoreGroups": {
+      "title": "資料儲存唯讀副本與熱備容災群組",
+      "desc": "將讀取流量路由至副本，並維護用於快速容錯移轉提升的熱備資料儲存。",
+      "addBtn": "新增資料儲存群組",
+      "empty": "尚未設定資料儲存群組。繫結將直接路由至單一資料儲存。",
+      "dialogTitle": "設定資料儲存群組",
+      "groupIdLabel": "群組 ID",
+      "primaryLabel": "主資料儲存",
+      "replicasLabel": "唯讀副本儲存",
+      "standbyLabel": "熱備資料儲存",
+      "readPreferenceLabel": "讀取偏好原則",
+      "readPreferences": {
+        "primary": "僅主庫",
+        "prefer_replica": "優先副本",
+        "replica_only_fallback_primary": "僅副本（失敗回退主庫）"
+      },
+      "syncIntervalLabel": "熱備同步間隔（分鐘）",
+      "promoteBtn": "提升熱備為主庫",
+      "promoteConfirmTitle": "確認將熱備提升為主庫？",
+      "promoteConfirmDesc": "確認將資料儲存群組「{{id}}」中的熱備儲存提升為活躍主庫？切換寫入前請確認複寫延遲可接受。",
+      "promotedToast": "已提升群組 {{id}} 的熱備為主庫",
+      "savedToast": "資料儲存群組 {{id}} 已儲存",
+      "deletedToast": "資料儲存群組 {{id}} 已刪除",
+      "deleteConfirmTitle": "刪除資料儲存群組？",
+      "deleteConfirmDesc": "確認刪除資料儲存群組「{{id}}」？請確保沒有活躍的角色或網域繫結參考該群組。"
     }
   },
   "elevated": {
@@ -4086,6 +4201,80 @@
     "forbiddenTitle": "無權存取",
     "forbiddenDesc": "您目前的帳號缺少存取此頁面所需的管理權限。",
     "goBack": "返回上一頁",
-    "backHome": "返回控制台首頁"
+    "backHome": "返回首頁",
+    "general": {
+      "title": "系統發生異常",
+      "description": "非常抱歉造成不便，請稍後再試。"
+    },
+    "notFound": {
+      "title": "找不到頁面",
+      "description": "您造訪的頁面不存在或已被移除。"
+    },
+    "unauthorized": {
+      "title": "未授權存取",
+      "description": "請使用具備相應權限的帳號登入後再存取此資源。"
+    },
+    "maintenance": {
+      "title": "系統正在維護中",
+      "description": "站點暫時無法使用，我們將在維護完成後儘速恢復服務。"
+    }
+  },
+  "diagnostics": {
+    "title": "執行日誌與診斷終端",
+    "subtitle": "即時檢視脫敏後的後端結構化日誌、執行安全白名單診斷命令，並一鍵匯出供 AI Agent 排障的診斷包。",
+    "tabs": {
+      "logs": "即時日誌",
+      "console": "診斷終端",
+      "bundle": "AI 診斷包"
+    },
+    "stats": {
+      "level": "級別",
+      "buffered": "緩衝",
+      "dropped": "丟棄",
+      "overrideUntil": "臨時調整至 {{time}}"
+    },
+    "logs": {
+      "title": "行程記憶體即時日誌流",
+      "description": "直接從後端行程環形緩衝區擷取結構化執行日誌，自動脫敏憑證與敏感欄位。",
+      "startStream": "即時追蹤",
+      "pauseStream": "暫停追蹤",
+      "copyAll": "複製目前日誌",
+      "minLevel": "最低級別",
+      "searchPlaceholder": "搜尋日誌訊息或屬性...",
+      "categoryPlaceholder": "分類（如 http、lifecycle）",
+      "correlationPlaceholder": "Correlation / 請求 ID",
+      "levelControlTitle": "臨時調整執行日誌級別（到期自動恢復）",
+      "applyLevel": "套用臨時級別",
+      "resetLevel": "恢復預設級別",
+      "levelUpdatedSuccess": "日誌級別已臨時設為 {{level}}（持續 {{minutes}} 分鐘）",
+      "levelResetSuccess": "日誌級別已恢復預設設定",
+      "streamLive": "SSE 即時流已連線",
+      "streamError": "日誌即時流已中斷",
+      "snapshotMode": "快照模式 · {{count}} 筆日誌",
+      "autoScroll": "自動捲動到底部",
+      "empty": "記憶體緩衝區中暫無符合條件的執行日誌",
+      "copiedCount": "已複製 {{count}} 筆日誌"
+    },
+    "console": {
+      "title": "安全診斷命令終端",
+      "description": "在行程內執行受控白名單診斷命令，零作業系統 Shell 注入風險。支援 Tab 自動補全與上下方向鍵歷史。",
+      "allowlistBadge": "白名單命令 · 零 OS Shell",
+      "sudoDescription": "執行變更類診斷命令需要提升 Sudo Bearer 工作階段權限。",
+      "welcome": "輸入 \"help\" 或點擊上方快捷命令按鈕檢視即時診斷資訊。",
+      "inputPlaceholder": "輸入診斷命令（如 health、runtime-stats、logs errors 20）...",
+      "run": "執行"
+    },
+    "bundle": {
+      "title": "AI / Agent 一鍵診斷包",
+      "description": "自動彙整脫敏後的執行指標、就緒探針狀態與近期 WARN/ERROR 日誌，方便直接貼給 AI 程式設計助手定位故障。",
+      "includeRuntime": "Go 執行階段與記憶體指標",
+      "includeProbes": "相依就緒探針結果",
+      "includeLogs": "近期脫敏錯誤日誌",
+      "generate": "產生診斷包",
+      "generatedToast": "診斷包已產生",
+      "generatedAt": "產生時間：{{time}}",
+      "copyForAgent": "一鍵複製給 AI Agent",
+      "copiedMarkdownToast": "已複製 Markdown 格式診斷包至剪貼簿"
+    }
   }
 }

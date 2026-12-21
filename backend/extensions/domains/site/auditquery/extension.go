@@ -48,7 +48,10 @@ func RegisterSchema(in SchemaInputs) error {
 	if err := in.Schemas.AddSchema(policy.SchemaSpec()); err != nil {
 		return err
 	}
-	return in.Schemas.AddSchema(policy.SIEMSchemaSpec())
+	if err := in.Schemas.AddSchema(policy.SIEMSchemaSpec()); err != nil {
+		return err
+	}
+	return in.Schemas.AddSchema(policy.ActivityPolicySchemaSpec())
 }
 
 type SIEMInputs struct {

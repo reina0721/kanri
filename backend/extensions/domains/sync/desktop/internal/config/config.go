@@ -22,6 +22,12 @@ const (
 	UpdateChannelPreview  = "preview"
 	UpdateChannelDisabled = "disabled"
 
+	UpdateSourceGitHub   = "github_releases"
+	UpdateSourceFeedURL  = "feed_url"
+	UpdateSourceDisabled = "disabled"
+
+	DefaultDesktopGitHubRepo = "reina0721/kanri"
+
 	HydrationModeFull     = "full"
 	HydrationModeOnDemand = "on_demand"
 )
@@ -51,10 +57,17 @@ type Settings struct {
 	MaxOpsPerBatch            int
 	PlanTTLMinutes            int
 	RemoteWipePolicy          string
-	DesktopMinAppVersion      string
-	DesktopUpdateChannel      string
-	DesktopUpdateFeedURL      string
-	DesktopDownloadURL        string
+	DesktopMinAppVersion              string
+	DesktopUpdateChannel              string
+	DesktopUpdateSourceMode           string
+	DesktopGithubRepo                 string
+	DesktopGithubMirrorPrefix         string
+	DesktopGithubToken                string
+	DesktopUpdateProxyDownload        bool
+	DesktopUpdateRequireSignature     bool
+	DesktopUpdateCheckIntervalMinutes int
+	DesktopUpdateFeedURL              string
+	DesktopDownloadURL                string
 	AllowWindowsServiceMode   bool
 	AllowExplorerIntegration  bool
 	AllowOnDemandHydration    bool
@@ -89,10 +102,17 @@ type rawSettings struct {
 	MaxOpsPerBatch            int    `json:"maxOpsPerBatch"`
 	PlanTTLMinutes            int    `json:"planTtlMinutes"`
 	RemoteWipePolicy          string `json:"remoteWipePolicy"`
-	DesktopMinAppVersion      string `json:"desktopMinAppVersion"`
-	DesktopUpdateChannel      string `json:"desktopUpdateChannel"`
-	DesktopUpdateFeedURL      string `json:"desktopUpdateFeedUrl"`
-	DesktopDownloadURL        string `json:"desktopDownloadUrl"`
+	DesktopMinAppVersion              string `json:"desktopMinAppVersion"`
+	DesktopUpdateChannel              string `json:"desktopUpdateChannel"`
+	DesktopUpdateSourceMode           string `json:"desktopUpdateSourceMode"`
+	DesktopGithubRepo                 string `json:"desktopGithubRepo"`
+	DesktopGithubMirrorPrefix         string `json:"desktopGithubMirrorPrefix"`
+	DesktopGithubToken                string `json:"desktopGithubToken"`
+	DesktopUpdateProxyDownload        bool   `json:"desktopUpdateProxyDownload"`
+	DesktopUpdateRequireSignature     bool   `json:"desktopUpdateRequireSignature"`
+	DesktopUpdateCheckIntervalMinutes int    `json:"desktopUpdateCheckIntervalMinutes"`
+	DesktopUpdateFeedURL              string `json:"desktopUpdateFeedUrl"`
+	DesktopDownloadURL                string `json:"desktopDownloadUrl"`
 	AllowWindowsServiceMode   bool   `json:"allowWindowsServiceMode"`
 	AllowExplorerIntegration  bool   `json:"allowExplorerIntegration"`
 	AllowOnDemandHydration    bool   `json:"allowOnDemandHydration"`
@@ -130,10 +150,17 @@ func Defaults() Settings {
 		MaxOpsPerBatch:            2000,
 		PlanTTLMinutes:            60,
 		RemoteWipePolicy:          WipePolicyPrompt,
-		DesktopMinAppVersion:      "",
-		DesktopUpdateChannel:      UpdateChannelStable,
-		DesktopUpdateFeedURL:      "",
-		DesktopDownloadURL:        "",
+		DesktopMinAppVersion:              "",
+		DesktopUpdateChannel:              UpdateChannelStable,
+		DesktopUpdateSourceMode:           UpdateSourceGitHub,
+		DesktopGithubRepo:                 DefaultDesktopGitHubRepo,
+		DesktopGithubMirrorPrefix:         "",
+		DesktopGithubToken:                "",
+		DesktopUpdateProxyDownload:        false,
+		DesktopUpdateRequireSignature:     false,
+		DesktopUpdateCheckIntervalMinutes: 360,
+		DesktopUpdateFeedURL:              "",
+		DesktopDownloadURL:                "",
 		AllowWindowsServiceMode:   true,
 		AllowExplorerIntegration:  true,
 		AllowOnDemandHydration:    true,
@@ -171,10 +198,17 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		MaxOpsPerBatch:            d.MaxOpsPerBatch,
 		PlanTTLMinutes:            d.PlanTTLMinutes,
 		RemoteWipePolicy:          d.RemoteWipePolicy,
-		DesktopMinAppVersion:      d.DesktopMinAppVersion,
-		DesktopUpdateChannel:      d.DesktopUpdateChannel,
-		DesktopUpdateFeedURL:      d.DesktopUpdateFeedURL,
-		DesktopDownloadURL:        d.DesktopDownloadURL,
+		DesktopMinAppVersion:              d.DesktopMinAppVersion,
+		DesktopUpdateChannel:              d.DesktopUpdateChannel,
+		DesktopUpdateSourceMode:           d.DesktopUpdateSourceMode,
+		DesktopGithubRepo:                 d.DesktopGithubRepo,
+		DesktopGithubMirrorPrefix:         d.DesktopGithubMirrorPrefix,
+		DesktopGithubToken:                d.DesktopGithubToken,
+		DesktopUpdateProxyDownload:        d.DesktopUpdateProxyDownload,
+		DesktopUpdateRequireSignature:     d.DesktopUpdateRequireSignature,
+		DesktopUpdateCheckIntervalMinutes: d.DesktopUpdateCheckIntervalMinutes,
+		DesktopUpdateFeedURL:              d.DesktopUpdateFeedURL,
+		DesktopDownloadURL:                d.DesktopDownloadURL,
 		AllowWindowsServiceMode:   d.AllowWindowsServiceMode,
 		AllowExplorerIntegration:  d.AllowExplorerIntegration,
 		AllowOnDemandHydration:    d.AllowOnDemandHydration,
@@ -209,10 +243,17 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		MaxOpsPerBatch:            clampInt(loaded.MaxOpsPerBatch, 100, 10000, d.MaxOpsPerBatch),
 		PlanTTLMinutes:            clampInt(loaded.PlanTTLMinutes, 5, 1440, d.PlanTTLMinutes),
 		RemoteWipePolicy:          normalizeEnum(loaded.RemoteWipePolicy, d.RemoteWipePolicy, WipePolicyPrompt, WipePolicyMetadataOnly, WipePolicyWipeLocalFiles),
-		DesktopMinAppVersion:      strings.TrimSpace(loaded.DesktopMinAppVersion),
-		DesktopUpdateChannel:      normalizeEnum(loaded.DesktopUpdateChannel, d.DesktopUpdateChannel, UpdateChannelStable, UpdateChannelPreview, UpdateChannelDisabled),
-		DesktopUpdateFeedURL:      strings.TrimSpace(loaded.DesktopUpdateFeedURL),
-		DesktopDownloadURL:        strings.TrimSpace(loaded.DesktopDownloadURL),
+		DesktopMinAppVersion:              strings.TrimSpace(loaded.DesktopMinAppVersion),
+		DesktopUpdateChannel:              normalizeEnum(loaded.DesktopUpdateChannel, d.DesktopUpdateChannel, UpdateChannelStable, UpdateChannelPreview, UpdateChannelDisabled),
+		DesktopUpdateSourceMode:           normalizeEnum(loaded.DesktopUpdateSourceMode, d.DesktopUpdateSourceMode, UpdateSourceGitHub, UpdateSourceFeedURL, UpdateSourceDisabled),
+		DesktopGithubRepo:                 normalizeGitHubRepo(loaded.DesktopGithubRepo, d.DesktopGithubRepo),
+		DesktopGithubMirrorPrefix:         strings.TrimSpace(loaded.DesktopGithubMirrorPrefix),
+		DesktopGithubToken:                strings.TrimSpace(loaded.DesktopGithubToken),
+		DesktopUpdateProxyDownload:        loaded.DesktopUpdateProxyDownload,
+		DesktopUpdateRequireSignature:     loaded.DesktopUpdateRequireSignature,
+		DesktopUpdateCheckIntervalMinutes: clampInt(loaded.DesktopUpdateCheckIntervalMinutes, 15, 10080, d.DesktopUpdateCheckIntervalMinutes),
+		DesktopUpdateFeedURL:              strings.TrimSpace(loaded.DesktopUpdateFeedURL),
+		DesktopDownloadURL:                strings.TrimSpace(loaded.DesktopDownloadURL),
 		AllowWindowsServiceMode:   loaded.AllowWindowsServiceMode,
 		AllowExplorerIntegration:  loaded.AllowExplorerIntegration,
 		AllowOnDemandHydration:    loaded.AllowOnDemandHydration,
@@ -256,6 +297,13 @@ func Schema() runtimecfg.SchemaSpec {
 			{Key: "remoteWipePolicy", Type: runtimecfg.TypeString, Default: WipePolicyPrompt, Enum: []string{WipePolicyPrompt, WipePolicyMetadataOnly, WipePolicyWipeLocalFiles}, HotReload: true},
 			{Key: "desktopMinAppVersion", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "desktopUpdateChannel", Type: runtimecfg.TypeString, Default: UpdateChannelStable, Enum: []string{UpdateChannelStable, UpdateChannelPreview, UpdateChannelDisabled}, HotReload: true},
+			{Key: "desktopUpdateSourceMode", Type: runtimecfg.TypeString, Default: UpdateSourceGitHub, Enum: []string{UpdateSourceGitHub, UpdateSourceFeedURL, UpdateSourceDisabled}, HotReload: true},
+			{Key: "desktopGithubRepo", Type: runtimecfg.TypeString, Default: DefaultDesktopGitHubRepo, HotReload: true},
+			{Key: "desktopGithubMirrorPrefix", Type: runtimecfg.TypeString, Default: "", HotReload: true},
+			{Key: "desktopGithubToken", Type: runtimecfg.TypeString, Default: "", Sensitive: true, HotReload: true},
+			{Key: "desktopUpdateProxyDownload", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "desktopUpdateRequireSignature", Type: runtimecfg.TypeBool, Default: false, HotReload: true},
+			{Key: "desktopUpdateCheckIntervalMinutes", Type: runtimecfg.TypeInt, Default: 360, Min: f(15), Max: f(10080), HotReload: true},
 			{Key: "desktopUpdateFeedUrl", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "desktopDownloadUrl", Type: runtimecfg.TypeString, Default: "", HotReload: true},
 			{Key: "allowWindowsServiceMode", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
@@ -321,4 +369,21 @@ func normalizeEnum(raw, fallback string, allowed ...string) string {
 		}
 	}
 	return fallback
+}
+
+func normalizeGitHubRepo(raw, fallback string) string {
+	v := strings.Trim(strings.TrimSpace(raw), "/")
+	owner, repo, ok := strings.Cut(v, "/")
+	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+		return fallback
+	}
+	for _, part := range []string{owner, repo} {
+		for i := 0; i < len(part); i++ {
+			c := part[i]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') {
+				return fallback
+			}
+		}
+	}
+	return owner + "/" + repo
 }

@@ -14,6 +14,7 @@ type jobOptionsDoc struct {
 	Concurrency          int          `json:"concurrency,omitempty"`
 	ColdThresholdDays    int          `json:"coldThresholdDays,omitempty"`
 	AutoCutover          bool         `json:"autoCutover,omitempty"`
+	OverwriteTarget      bool         `json:"overwriteTarget,omitempty"`
 }
 
 type jobProgressDoc struct {

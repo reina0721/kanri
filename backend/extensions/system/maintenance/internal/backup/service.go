@@ -22,6 +22,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -283,11 +284,75 @@ func DecryptEnvelopeStream(r io.Reader, w io.Writer, envCipher secrets.EnvelopeC
 	}
 }
 
+// ExtendedBackupOptions extends maintenance.CreateBackupOptions with 3-2-1 multi-target
+// fan-out, envelope encryption key reference, optional write fencing, and post-backup verification.
+type ExtendedBackupOptions struct {
+	maintenance.CreateBackupOptions
+	TargetBlobStoreIDs    []string
+	EncryptionKeyRef      string
+	AutoVerifyAfterBackup bool
+	UseWriteFenceOnBackup bool
+}
+
+func (s *Service) expandTargetBlobStoreIDs(doc storage.TopologyDocument, primary string, extra []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		if grp, ok := doc.ResolveBlobGroup(id); ok {
+			for _, mid := range append([]string{grp.PrimaryStoreID}, append(append([]string(nil), grp.ReplicaStoreIDs...), grp.FallbackStoreIDs...)...) {
+				mid = strings.TrimSpace(mid)
+				if mid != "" && !seen[mid] {
+					seen[mid] = true
+					out = append(out, mid)
+				}
+			}
+			return
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	add(primary)
+	for _, id := range extra {
+		add(id)
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
+
 func (s *Service) CreateBackup(ctx context.Context, opts maintenance.CreateBackupOptions) (maintenance.BackupRecord, error) {
-	return s.CreateBackupWithEncryption(ctx, opts, "")
+	return s.CreateBackupExtended(ctx, ExtendedBackupOptions{
+		CreateBackupOptions: opts,
+	})
 }
 
 func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenance.CreateBackupOptions, encryptionKeyRef string) (maintenance.BackupRecord, error) {
+	return s.CreateBackupExtended(ctx, ExtendedBackupOptions{
+		CreateBackupOptions: opts,
+		EncryptionKeyRef:    encryptionKeyRef,
+	})
+}
+
+// CreateBackupWithOptions exposes multi-target 3-2-1 backup fan-out, write fencing, and
+// post-backup verification over contract types without requiring a cross-package option struct.
+func (s *Service) CreateBackupWithOptions(ctx context.Context, opts maintenance.CreateBackupOptions, targetBlobStoreIDs []string, encryptionKeyRef string, autoVerifyAfterBackup, useWriteFenceOnBackup bool) (maintenance.BackupRecord, error) {
+	return s.CreateBackupExtended(ctx, ExtendedBackupOptions{
+		CreateBackupOptions:   opts,
+		TargetBlobStoreIDs:    targetBlobStoreIDs,
+		EncryptionKeyRef:      encryptionKeyRef,
+		AutoVerifyAfterBackup: autoVerifyAfterBackup,
+		UseWriteFenceOnBackup: useWriteFenceOnBackup,
+	})
+}
+
+func (s *Service) CreateBackupExtended(ctx context.Context, opts ExtendedBackupOptions) (maintenance.BackupRecord, error) {
 	metaDS, err := s.metaStore()
 	if err != nil {
 		return maintenance.BackupRecord{}, err
@@ -295,15 +360,37 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 	if s.coord == nil {
 		return maintenance.BackupRecord{}, errors.New("backup requires storage mobility coordinator")
 	}
-	envCipher, activeKeyRef, err := s.resolveEnvelopeCipher(encryptionKeyRef)
+	envCipher, activeKeyRef, err := s.resolveEnvelopeCipher(opts.EncryptionKeyRef)
 	if err != nil {
 		return maintenance.BackupRecord{}, err
 	}
-	targetID, targetBlob, releaseBlob, err := s.resolveTargetBlobStore(ctx, opts.TargetBlobStoreID)
-	if err != nil {
-		return maintenance.BackupRecord{}, err
+
+	doc := s.coord.TopologyDocumentCopy()
+	descs := s.coord.Descriptors()
+	expandedTargets := s.expandTargetBlobStoreIDs(doc, opts.TargetBlobStoreID, opts.TargetBlobStoreIDs)
+
+	type resolvedTarget struct {
+		id      string
+		store   objectstore.Store
+		release func()
 	}
-	defer releaseBlob()
+	targets := make([]resolvedTarget, 0, len(expandedTargets))
+	defer func() {
+		for _, t := range targets {
+			if t.release != nil {
+				t.release()
+			}
+		}
+	}()
+	for _, reqID := range expandedTargets {
+		tid, st, rel, rErr := s.resolveTargetBlobStore(ctx, reqID)
+		if rErr != nil {
+			return maintenance.BackupRecord{}, rErr
+		}
+		targets = append(targets, resolvedTarget{id: tid, store: st, release: rel})
+	}
+	targetID := targets[0].id
+	targetBlob := targets[0].store
 
 	backupID, err := entropy.UUIDv7(nil)
 	if err != nil {
@@ -320,19 +407,16 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 		CreatedAt:         now,
 	}
 
-	doc := s.coord.TopologyDocumentCopy()
-	descs := s.coord.Descriptors()
-
 	// Collect distinct active datastores covering global roles AND per-domain override bindings!
 	rolesByStore := map[string][]string{}
 	for _, role := range []storage.Role{storage.RoleConfig, storage.RoleData, storage.RoleAudit, storage.RoleJobs} {
-		sid := doc.Roles.Get(role)
+		sid := doc.ResolvePrimaryDatastoreStoreID(doc.Roles.Get(role))
 		if sid != "" && !slices.Contains(rolesByStore[sid], string(role)) {
 			rolesByStore[sid] = append(rolesByStore[sid], string(role))
 		}
 	}
 	for owner, binding := range doc.Bindings {
-		sid := strings.TrimSpace(binding.Datastore)
+		sid := doc.ResolvePrimaryDatastoreStoreID(strings.TrimSpace(binding.Datastore))
 		if sid == "" {
 			continue
 		}
@@ -346,7 +430,8 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 		if !slices.Contains(d.Needs, storage.KindDatastore) {
 			continue
 		}
-		sid, _, _ := doc.ResolveStoreID(d.OwnerID, d.DefaultRole, storage.KindDatastore)
+		sidRef, _, _ := doc.ResolveStoreID(d.OwnerID, d.DefaultRole, storage.KindDatastore)
+		sid := doc.ResolvePrimaryDatastoreStoreID(sidRef)
 		if sid == "" {
 			continue
 		}
@@ -365,6 +450,43 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 		storeIDs = append(storeIDs, sid)
 	}
 	sort.Strings(storeIDs)
+
+	// Optional write-fence coordination when DatastoreCaptureCoordinator is available.
+	var fenceCleanups []func()
+	if opts.UseWriteFenceOnBackup {
+		if capCoord, ok := s.topology.(storage.DatastoreCaptureCoordinator); ok && capCoord != nil {
+			fenceTimeout := 5 * time.Second
+			if ms := s.coord.CurrentRuntimeSettings(ctx).Mobility.SourceDBRTTBackoffMs; ms > 0 {
+				if d := time.Duration(ms) * 20 * time.Millisecond; d > fenceTimeout {
+					fenceTimeout = d
+				}
+			}
+			for _, sid := range storeIDs {
+				sess, sErr := capCoord.BeginDatastoreCapture(sid)
+				if sErr != nil || sess == nil {
+					continue
+				}
+				relFence, fErr := sess.AcquireWriteFence(ctx, fenceTimeout)
+				if fErr != nil {
+					sess.Close()
+					continue
+				}
+				s := sess
+				r := relFence
+				fenceCleanups = append(fenceCleanups, func() {
+					r()
+					s.Close()
+				})
+			}
+		}
+	}
+	releaseFences := func() {
+		for i := len(fenceCleanups) - 1; i >= 0; i-- {
+			fenceCleanups[i]()
+		}
+		fenceCleanups = nil
+	}
+	defer releaseFences()
 
 	prefix := "backups/" + backupID + "/"
 	for _, sid := range storeIDs {
@@ -392,7 +514,7 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 
 	// Optional blob CAS inventory manifest (paginated, errors surfaced cleanly).
 	if rec.Status == "completed" && opts.IncludeBlobs {
-		dataStoreID := doc.Roles.Get(storage.RoleData)
+		dataStoreID := doc.ResolvePrimaryDatastoreStoreID(doc.Roles.Get(storage.RoleData))
 		if dataStoreID == "" {
 			rec.Status = "failed"
 			rec.ErrorMessage = "blob inventory manifest requires configured data datastore"
@@ -418,24 +540,33 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 		}
 	}
 
+	// Release write fences as soon as snapshots complete, before manifest upload / fan-out.
+	releaseFences()
+
 	// Write canonical backup manifest JSON + SHA-256 digest.
+	var manifestBytes []byte
 	if rec.Status == "completed" {
 		doneAt := clock.Now(s.clk).UTC()
 		rec.CompletedAt = &doneAt
+		targetIDs := make([]string, len(targets))
+		for i, t := range targets {
+			targetIDs[i] = t.id
+		}
 		manifestDoc := map[string]any{
-			"backupId":          rec.BackupID,
-			"createdAt":         rec.CreatedAt,
-			"completedAt":       doneAt,
-			"targetBlobStoreId": rec.TargetBlobStoreID,
-			"includeBlobs":      rec.IncludeBlobs,
-			"artifacts":         rec.Artifacts,
-			"totalBytes":        rec.TotalBytes,
+			"backupId":           rec.BackupID,
+			"createdAt":          rec.CreatedAt,
+			"completedAt":        doneAt,
+			"targetBlobStoreId":  rec.TargetBlobStoreID,
+			"targetBlobStoreIds": targetIDs,
+			"includeBlobs":       rec.IncludeBlobs,
+			"artifacts":          rec.Artifacts,
+			"totalBytes":         rec.TotalBytes,
 		}
 		if envCipher != nil && activeKeyRef != "" {
 			manifestDoc["encrypted"] = true
 			manifestDoc["encryptionKeyRef"] = activeKeyRef
 		}
-		manifestBytes, _ := json.MarshalIndent(manifestDoc, "", "  ")
+		manifestBytes, _ = json.MarshalIndent(manifestDoc, "", "  ")
 		sum := sha256.Sum256(manifestBytes)
 		rec.ManifestKey = prefix + "manifest.json"
 		rec.ManifestSHA256 = hex.EncodeToString(sum[:])
@@ -450,8 +581,63 @@ func (s *Service) CreateBackupWithEncryption(ctx context.Context, opts maintenan
 		}
 	}
 
+	// 3-2-1 fan-out: replicate all uploaded artifacts and manifest to secondary target pools.
+	if rec.Status == "completed" && len(targets) > 1 {
+		for _, sec := range targets[1:] {
+			for _, art := range rec.Artifacts {
+				getOut, gErr := targetBlob.GetObject(ctx, objectstore.GetInput{Key: art.Key})
+				if gErr != nil {
+					rec.Status = "failed"
+					rec.ErrorMessage = fmt.Sprintf("fan-out read artifact %q: %v", art.Key, gErr)
+					break
+				}
+				ct := getOut.Info.ContentType
+				if ct == "" {
+					ct = "application/octet-stream"
+				}
+				_, putErr := sec.store.PutObject(ctx, objectstore.PutInput{
+					Key:         art.Key,
+					Body:        getOut.Body,
+					Size:        getOut.ContentLength,
+					ContentType: ct,
+				})
+				// Best-effort close of primary backup stream after fan-out copy completes.
+				_ = getOut.Body.Close()
+				if putErr != nil {
+					rec.Status = "failed"
+					rec.ErrorMessage = fmt.Sprintf("fan-out artifact %q to %q: %v", art.Key, sec.id, putErr)
+					break
+				}
+			}
+			if rec.Status != "completed" {
+				break
+			}
+			if _, putErr := sec.store.PutObject(ctx, objectstore.PutInput{
+				Key:         rec.ManifestKey,
+				Body:        bytes.NewReader(manifestBytes),
+				Size:        int64(len(manifestBytes)),
+				ContentType: "application/json",
+			}); putErr != nil {
+				rec.Status = "failed"
+				rec.ErrorMessage = fmt.Sprintf("fan-out manifest to %q: %v", sec.id, putErr)
+				break
+			}
+		}
+	}
+
 	if err := metaDS.Collection(repairrunner.BackupsCollection).Insert(ctx, rec); err != nil {
 		return rec, err
+	}
+
+	if rec.Status == "completed" && opts.AutoVerifyAfterBackup {
+		vRes, vErr := s.VerifyRestore(ctx, rec.BackupID)
+		if vErr != nil {
+			rec.Status = "failed"
+			rec.ErrorMessage = fmt.Sprintf("post-backup verify error: %v", vErr)
+		} else if !vRes.Valid {
+			rec.Status = "failed"
+			rec.ErrorMessage = fmt.Sprintf("post-backup verify failed: missing=%d corrupted=%d", len(vRes.MissingArtifacts), len(vRes.CorruptedArtifacts))
+		}
 	}
 
 	if rec.Status == "completed" && opts.RetentionCount > 0 {

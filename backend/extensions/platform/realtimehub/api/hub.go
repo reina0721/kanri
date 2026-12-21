@@ -48,6 +48,21 @@ type SessionHandle = struct {
 	Close       func()
 }
 
+// ConnectionMeta carries optional surface/network context for live online presence inspection.
+type ConnectionMeta = struct {
+	Surface  string
+	MaskedIP string
+}
+
+// OnlineAccountPresence summarizes live realtime connections for an authenticated account.
+type OnlineAccountPresence = struct {
+	AccountID      string
+	Connections    int
+	Surfaces       []string
+	ConnectedAt    int64
+	LastActivityAt int64
+}
+
 // Hub manages dynamic sharded rooms, per-account connection quotas,
 // slow-consumer isolation, graceful draining, and optional cross-node fanout.
 type Hub interface {

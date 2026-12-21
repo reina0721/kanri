@@ -107,6 +107,11 @@
       "unit": "domains.storageadmin.http"
     },
     {
+      "route": "DELETE /api/v1/admin/storage/datastore-groups/{groupId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "DELETE /api/v1/admin/storage/stores/{storeId}",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -362,6 +367,26 @@
       "unit": "domains.cluster.http"
     },
     {
+      "route": "GET /api/v1/admin/diagnostics/commands",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
+      "route": "GET /api/v1/admin/diagnostics/logs",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
+      "route": "GET /api/v1/admin/diagnostics/logs/level",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
+      "route": "GET /api/v1/admin/diagnostics/logs/stream",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
       "route": "GET /api/v1/admin/dlp/protected-nodes",
       "leaf": "extensions/domains/access/dlp",
       "unit": "domains.dlp.http"
@@ -497,6 +522,11 @@
       "unit": "domains.teams.http"
     },
     {
+      "route": "GET /api/v1/admin/presence/online",
+      "leaf": "extensions/domains/identity/profiles",
+      "unit": "domains.profiles.http"
+    },
+    {
       "route": "GET /api/v1/admin/preview/failed",
       "leaf": "extensions/domains/preview/renderer",
       "unit": "domains.preview.http"
@@ -617,6 +647,11 @@
       "unit": "domains.storageadmin.http"
     },
     {
+      "route": "GET /api/v1/admin/storage/datastore-groups",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "GET /api/v1/admin/storage/drivers",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -663,6 +698,11 @@
     },
     {
       "route": "GET /api/v1/admin/sync/clients",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/admin/sync/desktop/releases",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
     },
@@ -1327,6 +1367,16 @@
       "unit": "domains.sync.http"
     },
     {
+      "route": "GET /api/v1/sync/desktop/releases/{version}/download/{asset}",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "GET /api/v1/sync/desktop/update-feed",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
       "route": "GET /api/v1/sync/offline-sessions",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
@@ -1590,6 +1640,16 @@
       "route": "POST /api/v1/admin/compliance/reports/export",
       "leaf": "extensions/domains/access/retention",
       "unit": "domains.retention.http"
+    },
+    {
+      "route": "POST /api/v1/admin/diagnostics/bundle",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
+      "route": "POST /api/v1/admin/diagnostics/commands/exec",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
     },
     {
       "route": "POST /api/v1/admin/dlp/av/probe",
@@ -1892,6 +1952,11 @@
       "unit": "domains.storageadmin.http"
     },
     {
+      "route": "POST /api/v1/admin/storage/datastore-groups/{groupId}/promote-standby",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
       "route": "POST /api/v1/admin/storage/mobility/jobs",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
@@ -1953,6 +2018,11 @@
     },
     {
       "route": "POST /api/v1/admin/sync/clients/{clientId}/remote-wipe",
+      "leaf": "extensions/domains/sync/desktop",
+      "unit": "domains.sync.http"
+    },
+    {
+      "route": "POST /api/v1/admin/sync/desktop/releases/refresh",
       "leaf": "extensions/domains/sync/desktop",
       "unit": "domains.sync.http"
     },
@@ -2722,6 +2792,11 @@
       "unit": "domains.accounts.security-http"
     },
     {
+      "route": "PUT /api/v1/admin/diagnostics/logs/level",
+      "leaf": "extensions/domains/site/diagnostics",
+      "unit": "domains.diagnostics.http"
+    },
+    {
       "route": "PUT /api/v1/admin/identity/providers/{providerId}",
       "leaf": "extensions/domains/identity/federation",
       "unit": "domains.federation.http"
@@ -2748,6 +2823,11 @@
     },
     {
       "route": "PUT /api/v1/admin/storage/blob-groups/{groupId}",
+      "leaf": "extensions/domains/site/storageadmin",
+      "unit": "domains.storageadmin.http"
+    },
+    {
+      "route": "PUT /api/v1/admin/storage/datastore-groups/{groupId}",
       "leaf": "extensions/domains/site/storageadmin",
       "unit": "domains.storageadmin.http"
     },
@@ -2893,7 +2973,7 @@
     },
     {
       "leaf": "extensions/domains/identity/profiles",
-      "sha256": "8f391da1b521beb22b574e22e044624ac746b7fdda7554c54338dfd0abb8a81e"
+      "sha256": "6cc1caaf80f447321450c93beba1528cae754bf659e55035267f462ede6276fe"
     },
     {
       "leaf": "extensions/domains/identity/rbac",
@@ -2937,11 +3017,15 @@
     },
     {
       "leaf": "extensions/domains/site/auditquery",
-      "sha256": "e555160a080a80659761e52c47285f12d94b92d9c1b1898fcc869d842cbb03cc"
+      "sha256": "9c46c3e9eb04f69b0cd4f656346ecb23ae5b23ff44fb980aef15c94b0562e29b"
     },
     {
       "leaf": "extensions/domains/site/cluster",
       "sha256": "ed1be5207b3ef048c49451ee4216f3fdba53b4c63ef9eddb6c0a15e86f6f7c75"
+    },
+    {
+      "leaf": "extensions/domains/site/diagnostics",
+      "sha256": "b1ecf0515c86685b2ee5a4e7a78f48879ee81d5f51570dc133868b46816e47a8"
     },
     {
       "leaf": "extensions/domains/site/jobsadmin",
@@ -2969,7 +3053,7 @@
     },
     {
       "leaf": "extensions/domains/site/storageadmin",
-      "sha256": "1b8223a5ecba82ffc18d7ea971943635261f72253f31f95d73655b5746a3881a"
+      "sha256": "ebf654590907758339d90a0a987730f6c0a59f21281ddc1275a52c56b17a38e4"
     },
     {
       "leaf": "extensions/domains/site/systemupdate",
@@ -2981,7 +3065,7 @@
     },
     {
       "leaf": "extensions/domains/sync/desktop",
-      "sha256": "b4bbbccfc1d9d35ffbab2054907e1d15a3258ae1b6c30e63994cc9dbe73f0c41"
+      "sha256": "1f8fa523041f447f6e9330da17e18962f8c211554614b263937ed0c932828049"
     }
   ],
   "configUnits": [
@@ -6092,17 +6176,25 @@
         "_id",
         "action",
         "actor",
+        "actorDisplay",
+        "category",
         "chainSeq",
         "chainStream",
+        "clientIp",
         "confirmedAt",
         "correlationId",
+        "details",
         "entryHash",
         "expiresAt",
         "hashVersion",
         "object",
+        "objectDisplay",
         "occurredAt",
         "outcome",
-        "prevHash"
+        "prevHash",
+        "sessionId",
+        "summary",
+        "userAgent"
       ]
     },
     {

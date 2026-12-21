@@ -2,6 +2,17 @@
   "data": {
     "announcementEnabled": true,
     "announcementText": "Reading room open",
+    "announcement": {
+      "enabled": true,
+      "level": "info",
+      "message": "Reading room open",
+      "dismissible": true,
+      "surfaces": [
+        "web",
+        "console",
+        "desktop"
+      ]
+    },
     "siteName": "Example Library",
     "siteTagline": "Research together",
     "logoUrl": "/logo.png",
@@ -142,6 +153,7 @@
       "planTtlMinutes": 60,
       "remoteWipePolicy": "prompt",
       "desktopUpdateChannel": "stable",
+      "desktopUpdateFeedUrl": "/api/v1/sync/desktop/update-feed",
       "allowWindowsServiceMode": true,
       "allowExplorerIntegration": true,
       "allowOnDemandHydration": true,

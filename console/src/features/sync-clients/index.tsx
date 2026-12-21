@@ -113,6 +113,21 @@ export function SyncClientsPage({
       }),
   })
 
+  const releasesQ = useQuery({
+    queryKey: ['admin-sync-desktop-releases'],
+    queryFn: () => adminAPI.listAdminDesktopReleases(),
+    retry: false,
+  })
+
+  const refreshReleasesMut = useMutation({
+    mutationFn: () => adminAPI.refreshAdminDesktopReleases(),
+    onSuccess: (data) => {
+      qc.setQueryData(['admin-sync-desktop-releases'], data)
+      toast.success(t('syncClients.releases.refreshedToast'))
+    },
+    onError: (err) => toast.error(parseAdminError(err).message),
+  })
+
   const revokeMut = useMutation({
     mutationFn: (clientId: string) => adminAPI.adminRevokeSyncClient(clientId),
     onSuccess: () => {
@@ -241,6 +256,96 @@ export function SyncClientsPage({
                   )}
                 </div>
               </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {releasesQ.data && (
+          <Card data-testid='sync-desktop-releases-card'>
+            <CardHeader className='pb-3'>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <CardTitle className='text-sm font-semibold'>
+                    {t('syncClients.releases.title')}
+                  </CardTitle>
+                  <CardDescription className='text-xs'>
+                    {t('syncClients.releases.description', {
+                      repo: releasesQ.data.githubRepo || 'reina0721/kanri',
+                      channel: releasesQ.data.channel || 'stable',
+                    })}
+                  </CardDescription>
+                </div>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <Badge variant='outline' className='font-mono text-[11px]'>
+                    {releasesQ.data.sourceMode}
+                  </Badge>
+                  {releasesQ.data.proxyDownload && (
+                    <Badge variant='secondary' className='text-[11px]'>
+                      {t('syncClients.releases.proxyEnabled')}
+                    </Badge>
+                  )}
+                  {releasesQ.data.mirrorPrefix && (
+                    <Badge variant='secondary' className='text-[11px]'>
+                      {t('syncClients.releases.mirrorEnabled')}
+                    </Badge>
+                  )}
+                  {canWrite && (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      disabled={refreshReleasesMut.isPending}
+                      onClick={() => refreshReleasesMut.mutate()}
+                    >
+                      <RefreshCw
+                        className={`mr-1.5 size-3.5 ${refreshReleasesMut.isPending ? 'animate-spin' : ''}`}
+                      />
+                      {t('syncClients.releases.syncNow')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className='space-y-2 text-xs'>
+              {releasesQ.data.syncError && (
+                <p className='rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive'>
+                  {releasesQ.data.syncError}
+                </p>
+              )}
+              {(releasesQ.data.items ?? []).length === 0 ? (
+                <p className='text-muted-foreground'>{t('syncClients.releases.empty')}</p>
+              ) : (
+                <div className='grid gap-2 md:grid-cols-3'>
+                  {(releasesQ.data.items ?? []).slice(0, 6).map((rel) => (
+                    <div
+                      key={rel.tag}
+                      className='flex flex-col justify-between rounded-md border p-2.5'
+                    >
+                      <div className='flex items-center justify-between gap-2'>
+                        <a
+                          href={rel.htmlUrl}
+                          target='_blank'
+                          rel='noreferrer'
+                          className='font-mono font-semibold text-primary hover:underline'
+                        >
+                          {rel.tag}
+                        </a>
+                        <Badge
+                          variant={rel.prerelease ? 'secondary' : 'outline'}
+                          className='h-4 px-1.5 text-[10px]'
+                        >
+                          {rel.prerelease ? 'preview' : 'stable'}
+                        </Badge>
+                      </div>
+                      <p className='mt-1 text-[11px] text-muted-foreground'>
+                        {rel.publishedAt ? new Date(rel.publishedAt).toLocaleDateString() : '—'} ·{' '}
+                        {t('syncClients.releases.artifactCount', {
+                          count: (rel.artifacts ?? []).length,
+                        })}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         )}

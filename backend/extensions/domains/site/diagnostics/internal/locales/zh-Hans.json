@@ -1,0 +1,12 @@
+{
+  "diagnostics.disabled": "系统策略已关闭运行时诊断能力。",
+  "diagnostics.stream_disabled": "系统策略已关闭实时日志流。",
+  "diagnostics.too_many_streams": "当前节点打开的实时日志流连接数已达上限。",
+  "diagnostics.console_disabled": "系统策略已关闭受控诊断命令终端。",
+  "diagnostics.mutating_disabled": "系统策略未启用变更类诊断命令。",
+  "diagnostics.sudo_required": "该变更类诊断命令需要 Sudo 提权令牌。",
+  "diagnostics.unknown_command": "未知或不在白名单内的诊断命令，请运行 help 查看可用命令。",
+  "diagnostics.invalid_input": "诊断参数或命令格式不合法。",
+  "diagnostics.unavailable": "当前节点日志检查器不可用。",
+  "diagnostics.internal": "执行诊断操作失败。"
+}

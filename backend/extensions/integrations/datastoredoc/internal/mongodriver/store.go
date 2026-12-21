@@ -560,11 +560,15 @@ func (c *mongoCollection) Find(ctx context.Context, filter datastore.Filter, opt
 }
 
 func (c *mongoCollection) Count(ctx context.Context, filter datastore.Filter) (int64, error) {
+	return c.countWithPref(ctx, filter, c.store.InTx(ctx))
+}
+
+func (c *mongoCollection) countWithPref(ctx context.Context, filter datastore.Filter, primary bool) (int64, error) {
 	mf, err := translateMongoFilter(filter)
 	if err != nil {
 		return 0, err
 	}
-	n, err := c.col(false).CountDocuments(ctx, mf)
+	n, err := c.col(primary).CountDocuments(ctx, mf)
 	return n, mapMongoErr(err)
 }
 

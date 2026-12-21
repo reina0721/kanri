@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Database,
   Eye,
   GitBranch,
   Loader2,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  Zap,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -26,6 +28,8 @@ import * as adminAPI from '@/lib/admin-api'
 import type {
   BlobGroupMode,
   BlobGroupSpec,
+  DatastoreGroupSpec,
+  DatastoreReadPreference,
   MobilityJobKind,
   MobilityJobRecord,
   MobilityPreviewResult,
@@ -82,11 +86,12 @@ const NON_TERMINAL_STATUSES = [...ACTIVE_NON_PAUSED_STATUSES, 'paused'] as const
 const JOB_KINDS: Array<{ kind: MobilityJobKind; storeKind: StorageKind; needsTarget: boolean }> = [
   { kind: 'blob_delta_clone', storeKind: 'blob', needsTarget: true },
   { kind: 'blob_online_migrate', storeKind: 'blob', needsTarget: true },
-  { kind: 'blob_replica_sync', storeKind: 'blob', needsTarget: true },
+  { kind: 'blob_replica_sync', storeKind: 'blob', needsTarget: false },
   { kind: 'blob_bitrot_scrub', storeKind: 'blob', needsTarget: false },
   { kind: 'blob_tier_rebalance', storeKind: 'blob', needsTarget: true },
   { kind: 'datastore_snapshot_clone', storeKind: 'datastore', needsTarget: true },
   { kind: 'datastore_online_migrate', storeKind: 'datastore', needsTarget: true },
+  { kind: 'datastore_standby_sync', storeKind: 'datastore', needsTarget: false },
   { kind: 'cache_switch', storeKind: 'cache', needsTarget: true },
   { kind: 'pubsub_switch', storeKind: 'pubsub', needsTarget: true },
 ]
@@ -128,16 +133,35 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
   const [groupWriteFenceMs, setGroupWriteFenceMs] = useState('')
   const [savingGroup, setSavingGroup] = useState(false)
 
+  // Datastore Groups dialog state
+  const [dsGroupDialogOpen, setDsGroupDialogOpen] = useState(false)
+  const [dsGroupId, setDsGroupId] = useState('')
+  const [dsGroupPrimary, setDsGroupPrimary] = useState('')
+  const [dsGroupReplicas, setDsGroupReplicas] = useState<string[]>([])
+  const [dsGroupStandby, setDsGroupStandby] = useState('')
+  const [dsGroupReadPref, setDsGroupReadPref] = useState<DatastoreReadPreference>('primary')
+  const [dsGroupSyncIntervalMins, setDsGroupSyncIntervalMins] = useState('')
+  const [savingDsGroup, setSavingDsGroup] = useState(false)
+  const [deleteDsGroupTarget, setDeleteDsGroupTarget] = useState<string | null>(null)
+  const [deletingDsGroup, setDeletingDsGroup] = useState(false)
+  const [promoteDsGroupTarget, setPromoteDsGroupTarget] = useState<string | null>(null)
+  const [promotingDsGroup, setPromotingDsGroup] = useState(false)
+
   // Mobility Wizard state
   const [jobKind, setJobKind] = useState<MobilityJobKind>('blob_delta_clone')
   const [sourceStoreId, setSourceStoreId] = useState('')
   const [targetStoreId, setTargetStoreId] = useState('')
   const [selectedGroupId, setSelectedGroupId] = useState('')
+  const [selectedDsGroupId, setSelectedDsGroupId] = useState('')
   const [redactPii, setRedactPii] = useState(true)
   const [allowSplitTx, setAllowSplitTx] = useState(false)
   const [autoCutover, setAutoCutover] = useState(false)
   const [deleteSourceAfter, setDeleteSourceAfter] = useState(false)
+  const [overwriteTarget, setOverwriteTarget] = useState(false)
+  const [ownersInput, setOwnersInput] = useState('')
   const [maxMBps, setMaxMBps] = useState('')
+  const [maxIOPS, setMaxIOPS] = useState('')
+  const [concurrency, setConcurrency] = useState('')
   const [coldDays, setColdDays] = useState('')
   const [previewing, setPreviewing] = useState(false)
   const [previewRes, setPreviewRes] = useState<MobilityPreviewResult | null>(null)
@@ -157,11 +181,25 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     () => snapshot.stores.filter((s) => s.kind === 'blob'),
     [snapshot.stores],
   )
+  const datastoreStores = useMemo(
+    () => snapshot.stores.filter((s) => s.kind === 'datastore'),
+    [snapshot.stores],
+  )
   const blobGroups = useMemo(() => Object.entries(snapshot.blobGroups ?? {}), [snapshot.blobGroups])
+  const datastoreGroups = useMemo(
+    () => Object.entries(snapshot.datastoreGroups ?? {}),
+    [snapshot.datastoreGroups],
+  )
   const effectiveGroupId =
     blobGroups.some(([id]) => id === selectedGroupId)
       ? selectedGroupId
       : (blobGroups[0]?.[0] ?? '')
+  const effectiveDsGroupId =
+    datastoreGroups.some(([id]) => id === selectedDsGroupId)
+      ? selectedDsGroupId
+      : (datastoreGroups[0]?.[0] ?? '')
+  const isGroupSyncKind =
+    jobKind === 'blob_replica_sync' || jobKind === 'datastore_standby_sync'
 
   const kindMeta = JOB_KINDS.find((k) => k.kind === jobKind) ?? JOB_KINDS[0]
   const matchingStores = useMemo(
@@ -280,20 +318,134 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
     }
   }
 
-  const buildJobPayload = (): adminAPI.CreateMobilityJobInput => ({
-    kind: jobKind,
-    sourceStoreId: effectiveSource,
-    targetStoreId: kindMeta.needsTarget ? effectiveTarget : undefined,
-    options: {
-      groupId: jobKind === 'blob_replica_sync' && effectiveGroupId ? effectiveGroupId : undefined,
-      redactPii: jobKind === 'datastore_snapshot_clone' ? redactPii : undefined,
-      allowSplitTxPartners: allowSplitTx || undefined,
-      autoCutover: autoCutover || undefined,
-      deleteSourceAfter: deleteSourceAfter || undefined,
-      maxMBps: maxMBps ? Number(maxMBps) || undefined : undefined,
-      coldThresholdDays: coldDays ? Number(coldDays) || undefined : undefined,
-    },
-  })
+  const openCreateDsGroup = () => {
+    setDsGroupId('')
+    setDsGroupPrimary(datastoreStores[0]?.id ?? '')
+    setDsGroupReplicas([])
+    setDsGroupStandby(datastoreStores[1]?.id ?? '')
+    setDsGroupReadPref('primary')
+    setDsGroupSyncIntervalMins('')
+    setDsGroupDialogOpen(true)
+  }
+
+  const openEditDsGroup = (id: string, spec: DatastoreGroupSpec) => {
+    setDsGroupId(id)
+    setDsGroupPrimary(spec.primaryStoreId)
+    setDsGroupReplicas(spec.readReplicaStoreIds ?? [])
+    setDsGroupStandby(spec.standbyStoreId ?? '')
+    setDsGroupReadPref(spec.readPreference ?? 'primary')
+    setDsGroupSyncIntervalMins(
+      spec.standbySyncIntervalMins ? String(spec.standbySyncIntervalMins) : '',
+    )
+    setDsGroupDialogOpen(true)
+  }
+
+  const handleSaveDsGroup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const tok = requireToken()
+    if (!tok) return
+    const id = dsGroupId.trim()
+    if (!isValidStoreId(id)) {
+      toast.error(t('storage.stores.invalidStoreId'))
+      return
+    }
+    setSavingDsGroup(true)
+    try {
+      const parsedInterval = Number(dsGroupSyncIntervalMins)
+      const snap = await adminAPI.upsertDatastoreGroup(tok, id, {
+        primaryStoreId: dsGroupPrimary,
+        readReplicaStoreIds: dsGroupReplicas.filter((r) => r !== dsGroupPrimary),
+        standbyStoreId:
+          dsGroupStandby && dsGroupStandby !== dsGroupPrimary ? dsGroupStandby : undefined,
+        readPreference: dsGroupReadPref,
+        standbySyncIntervalMins:
+          Number.isFinite(parsedInterval) && parsedInterval > 0
+            ? Math.floor(parsedInterval)
+            : undefined,
+      })
+      qc.setQueryData(['admin-storage-topology'], snap)
+      toast.success(t('storage.datastoreGroups.savedToast', { id }))
+      setDsGroupDialogOpen(false)
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setSavingDsGroup(false)
+    }
+  }
+
+  const handleDeleteDsGroup = async (id: string) => {
+    const tok = requireToken()
+    if (!tok) return
+    setDeletingDsGroup(true)
+    try {
+      const snap = await adminAPI.deleteDatastoreGroup(tok, id)
+      qc.setQueryData(['admin-storage-topology'], snap)
+      setDeleteDsGroupTarget(null)
+      toast.success(t('storage.datastoreGroups.deletedToast', { id }))
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setDeletingDsGroup(false)
+    }
+  }
+
+  const handlePromoteDsStandby = async (id: string) => {
+    const tok = requireToken()
+    if (!tok) return
+    setPromotingDsGroup(true)
+    try {
+      const snap = await adminAPI.promoteDatastoreStandby(tok, id)
+      qc.setQueryData(['admin-storage-topology'], snap)
+      setPromoteDsGroupTarget(null)
+      toast.success(t('storage.datastoreGroups.promotedToast', { id }))
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setPromotingDsGroup(false)
+    }
+  }
+
+  const buildJobPayload = (): adminAPI.CreateMobilityJobInput => {
+    const parsedOwners = ownersInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const activeGroupPrimary =
+      jobKind === 'blob_replica_sync'
+        ? blobGroups.find(([id]) => id === effectiveGroupId)?.[1].primaryStoreId
+        : jobKind === 'datastore_standby_sync'
+          ? datastoreGroups.find(([id]) => id === effectiveDsGroupId)?.[1].primaryStoreId
+          : undefined
+    const groupIdOption =
+      jobKind === 'blob_replica_sync' && effectiveGroupId
+        ? effectiveGroupId
+        : jobKind === 'datastore_standby_sync' && effectiveDsGroupId
+          ? effectiveDsGroupId
+          : undefined
+
+    return {
+      kind: jobKind,
+      sourceStoreId: activeGroupPrimary || effectiveSource,
+      targetStoreId: kindMeta.needsTarget ? effectiveTarget : undefined,
+      options: {
+        owners: parsedOwners.length > 0 ? parsedOwners : undefined,
+        groupId: groupIdOption,
+        redactPii: jobKind === 'datastore_snapshot_clone' ? redactPii : undefined,
+        allowSplitTxPartners: allowSplitTx || undefined,
+        autoCutover: autoCutover || undefined,
+        deleteSourceAfter:
+          (jobKind === 'blob_online_migrate' || jobKind === 'blob_tier_rebalance') &&
+          deleteSourceAfter
+            ? true
+            : undefined,
+        overwriteTarget: overwriteTarget || undefined,
+        maxMBps: maxMBps ? Number(maxMBps) || undefined : undefined,
+        maxIOPS: maxIOPS ? Number(maxIOPS) || undefined : undefined,
+        concurrency: concurrency ? Number(concurrency) || undefined : undefined,
+        coldThresholdDays: coldDays ? Number(coldDays) || undefined : undefined,
+      },
+    }
+  }
 
   const handlePreview = async () => {
     const tok = requireToken()
@@ -451,6 +603,121 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
         </CardContent>
       </Card>
 
+      {/* Datastore Read-Replica & Warm Standby DR Groups */}
+      <Card data-testid='datastore-groups-card'>
+        <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2 pb-3'>
+          <div>
+            <CardTitle className='flex items-center gap-2 text-base'>
+              <Database className='size-4 text-primary' />
+              <span>{t('storage.datastoreGroups.title')}</span>
+            </CardTitle>
+            <CardDescription className='text-xs'>
+              {t('storage.datastoreGroups.desc')}
+            </CardDescription>
+          </div>
+          {canWrite && (
+            <Button
+              type='button'
+              size='sm'
+              onClick={openCreateDsGroup}
+              disabled={datastoreStores.length === 0}
+              data-testid='ds-group-add-btn'
+            >
+              <Plus className='mr-1.5 size-3.5' />
+              {t('storage.datastoreGroups.addBtn')}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {datastoreGroups.length === 0 ? (
+            <p className='py-4 text-center text-xs text-muted-foreground'>
+              {t('storage.datastoreGroups.empty')}
+            </p>
+          ) : (
+            <div className='grid gap-3 md:grid-cols-2'>
+              {datastoreGroups.map(([id, spec]) => (
+                <div
+                  key={id}
+                  className='flex flex-col justify-between gap-2 rounded-lg border p-3 text-xs'
+                  data-testid={`ds-group-card-${id}`}
+                >
+                  <div className='space-y-1.5'>
+                    <div className='flex flex-wrap items-center justify-between gap-1.5'>
+                      <span className='font-mono font-semibold'>{id}</span>
+                      <Badge variant='secondary' className='text-[10px]'>
+                        {t(
+                          `storage.datastoreGroups.readPreferences.${spec.readPreference ?? 'primary'}`,
+                          { defaultValue: spec.readPreference ?? 'primary' },
+                        )}
+                      </Badge>
+                    </div>
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <Badge variant='outline' className='font-mono text-[10px]'>
+                        primary: {spec.primaryStoreId}
+                      </Badge>
+                      {(spec.readReplicaStoreIds ?? []).map((r) => (
+                        <Badge key={`rep-${r}`} variant='outline' className='font-mono text-[10px]'>
+                          replica: {r}
+                        </Badge>
+                      ))}
+                      {spec.standbyStoreId && (
+                        <Badge variant='outline' className='font-mono text-[10px]'>
+                          standby: {spec.standbyStoreId}
+                        </Badge>
+                      )}
+                      {spec.standbySyncIntervalMins ? (
+                        <Badge variant='outline' className='text-[10px]'>
+                          {spec.standbySyncIntervalMins}m
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                  {canWrite && (
+                    <div className='flex flex-wrap items-center justify-end gap-1 border-t pt-2'>
+                      {spec.standbyStoreId && (
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          className='h-7 gap-1 border-amber-500/40 text-xs text-amber-700 dark:text-amber-300'
+                          disabled={!hasBearer}
+                          title={!hasBearer ? t('elevated.unlockRequired') : undefined}
+                          onClick={() => setPromoteDsGroupTarget(id)}
+                          data-testid={`ds-group-promote-${id}`}
+                        >
+                          <Zap className='size-3' />
+                          {t('storage.datastoreGroups.promoteBtn')}
+                        </Button>
+                      )}
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='h-7 text-xs'
+                        onClick={() => openEditDsGroup(id, spec)}
+                        data-testid={`ds-group-edit-${id}`}
+                      >
+                        {t('common.edit')}
+                      </Button>
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='ghost'
+                        className='h-7 text-xs text-destructive'
+                        onClick={() => setDeleteDsGroupTarget(id)}
+                        data-testid={`ds-group-delete-${id}`}
+                      >
+                        <Trash2 className='size-3.5' />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Unified Data Mobility Wizard */}
       {canWrite && (
         <Card>
@@ -470,6 +737,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                   onChange={(e) => {
                     setJobKind(e.target.value as MobilityJobKind)
                     setPreviewRes(null)
+                    setOverwriteTarget(false)
                   }}
                   className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
                   data-testid='mobility-kind-select'
@@ -482,24 +750,27 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 </select>
               </div>
 
-              <div className='space-y-1'>
-                <Label className='text-xs'>{t('storage.mobility.sourceLabel')}</Label>
-                <select
-                  value={effectiveSource}
-                  onChange={(e) => {
-                    setSourceStoreId(e.target.value)
-                    setPreviewRes(null)
-                  }}
-                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
-                  data-testid='mobility-source-select'
-                >
-                  {matchingStores.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.id} ({s.driver})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {!isGroupSyncKind && (
+                <div className='space-y-1'>
+                  <Label className='text-xs'>{t('storage.mobility.sourceLabel')}</Label>
+                  <select
+                    value={effectiveSource}
+                    onChange={(e) => {
+                      setSourceStoreId(e.target.value)
+                      setPreviewRes(null)
+                      setOverwriteTarget(false)
+                    }}
+                    className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                    data-testid='mobility-source-select'
+                  >
+                    {matchingStores.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.id} ({s.driver})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {kindMeta.needsTarget && (
                 <div className='space-y-1'>
@@ -509,6 +780,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                     onChange={(e) => {
                       setTargetStoreId(e.target.value)
                       setPreviewRes(null)
+                      setOverwriteTarget(false)
                     }}
                     className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
                     data-testid='mobility-target-select'
@@ -527,7 +799,7 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               )}
 
               {jobKind === 'blob_replica_sync' && (
-                <div className='space-y-1 sm:col-span-3'>
+                <div className='space-y-1 sm:col-span-2'>
                   <Label className='text-xs'>{t('storage.blobGroups.groupIdLabel')}</Label>
                   <select
                     value={effectiveGroupId}
@@ -550,6 +822,32 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                   </select>
                 </div>
               )}
+
+              {jobKind === 'datastore_standby_sync' && (
+                <div className='space-y-1 sm:col-span-2'>
+                  <Label className='text-xs'>{t('storage.datastoreGroups.groupIdLabel')}</Label>
+                  <select
+                    value={effectiveDsGroupId}
+                    onChange={(e) => {
+                      setSelectedDsGroupId(e.target.value)
+                      setPreviewRes(null)
+                    }}
+                    className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                    data-testid='mobility-ds-group-select'
+                  >
+                    {datastoreGroups.length === 0 ? (
+                      <option value=''>{t('storage.datastoreGroups.empty')}</option>
+                    ) : (
+                      datastoreGroups.map(([id, spec]) => (
+                        <option key={id} value={id}>
+                          {id} (primary: {spec.primaryStoreId}
+                          {spec.standbyStoreId ? ` → standby: ${spec.standbyStoreId}` : ''})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+              )}
             </div>
 
           <div className='flex flex-wrap items-center gap-4 rounded-lg border bg-muted/20 p-3 text-xs'>
@@ -562,6 +860,41 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 onChange={(e) => setMaxMBps(e.target.value)}
                 placeholder='auto'
                 className='h-7 w-20 font-mono text-xs'
+              />
+            </div>
+            <div className='flex items-center gap-2'>
+              <Label className='text-xs'>{t('storage.mobility.maxIOPSLabel')}</Label>
+              <Input
+                type='number'
+                min={0}
+                value={maxIOPS}
+                onChange={(e) => setMaxIOPS(e.target.value)}
+                placeholder='auto'
+                className='h-7 w-20 font-mono text-xs'
+                data-testid='mobility-max-iops-input'
+              />
+            </div>
+            <div className='flex items-center gap-2'>
+              <Label className='text-xs'>{t('storage.mobility.concurrencyLabel')}</Label>
+              <Input
+                type='number'
+                min={1}
+                value={concurrency}
+                onChange={(e) => setConcurrency(e.target.value)}
+                placeholder='auto'
+                className='h-7 w-16 font-mono text-xs'
+                data-testid='mobility-concurrency-input'
+              />
+            </div>
+            <div className='flex items-center gap-2'>
+              <Label className='text-xs'>{t('storage.mobility.ownersLabel')}</Label>
+              <Input
+                type='text'
+                value={ownersInput}
+                onChange={(e) => setOwnersInput(e.target.value)}
+                placeholder={t('storage.mobility.ownersPlaceholder')}
+                className='h-7 w-48 font-mono text-xs'
+                data-testid='mobility-owners-input'
               />
             </div>
             {jobKind === 'blob_tier_rebalance' && (
@@ -595,10 +928,21 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 <span>{t('storage.mobility.autoCutover')}</span>
               </label>
             )}
-            {jobKind === 'blob_online_migrate' && (
+            {(jobKind === 'blob_online_migrate' || jobKind === 'blob_tier_rebalance') && (
               <label className='flex cursor-pointer items-center gap-2'>
                 <Switch checked={deleteSourceAfter} onCheckedChange={setDeleteSourceAfter} />
                 <span>{t('storage.mobility.deleteSourceAfter')}</span>
+              </label>
+            )}
+            {kindMeta.needsTarget && (
+              <label className='flex cursor-pointer items-center gap-2'>
+                <input
+                  type='checkbox'
+                  checked={overwriteTarget}
+                  onChange={(e) => setOverwriteTarget(e.target.checked)}
+                  data-testid='mobility-overwrite-target-checkbox'
+                />
+                <span>{t('storage.mobility.overwriteTargetLabel')}</span>
               </label>
             )}
           </div>
@@ -610,9 +954,10 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               variant='outline'
               disabled={
                 previewing ||
-                !effectiveSource ||
+                (!isGroupSyncKind && !effectiveSource) ||
                 (kindMeta.needsTarget && !effectiveTarget) ||
                 (jobKind === 'blob_replica_sync' && !effectiveGroupId) ||
+                (jobKind === 'datastore_standby_sync' && !effectiveDsGroupId) ||
                 !hasBearer
               }
               title={!hasBearer ? t('elevated.unlockRequired') : undefined}
@@ -627,9 +972,10 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
               size='sm'
               disabled={
                 creatingJob ||
-                !effectiveSource ||
+                (!isGroupSyncKind && !effectiveSource) ||
                 (kindMeta.needsTarget && !effectiveTarget) ||
                 (jobKind === 'blob_replica_sync' && !effectiveGroupId) ||
+                (jobKind === 'datastore_standby_sync' && !effectiveDsGroupId) ||
                 !hasBearer ||
                 (previewRes !== null && !previewRes.allowed)
               }
@@ -698,6 +1044,45 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                     <li key={w}>{w}</li>
                   ))}
                 </ul>
+              )}
+              {previewRes.targetHasData && (
+                <div
+                  className='space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-amber-900 dark:text-amber-200'
+                  data-testid='mobility-target-has-data-banner'
+                >
+                  <div className='flex items-start gap-2'>
+                    <AlertTriangle className='mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400' />
+                    <div className='space-y-1'>
+                      <p className='font-semibold'>
+                        {t('storage.mobility.targetHasDataWarning', {
+                          count: previewRes.targetDocCount ?? 0,
+                        })}
+                      </p>
+                      {(previewRes.targetCollections?.length ?? 0) > 0 && (
+                        <div className='flex flex-wrap gap-1'>
+                          {previewRes.targetCollections?.map((col) => (
+                            <Badge
+                              key={col.name}
+                              variant='outline'
+                              className='border-amber-500/40 font-mono text-[10px]'
+                            >
+                              {col.name}: {col.estimatedCount ?? 0}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                      <label className='flex cursor-pointer items-center gap-2 pt-1 font-medium'>
+                        <input
+                          type='checkbox'
+                          checked={overwriteTarget}
+                          onChange={(e) => setOverwriteTarget(e.target.checked)}
+                          data-testid='mobility-banner-overwrite-checkbox'
+                        />
+                        <span>{t('storage.mobility.overwriteTargetLabel')}</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -1256,6 +1641,74 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 </div>
               )}
 
+              {(detailJob.progress.sourceHashes &&
+                Object.keys(detailJob.progress.sourceHashes).length > 0) ||
+              (detailJob.progress.targetHashes &&
+                Object.keys(detailJob.progress.targetHashes).length > 0) ? (
+                <div className='space-y-1.5' data-testid='mobility-job-detail-hashes'>
+                  <div className='font-semibold text-muted-foreground'>
+                    {t('storage.mobility.detailHashesTitle')}
+                  </div>
+                  <div className='max-h-52 overflow-auto rounded-md border'>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className='h-8 text-[11px]'>
+                            {t('storage.mobility.detailHashCollection')}
+                          </TableHead>
+                          <TableHead className='h-8 text-[11px]'>
+                            {t('storage.mobility.detailHashSource')}
+                          </TableHead>
+                          <TableHead className='h-8 text-[11px]'>
+                            {t('storage.mobility.detailHashTarget')}
+                          </TableHead>
+                          <TableHead className='h-8 text-right text-[11px]'>
+                            {t('common.status')}
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {Array.from(
+                          new Set([
+                            ...Object.keys(detailJob.progress.sourceHashes ?? {}),
+                            ...Object.keys(detailJob.progress.targetHashes ?? {}),
+                          ]),
+                        )
+                          .sort()
+                          .map((col) => {
+                            const src = detailJob.progress.sourceHashes?.[col] ?? ''
+                            const dst = detailJob.progress.targetHashes?.[col] ?? ''
+                            const matched = Boolean(src) && src === dst
+                            return (
+                              <TableRow key={col}>
+                                <TableCell className='py-1.5 font-mono text-[11px]'>
+                                  {col}
+                                </TableCell>
+                                <TableCell className='max-w-[140px] truncate py-1.5 font-mono text-[10px] text-muted-foreground' title={src}>
+                                  {src || '—'}
+                                </TableCell>
+                                <TableCell className='max-w-[140px] truncate py-1.5 font-mono text-[10px] text-muted-foreground' title={dst}>
+                                  {dst || '—'}
+                                </TableCell>
+                                <TableCell className='py-1.5 text-right'>
+                                  <Badge
+                                    variant={matched ? 'secondary' : 'destructive'}
+                                    className='text-[10px]'
+                                  >
+                                    {matched
+                                      ? t('storage.mobility.detailHashMatch')
+                                      : t('storage.mobility.detailHashMismatch')}
+                                  </Badge>
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              ) : null}
+
               {detailJob.options && Object.keys(detailJob.options).length > 0 && (
                 <div className='space-y-1'>
                   <div className='font-semibold text-muted-foreground'>
@@ -1275,6 +1728,168 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Datastore Group Dialog */}
+      <Dialog open={dsGroupDialogOpen} onOpenChange={setDsGroupDialogOpen}>
+        <DialogContent className='sm:max-w-lg' data-testid='ds-group-dialog'>
+          <DialogHeader>
+            <DialogTitle>{t('storage.datastoreGroups.dialogTitle')}</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleSaveDsGroup(e)} className='space-y-3'>
+            <div className='grid gap-3 sm:grid-cols-2'>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('storage.datastoreGroups.groupIdLabel')}</Label>
+                <Input
+                  value={dsGroupId}
+                  onChange={(e) => setDsGroupId(e.target.value.toLowerCase())}
+                  placeholder='ds-ha-primary'
+                  required
+                  className='font-mono text-xs'
+                  data-testid='ds-group-id-input'
+                />
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>
+                  {t('storage.datastoreGroups.readPreferenceLabel')}
+                </Label>
+                <select
+                  value={dsGroupReadPref}
+                  onChange={(e) => setDsGroupReadPref(e.target.value as DatastoreReadPreference)}
+                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs'
+                  data-testid='ds-group-read-pref-select'
+                >
+                  <option value='primary'>
+                    {t('storage.datastoreGroups.readPreferences.primary')}
+                  </option>
+                  <option value='prefer_replica'>
+                    {t('storage.datastoreGroups.readPreferences.prefer_replica')}
+                  </option>
+                  <option value='replica_only_fallback_primary'>
+                    {t('storage.datastoreGroups.readPreferences.replica_only_fallback_primary')}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            <div className='grid gap-3 sm:grid-cols-2'>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('storage.datastoreGroups.primaryLabel')}</Label>
+                <select
+                  value={dsGroupPrimary}
+                  onChange={(e) => setDsGroupPrimary(e.target.value)}
+                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                  data-testid='ds-group-primary-select'
+                >
+                  {datastoreStores.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.id} ({s.driver})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className='space-y-1'>
+                <Label className='text-xs'>{t('storage.datastoreGroups.standbyLabel')}</Label>
+                <select
+                  value={dsGroupStandby}
+                  onChange={(e) => setDsGroupStandby(e.target.value)}
+                  className='h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs'
+                  data-testid='ds-group-standby-select'
+                >
+                  <option value=''>—</option>
+                  {datastoreStores
+                    .filter((s) => s.id !== dsGroupPrimary)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.id} ({s.driver})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div className='space-y-1.5'>
+              <Label className='text-xs'>{t('storage.datastoreGroups.replicasLabel')}</Label>
+              <div className='grid gap-1.5 sm:grid-cols-2'>
+                {datastoreStores
+                  .filter((s) => s.id !== dsGroupPrimary)
+                  .map((s) => {
+                    const checked = dsGroupReplicas.includes(s.id)
+                    return (
+                      <label
+                        key={s.id}
+                        className='flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 font-mono text-xs'
+                      >
+                        <input
+                          type='checkbox'
+                          checked={checked}
+                          onChange={() =>
+                            setDsGroupReplicas((prev) =>
+                              checked ? prev.filter((x) => x !== s.id) : [...prev, s.id],
+                            )
+                          }
+                        />
+                        <span>{s.id}</span>
+                      </label>
+                    )
+                  })}
+              </div>
+            </div>
+
+            <div className='space-y-1'>
+              <Label className='text-xs'>{t('storage.datastoreGroups.syncIntervalLabel')}</Label>
+              <Input
+                type='number'
+                min={0}
+                value={dsGroupSyncIntervalMins}
+                onChange={(e) => setDsGroupSyncIntervalMins(e.target.value)}
+                placeholder='15'
+                className='h-8 font-mono text-xs'
+              />
+            </div>
+
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setDsGroupDialogOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type='submit'
+                disabled={savingDsGroup || !hasBearer}
+                title={!hasBearer ? t('elevated.unlockRequired') : undefined}
+                data-testid='ds-group-save-btn'
+              >
+                {savingDsGroup && <Loader2 className='mr-1.5 size-3.5 animate-spin' />}
+                {t('common.save')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteDsGroupTarget !== null}
+        onOpenChange={(o) => !o && setDeleteDsGroupTarget(null)}
+        destructive
+        title={t('storage.datastoreGroups.deleteConfirmTitle')}
+        desc={t('storage.datastoreGroups.deleteConfirmDesc', { id: deleteDsGroupTarget ?? '' })}
+        confirmText={t('common.delete')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={deletingDsGroup}
+        handleConfirm={() => deleteDsGroupTarget && void handleDeleteDsGroup(deleteDsGroupTarget)}
+      />
+
+      <ConfirmDialog
+        open={promoteDsGroupTarget !== null}
+        onOpenChange={(o) => !o && setPromoteDsGroupTarget(null)}
+        destructive
+        title={t('storage.datastoreGroups.promoteConfirmTitle')}
+        desc={t('storage.datastoreGroups.promoteConfirmDesc', { id: promoteDsGroupTarget ?? '' })}
+        confirmText={t('storage.datastoreGroups.promoteBtn')}
+        cancelBtnText={t('common.cancel')}
+        isLoading={promotingDsGroup}
+        handleConfirm={() =>
+          promoteDsGroupTarget && void handlePromoteDsStandby(promoteDsGroupTarget)
+        }
+      />
 
       <ConfirmDialog
         open={deleteGroupTarget !== null}

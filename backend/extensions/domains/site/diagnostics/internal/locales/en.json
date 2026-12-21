@@ -1,0 +1,12 @@
+{
+  "diagnostics.disabled": "Runtime diagnostics are currently disabled by system policy.",
+  "diagnostics.stream_disabled": "Real-time log streaming is disabled by system policy.",
+  "diagnostics.too_many_streams": "Too many concurrent log streams are open on this node.",
+  "diagnostics.console_disabled": "The diagnostic command console is disabled by system policy.",
+  "diagnostics.mutating_disabled": "Mutating diagnostic commands are disabled by system policy.",
+  "diagnostics.sudo_required": "This diagnostic command requires an elevated Sudo Bearer session.",
+  "diagnostics.unknown_command": "Unknown or disallowed diagnostic command. Run 'help' to view permitted commands.",
+  "diagnostics.invalid_input": "Invalid diagnostic parameter or command argument.",
+  "diagnostics.unavailable": "Runtime log inspector is unavailable on this node.",
+  "diagnostics.internal": "Failed to execute diagnostic operation."
+}

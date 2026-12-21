@@ -68,6 +68,64 @@ type Event struct {
 	Action        Action
 	Actor, Object Reference
 	Outcome       Outcome
+	Category      string
+	ActorDisplay  string
+	ObjectDisplay string
+	ClientIP      string
+	UserAgent     string
+	SessionID     string
+	Summary       string
+	Details       string
+}
+
+// RequestMeta carries per-request network and session attribution attached by HTTP middleware
+// so all domain audit emissions inherit ClientIP, UserAgent, and SessionID automatically.
+type RequestMeta struct {
+	ClientIP  string
+	UserAgent string
+	SessionID string
+}
+
+type requestMetaKey struct{}
+
+// WithRequestMeta attaches request attribution metadata onto ctx for downstream audit recording.
+func WithRequestMeta(ctx context.Context, meta RequestMeta) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, requestMetaKey{}, meta)
+}
+
+// RequestMetaFrom extracts request attribution metadata previously attached to ctx.
+func RequestMetaFrom(ctx context.Context) RequestMeta {
+	if ctx == nil {
+		return RequestMeta{}
+	}
+	if v, ok := ctx.Value(requestMetaKey{}).(RequestMeta); ok {
+		return v
+	}
+	return RequestMeta{}
+}
+
+// DeriveCategory classifies an action name into a coarse operational category when not explicitly provided.
+func DeriveCategory(action string) string {
+	prefix, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(action)), ".")
+	switch prefix {
+	case "accounts", "passkeys", "pats", "federation", "verification", "invitations":
+		return "auth"
+	case "spaces", "comments", "approvals", "locks", "feedback", "blobs":
+		return "content"
+	case "sync":
+		return "sync"
+	case "acl", "rbac", "dlp", "retention", "secrets", "auditquery":
+		return "security"
+	case "teams", "profiles":
+		return "directory"
+	case "ai", "search", "webhooks", "notifications":
+		return "platform"
+	default:
+		return "system"
+	}
 }
 type Recorder interface {
 	Record(context.Context, Event) error
@@ -105,6 +163,26 @@ type Fact struct {
 	PrevHash                                          string
 	EntryHash                                         string
 	HashVersion                                       int
+	Category                                          string
+	ActorDisplay                                      string
+	ObjectDisplay                                     string
+	ClientIP                                          string
+	UserAgent                                         string
+	SessionID                                         string
+	Summary                                           string
+	Details                                           string
+}
+
+// HasEnrichedMeta reports whether this fact carries v2 attribution or summary metadata.
+func (f Fact) HasEnrichedMeta() bool {
+	return f.Category != "" ||
+		f.ActorDisplay != "" ||
+		f.ObjectDisplay != "" ||
+		f.ClientIP != "" ||
+		f.UserAgent != "" ||
+		f.SessionID != "" ||
+		f.Summary != "" ||
+		f.Details != ""
 }
 type Sink interface {
 	Store(context.Context, Fact) error
@@ -112,14 +190,19 @@ type Sink interface {
 
 // QueryFilter specifies multi-dimensional filter criteria for querying durable audit records.
 type QueryFilter struct {
-	Action   string
-	Actor    string
-	Object   string
-	Outcome  string
-	From     *time.Time
-	To       *time.Time
-	Page     int
-	PageSize int
+	Action        string
+	ActionPrefix  string
+	Category      string
+	Actor         string
+	Object        string
+	Outcome       string
+	ClientIP      string
+	CorrelationID string
+	SessionID     string
+	From          *time.Time
+	To            *time.Time
+	Page          int
+	PageSize      int
 }
 
 // QueryPage holds a paginated result slice of immutable audit facts.

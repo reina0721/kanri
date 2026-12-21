@@ -4,16 +4,17 @@ const blockClosePattern = /^(?<indent> {0,3}):::\s*$/
 const fencedCodePattern = /^(?<indent> {0,3})(?<marker>`{3,}|~{3,})(?<rest>.*)$/
 
 const shoutoutTypeMap: Record<string, string> = {
-  caution: 'warning',
+  caution: 'caution',
   danger: 'error',
   error: 'error',
   fail: 'error',
   failed: 'error',
   failure: 'error',
+  important: 'important',
   info: 'info',
-  note: 'info',
+  note: 'note',
   success: 'success',
-  tip: 'info',
+  tip: 'tip',
   warn: 'warning',
   warning: 'warning',
 }
@@ -133,7 +134,7 @@ export function normalizeMarkdownBlocks(content: string) {
     if (blockType === 'collapsible' || blockType === 'collapsed') {
       appendCollapsibleBlock(output, indent, blockType, blockLines, title)
     } else {
-      appendShoutoutBlock(output, indent, blockType, blockLines)
+      appendShoutoutBlock(output, indent, blockType, blockLines, title)
     }
 
     const nextLine = lines[closingIndex + 1]
@@ -173,8 +174,10 @@ function appendShoutoutBlock(
   indent: string,
   blockType: string,
   blockLines: string[],
+  title?: string,
 ) {
-  output.push(prefixQuoteLine(indent, `[!${blockType.toUpperCase()}]`))
+  const marker = title ? `[!${blockType.toUpperCase()}] ${title}` : `[!${blockType.toUpperCase()}]`
+  output.push(prefixQuoteLine(indent, marker))
   output.push(prefixQuoteLine(indent, ''))
 
   if (blockLines.length === 0) {

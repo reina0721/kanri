@@ -79,9 +79,35 @@ export interface UserProfile {
   authenticatorType?: 'none' | 'totp' | 'email' | string
   mfaEnabled?: boolean
   mustChangePassword?: boolean
+  lastLoginAt?: string
+  lastLoginIp?: string
+  activeSessionCount?: number
+  isOnline?: boolean
+  onlineConnections?: number
+  onlineSurfaces?: string[]
+  lastActivityAt?: string
   teams?: UserTeamBadge[]
   createdAt?: string
   updatedAt?: string
+}
+
+export interface OnlinePresenceItem {
+  accountId: string
+  uid?: number
+  username?: string
+  nickname?: string
+  avatar?: string
+  department?: string
+  connections: number
+  surfaces?: string[]
+  connectedAt?: string
+  lastActivityAt?: string
+}
+
+export interface OnlinePresenceResponse {
+  totalOnlineUsers: number
+  totalActiveConnections: number
+  items: OnlinePresenceItem[]
 }
 
 export interface UserSessionInfo {
@@ -701,6 +727,14 @@ export interface AuditFact {
   prevHash?: string
   entryHash?: string
   hashVersion?: number
+  category?: string
+  actorDisplay?: string
+  objectDisplay?: string
+  clientIp?: string
+  userAgent?: string
+  sessionId?: string
+  summary?: string
+  details?: string
 }
 
 export interface AuditChainAnomaly {
@@ -1241,6 +1275,7 @@ export async function listAdminUsers(params?: {
   includeSubteams?: boolean
   role?: string
   department?: string
+  online?: boolean
   sortBy?: AdminUserSortBy
   sortOrder?: 'asc' | 'desc'
   createdAfter?: string
@@ -1258,6 +1293,7 @@ export async function listAdminUsers(params?: {
       includeSubteams: params?.teamId ? (params?.includeSubteams ?? true) : undefined,
       role: params?.role || undefined,
       department: params?.department || undefined,
+      online: params?.online ? 'true' : undefined,
       sortBy: params?.sortBy || undefined,
       sortOrder: params?.sortOrder || undefined,
       createdAfter: params?.createdAfter || undefined,
@@ -1268,6 +1304,12 @@ export async function listAdminUsers(params?: {
   })
   return { items: unwrapList(res.data), page: res.page }
 }
+
+export const getAdminOnlinePresence = () =>
+  apiRequest<OnlinePresenceResponse>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/presence/online'),
+  })
 
 export const getAdminUser = (uid: number) =>
   apiRequest<UserProfile>({
@@ -2672,9 +2714,14 @@ export async function queryAuditLogs(
   bearerToken: string,
   params?: {
     action?: string
+    actionPrefix?: string
+    category?: string
     actor?: string
     object?: string
     outcome?: string
+    clientIp?: string
+    correlationId?: string
+    sessionId?: string
     from?: string
     to?: string
     page?: number
@@ -2687,9 +2734,14 @@ export async function queryAuditLogs(
     bearerToken,
     params: {
       action: params?.action || undefined,
+      actionPrefix: params?.actionPrefix || undefined,
+      category: params?.category || undefined,
       actor: params?.actor || undefined,
       object: params?.object || undefined,
       outcome: params?.outcome || undefined,
+      clientIp: params?.clientIp || undefined,
+      correlationId: params?.correlationId || undefined,
+      sessionId: params?.sessionId || undefined,
       from: params?.from || undefined,
       to: params?.to || undefined,
       page: params?.page ?? 1,
@@ -2704,9 +2756,14 @@ export async function exportAuditLogs(
   body: {
     format: 'json' | 'csv' | 'ndjson'
     action?: string
+    actionPrefix?: string
+    category?: string
     actor?: string
     object?: string
     outcome?: string
+    clientIp?: string
+    correlationId?: string
+    sessionId?: string
     from?: string
     to?: string
     maxRecords?: number
@@ -4039,6 +4096,19 @@ export interface BlobGroupSpec {
   writeFenceTimeoutMs?: number
 }
 
+export type DatastoreReadPreference =
+  | 'primary'
+  | 'prefer_replica'
+  | 'replica_only_fallback_primary'
+
+export interface DatastoreGroupSpec {
+  primaryStoreId: string
+  readReplicaStoreIds?: string[]
+  standbyStoreId?: string
+  readPreference?: DatastoreReadPreference
+  standbySyncIntervalMins?: number
+}
+
 export interface StoreSpec {
   kind: StorageKind
   driver: string
@@ -4127,6 +4197,7 @@ export interface TopologySnapshot {
   roles: RoleBindings
   roleLocks: Partial<Record<StorageRole, boolean>>
   blobGroups?: Record<string, BlobGroupSpec>
+  datastoreGroups?: Record<string, DatastoreGroupSpec>
   stores: RedactedStoreSpec[]
   domains: ResolvedDomainView[]
   drivers: DriverMeta[]
@@ -4215,6 +4286,7 @@ export type MobilityJobKind =
   | 'blob_tier_rebalance'
   | 'datastore_snapshot_clone'
   | 'datastore_online_migrate'
+  | 'datastore_standby_sync'
   | 'cache_switch'
   | 'pubsub_switch'
 
@@ -4245,6 +4317,7 @@ export interface MobilityJobOptions {
   concurrency?: number
   coldThresholdDays?: number
   autoCutover?: boolean
+  overwriteTarget?: boolean
 }
 
 export interface MobilityJobProgress {
@@ -4297,6 +4370,13 @@ export interface MobilityPreviewResult {
   estimatedItems: number
   estimatedBytes: number
   recommendedMode?: string
+  targetHasData?: boolean
+  targetDocCount?: number
+  targetCollections?: Array<{
+    name?: string
+    exists?: boolean
+    estimatedCount?: number
+  }>
 }
 
 export interface CreateMobilityJobInput {
@@ -4488,6 +4568,42 @@ export const deleteAdminStorageBlobGroup = (bearerToken: string, groupId: string
   apiRequest<TopologySnapshot>({
     method: 'DELETE',
     url: `/api/v1/admin/storage/blob-groups/${encodeURIComponent(groupId)}`,
+    bearerToken,
+  })
+
+export async function listDatastoreGroups(): Promise<Record<string, DatastoreGroupSpec>> {
+  const res = await apiRequest<{ items?: Record<string, DatastoreGroupSpec> }>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/storage/datastore-groups'),
+  })
+  return res.items ?? {}
+}
+
+export const upsertDatastoreGroup = (
+  bearerToken: string,
+  groupId: string,
+  spec: DatastoreGroupSpec,
+) =>
+  apiRequest<TopologySnapshot>({
+    method: 'PUT',
+    url: openapiPath('/api/v1/admin/storage/datastore-groups/{groupId}', { groupId }),
+    bearerToken,
+    data: spec,
+  })
+
+export const deleteDatastoreGroup = (bearerToken: string, groupId: string) =>
+  apiRequest<TopologySnapshot>({
+    method: 'DELETE',
+    url: openapiPath('/api/v1/admin/storage/datastore-groups/{groupId}', { groupId }),
+    bearerToken,
+  })
+
+export const promoteDatastoreStandby = (bearerToken: string, groupId: string) =>
+  apiRequest<TopologySnapshot>({
+    method: 'POST',
+    url: openapiPath('/api/v1/admin/storage/datastore-groups/{groupId}/promote-standby', {
+      groupId,
+    }),
     bearerToken,
   })
 
@@ -6385,3 +6501,245 @@ export const createAdminFeedbackAttachmentDownloadSession = (
     method: 'POST',
     url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(blobHash)}/download-session`,
   })
+
+export interface DesktopReleaseArtifact {
+  os: string
+  arch: string
+  kind?: string
+  name?: string
+  url: string
+  sha256?: string
+  sizeBytes?: number
+}
+
+export interface DesktopReleaseSummary {
+  tag: string
+  version: string
+  name: string
+  prerelease: boolean
+  publishedAt: string
+  htmlUrl: string
+  releaseNotes?: string
+  artifacts: DesktopReleaseArtifact[]
+}
+
+export interface AdminDesktopReleasesResponse {
+  sourceMode: string
+  channel: string
+  githubRepo: string
+  mirrorPrefix: string
+  proxyDownload: boolean
+  requireSignature: boolean
+  checkIntervalMinutes: number
+  effectiveFeedUrl: string
+  fetchedAt: string
+  syncError: string
+  items: DesktopReleaseSummary[]
+}
+
+export const listAdminDesktopReleases = () =>
+  apiRequest<AdminDesktopReleasesResponse>({
+    method: 'GET',
+    url: '/api/v1/admin/sync/desktop/releases',
+  })
+
+export const refreshAdminDesktopReleases = () =>
+  apiRequest<AdminDesktopReleasesResponse>({
+    method: 'POST',
+    url: '/api/v1/admin/sync/desktop/releases/refresh',
+  })
+
+// --- Runtime Logs & Diagnostic Console ---
+
+export interface DiagnosticLogEntry {
+  seq: number
+  time: string
+  level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR' | string
+  category?: string
+  operation?: string
+  correlationId?: string
+  traceId?: string
+  message: string
+  attrs?: Record<string, unknown>
+}
+
+export interface DiagnosticLogBufferStats {
+  capacity: number
+  buffered: number
+  totalCaptured: number
+  dropped: number
+  subscribers: number
+  currentLevel: string
+  baseLevel: string
+  levelExpiresAt?: string
+}
+
+export interface DiagnosticLogsResponse {
+  items: DiagnosticLogEntry[]
+  latestSeq: number
+  stats: DiagnosticLogBufferStats
+}
+
+export interface DiagnosticCommandDescriptor {
+  name: string
+  usage: string
+  description: string
+  category: string
+  mutating: boolean
+}
+
+export interface DiagnosticCommandsResponse {
+  enabled: boolean
+  allowMutatingCommands: boolean
+  commands: DiagnosticCommandDescriptor[]
+}
+
+export interface DiagnosticCommandResult {
+  command: string
+  ok: boolean
+  output: string
+  data?: unknown
+  durationMs: number
+  executedAt: string
+}
+
+export interface DiagnosticBundleResponse {
+  generatedAt: string
+  format: string
+  markdown: string
+  snapshot: Record<string, unknown>
+}
+
+export interface DiagnosticLogQueryParams {
+  level?: string
+  q?: string
+  category?: string
+  operation?: string
+  correlationId?: string
+  traceId?: string
+  sinceSeq?: number
+  limit?: number
+}
+
+export const listAdminDiagnosticLogs = (params?: DiagnosticLogQueryParams) =>
+  apiRequest<DiagnosticLogsResponse>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/diagnostics/logs'),
+    params,
+  })
+
+export const getAdminDiagnosticLogLevel = () =>
+  apiRequest<DiagnosticLogBufferStats>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/diagnostics/logs/level'),
+  })
+
+export const setAdminDiagnosticLogLevel = (payload: {
+  level: string
+  ttlSeconds?: number
+}) =>
+  apiRequest<DiagnosticLogBufferStats>({
+    method: 'PUT',
+    url: openapiPath('/api/v1/admin/diagnostics/logs/level'),
+    data: payload,
+  })
+
+export const listAdminDiagnosticCommands = () =>
+  apiRequest<DiagnosticCommandsResponse>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/diagnostics/commands'),
+  })
+
+export const execAdminDiagnosticCommand = (
+  command: string,
+  bearerToken?: string,
+) =>
+  apiRequest<DiagnosticCommandResult>({
+    method: 'POST',
+    url: openapiPath('/api/v1/admin/diagnostics/commands/exec'),
+    data: { command },
+    bearerToken,
+  })
+
+export const generateAdminDiagnosticBundle = (payload?: {
+  includeLogs?: boolean
+  includeProbes?: boolean
+  includeRuntime?: boolean
+  minLevel?: string
+  format?: 'markdown' | 'json'
+}) =>
+  apiRequest<DiagnosticBundleResponse>({
+    method: 'POST',
+    url: openapiPath('/api/v1/admin/diagnostics/bundle'),
+    data: payload ?? {},
+  })
+
+export function openAdminDiagnosticLogStream(
+  params: DiagnosticLogQueryParams,
+  handlers: {
+    onEntry: (entry: DiagnosticLogEntry) => void
+    onOpen?: () => void
+    onError?: (err: Error) => void
+  },
+): () => void {
+  const controller = new AbortController()
+  const qs = new URLSearchParams()
+  if (params.level) qs.set('level', params.level)
+  if (params.q) qs.set('q', params.q)
+  if (params.category) qs.set('category', params.category)
+  if (params.operation) qs.set('operation', params.operation)
+  if (params.correlationId) qs.set('correlationId', params.correlationId)
+  if (params.traceId) qs.set('traceId', params.traceId)
+  if (params.sinceSeq) qs.set('sinceSeq', String(params.sinceSeq))
+  if (params.limit) qs.set('limit', String(params.limit))
+  const query = qs.toString()
+  const url = `${openapiPath('/api/v1/admin/diagnostics/logs/stream')}${query ? `?${query}` : ''}`
+
+  void (async () => {
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'text/event-stream',
+          'X-Kanri-Surface': 'console',
+        },
+        signal: controller.signal,
+      })
+      if (!res.ok || !res.body) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      handlers.onOpen?.()
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let splitIdx = buffer.indexOf('\n\n')
+        while (splitIdx !== -1) {
+          const rawEvent = buffer.slice(0, splitIdx)
+          buffer = buffer.slice(splitIdx + 2)
+          splitIdx = buffer.indexOf('\n\n')
+          const dataLines = rawEvent
+            .split('\n')
+            .filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).trim())
+          if (dataLines.length === 0) continue
+          try {
+            const parsed = JSON.parse(dataLines.join('\n')) as DiagnosticLogEntry
+            handlers.onEntry(parsed)
+          } catch {
+            // Ignore malformed SSE comment/heartbeat frames
+          }
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return
+      handlers.onError?.(err instanceof Error ? err : new Error(String(err)))
+    }
+  })()
+
+  return () => controller.abort()
+}

@@ -1273,6 +1273,41 @@ func ifNoneMatchMatches(header, etag string) bool {
 	return false
 }
 
+type releaseOnCloseReadCloser struct {
+	io.ReadCloser
+	release func()
+}
+
+func (r *releaseOnCloseReadCloser) Close() error {
+	err := r.ReadCloser.Close()
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
+	return err
+}
+
+func (h Handlers) resolveStoreForStream(ctx context.Context, storeID string) (objectstore.Store, func(), bool) {
+	storeID = strings.TrimSpace(storeID)
+	if storeID == "" || h.BlobRouter == nil {
+		return nil, func() {}, false
+	}
+	if st, ok := h.BlobRouter.StoreByID(storeID); ok && st != nil {
+		return st, func() {}, true
+	}
+	if opener, ok := h.BlobRouter.(interface {
+		OpenStoreTransient(context.Context, string) (objectstore.Store, func(), error)
+	}); ok && opener != nil {
+		if st, rel, err := opener.OpenStoreTransient(ctx, storeID); err == nil && st != nil {
+			if rel == nil {
+				rel = func() {}
+			}
+			return st, rel, true
+		}
+	}
+	return nil, func() {}, false
+}
+
 func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request, storeID, key, contentType, disposition, etag, cacheControl string) {
 	if etag != "" && r.Header.Get("Range") == "" && ifNoneMatchMatches(r.Header.Get("If-None-Match"), etag) {
 		w.Header().Set("ETag", etag)
@@ -1284,12 +1319,13 @@ func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request
 	}
 	storeID = strings.TrimSpace(storeID)
 	if storeID != "" && h.BlobRouter != nil {
-		if hinted, ok := h.BlobRouter.StoreByID(storeID); ok && hinted != nil {
+		if hinted, rel, ok := h.resolveStoreForStream(r.Context(), storeID); ok && hinted != nil {
 			// Zero extra DB RTTs: attempt direct cache/store open on the hinted store, falling back to
 			// the active owner router only if the object was migrated off that pool.
 			startPtr, endPtr := parseByteRange(r.Header.Get("Range"))
 			if startPtr == nil && endPtr == nil {
 				if cached, hit, cErr := h.tryGetCachedObject(r.Context(), hinted, key); cErr == nil && hit {
+					rel()
 					h.writeObjectStreamOutput(w, r, objectstore.GetOutput{
 						Body:          io.NopCloser(bytes.NewReader(cached.Data)),
 						Info:          objectstore.ObjectInfo{Key: key, Size: int64(len(cached.Data)), ContentType: cached.ContentType, ETag: cached.ETag},
@@ -1300,9 +1336,15 @@ func (h Handlers) serveObjectStreamHinted(w http.ResponseWriter, r *http.Request
 			}
 			out, err := hinted.GetObject(r.Context(), objectstore.GetInput{Key: key, Start: startPtr, End: endPtr})
 			if err == nil {
+				if out.Body != nil {
+					out.Body = &releaseOnCloseReadCloser{ReadCloser: out.Body, release: rel}
+				} else {
+					rel()
+				}
 				h.writeObjectStreamOutput(w, r, out, contentType, disposition, etag, cacheControl)
 				return
 			}
+			rel()
 			if !errors.Is(err, objectstore.ErrNotFound) {
 				// Fall through to primary/failover handle on transient errors too.
 			}
@@ -1378,7 +1420,7 @@ func (h Handlers) tryPlacementFallbackStream(w http.ResponseWriter, r *http.Requ
 		return false
 	}
 	for _, altID := range resolver.ResolvePlacementStoreIDs(r.Context(), hash) {
-		alt, found := h.BlobRouter.StoreByID(altID)
+		alt, rel, found := h.resolveStoreForStream(r.Context(), altID)
 		if !found || alt == nil {
 			continue
 		}
@@ -1388,9 +1430,15 @@ func (h Handlers) tryPlacementFallbackStream(w http.ResponseWriter, r *http.Requ
 			End:   endPtr,
 		})
 		if err == nil {
+			if out.Body != nil {
+				out.Body = &releaseOnCloseReadCloser{ReadCloser: out.Body, release: rel}
+			} else {
+				rel()
+			}
 			h.writeObjectStreamOutput(w, r, out, contentType, disposition, etag, cacheControl)
 			return true
 		}
+		rel()
 	}
 	return false
 }

@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Terminal,
   UserCog,
   Users,
   Webhook,
@@ -49,6 +50,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/ai': ['admin.ai.read', 'admin.ai.write'],
   '/webhooks': ['admin.webhooks.read', 'admin.webhooks.write'],
   '/storage': ['admin.storage.read', 'admin.storage.write', 'admin.jobs.read'],
+  '/diagnostics': [
+    'admin.diagnostics.read',
+    'admin.diagnostics.logs.level',
+    'admin.diagnostics.exec',
+  ],
   '/system': [
     'admin.runtimeconfig.read',
     'admin.featureflags.read',
@@ -157,6 +163,10 @@ export function useKanriNavGroups(): NavGroup[] {
     {
       item: { title: t('nav.storage'), url: '/storage', icon: Database },
       anyOf: ROUTE_PERMISSIONS['/storage'],
+    },
+    {
+      item: { title: t('nav.diagnostics'), url: '/diagnostics', icon: Terminal },
+      anyOf: ROUTE_PERMISSIONS['/diagnostics'],
     },
     {
       item: { title: t('nav.system'), url: '/system', icon: Settings2 },

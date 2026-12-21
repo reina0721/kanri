@@ -29,6 +29,7 @@ import type { EditorLanguageId } from './languageRegistry'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useEditorStore } from '@/stores/editor'
 import { useUserSettingsStore } from '@/stores/userSettings'
+import type { NodeLink } from '@/lib/api/types'
 import { toast } from 'sonner'
 import { useEditorFileUpload } from './useEditorFileUpload'
 import { usePreviewScrollSync } from './usePreviewScrollSync'
@@ -71,6 +72,7 @@ type Props = {
   mimeType?: string
   collabExtension?: Extension | null
   canUpload?: boolean
+  outgoingLinks?: NodeLink[]
 }
 
 const MarkdownEditor = (
@@ -87,6 +89,7 @@ const MarkdownEditor = (
     mimeType,
     collabExtension = null,
     canUpload = true,
+    outgoingLinks,
   }: Props,
   ref: React.ForwardedRef<MarkdownEditorRef>,
 ) => {
@@ -488,11 +491,12 @@ const MarkdownEditor = (
           <MarkdownPreview
             content={debouncedPreview}
             path={path}
+            outgoingLinks={outgoingLinks}
           />
         </div>
       </div>
     )
-  }, [debouncedPreview, setPreviewRef, path])
+  }, [debouncedPreview, setPreviewRef, path, outgoingLinks])
 
   return (
     <div

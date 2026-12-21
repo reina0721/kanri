@@ -104,6 +104,45 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
     [snapshot.stores],
   )
 
+  const resolveGroup = useMemo(() => {
+    const blobGroups = snapshot.blobGroups ?? {}
+    const datastoreGroups = snapshot.datastoreGroups ?? {}
+    return (targetId: string) => {
+      const bg = blobGroups[targetId]
+      if (bg) {
+        const replicas = [...(bg.replicaStoreIds ?? []), ...(bg.fallbackStoreIds ?? [])]
+        return {
+          isGroup: true as const,
+          groupKind: 'blob' as const,
+          primary: bg.primaryStoreId,
+          replicas,
+          standby: undefined as string | undefined,
+          members: [bg.primaryStoreId, ...replicas].filter(Boolean),
+        }
+      }
+      const dg = datastoreGroups[targetId]
+      if (dg) {
+        const replicas = dg.readReplicaStoreIds ?? []
+        return {
+          isGroup: true as const,
+          groupKind: 'datastore' as const,
+          primary: dg.primaryStoreId,
+          replicas,
+          standby: dg.standbyStoreId,
+          members: [dg.primaryStoreId, ...replicas, ...(dg.standbyStoreId ? [dg.standbyStoreId] : [])].filter(Boolean),
+        }
+      }
+      return {
+        isGroup: false as const,
+        groupKind: undefined,
+        primary: undefined,
+        replicas: [] as string[],
+        standby: undefined as string | undefined,
+        members: targetId ? [targetId] : [],
+      }
+    }
+  }, [snapshot.blobGroups, snapshot.datastoreGroups])
+
   const highlight = useMemo(() => {
     const activeDomains = new Set<string>()
     const activeRoles = new Set<StorageRole>()
@@ -120,7 +159,11 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
         activeDomains.add(dom.ownerId)
         for (const kind of dom.needs) {
           const eff = dom.effective?.[kind]
-          if (eff) activeStores.add(eff)
+          if (eff) {
+            for (const memberId of resolveGroup(eff).members) {
+              activeStores.add(memberId)
+            }
+          }
           if (dom.overridden?.[kind]) {
             directOverrideDomains.add(dom.ownerId)
           } else {
@@ -131,7 +174,11 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
     } else if (active.type === 'role') {
       activeRoles.add(active.id)
       const storeId = roleToStore.get(active.id)
-      if (storeId) activeStores.add(storeId)
+      if (storeId) {
+        for (const memberId of resolveGroup(storeId).members) {
+          activeStores.add(memberId)
+        }
+      }
       for (const dom of snapshot.domains) {
         for (const kind of dom.needs) {
           if (!dom.overridden?.[kind] && defaultRoleForKind(dom.defaultRole, kind) === active.id) {
@@ -142,13 +189,15 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
     } else if (active.type === 'store') {
       activeStores.add(active.id)
       for (const role of STORAGE_ROLES) {
-        if (roleToStore.get(role) === active.id) {
+        const targetId = roleToStore.get(role) ?? ''
+        if (targetId === active.id || resolveGroup(targetId).members.includes(active.id)) {
           activeRoles.add(role)
         }
       }
       for (const dom of snapshot.domains) {
         for (const kind of dom.needs) {
-          if (dom.effective?.[kind] === active.id) {
+          const eff = dom.effective?.[kind] ?? ''
+          if (eff === active.id || resolveGroup(eff).members.includes(active.id)) {
             activeDomains.add(dom.ownerId)
             if (dom.overridden?.[kind]) {
               directOverrideDomains.add(dom.ownerId)
@@ -159,7 +208,7 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
     }
 
     return { activeDomains, activeRoles, activeStores, directOverrideDomains }
-  }, [active, snapshot.domains, roleToStore])
+  }, [active, snapshot.domains, roleToStore, resolveGroup])
 
   const togglePin = (sel: FocusSelection) => {
     setPinned((prev) =>
@@ -364,16 +413,51 @@ export function TopologyGraph({ snapshot }: TopologyGraphProps) {
                       {t('storage.topology.inheritedCount', { count: inheritedDomainsCount })}
                     </Badge>
                   </div>
-                  <div className='mt-2 flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground'>
-                    <ArrowRight className='size-3 shrink-0 text-primary' />
-                    <span className='truncate font-medium text-foreground'>
-                      {targetStoreId || '—'}
-                    </span>
-                    {targetStore && (
-                      <span className='truncate text-[10px] opacity-80'>
-                        ({targetStore.driver})
+                  <div className='mt-2 space-y-1.5 font-mono text-[11px] text-muted-foreground'>
+                    <div className='flex flex-wrap items-center gap-1.5'>
+                      <ArrowRight className='size-3 shrink-0 text-primary' />
+                      <span className='truncate font-medium text-foreground'>
+                        {targetStoreId || '—'}
                       </span>
-                    )}
+                      {targetStore && (
+                        <span className='truncate text-[10px] opacity-80'>
+                          ({targetStore.driver})
+                        </span>
+                      )}
+                      {(() => {
+                        const grp = resolveGroup(targetStoreId)
+                        if (!grp.isGroup) return null
+                        return (
+                          <Badge
+                            variant='outline'
+                            className='border-primary/40 bg-primary/5 text-[9px] text-primary'
+                          >
+                            {t('storage.topology.groupBadge')}
+                          </Badge>
+                        )
+                      })()}
+                    </div>
+                    {(() => {
+                      const grp = resolveGroup(targetStoreId)
+                      if (!grp.isGroup) return null
+                      return (
+                        <div className='flex flex-wrap items-center gap-1 pl-4 text-[10px]'>
+                          <Badge variant='secondary' className='font-mono text-[9px]'>
+                            {t('storage.topology.primaryEdge')}: {grp.primary}
+                          </Badge>
+                          {grp.replicas.map((r) => (
+                            <Badge key={`r-${r}`} variant='outline' className='font-mono text-[9px]'>
+                              {t('storage.topology.replicaEdge')}: {r}
+                            </Badge>
+                          ))}
+                          {grp.standby && (
+                            <Badge variant='outline' className='font-mono text-[9px]'>
+                              {t('storage.topology.standbyEdge')}: {grp.standby}
+                            </Badge>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 </button>
               )

@@ -393,11 +393,6 @@ func (e *Engine) ValidateChannel(channel, accountID string) error {
 			return ErrInvalidChannel
 		}
 		return nil
-	case "video", "room":
-		if !isSafeChannelID(rest) {
-			return ErrInvalidChannel
-		}
-		return nil
 	default:
 		return ErrInvalidChannel
 	}
@@ -511,7 +506,17 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 	var hubHandle HubSessionHandle
 	hasHub := e.hub != nil
 	if hasHub {
-		h, err := e.hub.Register(accountID)
+		var (
+			h   HubSessionHandle
+			err error
+		)
+		if limiter, ok := e.hub.(interface {
+			RegisterWithLimit(string, int) (HubSessionHandle, error)
+		}); ok {
+			h, err = limiter.RegisterWithLimit(accountID, cfg.maxConnsPerAccount)
+		} else {
+			h, err = e.hub.Register(accountID)
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "draining") {
 				return nil, ErrDraining
@@ -676,6 +681,11 @@ func (e *Engine) Drain(ctx context.Context, grace time.Duration) error {
 	case <-done:
 	case <-waitCtx.Done():
 		waitErr = waitCtx.Err()
+		// Force-close remaining sessions so activeWG.Wait() unwinds instead of leaking the waiter goroutine.
+		for _, s := range active {
+			s.Close()
+		}
+		<-done
 	}
 
 	// Release any remaining fallback broker subscriptions once drain completes or times out.

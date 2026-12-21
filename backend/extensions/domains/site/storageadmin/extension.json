@@ -56,6 +56,13 @@
           "optional": true,
           "fallback": "local",
           "to": "in.Clock"
+        },
+        {
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty",
+          "to": "in.RuntimeCfg"
         }
       ],
       "provides": [
@@ -83,7 +90,8 @@
           "ids": [
             "storage.mobility.run",
             "storage.mobility.blob-replica-sync",
-            "storage.mobility.blob-bitrot-scrub"
+            "storage.mobility.blob-bitrot-scrub",
+            "storage.mobility.datastore-standby-sync"
           ],
           "to": "in.Handlers"
         },
@@ -92,7 +100,8 @@
           "major": 1,
           "ids": [
             "storage.mobility.blob-replica-sync-schedule",
-            "storage.mobility.blob-bitrot-scrub-schedule"
+            "storage.mobility.blob-bitrot-scrub-schedule",
+            "storage.mobility.datastore-standby-sync-schedule"
           ],
           "to": "in.Schedules"
         }
@@ -172,6 +181,10 @@
             "GET /api/v1/admin/storage/blob-groups",
             "PUT /api/v1/admin/storage/blob-groups/{groupId}",
             "DELETE /api/v1/admin/storage/blob-groups/{groupId}",
+            "GET /api/v1/admin/storage/datastore-groups",
+            "PUT /api/v1/admin/storage/datastore-groups/{groupId}",
+            "DELETE /api/v1/admin/storage/datastore-groups/{groupId}",
+            "POST /api/v1/admin/storage/datastore-groups/{groupId}/promote-standby",
             "POST /api/v1/admin/storage/mobility/preview",
             "POST /api/v1/admin/storage/mobility/jobs",
             "GET /api/v1/admin/storage/mobility/jobs",

@@ -90,6 +90,10 @@ export function SettingsView({ snapshot }: SettingsViewProps) {
       const info = await checkForUpdates()
       if (info?.available) {
         toast.success(t('settings.updateAvailableToast', { version: info.latestVersion }))
+      } else if (info?.status === 'error') {
+        toast.error(info.error || t('common.actionFailed'))
+      } else if (info?.status === 'disabled' || info?.status === 'unconfigured') {
+        toast.info(info.status === 'disabled' ? 'Updates are disabled by server policy.' : 'Update feed is not configured.')
       } else {
         toast.info(t('settings.upToDateToast'))
       }

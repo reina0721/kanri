@@ -122,23 +122,27 @@ function DraggableTeamRow({
               e.stopPropagation()
               onToggleCollapse()
             }}
-            aria-label={collapsed ? t('teams.expandAll') : t('teams.collapseAll')}
+            aria-expanded={!collapsed}
+            aria-label={`${collapsed ? t('teams.expandAll') : t('teams.collapseAll')} ${team.name}`}
+            data-testid={`team-toggle-${team.slug}`}
           >
             {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
           </button>
         ) : (
           <span className='inline-block w-4 shrink-0' />
         )}
-        <button
-          type='button'
-          className='cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-foreground active:cursor-grabbing'
-          aria-label={t('teams.dragHandle')}
-          onClick={(e) => e.stopPropagation()}
-          {...listeners}
-          {...attributes}
-        >
-          <GripVertical className='size-3.5' />
-        </button>
+        {canWrite && (
+          <button
+            type='button'
+            className='cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-foreground active:cursor-grabbing'
+            aria-label={t('teams.dragHandle')}
+            onClick={(e) => e.stopPropagation()}
+            {...listeners}
+            {...attributes}
+          >
+            <GripVertical className='size-3.5' />
+          </button>
+        )}
         {team.kind === 'organization' ? (
           <Landmark className='size-4 shrink-0 text-primary' />
         ) : team.kind === 'department' ? (

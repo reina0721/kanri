@@ -529,6 +529,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/diagnostics/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate a sanitized structured AI/Agent diagnostic bundle containing runtime stats, health probes, and recent logs */
+        post: operations["generateAdminDiagnosticsBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/diagnostics/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List allowlisted in-process diagnostic commands available in Admin Console */
+        get: operations["listAdminDiagnosticsCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/diagnostics/commands/exec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a single allowlisted in-process diagnostic command (audited; mutating commands require Sudo Bearer) */
+        post: operations["execAdminDiagnosticsCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/diagnostics/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Query sanitized in-memory runtime logs with level, category, operation, correlationId, and keyword filters */
+        get: operations["queryAdminDiagnosticsLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/diagnostics/logs/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect current runtime log verbosity, ring buffer stats, and override expiry */
+        get: operations["getAdminDiagnosticsLogLevel"];
+        /** Temporarily override runtime log verbosity with auto-reset TTL */
+        put: operations["setAdminDiagnosticsLogLevel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/diagnostics/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream live sanitized runtime logs over Server-Sent Events (SSE) */
+        get: operations["streamAdminDiagnosticsLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/dlp/av/probe": {
         parameters: {
             query?: never;
@@ -1600,6 +1703,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/presence/online": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List currently online authenticated users and active connection surfaces */
+        get: operations["adminListOnlinePresence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/preview/failed": {
         parameters: {
             query?: never;
@@ -2514,6 +2634,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/storage/datastore-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured datastore read-replica and warm standby DR groups */
+        get: operations["listAdminStorageDatastoreGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/datastore-groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update a datastore read-replica and warm standby DR group */
+        put: operations["upsertAdminStorageDatastoreGroup"];
+        post?: never;
+        /** Delete an unreferenced datastore group */
+        delete: operations["deleteAdminStorageDatastoreGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/datastore-groups/{groupId}/promote-standby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote the warm standby datastore to primary within a datastore group */
+        post: operations["promoteAdminStorageDatastoreStandby"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/storage/drivers": {
         parameters: {
             query?: never;
@@ -2918,6 +3090,40 @@ export interface paths {
         put?: never;
         /** Flag a desktop or mobile sync client for remote wipe and revoke all offline sessions */
         post: operations["syncAdminRemoteWipeClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sync/desktop/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List synchronized GitHub Releases and current desktop update distribution policy */
+        get: operations["adminListDesktopReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sync/desktop/releases/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Force an immediate refresh of the GitHub Releases desktop update cache */
+        post: operations["adminRefreshDesktopReleases"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7816,6 +8022,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/desktop/releases/{version}/download/{asset}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream an allowlisted desktop release artifact through the Kanri server when proxy download is enabled */
+        get: operations["proxyDesktopReleaseDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/desktop/update-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch the effective desktop client update manifest resolved from GitHub Releases or custom feed */
+        get: operations["getDesktopUpdateFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/offline-sessions": {
         parameters: {
             query?: never;
@@ -8273,6 +8513,14 @@ export interface components {
             prevHash?: string;
             entryHash?: string;
             hashVersion?: number;
+            category?: string;
+            actorDisplay?: string;
+            objectDisplay?: string;
+            clientIp?: string;
+            userAgent?: string;
+            sessionId?: string;
+            summary?: string;
+            details?: string;
         };
         AuditLogExportRequest: {
             /**
@@ -8361,7 +8609,7 @@ export interface components {
         };
         CreateMobilityJobRequest: {
             /** @enum {string} */
-            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "cache_switch" | "pubsub_switch";
+            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "datastore_standby_sync" | "cache_switch" | "pubsub_switch";
             sourceStoreId: string;
             targetStoreId?: string;
             options?: components["schemas"]["MobilityJobOptions"];
@@ -8378,6 +8626,69 @@ export interface components {
         CreateStoreRequest: {
             id: string;
             spec: components["schemas"]["StoreSpec"];
+        };
+        DatastoreGroupSpec: {
+            primaryStoreId: string;
+            readReplicaStoreIds?: string[];
+            standbyStoreId?: string;
+            /** @enum {string} */
+            readPreference?: "primary" | "prefer_replica" | "replica_only_fallback_primary";
+            standbySyncIntervalMins?: number;
+        };
+        DiagnosticsBundleResponse: {
+            /** Format: date-time */
+            generatedAt: string;
+            format: string;
+            markdown: string;
+            snapshot: {
+                [key: string]: unknown;
+            };
+        };
+        DiagnosticsCommandDescriptor: {
+            name: string;
+            usage: string;
+            description: string;
+            category: string;
+            mutating: boolean;
+        };
+        DiagnosticsCommandResult: {
+            command: string;
+            ok: boolean;
+            output: string;
+            data?: unknown;
+            /** Format: int64 */
+            durationMs: number;
+            /** Format: date-time */
+            executedAt: string;
+        };
+        DiagnosticsLogEntry: {
+            /** Format: int64 */
+            seq: number;
+            /** Format: date-time */
+            time: string;
+            level: string;
+            category: string;
+            message: string;
+            owner?: string;
+            operation?: string;
+            correlationId?: string;
+            traceId?: string;
+            attrs?: {
+                [key: string]: unknown;
+            };
+        };
+        DiagnosticsLogStats: {
+            capacity: number;
+            buffered: number;
+            /** Format: int64 */
+            totalCaptured: number;
+            /** Format: int64 */
+            droppedEvents: number;
+            activeSubscribers: number;
+            currentLevel: string;
+            baseLevel: string;
+            /** Format: date-time */
+            overrideExpiresAt?: string | null;
         };
         DomainBinding: {
             datastore?: string;
@@ -8574,6 +8885,7 @@ export interface components {
             concurrency?: number;
             coldThresholdDays?: number;
             autoCutover?: boolean;
+            overwriteTarget?: boolean;
         };
         MobilityJobProgress: {
             /** Format: int64 */
@@ -8608,7 +8920,7 @@ export interface components {
         MobilityJobRecord: {
             jobId: string;
             /** @enum {string} */
-            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "cache_switch" | "pubsub_switch";
+            kind: "blob_delta_clone" | "blob_online_migrate" | "blob_replica_sync" | "blob_bitrot_scrub" | "blob_tier_rebalance" | "datastore_snapshot_clone" | "datastore_online_migrate" | "datastore_standby_sync" | "cache_switch" | "pubsub_switch";
             /** @enum {string} */
             status: "queued" | "planning" | "copying" | "catching_up" | "verifying" | "cutting_over" | "draining" | "completed" | "paused" | "failed" | "cancelled" | "rolled_back";
             sourceStoreId: string;
@@ -8646,6 +8958,15 @@ export interface components {
             /** Format: int64 */
             estimatedBytes: number;
             recommendedMode?: string;
+            targetHasData?: boolean;
+            /** Format: int64 */
+            targetDocCount?: number;
+            targetCollections?: {
+                name?: string;
+                exists?: boolean;
+                /** Format: int64 */
+                estimatedCount?: number;
+            }[];
         };
         NodeComment: {
             commentId: string;
@@ -9264,6 +9585,9 @@ export interface components {
             blobGroups?: {
                 [key: string]: components["schemas"]["BlobGroupSpec"];
             };
+            datastoreGroups?: {
+                [key: string]: components["schemas"]["DatastoreGroupSpec"];
+            };
             domains: {
                 [key: string]: unknown;
             }[];
@@ -9640,6 +9964,16 @@ export interface operations {
             query?: {
                 /** @description Exact audit action identifier (for example `account.login` or `auditquery.logs.export`). */
                 action?: string;
+                /** @description Action prefix filter (for example `spaces.node.` or `accounts.`). */
+                actionPrefix?: string;
+                /** @description Operational category filter (`auth`, `content`, `security`, `directory`, `sync`, `platform`, `system`). */
+                category?: string;
+                /** @description Exact client IP address filter. */
+                clientIp?: string;
+                /** @description Request correlation ID filter. */
+                correlationId?: string;
+                /** @description Session identifier filter. */
+                sessionId?: string;
                 /** @description Stored hashed actor reference or raw `uid:<id>` / `uuid:<id>` helper expression. */
                 actor?: string;
                 /** @description Stored hashed object reference or raw `uid:<id>` / `uuid:<id>` helper expression. */
@@ -10039,6 +10373,227 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    generateAdminDiagnosticsBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    includeLogs?: boolean;
+                    includeProbes?: boolean;
+                    includeRuntime?: boolean;
+                    /** @enum {string} */
+                    minLevel?: "DEBUG" | "INFO" | "WARN" | "ERROR";
+                    /** @enum {string} */
+                    format?: "markdown" | "json";
+                };
+            };
+        };
+        responses: {
+            /** @description Sanitized diagnostic bundle in Markdown and structured JSON form */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DiagnosticsBundleResponse"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    listAdminDiagnosticsCommands: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Command console policy and registered command catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            enabled: boolean;
+                            allowMutatingCommands: boolean;
+                            commands: components["schemas"]["DiagnosticsCommandDescriptor"][];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    execAdminDiagnosticsCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    command: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Command execution output and structured payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DiagnosticsCommandResult"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    queryAdminDiagnosticsLogs: {
+        parameters: {
+            query?: {
+                level?: "DEBUG" | "INFO" | "WARN" | "ERROR";
+                q?: string;
+                category?: string;
+                operation?: string;
+                correlationId?: string;
+                traceId?: string;
+                sinceSeq?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sanitized runtime log entries and buffer stats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["DiagnosticsLogEntry"][];
+                            /** Format: int64 */
+                            latestSeq: number;
+                            stats: components["schemas"]["DiagnosticsLogStats"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getAdminDiagnosticsLogLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runtime log level and ring buffer metrics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DiagnosticsLogStats"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    setAdminDiagnosticsLogLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    level: "debug" | "info" | "warn" | "error" | "reset";
+                    ttlSeconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated runtime log level and expiry state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["DiagnosticsLogStats"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    streamAdminDiagnosticsLogs: {
+        parameters: {
+            query?: {
+                level?: string;
+                q?: string;
+                category?: string;
+                correlationId?: string;
+                sinceSeq?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream of DiagnosticsLogEntry events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     adminProbeDLPAntivirus: {
@@ -11918,6 +12473,26 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
+    adminListOnlinePresence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Online presence snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
     listAdminPreviewFailed: {
         parameters: {
             query?: {
@@ -13781,9 +14356,123 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
         responses: {
             /** @description Updated topology snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
+            };
+        };
+    };
+    listAdminStorageDatastoreGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Map of configured datastore groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: {
+                                [key: string]: components["schemas"]["DatastoreGroupSpec"];
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    upsertAdminStorageDatastoreGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatastoreGroupSpec"];
+            };
+        };
+        responses: {
+            /** @description Updated topology snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
+            };
+        };
+    };
+    deleteAdminStorageDatastoreGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Updated topology snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TopologySnapshot"];
+                    };
+                };
+            };
+        };
+    };
+    promoteAdminStorageDatastoreStandby: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Updated topology snapshot after standby promotion */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14550,6 +15239,49 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Remote wipe flag activated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminListDesktopReleases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Synchronized desktop releases and update source status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminRefreshDesktopReleases: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default true */
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Refreshed desktop releases list */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15348,6 +16080,8 @@ export interface operations {
                 includeSubteams?: boolean;
                 role?: string;
                 department?: string;
+                /** @description Filter to users with active live realtime connections */
+                online?: boolean;
                 sortBy?: "uid" | "createdAt" | "username" | "deletedAt" | "scheduledPurgeAt";
                 sortOrder?: "asc" | "desc";
                 createdAfter?: string;
@@ -23080,6 +23814,50 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    proxyDesktopReleaseDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: string;
+                asset: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Binary installer or archive stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getDesktopUpdateFeed: {
+        parameters: {
+            query?: {
+                channel?: "stable" | "preview";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desktop release manifest */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
         };
     };
     syncListOfflineSessions: {
