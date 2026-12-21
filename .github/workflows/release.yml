@@ -82,8 +82,14 @@ jobs:
       - name: Build and audit stamped Linux binaries
         working-directory: backend
         run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            ./tools/go mod download && break
+            if [[ $attempt -eq 3 ]]; then exit 1; fi
+            echo "go mod download failed (attempt $attempt/3); retrying in $((attempt * 5))s..." >&2
+            sleep $((attempt * 5))
+          done
           ./tools/go run ./tools/localrelease -target all -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL"
-          ./tools/go mod download
           ./tools/go run ./tools/localrelease -audit -target all
           for arch in amd64 arm64; do
             m="dist/release-linux-$arch.json"
