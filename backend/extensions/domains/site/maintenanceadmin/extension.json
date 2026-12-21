@@ -55,7 +55,7 @@
           "slot": "jobs.schedules",
           "major": 1,
           "ids": [
-            "backup.scheduled"
+            "backup.scheduled-schedule"
           ]
         }
       ]

@@ -22,6 +22,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/infra/storage"
+	"github.com/reina0721/kanri/backend/contracts/spi"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/api"
 	iblob "github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/blobs"
@@ -29,6 +30,7 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/httpapi"
 	bmaint "github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/maintenance"
 	"github.com/reina0721/kanri/backend/extensions/domains/storage/blobs/internal/store"
+	"github.com/reina0721/kanri/backend/kernel/host"
 )
 
 type Settings struct {
@@ -88,6 +90,7 @@ func NewIngestionGates() *IngestionGates { return store.NewIngestionGates() }
 func IngestionGateID(g ingestion.Gate) string { return store.IngestionGateID(g) }
 
 type StoreInputs struct {
+	Units      spi.UnitSink
 	Settings   Settings
 	Router     datastore.Router
 	BlobRouter objectstore.Router
@@ -113,8 +116,17 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if in.BlobRouter == nil {
 		return StoreOutputs{}, errors.New("domains.blobs.store requires objectstore router")
 	}
-	if len(strings.TrimSpace(in.Settings.SigningSecret)) < 16 && in.Logger != nil {
-		in.Logger.Warn("STORAGE_SIGNING_SECRET is unset or shorter than 16 bytes; using an ephemeral random signing key (single-node dev only — configure a persistent secret for production/multi-node)")
+	if len(strings.TrimSpace(in.Settings.SigningSecret)) < 16 && in.Logger != nil && in.Units != nil {
+		// Emit during Start rather than assemble so telemetry.logger operation labels are not sealed prematurely.
+		if err := in.Units.Add(host.Unit{
+			ID: "domains.blobs.store",
+			Start: func(context.Context, host.ResourceScope, host.TaskScope) error {
+				in.Logger.Warn("STORAGE_SIGNING_SECRET is unset or shorter than 16 bytes; using an ephemeral random signing key (single-node dev only — configure a persistent secret for production/multi-node)")
+				return nil
+			},
+		}); err != nil {
+			return StoreOutputs{}, err
+		}
 	}
 	signer, err := iblob.NewTokenSigner(in.Settings.SigningSecret, in.Random)
 	if err != nil {

@@ -39,6 +39,7 @@
     {
       "id": "domains.blobs.store",
       "register": "BindStore",
+      "unitSink": "in.Units",
       "load": "LoadSettings",
       "loadMode": "section",
       "settings": "in.Settings",
