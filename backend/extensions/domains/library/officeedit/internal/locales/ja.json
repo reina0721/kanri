@@ -1,0 +1,22 @@
+{
+  "officeedit.cfg_enabled": "外部 Office オンライン編集を有効にします。",
+  "officeedit.cfg_provider": "使用する外部 Office エディタプロバイダ。",
+  "officeedit.cfg_server_url": "バックエンドから外部エディタへ接続する内部 URL（例: http://onlyoffice:80）。",
+  "officeedit.cfg_public_url": "ブラウザからエディタ SDK を読み込む公開ベース URL。",
+  "officeedit.cfg_jwt_secret": "セッション署名とコールバック検証に使用する HS256 JWT 共有シークレット。",
+  "officeedit.cfg_jwt_header": "コールバック JWT を運ぶ HTTP ヘッダー名（既定 Authorization）。",
+  "officeedit.cfg_callback_base_url": "外部エディタがファイル取得・保存コールバックを行う Kanri のベース URL。",
+  "officeedit.cfg_allowed_cidrs": "ヘルスチェックや保存ファイル取得を許可する内部 CIDR リスト。",
+  "officeedit.cfg_request_timeout": "プローブおよび保存ファイル取得の HTTP タイムアウト（秒）。",
+  "officeedit.cfg_health_cache_ttl": "ヘルスチェック結果のキャッシュ有効期間（秒）。",
+  "officeedit.cfg_max_file_size_mb": "オンライン編集を許可する最大 Office ファイルサイズ（MiB）。",
+  "officeedit.cfg_editable_formats": "オンライン編集を許可する Office 拡張子（既定 docx, xlsx, pptx）。",
+  "officeedit.cfg_auto_lock_mode": "編集開始時に自動取得するチェックアウトロックのモード。",
+  "officeedit.cfg_conflict_policy": "編集中に他ユーザーによる更新があった場合の競合解決ポリシー。",
+  "officeedit.cfg_circuit_threshold": "サーキットブレーカーを開く連続プローブ失敗回数。",
+  "officeedit.cfg_circuit_cooldown": "サーキットブレーカーのクールダウン時間（秒）。",
+  "officeedit.invalid_input": "無効な Office 編集リクエストです。",
+  "officeedit.forbidden": "このドキュメントにアクセスする権限がありません。",
+  "officeedit.not_found": "ドキュメントが見つかりません。",
+  "officeedit.failed": "Office オンライン編集サービスは一時的に利用できません。"
+}

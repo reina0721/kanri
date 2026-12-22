@@ -38,6 +38,7 @@ import * as commentsAPI from '@/lib/api/comments'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
+import * as officeEditAPI from '@/lib/api/officeEdit'
 import * as previewAPI from '@/lib/api/preview'
 import * as recentAPI from '@/lib/api/recent'
 import type {
@@ -50,6 +51,7 @@ import type {
   SpaceNode,
 } from '@/lib/api/types'
 import {
+  getFileExtension,
   hasCapability,
   isAudioFile,
   isEbookFile,
@@ -75,12 +77,15 @@ import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  AlertTriangle,
   Download,
   History,
   Info,
   Loader2,
   MessageSquare,
   MoreHorizontal,
+  Pencil,
+  RefreshCw,
   Share2,
   Shield,
   Star,
@@ -125,6 +130,11 @@ const EmailArchiveViewer = lazy(() =>
 const EpubBookViewer = lazy(() =>
   import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
 )
+const ExternalOfficeEditorFrame = lazy(() =>
+  import('@/features/preview/ExternalOfficeEditorFrame').then((m) => ({
+    default: m.ExternalOfficeEditorFrame,
+  })),
+)
 
 const EMPTY_SIBLINGS: SpaceNode[] = []
 const EMPTY_LINKS: NodeLink[] = []
@@ -142,9 +152,9 @@ export function FilePreviewView({
   breadcrumbs,
   onNodeUpdated,
 }: FilePreviewViewProps) {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
@@ -153,6 +163,7 @@ export function FilePreviewView({
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
+  const officeEditorCfg = useSiteConfigStore((s) => s.config.officeEditor)
   const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
@@ -174,6 +185,16 @@ export function FilePreviewView({
   const [error, setError] = useState<string | null>(null)
   const [officeArtifact, setOfficeArtifact] = useState<PreviewArtifactStatus | null>(null)
   const [exportingPdf, setExportingPdf] = useState(false)
+  const [officeEditLoading, setOfficeEditLoading] = useState(false)
+  const [officeEditSession, setOfficeEditSession] =
+    useState<officeEditAPI.OfficeEditSessionPayload | null>(null)
+  const [officeEditFallback, setOfficeEditFallback] = useState<{
+    reason: officeEditAPI.OfficeEditFallbackReason
+    retryable: boolean
+    detail?: string
+  } | null>(null)
+  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0)
+  const autoEditLinkKeyRef = useRef<string | null>(null)
 
   // Dynamic outline & live telemetry reported by embedded rich viewers for the right rail
   const [pdfOutline, setPdfOutline] = useState<PdfOutlineEntry[]>([])
@@ -259,6 +280,8 @@ export function FilePreviewView({
     setLoading(true)
     setError(null)
     setOfficeArtifact(null)
+    setOfficeEditSession(null)
+    setOfficeEditFallback(null)
     setDocMeta(null)
     setPdfOutline([])
     setPdfPageCount(0)
@@ -282,7 +305,7 @@ export function FilePreviewView({
         }
       })
     return () => controller.abort()
-  }, [space.spaceId, node.nodeId, node.currentVersionNo, t])
+  }, [space.spaceId, node.nodeId, node.currentVersionNo, previewRefreshNonce, t])
 
   const handleDeleteNode = async () => {
     setDeleteOpen(false)
@@ -478,6 +501,105 @@ export function FilePreviewView({
   const isOffice = Boolean(
     session && isOfficeFile(node.name, session.mimeType, session.previewKind),
   )
+  const officeExt = getFileExtension(node.name)
+  const officeFormatEditable = useMemo(() => {
+    const allowed = officeEditorCfg?.editableFormats ?? ['docx', 'xlsx', 'pptx']
+    return allowed.map((x) => x.trim().toLowerCase().replace(/^\./, '')).includes(officeExt)
+  }, [officeEditorCfg?.editableFormats, officeExt])
+  const canOnlineEditOffice = Boolean(
+    isOffice &&
+      canEdit &&
+      officeEditorCfg?.enabled &&
+      officeFormatEditable &&
+      !retention.isImmutableEditProtected,
+  )
+
+  const openOfficeEditor = useCallback(async () => {
+    setOfficeEditLoading(true)
+    setOfficeEditFallback(null)
+    try {
+      const res = await officeEditAPI.createOfficeEditSession(space.spaceId, node.nodeId, {
+        locale: i18n.language,
+      })
+      if (res.mode === 'edit' && res.scriptUrl && res.editorConfig && res.providerId) {
+        setOfficeEditSession(res)
+        setOfficeEditFallback(null)
+      } else {
+        setOfficeEditSession(null)
+        setOfficeEditFallback({
+          reason: res.fallbackReason || 'provider_offline',
+          retryable: Boolean(res.retryable),
+          detail: res.fallbackMessage,
+        })
+      }
+    } catch {
+      setOfficeEditSession(null)
+      setOfficeEditFallback({
+        reason: 'provider_offline',
+        retryable: true,
+      })
+    } finally {
+      setOfficeEditLoading(false)
+    }
+  }, [space.spaceId, node.nodeId, i18n.language])
+
+  const exitOfficeEditor = useCallback(() => {
+    setOfficeEditSession(null)
+    setPreviewRefreshNonce((n) => n + 1)
+    if (searchParams.get('mode') === 'edit') {
+      const next = new URLSearchParams(searchParams)
+      next.delete('mode')
+      setSearchParams(next, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
+
+  const handleEditorRuntimeFallback = useCallback(
+    (reason: officeEditAPI.OfficeEditFallbackReason, detail?: string) => {
+      setOfficeEditSession(null)
+      setOfficeEditFallback({
+        reason,
+        retryable: true,
+        detail,
+      })
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!isOffice || searchParams.get('mode') !== 'edit') return
+    const key = `${space.spaceId}:${node.nodeId}`
+    if (autoEditLinkKeyRef.current === key) return
+    autoEditLinkKeyRef.current = key
+    void openOfficeEditor()
+  }, [isOffice, searchParams, space.spaceId, node.nodeId, openOfficeEditor])
+
+  const fallbackBannerText = useMemo(() => {
+    if (!officeEditFallback) return ''
+    switch (officeEditFallback.reason) {
+      case 'circuit_open':
+        return t('viewer.officeEditFallbackCircuitOpen')
+      case 'locked_by_other':
+        return t('viewer.officeEditFallbackLocked')
+      case 'permission_denied':
+        return t('viewer.officeEditFallbackPermission')
+      case 'approval_required':
+        return t('viewer.officeEditFallbackApproval')
+      case 'retention_protected':
+        return t('viewer.officeEditFallbackRetention')
+      case 'dlp_restricted':
+        return t('viewer.officeEditFallbackDlp')
+      case 'unsupported_format':
+        return t('viewer.officeEditFallbackFormat')
+      case 'file_too_large':
+        return t('viewer.officeEditFallbackTooLarge')
+      case 'disabled':
+      case 'unconfigured':
+      case 'provider_mismatch':
+        return t('viewer.officeEditFallbackDisabled')
+      default:
+        return t('viewer.officeEditFallbackOffline')
+    }
+  }, [officeEditFallback, t])
   const isEmail = Boolean(
     session && isEmailFile(node.name, session.mimeType, session.previewKind),
   )
@@ -747,6 +869,23 @@ export function FilePreviewView({
               width={effectiveWidth}
               onChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
             />
+            {canOnlineEditOffice && !officeEditSession && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={officeEditLoading}
+                onClick={() => void openOfficeEditor()}
+                className="gap-1.5"
+                data-testid="office-edit-online-btn"
+              >
+                {officeEditLoading ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Pencil className="size-3.5" />
+                )}
+                <span>{t('viewer.editDoc')}</span>
+              </Button>
+            )}
             {canDownload && (
               <Button
                 size="sm"
@@ -935,37 +1074,109 @@ export function FilePreviewView({
                 />
               </Suspense>
             ) : isOffice ? (
-              <Suspense
-                fallback={
-                  <div className="flex min-h-[42vh] items-center justify-center">
-                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
+              <div className="space-y-3">
+                {officeEditFallback && !officeEditSession && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-100"
+                    data-testid="office-edit-fallback-banner"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                      <div className="space-y-0.5">
+                        <p className="font-medium">{t('viewer.officeEditFallbackTitle')}</p>
+                        <p className="text-[11px] opacity-90">{fallbackBannerText}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {officeEditFallback.retryable && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={officeEditLoading}
+                          onClick={() => void openOfficeEditor()}
+                          className="h-7 gap-1 px-2.5 text-xs"
+                          data-testid="office-edit-retry-btn"
+                        >
+                          <RefreshCw
+                            className={`size-3 ${officeEditLoading ? 'animate-spin' : ''}`}
+                          />
+                          <span>{t('viewer.officeEditFallbackRetry')}</span>
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        onClick={() => setOfficeEditFallback(null)}
+                        aria-label={t('common.close')}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </div>
                   </div>
-                }
-              >
-                <OfficeDocumentViewer
-                  filename={node.name}
-                  mimeType={session.mimeType}
-                  sizeBytes={node.sizeBytes ?? session.sizeBytes}
-                  canDownload={session.canDownload}
-                  watermarkEnabled={session.watermarkEnabled}
-                  watermarkText={session.watermarkText}
-                  rawStreamUrl={session.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : undefined}
-                  initialSearchQuery={initialSearchQuery}
-                  getStatus={getOfficeStatus}
-                  triggerRender={triggerOfficeRender}
-                  getDocumentUrl={getOfficeDocumentUrl}
-                  getPageUrl={getOfficePageUrl}
-                  loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
-                  loadSpreadsheetRows={loadOfficeSpreadsheetRows}
-                  loadSlidesMeta={loadOfficeSlidesMeta}
-                  onDownload={() => void handleDownload()}
-                  onExportPdf={() => void handleExportPdf()}
-                  exportingPdf={exportingPdf}
-                  onOpenDocInfo={() => void handleOpenDocInfo()}
-                  onArtifactChange={setOfficeArtifact}
-                  onOutlineChange={handlePdfOutlineChange}
-                />
-              </Suspense>
+                )}
+
+                {officeEditSession?.mode === 'edit' &&
+                officeEditSession.scriptUrl &&
+                officeEditSession.editorConfig &&
+                officeEditSession.providerId ? (
+                  <Suspense
+                    fallback={
+                      <div className="flex min-h-[42vh] items-center justify-center">
+                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                      </div>
+                    }
+                  >
+                    <ExternalOfficeEditorFrame
+                      filename={node.name}
+                      providerId={officeEditSession.providerId}
+                      scriptUrl={officeEditSession.scriptUrl}
+                      editorConfig={officeEditSession.editorConfig}
+                      lockAcquired={officeEditSession.lockAcquired}
+                      lockKind={officeEditSession.lockKind}
+                      onExit={exitOfficeEditor}
+                      onFallbackToReadOnly={handleEditorRuntimeFallback}
+                    />
+                  </Suspense>
+                ) : (
+                  <Suspense
+                    fallback={
+                      <div className="flex min-h-[42vh] items-center justify-center">
+                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                      </div>
+                    }
+                  >
+                    <OfficeDocumentViewer
+                      filename={node.name}
+                      mimeType={session.mimeType}
+                      sizeBytes={node.sizeBytes ?? session.sizeBytes}
+                      canDownload={session.canDownload}
+                      watermarkEnabled={session.watermarkEnabled}
+                      watermarkText={session.watermarkText}
+                      rawStreamUrl={
+                        session.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : undefined
+                      }
+                      initialSearchQuery={initialSearchQuery}
+                      getStatus={getOfficeStatus}
+                      triggerRender={triggerOfficeRender}
+                      getDocumentUrl={getOfficeDocumentUrl}
+                      getPageUrl={getOfficePageUrl}
+                      loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
+                      loadSpreadsheetRows={loadOfficeSpreadsheetRows}
+                      loadSlidesMeta={loadOfficeSlidesMeta}
+                      onDownload={() => void handleDownload()}
+                      onExportPdf={() => void handleExportPdf()}
+                      exportingPdf={exportingPdf}
+                      onOpenDocInfo={() => void handleOpenDocInfo()}
+                      onArtifactChange={setOfficeArtifact}
+                      onOutlineChange={handlePdfOutlineChange}
+                    />
+                  </Suspense>
+                )}
+              </div>
             ) : isEmail ? (
               !formatAllowed ? (
                 <BinaryFilePassport

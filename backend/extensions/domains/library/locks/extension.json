@@ -179,6 +179,24 @@
       ]
     },
     {
+      "id": "domains.locks.coordinator",
+      "register": "BindCoordinator",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "locks.store",
+          "range": "2.0"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "locks.coordinator",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
       "id": "domains.locks.http",
       "register": "RegisterHTTP",
       "requires": [

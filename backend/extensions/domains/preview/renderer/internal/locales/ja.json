@@ -1,5 +1,5 @@
 {
-  "renderer.cfg_conversion_strategy": "Office から PDF への変換ルーティング戦略（external_preferred、external_required、libreoffice_cli、builtin_only）。",
+  "renderer.cfg_conversion_strategy": "Office から PDF への変換ルーティング戦略（external_preferred、external_required、libreoffice_cli、builtin_only、または client_only）。",
   "renderer.cfg_csv_preview_max_rows": "インライン CSV テーブルプレビューで表示する最大行数。",
   "renderer.cfg_default_presentation_view": "プレゼンテーションのデフォルト閲覧モード（slides または pdf）。",
   "renderer.cfg_default_spreadsheet_view": "スプレッドシートのデフォルト閲覧モード（grid または pdf）。",
@@ -22,6 +22,7 @@
   "renderer.cfg_max_concurrent_conversions": "サーバープロセスあたりの同時 Office 変換ジョブ上限。",
   "renderer.cfg_max_source_size_mb": "サーバー側変換を受け付けるソースファイルの最大サイズ（MB）。",
   "renderer.cfg_office_client_max_file_mb": "ブラウザネイティブの閲覧専用 Office レンダリングで許可する最大サイズ（MB）。",
+  "renderer.cfg_office_client_prefer": "対応する Office 形式ではサーバー側 PDF 変換よりブラウザの高精細ローカルレンダリングを優先します。",
   "renderer.cfg_office_client_viewer_mode": "ブラウザネイティブ Office レンダリング方針（disabled、download_allowed_only、always_with_overlay）。",
   "renderer.cfg_poll_timeout_seconds": "非同期プレビュー生成のポーリング最大待機時間（秒）。",
   "renderer.cfg_rasterizer_bin_path": "CLI PDF ラスタライザ（pdftoppm または mutool）の実行ファイル名またはパス。",

@@ -149,6 +149,7 @@ export function OfficePreviewPolicyCard({
                 <option value='external_required'>external_required</option>
                 <option value='libreoffice_cli'>libreoffice_cli</option>
                 <option value='builtin_only'>builtin_only</option>
+                <option value='client_only'>client_only</option>
               </select>
             </div>
             <div className='space-y-1'>
@@ -323,6 +324,21 @@ export function OfficePreviewPolicyCard({
               <p className='text-[11px] text-muted-foreground'>
                 {t('system.officePolicy.watermarkDeliveryHint')}
               </p>
+            </div>
+            <div className='flex items-center justify-between rounded-md border px-3 py-2 sm:col-span-2'>
+              <div className='space-y-0.5 pr-3'>
+                <Label className='text-xs font-normal'>
+                  {t('system.officePolicy.clientPrefer')}
+                </Label>
+                <p className='text-[11px] text-muted-foreground'>
+                  {t('system.officePolicy.clientPreferHint')}
+                </p>
+              </div>
+              <Switch
+                checked={asBool(values.officeClientPrefer, false)}
+                onCheckedChange={(v) => onChange('officeClientPrefer', v)}
+                data-testid='office-policy-client-prefer'
+              />
             </div>
           </div>
 

@@ -2830,7 +2830,30 @@
       "hideHiddenSheets": "僅預覽時隱藏隱藏工作表",
       "hideFormulas": "僅預覽時遮蔽公式僅回傳結果值",
       "formatMatrixTitle": "格式安全矩陣（點擊停用或允許）",
-      "formatMatrixDesc": "停用的副檔名會寫入 disabledFormats，線上預覽 API 將統一拒絕存取。"
+      "formatMatrixDesc": "停用的副檔名會寫入 disabledFormats，線上預覽 API 將統一拒絕存取。",
+      "clientPrefer": "優先瀏覽器端純前端預覽（伺服器零負載）",
+      "clientPreferHint": "在符合安全原則時優先由瀏覽器 Canvas/WASM 渲染 Word/Excel/PPT，略過 Gotenberg/LibreOffice 預熱轉換。"
+    },
+    "officeEditor": {
+      "title": "外置 Office 線上編輯服務",
+      "desc": "介接 OnlyOffice Document Server 等外置編輯節點，支援熱更新與離線自動降級為唯讀預覽。",
+      "probeBtn": "立即探測連線",
+      "statusUnconfigured": "未設定",
+      "statusHealthy": "健康可用",
+      "statusCircuitOpen": "已熔斷",
+      "statusOffline": "離線",
+      "probeSuccess": "編輯器節點連線正常（{{ms}} ms）",
+      "probeFailed": "編輯器節點無法連線：{{reason}}",
+      "enabled": "啟用 Office 線上編輯",
+      "enabledHint": "停用或節點離線時，Web 端將自動平滑回退至純前端唯讀預覽。",
+      "provider": "編輯器提供方",
+      "serverUrl": "後端內網服務位址",
+      "publicUrl": "瀏覽器存取基底位址",
+      "callbackBaseUrl": "Kanri 回呼基底位址",
+      "autoLockMode": "自動簽出鎖原則",
+      "conflictPolicy": "並行寫回衝突原則",
+      "maxFileSizeMb": "可編輯檔案上限 (MB)",
+      "circuitCooldownSeconds": "熔斷冷卻時間 (秒)"
     }
   },
   "setup": {

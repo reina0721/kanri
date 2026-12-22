@@ -538,6 +538,9 @@ func (s *Service) Render(ctx context.Context, in docpreview.RenderInput) (docpre
 			pageCount = n
 		}
 	} else {
+		if cfg.ConversionStrategy == docpreview.StrategyClientOnly {
+			return docpreview.RenderOutput{}, docpreview.ErrUnsupportedFormat
+		}
 		st, err := s.ensureRendered(ctx, "", "", in.SHA256, in.Filename, in.MIMEType, false)
 		if err != nil {
 			return docpreview.RenderOutput{}, err
@@ -747,6 +750,15 @@ func (s *Service) renderBlobDirect(ctx context.Context, spaceID, nodeID, sha256,
 	cfg := cfgpkg.Load(ctx, s.runtimeCfg)
 	if !cfg.Enabled {
 		return api.ArtifactStatus{}, api.ErrUnavailable
+	}
+	if cfg.ConversionStrategy == docpreview.StrategyClientOnly && !isPDF(mimeType, filename) && !isOCRImage(mimeType, filename) {
+		return api.ArtifactStatus{
+			SourceSHA256:   sha256,
+			Status:         api.StatusUnsupported,
+			ErrorCode:      docpreview.ErrorCodeClientOnly,
+			SourceFilename: filename,
+			SourceMIMEType: mimeType,
+		}, nil
 	}
 	if !cfg.IsFormatAllowed(filename) {
 		return api.ArtifactStatus{

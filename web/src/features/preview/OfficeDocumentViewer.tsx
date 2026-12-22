@@ -7,13 +7,18 @@ import type {
   SpreadsheetRowsPage,
 } from '@/lib/api/types'
 import {
-  canUseClientNativeOfficeViewer,
+  getClientNativeOfficeEligibility,
   getFileExtension,
+  isClientCanvasPresentationFormat,
+  isClientCanvasSpreadsheetFormat,
+  isClientCanvasWordFormat,
+  isClientCompatWordFormat,
   isFormatAllowedByPolicy,
   isPresentationFile,
   isSpreadsheetFile,
   isWordFile,
 } from '@/lib/capabilities'
+import { formatBytes } from '@/lib/config'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import {
   AlertTriangle,
@@ -48,6 +53,15 @@ const PresentationSlideViewer = lazy(() =>
 const DocxNativeViewer = lazy(() =>
   import('@/features/preview/DocxNativeViewer').then((m) => ({ default: m.DocxNativeViewer })),
 )
+const WordCanvasViewer = lazy(() =>
+  import('@/features/preview/WordCanvasViewer').then((m) => ({ default: m.WordCanvasViewer })),
+)
+const ExcelCanvasViewer = lazy(() =>
+  import('@/features/preview/ExcelCanvasViewer').then((m) => ({ default: m.ExcelCanvasViewer })),
+)
+const SlideCanvasViewer = lazy(() =>
+  import('@/features/preview/SlideCanvasViewer').then((m) => ({ default: m.SlideCanvasViewer })),
+)
 
 export interface OfficeDocumentViewerProps {
   filename: string
@@ -56,7 +70,7 @@ export interface OfficeDocumentViewerProps {
   canDownload: boolean
   watermarkEnabled: boolean
   watermarkText?: string
-  /** Raw source stream URL. Strictly gated by officeClientViewerMode before ever being passed to a client-side parser. */
+  /** Raw source stream URL. Strictly gated by officeClientViewerMode & watermarkDeliveryMode before ever being passed to a client-side parser. */
   rawStreamUrl?: string
   initialSearchQuery?: string
   getStatus: (signal?: AbortSignal) => Promise<PreviewArtifactStatus>
@@ -78,10 +92,29 @@ export interface OfficeDocumentViewerProps {
   exportingPdf?: boolean
   onOpenDocInfo?: () => void
   onArtifactChange?: (artifact: PreviewArtifactStatus | null) => void
-  onOutlineChange?: (entries: Array<{ title: string; level: 1 | 2 | 3; page?: number; onSelect: () => void }>, numPages: number) => void
+  onOutlineChange?: (
+    entries: Array<{ title: string; level: 1 | 2 | 3; page?: number; onSelect: () => void }>,
+    numPages: number,
+  ) => void
 }
 
-type OfficeViewMode = 'pdf' | 'grid' | 'slides' | 'native'
+type OfficeViewMode =
+  | 'client_word'
+  | 'client_excel'
+  | 'client_slides'
+  | 'pdf'
+  | 'grid'
+  | 'slides'
+  | 'native'
+
+function isClientViewMode(mode: OfficeViewMode): boolean {
+  return (
+    mode === 'client_word' ||
+    mode === 'client_excel' ||
+    mode === 'client_slides' ||
+    mode === 'native'
+  )
+}
 
 function mapOfficeErrorMessage(
   errorCode: string | undefined,
@@ -99,6 +132,13 @@ function mapOfficeErrorMessage(
     }
   }
   switch (normalizedCode) {
+    case 'client_only':
+      return {
+        title: t('viewer.officeErrorClientOnly'),
+        hint: t('viewer.officeErrorClientOnlyHint'),
+        retryable: false,
+        icon: 'warn',
+      }
     case 'password_protected':
       return {
         title: t('viewer.officeErrorPasswordProtected'),
@@ -209,46 +249,71 @@ export function OfficeDocumentViewer({
     previewCfg.secureRasterMode === 'always' ||
     (previewCfg.secureRasterMode === 'preview_only' && !canDownload)
 
-  const allowClientNative = useMemo(() => {
-    if (!rawStreamUrl || !isWord || !['docx', 'rtf'].includes(ext)) return false
-    if (secureRasterForcedByConfig) return false
-    return canUseClientNativeOfficeViewer({
-      mode: previewCfg.officeClientViewerMode,
-      maxFileMb: previewCfg.officeClientMaxFileMb,
+  const serverRenderAvailable =
+    previewCfg.enabled && previewCfg.officeServerRenderEnabled !== false
+  const preferClient = Boolean(previewCfg.officeClientPrefer || !serverRenderAvailable)
+
+  const clientEligibility = useMemo(
+    () =>
+      getClientNativeOfficeEligibility({
+        mode: previewCfg.officeClientViewerMode,
+        watermarkDeliveryMode: previewCfg.watermarkDeliveryMode,
+        maxFileMb: previewCfg.officeClientMaxFileMb,
+        canDownload,
+        watermarkEnabled,
+        secureRasterForced: secureRasterForcedByConfig,
+        rawStreamUrl,
+        sizeBytes,
+      }),
+    [
+      previewCfg.officeClientViewerMode,
+      previewCfg.watermarkDeliveryMode,
+      previewCfg.officeClientMaxFileMb,
       canDownload,
       watermarkEnabled,
+      secureRasterForcedByConfig,
+      rawStreamUrl,
       sizeBytes,
-    })
-  }, [
-    rawStreamUrl,
-    isWord,
-    ext,
-    secureRasterForcedByConfig,
-    previewCfg.officeClientViewerMode,
-    previewCfg.officeClientMaxFileMb,
-    canDownload,
-    watermarkEnabled,
-    sizeBytes,
-  ])
+    ],
+  )
+
+  const allowClientWord = clientEligibility.eligible && isWord && isClientCanvasWordFormat(filename)
+  const allowClientExcel =
+    clientEligibility.eligible && isSheet && isClientCanvasSpreadsheetFormat(filename)
+  const allowClientSlides =
+    clientEligibility.eligible && isDeck && isClientCanvasPresentationFormat(filename)
+  const allowCompatDocx = clientEligibility.eligible && isWord && isClientCompatWordFormat(filename)
+
+  const preferredClientMode: OfficeViewMode | null = useMemo(() => {
+    if (allowClientWord) return 'client_word'
+    if (allowClientExcel) return 'client_excel'
+    if (allowClientSlides) return 'client_slides'
+    if (allowCompatDocx) return 'native'
+    return null
+  }, [allowClientWord, allowClientExcel, allowClientSlides, allowCompatDocx])
 
   const defaultMode: OfficeViewMode = useMemo(() => {
+    if (preferClient && preferredClientMode) {
+      return preferredClientMode
+    }
     if (supportsSpreadsheetGrid && !secureRasterForcedByConfig) {
-      return previewCfg.defaultSpreadsheetView === 'pdf' && previewCfg.enabled ? 'pdf' : 'grid'
+      return previewCfg.defaultSpreadsheetView === 'pdf' && serverRenderAvailable ? 'pdf' : 'grid'
     }
-    if (!previewCfg.enabled && allowClientNative) {
-      return 'native'
+    if (!serverRenderAvailable && preferredClientMode) {
+      return preferredClientMode
     }
-    if (isDeck) {
+    if (isDeck && serverRenderAvailable) {
       return previewCfg.defaultPresentationView === 'pdf' ? 'pdf' : 'slides'
     }
     return 'pdf'
   }, [
+    preferClient,
+    preferredClientMode,
     supportsSpreadsheetGrid,
     secureRasterForcedByConfig,
     previewCfg.defaultSpreadsheetView,
     previewCfg.defaultPresentationView,
-    previewCfg.enabled,
-    allowClientNative,
+    serverRenderAvailable,
     isDeck,
   ])
 
@@ -260,40 +325,42 @@ export function OfficeDocumentViewer({
 
   const abortRef = useRef<AbortController | null>(null)
   const pollStartedAtRef = useRef<number>(0)
-  const autoNativeFallbackKeyRef = useRef<string | null>(null)
+  const autoClientFallbackKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
     setViewMode(defaultMode)
   }, [defaultMode, filename])
 
-  // If policy downgrades client native viewer while active, immediately drop back to PDF.
+  // If policy downgrades client-native eligibility while active, immediately drop back to PDF/grid.
   useEffect(() => {
-    if (viewMode === 'native' && !allowClientNative) {
-      setViewMode('pdf')
+    if (isClientViewMode(viewMode) && !preferredClientMode) {
+      setViewMode(supportsSpreadsheetGrid && !secureRasterForcedByConfig ? 'grid' : 'pdf')
     }
-  }, [viewMode, allowClientNative])
+  }, [viewMode, preferredClientMode, supportsSpreadsheetGrid, secureRasterForcedByConfig])
 
-  // Auto-fallback to DocxNativeViewer when server preview is disabled or fails on a client-native-eligible Word/RTF file.
+  // Auto-fallback to Client Canvas viewer when server preview is unavailable, client_only, or fails.
   useEffect(() => {
-    if (!allowClientNative || viewMode !== 'pdf') return
+    if (!preferredClientMode || (viewMode !== 'pdf' && viewMode !== 'slides')) return
     const fallbackKey = `${filename}:${sizeBytes ?? ''}`
-    if (autoNativeFallbackKeyRef.current === fallbackKey) return
+    if (autoClientFallbackKeyRef.current === fallbackKey) return
     const normalizedErr = artifact?.errorCode?.replace(/^renderer\./, '')
     const nonFallbackErrors = new Set(['password_protected', 'format_disabled', 'file_too_large'])
     const shouldAutoFallback =
-      !previewCfg.enabled ||
+      !serverRenderAvailable ||
+      artifact?.status === 'unsupported' ||
+      normalizedErr === 'client_only' ||
       (artifact?.status === 'failed' && (!normalizedErr || !nonFallbackErrors.has(normalizedErr)))
     if (shouldAutoFallback) {
-      autoNativeFallbackKeyRef.current = fallbackKey
-      setViewMode('native')
+      autoClientFallbackKeyRef.current = fallbackKey
+      setViewMode(preferredClientMode)
     }
-  }, [allowClientNative, viewMode, previewCfg.enabled, artifact, filename, sizeBytes])
+  }, [preferredClientMode, viewMode, serverRenderAvailable, artifact, filename, sizeBytes])
 
   const needsServerPdfArtifact = viewMode === 'pdf' || viewMode === 'slides'
 
   const startRender = useCallback(
     async (force = false) => {
-      if (!previewCfg.enabled || !formatAllowed) return
+      if (!serverRenderAvailable || !formatAllowed) return
       abortRef.current?.abort()
       const ctrl = new AbortController()
       abortRef.current = ctrl
@@ -331,14 +398,14 @@ export function OfficeDocumentViewer({
         }
       }
     },
-    [previewCfg.enabled, formatAllowed, triggerRender, onArtifactChange, t],
+    [serverRenderAvailable, formatAllowed, triggerRender, onArtifactChange, t],
   )
 
   const autoTriggeredKeyRef = useRef<string | null>(null)
   const renderTriggerKey = `${filename}:${sizeBytes ?? ''}:${viewMode}`
 
   useEffect(() => {
-    if (!needsServerPdfArtifact || !previewCfg.enabled || !formatAllowed) return
+    if (!needsServerPdfArtifact || !serverRenderAvailable || !formatAllowed) return
     if (artifact && artifact.status !== 'none') return
     if (autoTriggeredKeyRef.current === renderTriggerKey) return
     autoTriggeredKeyRef.current = renderTriggerKey
@@ -346,7 +413,14 @@ export function OfficeDocumentViewer({
     return () => {
       abortRef.current?.abort()
     }
-  }, [needsServerPdfArtifact, previewCfg.enabled, formatAllowed, artifact, renderTriggerKey, startRender])
+  }, [
+    needsServerPdfArtifact,
+    serverRenderAvailable,
+    formatAllowed,
+    artifact,
+    renderTriggerKey,
+    startRender,
+  ])
 
   // Poll pending/processing artifact status with dynamic pollTimeoutSeconds cap
   useEffect(() => {
@@ -404,6 +478,9 @@ export function OfficeDocumentViewer({
   ])
 
   const engineLabel = useMemo(() => {
+    if (isClientViewMode(viewMode)) {
+      return t('viewer.engineBrowserCanvas')
+    }
     const engine = (artifact?.converterEngine || '').toLowerCase()
     if (!engine) return null
     if (engine === 'gotenberg') return t('viewer.engineGotenberg')
@@ -412,7 +489,7 @@ export function OfficeDocumentViewer({
     }
     if (engine === 'builtin') return t('viewer.engineBuiltin')
     return artifact?.converterEngine || null
-  }, [artifact?.converterEngine, t])
+  }, [viewMode, artifact?.converterEngine, t])
 
   // Format explicitly blocked by admin policy
   if (!formatAllowed) {
@@ -438,12 +515,51 @@ export function OfficeDocumentViewer({
     )
   }
 
-  // Preview disabled globally and no native/spreadsheet viewer available
-  if (!previewCfg.enabled && !supportsSpreadsheetGrid && !allowClientNative) {
+  // Server conversion disabled/client-only AND client preview ineligible
+  if (!serverRenderAvailable && !supportsSpreadsheetGrid && !preferredClientMode) {
+    if (clientEligibility.reason === 'file_too_large' && sizeBytes !== undefined) {
+      return (
+        <div
+          className="flex flex-col items-center justify-center gap-3 rounded-lg border bg-card px-6 py-16 text-center"
+          data-testid="office-client-oversized"
+        >
+          <FileText className="size-10 text-amber-500/80" />
+          <div className="max-w-md space-y-1">
+            <p className="text-sm font-medium">{t('viewer.clientFileTooLargeTitle')}</p>
+            <p className="text-xs text-muted-foreground">
+              {t('viewer.clientFileTooLargeDesc', {
+                size: formatBytes(sizeBytes),
+                limit: formatBytes(clientEligibility.maxBytes),
+              })}
+            </p>
+          </div>
+          {canDownload && onDownload && (
+            <Button size="sm" onClick={onDownload} className="gap-1.5">
+              <Download className="size-4" />
+              <span>{t('viewer.download')}</span>
+            </Button>
+          )}
+        </div>
+      )
+    }
+
+    const clientOnlyBlocked = previewCfg.enabled && previewCfg.officeServerRenderEnabled === false
     return (
-      <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+      <div
+        className="flex flex-col items-center justify-center gap-3 py-16 text-center"
+        data-testid="office-preview-unavailable"
+      >
         <FileText className="size-12 text-muted-foreground/50" />
-        <p className="text-sm font-medium">{t('viewer.officeUnavailable')}</p>
+        <div className="max-w-md space-y-1">
+          <p className="text-sm font-medium">
+            {clientOnlyBlocked ? t('viewer.officeErrorClientOnly') : t('viewer.officeUnavailable')}
+          </p>
+          {clientOnlyBlocked && (
+            <p className="text-xs text-muted-foreground">
+              {t('viewer.officeErrorClientOnlyHint')}
+            </p>
+          )}
+        </div>
         {canDownload && onDownload && (
           <Button size="sm" onClick={onDownload} className="gap-1.5">
             <Download className="size-4" />
@@ -454,12 +570,16 @@ export function OfficeDocumentViewer({
     )
   }
 
-  const showModeTabs =
-    (supportsSpreadsheetGrid && previewCfg.enabled) ||
-    (isDeck && previewCfg.enabled) ||
-    (allowClientNative && previewCfg.enabled)
+  const availableTabCount =
+    (preferredClientMode ? 1 : 0) +
+    (supportsSpreadsheetGrid ? 1 : 0) +
+    (isDeck && serverRenderAvailable ? 1 : 0) +
+    (serverRenderAvailable ? 1 : 0)
+  const showModeTabs = availableTabCount > 1
 
   const diag = mapOfficeErrorMessage(artifact?.errorCode, timedOut, renderError, t)
+  const activeClientCanvas =
+    viewMode === 'client_word' || viewMode === 'client_excel' || viewMode === 'client_slides'
 
   return (
     <div className="space-y-3" data-testid="office-document-viewer">
@@ -468,6 +588,27 @@ export function OfficeDocumentViewer({
         <div className="flex flex-wrap items-center gap-1.5">
           {showModeTabs && (
             <div className="flex rounded-md border bg-background p-0.5" role="tablist">
+              {preferredClientMode && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={isClientViewMode(viewMode)}
+                  onClick={() => setViewMode(preferredClientMode)}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors ${
+                    isClientViewMode(viewMode)
+                      ? 'bg-secondary font-medium text-secondary-foreground'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  data-testid="office-mode-native"
+                >
+                  <Sparkles className="size-3.5" />
+                  <span>
+                    {preferredClientMode === 'native'
+                      ? t('viewer.officeModeNative')
+                      : t('viewer.officeModeCanvas')}
+                  </span>
+                </button>
+              )}
               {supportsSpreadsheetGrid && (
                 <button
                   type="button"
@@ -485,7 +626,7 @@ export function OfficeDocumentViewer({
                   <span>{t('viewer.officeModeGrid')}</span>
                 </button>
               )}
-              {isDeck && (
+              {isDeck && serverRenderAvailable && (
                 <button
                   type="button"
                   role="tab"
@@ -502,7 +643,7 @@ export function OfficeDocumentViewer({
                   <span>{t('viewer.officeModeSlides')}</span>
                 </button>
               )}
-              {previewCfg.enabled && (
+              {serverRenderAvailable && (
                 <button
                   type="button"
                   role="tab"
@@ -519,27 +660,10 @@ export function OfficeDocumentViewer({
                   <span>{t('viewer.officeModePdf')}</span>
                 </button>
               )}
-              {allowClientNative && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={viewMode === 'native'}
-                  onClick={() => setViewMode('native')}
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors ${
-                    viewMode === 'native'
-                      ? 'bg-secondary font-medium text-secondary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                  data-testid="office-mode-native"
-                >
-                  <Sparkles className="size-3.5" />
-                  <span>{t('viewer.officeModeNative')}</span>
-                </button>
-              )}
             </div>
           )}
 
-          {engineLabel && needsServerPdfArtifact && (
+          {engineLabel && (needsServerPdfArtifact || isClientViewMode(viewMode)) && (
             <span
               className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] text-muted-foreground"
               data-testid="office-engine-badge"
@@ -548,7 +672,7 @@ export function OfficeDocumentViewer({
             </span>
           )}
 
-          {artifact?.rasterEnforced && (
+          {artifact?.rasterEnforced && !activeClientCanvas && (
             <span
               className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-200"
               data-testid="office-rasterized-badge"
@@ -560,7 +684,7 @@ export function OfficeDocumentViewer({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {needsServerPdfArtifact && previewCfg.enabled && (
+          {needsServerPdfArtifact && serverRenderAvailable && (
             <Button
               type="button"
               size="sm"
@@ -574,7 +698,7 @@ export function OfficeDocumentViewer({
               <span className="hidden sm:inline">{t('viewer.officeRetryRender')}</span>
             </Button>
           )}
-          {canDownload && onExportPdf && previewCfg.enabled && (
+          {canDownload && onExportPdf && serverRenderAvailable && (
             <Button
               type="button"
               size="sm"
@@ -609,7 +733,70 @@ export function OfficeDocumentViewer({
       </div>
 
       {/* Active Viewer Surface */}
-      {viewMode === 'grid' && supportsSpreadsheetGrid && loadSpreadsheetMeta && loadSpreadsheetRows ? (
+      {viewMode === 'client_word' && allowClientWord && rawStreamUrl ? (
+        <Suspense
+          fallback={
+            <div className="flex justify-center py-14">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          }
+        >
+          <WordCanvasViewer
+            src={rawStreamUrl}
+            filename={filename}
+            sizeBytes={sizeBytes}
+            maxFileBytes={clientEligibility.maxBytes}
+            canDownload={canDownload}
+            disableTextSelection={!canDownload}
+            initialSearchQuery={initialSearchQuery}
+            onDownload={onDownload}
+            onFallbackLegacyDom={allowCompatDocx ? () => setViewMode('native') : undefined}
+            onFallbackToPdf={serverRenderAvailable ? () => setViewMode('pdf') : undefined}
+            onOutlineChange={onOutlineChange}
+          />
+        </Suspense>
+      ) : viewMode === 'client_excel' && allowClientExcel && rawStreamUrl ? (
+        <Suspense
+          fallback={
+            <div className="flex justify-center py-14">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          }
+        >
+          <ExcelCanvasViewer
+            src={rawStreamUrl}
+            filename={filename}
+            sizeBytes={sizeBytes}
+            maxFileBytes={clientEligibility.maxBytes}
+            canDownload={canDownload}
+            initialSearchQuery={initialSearchQuery}
+            onDownload={onDownload}
+            onFallbackServerGrid={supportsSpreadsheetGrid ? () => setViewMode('grid') : undefined}
+            onFallbackToPdf={serverRenderAvailable ? () => setViewMode('pdf') : undefined}
+          />
+        </Suspense>
+      ) : viewMode === 'client_slides' && allowClientSlides && rawStreamUrl ? (
+        <Suspense
+          fallback={
+            <div className="flex justify-center py-14">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          }
+        >
+          <SlideCanvasViewer
+            src={rawStreamUrl}
+            filename={filename}
+            sizeBytes={sizeBytes}
+            maxFileBytes={clientEligibility.maxBytes}
+            canDownload={canDownload}
+            watermarkEnabled={watermarkEnabled}
+            watermarkText={watermarkText}
+            initialSearchQuery={initialSearchQuery}
+            onDownload={onDownload}
+            onFallbackToPdf={serverRenderAvailable ? () => setViewMode('pdf') : undefined}
+          />
+        </Suspense>
+      ) : viewMode === 'grid' && supportsSpreadsheetGrid && loadSpreadsheetMeta && loadSpreadsheetRows ? (
         <Suspense
           fallback={
             <div className="flex justify-center py-14">
@@ -623,11 +810,11 @@ export function OfficeDocumentViewer({
             loadMeta={loadSpreadsheetMeta}
             loadRows={loadSpreadsheetRows}
             initialQuery={initialSearchQuery}
-            onFallbackPdf={previewCfg.enabled ? () => setViewMode('pdf') : undefined}
+            onFallbackPdf={serverRenderAvailable ? () => setViewMode('pdf') : undefined}
             onDownload={onDownload}
           />
         </Suspense>
-      ) : viewMode === 'native' && allowClientNative && rawStreamUrl ? (
+      ) : viewMode === 'native' && allowCompatDocx && rawStreamUrl ? (
         <Suspense
           fallback={
             <div className="flex justify-center py-14">
@@ -638,8 +825,13 @@ export function OfficeDocumentViewer({
           <DocxNativeViewer
             src={rawStreamUrl}
             filename={filename}
+            sizeBytes={sizeBytes}
+            maxFileBytes={clientEligibility.maxBytes}
+            canDownload={canDownload}
             disableTextSelection={!canDownload}
-            onFallbackToPdf={() => setViewMode('pdf')}
+            onDownload={onDownload}
+            onFallbackToPdf={serverRenderAvailable ? () => setViewMode('pdf') : undefined}
+            onOutlineChange={onOutlineChange}
           />
         </Suspense>
       ) : artifact?.status === 'ready' && artifact.pageCount > 0 ? (
@@ -714,7 +906,7 @@ export function OfficeDocumentViewer({
             {diag.hint && <p className="text-xs text-muted-foreground">{diag.hint}</p>}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            {diag.retryable && (
+            {diag.retryable && serverRenderAvailable && (
               <Button
                 size="sm"
                 variant="outline"
@@ -737,16 +929,16 @@ export function OfficeDocumentViewer({
                 {t('viewer.officeModeGrid')}
               </Button>
             )}
-            {allowClientNative && viewMode !== 'native' && (
+            {preferredClientMode && !isClientViewMode(viewMode) && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setViewMode('native')}
+                onClick={() => setViewMode(preferredClientMode)}
                 className="gap-1.5"
                 data-testid="office-preview-fallback-native-btn"
               >
                 <Sparkles className="size-3.5" />
-                {t('viewer.officeModeNative')}
+                {t('viewer.officeModeCanvas')}
               </Button>
             )}
             {canDownload && onDownload && (

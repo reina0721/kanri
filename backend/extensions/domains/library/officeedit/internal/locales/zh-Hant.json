@@ -1,0 +1,22 @@
+{
+  "officeedit.cfg_enabled": "啟用外置 Office 線上編輯功能。",
+  "officeedit.cfg_provider": "目前啟用的外置 Office 編輯器提供方。",
+  "officeedit.cfg_server_url": "後端服務連線至外置編輯器的內網位址（例如 http://onlyoffice:80）。",
+  "officeedit.cfg_public_url": "瀏覽器載入編輯器前端 SDK 的外部可存取基底位址。",
+  "officeedit.cfg_jwt_secret": "用於簽發編輯工作階段與驗證回呼的 HS256 JWT 共用密鑰。",
+  "officeedit.cfg_jwt_header": "回呼請求攜帶 JWT 的 HTTP 標頭名稱（預設 Authorization）。",
+  "officeedit.cfg_callback_base_url": "供外置編輯器拉取原檔與發送儲存回呼的 Kanri 可達基底位址。",
+  "officeedit.cfg_allowed_cidrs": "允許後端探測與拉取儲存文件的內網 CIDR 白名單。",
+  "officeedit.cfg_request_timeout": "編輯器健康探測與回源下載的逾時秒數。",
+  "officeedit.cfg_health_cache_ttl": "編輯器健康探測結果的短時快取效期（秒）。",
+  "officeedit.cfg_max_file_size_mb": "允許線上編輯的單一 Office 檔案大小上限（MiB）。",
+  "officeedit.cfg_editable_formats": "允許線上編輯的 Office 副檔名白名單（預設 docx, xlsx, pptx）。",
+  "officeedit.cfg_auto_lock_mode": "進入線上編輯時自動申請的簽出鎖模式。",
+  "officeedit.cfg_conflict_policy": "編輯期間原檔發生並行更新時的寫回衝突策略。",
+  "officeedit.cfg_circuit_threshold": "觸發編輯器熔斷器的連續失敗次數門檻。",
+  "officeedit.cfg_circuit_cooldown": "熔斷器開啟後的冷卻恢復時間（秒）。",
+  "officeedit.invalid_input": "無效的 Office 編輯請求。",
+  "officeedit.forbidden": "無權存取此文件。",
+  "officeedit.not_found": "找不到目標文件。",
+  "officeedit.failed": "Office 線上編輯服務暫時無法使用。"
+}

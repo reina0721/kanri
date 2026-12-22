@@ -2830,7 +2830,30 @@
       "hideHiddenSheets": "仅预览时隐藏隐藏工作表",
       "hideFormulas": "仅预览时脱敏公式仅返回结果值",
       "formatMatrixTitle": "格式安全矩阵（点击禁用或允许）",
-      "formatMatrixDesc": "被禁用的扩展名会写入 disabledFormats，在线预览接口将统一拒绝访问。"
+      "formatMatrixDesc": "被禁用的扩展名会写入 disabledFormats，在线预览接口将统一拒绝访问。",
+      "clientPrefer": "优先浏览器端纯前端预览（服务端零负载）",
+      "clientPreferHint": "在满足安全策略时优先由用户浏览器 Canvas/WASM 直接渲染 Word/Excel/PPT，跳过 Gotenberg/LibreOffice 预热转换。"
+    },
+    "officeEditor": {
+      "title": "外置 Office 在线编辑服务",
+      "desc": "接入 OnlyOffice Document Server 等外置编辑节点，支持热更新与离线自动降级为只读预览。",
+      "probeBtn": "立即探测连接",
+      "statusUnconfigured": "未配置",
+      "statusHealthy": "健康可用",
+      "statusCircuitOpen": "已熔断",
+      "statusOffline": "离线",
+      "probeSuccess": "编辑器节点连接正常（{{ms}} ms）",
+      "probeFailed": "编辑器节点不可达：{{reason}}",
+      "enabled": "启用 Office 在线编辑",
+      "enabledHint": "关闭或节点离线时，Web 端将自动平滑回退到纯前端只读预览。",
+      "provider": "编辑器提供方",
+      "serverUrl": "后端内网服务地址",
+      "publicUrl": "浏览器访问基地址",
+      "callbackBaseUrl": "Kanri 回调基地址",
+      "autoLockMode": "自动签出锁策略",
+      "conflictPolicy": "并发写回冲突策略",
+      "maxFileSizeMb": "可编辑文件上限 (MB)",
+      "circuitCooldownSeconds": "熔断冷却时长 (秒)"
     }
   },
   "setup": {

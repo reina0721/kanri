@@ -33,6 +33,7 @@ type RegistrationPolicyReader = httpapi.RegistrationPolicyReader
 type FederationInfoReader = httpapi.FederationInfoReader
 type PasskeysInfoReader = httpapi.PasskeysInfoReader
 type AIInfoReader = httpapi.AIInfoReader
+type OfficeEditorInfoReader = httpapi.OfficeEditorInfoReader
 type Schemas = schemas.Schemas
 
 func NewSchemas() *Schemas {
@@ -111,6 +112,7 @@ type HTTPInputs struct {
 	FederationInfo     FederationInfoReader
 	PasskeysInfo       PasskeysInfoReader
 	AIInfo             AIInfoReader
+	OfficeEditorInfo   OfficeEditorInfoReader
 }
 
 func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
@@ -147,6 +149,7 @@ func RegisterHTTP(in HTTPInputs) (out api.SiteConfigProvider, err error) {
 		FederationInfo:     in.FederationInfo,
 		PasskeysInfo:       in.PasskeysInfo,
 		AIInfo:             in.AIInfo,
+		OfficeEditorInfo:   in.OfficeEditorInfo,
 	}
 	if err := h.Register(in.Routes); err != nil {
 		return nil, err

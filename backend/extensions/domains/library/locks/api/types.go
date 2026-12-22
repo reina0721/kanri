@@ -42,6 +42,23 @@ type BatchChecker interface {
 	CheckWriteAllowedBatch(ctx context.Context, spaceID string, nodeIDs []string, accountID string) (map[string]LockCheckResult, error)
 }
 
+// LockLease is an unnamed struct alias returned across leaves by locks.coordinator@1.
+type LockLease = struct {
+	SpaceID   string
+	NodeID    string
+	HolderID  string
+	Kind      string
+	ExpiresAt int64
+}
+
+// Coordinator exposes primitive-typed lock acquire/renew/release ("locks.coordinator@1")
+// for sibling domain leaves without cross-leaf Go imports.
+type Coordinator interface {
+	AcquireNodeLock(ctx context.Context, spaceID, nodeID, kind, reason string, ttlMinutes int, accountID string, superAdmin bool) (LockLease, error)
+	RenewNodeLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, accountID string, superAdmin bool) (LockLease, error)
+	ReleaseNodeLock(ctx context.Context, spaceID, nodeID string, force bool, accountID string, superAdmin bool) error
+}
+
 // Actor identifies the authenticated caller for lock & collab mutations.
 type Actor struct {
 	AccountID  string

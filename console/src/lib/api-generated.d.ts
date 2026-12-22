@@ -1668,6 +1668,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/office-editor/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a live connectivity probe against the configured external Office editor server */
+        post: operations["adminProbeOfficeEditor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/office-editor/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Office online editor runtime status, circuit breaker state, and active session count */
+        get: operations["adminGetOfficeEditorStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/org/reporting-lines/{accountId}": {
         parameters: {
             query?: never;
@@ -5542,6 +5576,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/office-editor/callback/{providerId}/{sessionToken}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receive a JWT-signed save or lifecycle webhook callback from an external Office editor */
+        post: operations["officeEditorCallback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pats/scopes": {
         parameters: {
             query?: never;
@@ -6942,6 +6993,23 @@ export interface paths {
         head?: never;
         /** Renew an active checkout lock lease */
         patch: operations["renewNodeLock"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/office-edit/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an external online Office editing session or return a structured read-only fallback descriptor */
+        post: operations["createOfficeEditSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session": {
@@ -8991,6 +9059,63 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        OfficeEditSessionResult: {
+            /** @enum {string} */
+            mode: "edit" | "readonly_fallback";
+            fallbackReason?: string;
+            fallbackMessage?: string;
+            retryable?: boolean;
+            sessionId?: string;
+            providerId?: string;
+            scriptUrl?: string;
+            documentKey?: string;
+            editorConfig?: {
+                [key: string]: unknown;
+            };
+            lockAcquired?: boolean;
+            lockKind?: string;
+            lockedBy?: string;
+            /** Format: int64 */
+            baseVersionNo?: number;
+            /** Format: int64 */
+            expiresAt?: number;
+        };
+        OfficeEditorAdminStatus: {
+            enabled: boolean;
+            provider: string;
+            editableFormats: string[];
+            maxFileSizeMb: number;
+            /** @enum {string} */
+            autoLockMode: "exclusive" | "advisory" | "none";
+            /** @enum {string} */
+            conflictPolicy: "save_conflict_copy" | "reject";
+            /** Format: int64 */
+            activeSessions: number;
+            health: components["schemas"]["OfficeEditorHealthSnapshot"];
+        };
+        OfficeEditorHealthSnapshot: {
+            providerId: string;
+            configured: boolean;
+            healthy: boolean;
+            /** @enum {string} */
+            circuitState: "closed" | "half_open" | "open";
+            /** Format: int64 */
+            latencyMs?: number;
+            lastError?: string;
+            /** Format: int64 */
+            checkedAtUnix?: number;
+        };
+        OfficeEditorProbeResult: {
+            providerId: string;
+            configured: boolean;
+            reachable: boolean;
+            /** @enum {string} */
+            circuitState: "closed" | "half_open" | "open";
+            /** Format: int64 */
+            latencyMs: number;
+            statusCode?: number;
+            message?: string;
+        };
         PageMeta: {
             page?: number;
             pageSize?: number;
@@ -9164,6 +9289,7 @@ export interface components {
             previewKind?: string;
             sizeBytes?: number;
             previewUrl?: string;
+            rawStreamUrl?: string;
             downloadUrl?: string;
             /**
              * Format: date-time
@@ -9277,6 +9403,8 @@ export interface components {
                 /** @enum {string} */
                 officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
                 officeClientMaxFileMb?: number;
+                officeClientPrefer?: boolean;
+                officeServerRenderEnabled?: boolean;
                 /** @enum {string} */
                 defaultSpreadsheetView?: "grid" | "pdf";
                 /** @enum {string} */
@@ -9340,6 +9468,11 @@ export interface components {
                 semanticSearchEnabled: boolean;
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
+            };
+            officeEditor?: {
+                enabled: boolean;
+                editableFormats: string[];
+                maxFileSizeMb: number;
             };
             feedback?: {
                 enabled?: boolean;
@@ -12395,6 +12528,56 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    adminProbeOfficeEditor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Live probe result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OfficeEditorProbeResult"];
+                    };
+                };
+            };
+        };
+    };
+    adminGetOfficeEditorStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Office online editor status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OfficeEditorAdminStatus"];
+                    };
+                };
             };
         };
     };
@@ -19580,6 +19763,37 @@ export interface operations {
             };
         };
     };
+    officeEditorCallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                providerId: string;
+                sessionToken: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Provider acknowledgment payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error?: number;
+                    };
+                };
+            };
+        };
+    };
     listPersonalAccessTokenScopes: {
         parameters: {
             query?: never;
@@ -22125,6 +22339,51 @@ export interface operations {
         responses: {
             /** @description Renewed lock */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createOfficeEditSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    locale?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Active edit session descriptor or automatic read-only fallback reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OfficeEditSessionResult"];
+                    };
+                };
+            };
+            /** @description Permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description File node not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -106,6 +106,8 @@
       "secureRasterMode": "off",
       "officeClientViewerMode": "download_allowed_only",
       "officeClientMaxFileMb": 25,
+      "officeClientPrefer": false,
+      "officeServerRenderEnabled": true,
       "defaultSpreadsheetView": "grid",
       "defaultPresentationView": "slides",
       "spreadsheetMaxFileMb": 30,
@@ -119,6 +121,15 @@
       "emailBlockRemoteImages": true,
       "streamGrantTtlSeconds": 300,
       "maxInlineTextBytes": 4194304
+    },
+    "officeEditor": {
+      "enabled": false,
+      "editableFormats": [
+        "docx",
+        "xlsx",
+        "pptx"
+      ],
+      "maxFileSizeMb": 50
     },
     "realtime": {
       "heartbeatSeconds": 39

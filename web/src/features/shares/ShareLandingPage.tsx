@@ -276,9 +276,11 @@ function SharedFileViewer({
               watermarkEnabled={Boolean(data.watermarkEnabled)}
               watermarkText={data.watermarkText}
               rawStreamUrl={
-                canDownload && data.downloadUrl && !data.watermarkEnabled
-                  ? resolveApiUrl(data.downloadUrl)
-                  : undefined
+                data.rawStreamUrl
+                  ? resolveApiUrl(data.rawStreamUrl)
+                  : canDownload && data.downloadUrl && !data.watermarkEnabled
+                    ? resolveApiUrl(data.downloadUrl)
+                    : undefined
               }
               getStatus={getShareOfficeStatus}
               triggerRender={triggerShareOfficeRender}

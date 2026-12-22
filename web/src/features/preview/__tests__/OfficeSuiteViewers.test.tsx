@@ -1,17 +1,88 @@
 import { WatermarkShield } from '@/components/WatermarkShield'
+import {
+  ClientPreviewSizeError,
+  fetchBoundedArrayBuffer,
+  sanitizeRenderedOfficeDom,
+} from '@/features/preview/clientOfficeUtils'
 import { EmailArchiveViewer } from '@/features/preview/EmailArchiveViewer'
 import { OfficeDocumentViewer } from '@/features/preview/OfficeDocumentViewer'
 import { PresentationSlideViewer } from '@/features/preview/PresentationSlideViewer'
 import { SpreadsheetPreviewViewer } from '@/features/preview/SpreadsheetPreviewViewer'
 import { DEFAULT_PUBLIC_SITE_CONFIG } from '@/lib/api/siteConfig'
 import type { PreviewArtifactStatus, SlidesMeta, SpreadsheetMeta, SpreadsheetRowsPage } from '@/lib/api/types'
+import { getClientNativeOfficeEligibility } from '@/lib/capabilities'
 import '@/lib/i18n'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockGetDocument } = vi.hoisted(() => ({
+const { mockGetDocument, mockDocxLoad, mockXlsxLoad, mockPptxLoad } = vi.hoisted(() => ({
   mockGetDocument: vi.fn(),
+  mockDocxLoad: vi.fn().mockResolvedValue(undefined),
+  mockXlsxLoad: vi.fn().mockResolvedValue(undefined),
+  mockPptxLoad: vi.fn(),
+}))
+
+vi.mock('@silurus/ooxml/docx', () => ({
+  DocxScrollViewer: class {
+    pageCount = 2
+    load = mockDocxLoad
+    getScale = () => 1
+    setScale = vi.fn()
+    zoomIn = vi.fn()
+    zoomOut = vi.fn()
+    fitWidth = vi.fn()
+    scrollToPage = vi.fn()
+    setShowTrackedChanges = vi.fn().mockResolvedValue(undefined)
+    findText = vi.fn().mockResolvedValue([])
+    findNext = vi.fn().mockResolvedValue(undefined)
+    findPrev = vi.fn().mockResolvedValue(undefined)
+    clearFind = vi.fn()
+    destroy = vi.fn()
+  },
+}))
+
+vi.mock('@silurus/ooxml/xlsx', () => ({
+  XlsxViewer: class {
+    sheetNames = ['Sheet1', 'Summary']
+    sheetIndex = 0
+    load = mockXlsxLoad
+    getScale = () => 1
+    goToSheet = vi.fn().mockResolvedValue(undefined)
+    copySelection = vi.fn().mockResolvedValue({ cellCount: 1, text: '42' })
+    findText = vi.fn().mockResolvedValue([])
+    findNext = vi.fn().mockResolvedValue(undefined)
+    findPrev = vi.fn().mockResolvedValue(undefined)
+    clearFind = vi.fn()
+    zoomIn = vi.fn()
+    zoomOut = vi.fn()
+    fitWidth = vi.fn()
+    destroy = vi.fn()
+  },
+}))
+
+vi.mock('@silurus/ooxml/pptx', () => ({
+  PptxPresentation: {
+    load: mockPptxLoad.mockResolvedValue({
+      slideCount: 3,
+      renderSlide: vi.fn().mockResolvedValue(undefined),
+      destroy: vi.fn(),
+    }),
+  },
+  PptxViewer: {
+    fromPresentation: () => ({
+      goToSlide: vi.fn().mockResolvedValue(undefined),
+      getNotes: () => 'Client canvas slide note',
+      getScale: () => 1,
+      zoomIn: vi.fn().mockResolvedValue(undefined),
+      zoomOut: vi.fn().mockResolvedValue(undefined),
+      findText: vi.fn().mockResolvedValue([]),
+      findNext: vi.fn().mockResolvedValue(undefined),
+      findPrev: vi.fn().mockResolvedValue(undefined),
+      clearFind: vi.fn(),
+      destroy: vi.fn(),
+    }),
+  },
 }))
 
 vi.mock('pdfjs-dist', () => ({
@@ -570,7 +641,7 @@ describe('Office Suite Read-Only Viewers', () => {
     expect(await screen.findByText('WPS Cell')).toBeVisible()
     unmount()
 
-    // When preview.enabled is false, downloadable non-watermarked .docx automatically opens DocxNativeViewer
+    // When preview.enabled is false, downloadable non-watermarked .docx automatically opens WordCanvasViewer (@silurus/ooxml)
     const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
     cfg.preview.enabled = false
     useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
@@ -578,9 +649,9 @@ describe('Office Suite Read-Only Viewers', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ error: { message: 'mock' } }), {
-          status: 500,
-          headers: { 'Content-Type': 'application/json' },
+        new Response(new Uint8Array([80, 75, 3, 4]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
         }),
       ),
     )
@@ -598,10 +669,140 @@ describe('Office Suite Read-Only Viewers', () => {
           getPageUrl={(p) => `/pages/${p}`}
         />,
       )
-      expect(await screen.findByTestId('docx-native-viewer')).toBeVisible()
+      expect(await screen.findByTestId('word-canvas-viewer')).toBeVisible()
+      expect(screen.getByTestId('office-engine-badge')).toHaveTextContent(/Browser Canvas/i)
       expect(triggerSpy).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('Client-first mode routes Word, Excel, and PowerPoint directly to @silurus/ooxml canvas viewers with zero server render calls', async () => {
+    const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    cfg.preview.enabled = true
+    cfg.preview.officeClientPrefer = true
+    cfg.preview.officeServerRenderEnabled = false
+    useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
+
+    const fetchSpy = vi.fn().mockImplementation(async () =>
+      new Response(new Uint8Array([80, 75, 3, 4, 1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchSpy)
+
+    try {
+      const triggerSpy = vi.fn()
+      const loadMetaSpy = vi.fn()
+
+      // Excel -> ExcelCanvasViewer
+      const { unmount: unmountXlsx } = render(
+        <OfficeDocumentViewer
+          filename="Finance.xlsx"
+          sizeBytes={1024}
+          canDownload={true}
+          watermarkEnabled={false}
+          rawStreamUrl="/api/v1/blobs/finance.xlsx"
+          getStatus={vi.fn()}
+          triggerRender={triggerSpy}
+          getPageUrl={(p) => `/pages/${p}`}
+          loadSpreadsheetMeta={loadMetaSpy}
+          loadSpreadsheetRows={vi.fn()}
+        />,
+      )
+      expect(await screen.findByTestId('excel-canvas-viewer')).toBeVisible()
+      expect(screen.getByTestId('office-engine-badge')).toHaveTextContent(/Browser Canvas/i)
+      expect(triggerSpy).not.toHaveBeenCalled()
+      expect(loadMetaSpy).not.toHaveBeenCalled()
+      unmountXlsx()
+
+      // PowerPoint -> SlideCanvasViewer
+      const { unmount: unmountPptx } = render(
+        <OfficeDocumentViewer
+          filename="Pitch.pptx"
+          sizeBytes={2048}
+          canDownload={true}
+          watermarkEnabled={false}
+          rawStreamUrl="/api/v1/blobs/pitch.pptx"
+          getStatus={vi.fn()}
+          triggerRender={triggerSpy}
+          getPageUrl={(p) => `/pages/${p}`}
+        />,
+      )
+      expect(await screen.findByTestId('slide-canvas-viewer')).toBeVisible()
+      expect(triggerSpy).not.toHaveBeenCalled()
+      unmountPptx()
+
+      // Oversized file in client-only mode renders clean oversized card instead of downloading
+      const { unmount: unmountLarge } = render(
+        <OfficeDocumentViewer
+          filename="Huge.docx"
+          sizeBytes={50 * 1024 * 1024}
+          canDownload={true}
+          watermarkEnabled={false}
+          rawStreamUrl="/api/v1/blobs/huge.docx"
+          getStatus={vi.fn()}
+          triggerRender={triggerSpy}
+          getPageUrl={(p) => `/pages/${p}`}
+        />,
+      )
+      expect(await screen.findByTestId('office-client-oversized')).toBeVisible()
+      expect(triggerSpy).not.toHaveBeenCalled()
+      unmountLarge()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('Enforces DLP server_always watermark parity, bounded streaming fetch abort, and DOM sanitization', async () => {
+    // 1. server_always watermark delivery blocks client-native even in always_with_overlay mode
+    const blocked = getClientNativeOfficeEligibility({
+      mode: 'always_with_overlay',
+      watermarkDeliveryMode: 'server_always',
+      maxFileMb: 25,
+      canDownload: true,
+      watermarkEnabled: true,
+      rawStreamUrl: '/api/v1/blobs/raw',
+      sizeBytes: 1024,
+    })
+    expect(blocked.eligible).toBe(false)
+    expect(blocked.reason).toBe('dlp_restricted')
+
+    // 2. Bounded streaming fetch aborts when Content-Length exceeds maxBytes
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array(32), {
+          status: 200,
+          headers: { 'Content-Length': '99999999' },
+        }),
+      ),
+    )
+    try {
+      await expect(fetchBoundedArrayBuffer('/api/v1/blobs/huge', 1024)).rejects.toBeInstanceOf(
+        ClientPreviewSizeError,
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+
+    // 3. DOM sanitization removes <script>, <iframe>, on* handlers, and javascript: links
+    const container = document.createElement('div')
+    container.innerHTML = `
+      <p onclick="alert(1)">Hello</p>
+      <script>window.__evil = 1</script>
+      <iframe src="https://evil.example"></iframe>
+      <a href="javascript:alert(2)">Bad</a>
+      <a href="https://kanri.example/docs">Good</a>
+    `
+    sanitizeRenderedOfficeDom(container)
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(container.querySelector('p')?.getAttribute('onclick')).toBeNull()
+    const links = container.querySelectorAll('a')
+    expect(links[0]?.getAttribute('href')).toBeNull()
+    expect(links[1]?.getAttribute('href')).toBe('https://kanri.example/docs')
+    expect(links[1]?.getAttribute('rel')).toBe('noopener noreferrer')
   })
 })

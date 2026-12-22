@@ -260,13 +260,16 @@ func RegisterWorker(in WorkerInputs) error {
 				EventTypes: []string{"node.created", "node.updated"},
 				Handle: func(ctx context.Context, evt domainevents.Event) error {
 					cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
-					if !cfg.Enabled || !cfg.PrewarmOnUpload {
+					if !cfg.Enabled || !cfg.PrewarmOnUpload || cfg.ConversionStrategy == docpreview.StrategyClientOnly {
 						return nil
 					}
 					sha, _ := evt.Payload["blobHash"].(string)
 					name, _ := evt.Payload["name"].(string)
 					mime, _ := evt.Payload["mimeType"].(string)
 					if sha == "" {
+						return nil
+					}
+					if cfg.OfficeClientPrefer && docpreview.SupportsClientNativeFormat(name) {
 						return nil
 					}
 					return svc.EnqueueRenderForNode(ctx, evt.SpaceID, evt.NodeID, sha, name, mime)

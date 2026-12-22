@@ -1,5 +1,5 @@
 {
-  "renderer.cfg_conversion_strategy": "Office 转 PDF 转换路由策略（external_preferred、external_required、libreoffice_cli 或 builtin_only）。",
+  "renderer.cfg_conversion_strategy": "Office 转 PDF 转换路由策略（external_preferred、external_required、libreoffice_cli、builtin_only 或 client_only）。",
   "renderer.cfg_csv_preview_max_rows": "在线 CSV 表格预览最多渲染的行数。",
   "renderer.cfg_default_presentation_view": "演示文稿的默认只读阅读视图（slides 或 pdf）。",
   "renderer.cfg_default_spreadsheet_view": "电子表格的默认只读阅读视图（grid 或 pdf）。",
@@ -22,6 +22,7 @@
   "renderer.cfg_max_concurrent_conversions": "单服务进程允许并发执行的 Office 转换任务上限。",
   "renderer.cfg_max_source_size_mb": "服务端执行文档转换所允许的最大源文件体积（MB）。",
   "renderer.cfg_office_client_max_file_mb": "允许浏览器原生只读渲染的 Office 文档最大体积（MB）。",
+  "renderer.cfg_office_client_prefer": "对受支持的 Office 格式优先使用浏览器本地高保真渲染，跳过服务端转 PDF 与上传预热。",
   "renderer.cfg_office_client_viewer_mode": "浏览器原生只读渲染安全策略（disabled、download_allowed_only 或 always_with_overlay）。",
   "renderer.cfg_poll_timeout_seconds": "客户端轮询异步预览渲染状态的最长等待秒数。",
   "renderer.cfg_rasterizer_bin_path": "本地 CLI 光栅化器（pdftoppm 或 mutool）的可执行文件名或路径。",

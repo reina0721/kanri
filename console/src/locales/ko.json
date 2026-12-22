@@ -2830,7 +2830,30 @@
       "hideHiddenSheets": "미리보기 전용 시 숨김 시트 숨기기",
       "hideFormulas": "미리보기 전용 시 수식 마스킹",
       "formatMatrixTitle": "형식 보안 매트릭스 (클릭하여 차단/허용)",
-      "formatMatrixDesc": "차단된 확장자는 disabledFormats에 추가되어 온라인 미리보기 API에서 거부됩니다."
+      "formatMatrixDesc": "차단된 확장자는 disabledFormats에 추가되어 온라인 미리보기 API에서 거부됩니다.",
+      "clientPrefer": "브라우저 측 Office 미리보기 우선 (서버 부하 0)",
+      "clientPreferHint": "정책이 허용하면 Word/Excel/PPT를 브라우저 Canvas/WASM으로 직접 렌더링하고 Gotenberg 사전 변환을 건너뜁니다."
+    },
+    "officeEditor": {
+      "title": "외부 Office 온라인 편집기",
+      "desc": "OnlyOffice Document Server 등 외부 편집 노드를 연결하며 오프라인 시 자동으로 읽기 전용 미리보기로 전환합니다.",
+      "probeBtn": "연결 점검",
+      "statusUnconfigured": "미구성",
+      "statusHealthy": "정상",
+      "statusCircuitOpen": "회로 차단됨",
+      "statusOffline": "오프라인",
+      "probeSuccess": "편집기 연결 성공 ({{ms}} ms)",
+      "probeFailed": "편집기 연결 실패: {{reason}}",
+      "enabled": "Office 온라인 편집 활성화",
+      "enabledHint": "비활성화되거나 오프라인이면 웹 클라이언트가 자동으로 브라우저 읽기 전용 미리보기로 전환합니다.",
+      "provider": "편집기 공급자",
+      "serverUrl": "내부 서버 URL",
+      "publicUrl": "브라우저 공개 URL",
+      "callbackBaseUrl": "Kanri 콜백 기본 URL",
+      "autoLockMode": "자동 체크아웃 잠금 모드",
+      "conflictPolicy": "동시 쓰기 충돌 정책",
+      "maxFileSizeMb": "최대 편집 크기 (MB)",
+      "circuitCooldownSeconds": "서킷 브레이커 대기 시간 (초)"
     }
   },
   "setup": {

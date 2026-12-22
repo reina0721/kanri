@@ -2830,7 +2830,30 @@
       "hideHiddenSheets": "Hide Hidden Sheets (Preview-Only)",
       "hideFormulas": "Hide Formulas (Preview-Only)",
       "formatMatrixTitle": "Format Security Matrix (Click to Block / Allow)",
-      "formatMatrixDesc": "Blocked extensions are added to disabledFormats and rejected by online preview APIs."
+      "formatMatrixDesc": "Blocked extensions are added to disabledFormats and rejected by online preview APIs.",
+      "clientPrefer": "Prefer Browser-Side Office Preview (Zero Server Load)",
+      "clientPreferHint": "Route Word/Excel/PowerPoint files directly to the browser Canvas/WASM engine first when policy allows, skipping Gotenberg/LibreOffice prewarm."
+    },
+    "officeEditor": {
+      "title": "External Office Online Editor",
+      "desc": "Connect an external editor (OnlyOffice Document Server) with hot-reloaded config and automatic read-only fallback when offline.",
+      "probeBtn": "Probe Connection",
+      "statusUnconfigured": "Not Configured",
+      "statusHealthy": "Healthy",
+      "statusCircuitOpen": "Circuit Open",
+      "statusOffline": "Offline",
+      "probeSuccess": "Editor reachable ({{ms}} ms)",
+      "probeFailed": "Editor unreachable: {{reason}}",
+      "enabled": "Enable Online Office Editing",
+      "enabledHint": "When disabled or unreachable, Web clients automatically fall back to pure-frontend read-only preview.",
+      "provider": "Editor Provider",
+      "serverUrl": "Internal Server URL",
+      "publicUrl": "Browser Public URL",
+      "callbackBaseUrl": "Kanri Callback Base URL",
+      "autoLockMode": "Auto Checkout Lock Mode",
+      "conflictPolicy": "Concurrent Writeback Conflict Policy",
+      "maxFileSizeMb": "Max Editable Size (MB)",
+      "circuitCooldownSeconds": "Circuit Breaker Cooldown (s)"
     }
   },
   "setup": {

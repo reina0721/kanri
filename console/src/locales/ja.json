@@ -2830,7 +2830,30 @@
       "hideHiddenSheets": "閲覧専用時に非表示シートを隠す",
       "hideFormulas": "閲覧専用時に数式をマスク",
       "formatMatrixTitle": "形式セキュリティマトリクス（クリックで切替）",
-      "formatMatrixDesc": "無効化した拡張子は disabledFormats に追加され、プレビュー API で拒否されます。"
+      "formatMatrixDesc": "無効化した拡張子は disabledFormats に追加され、プレビュー API で拒否されます。",
+      "clientPrefer": "ブラウザ側プレビューを優先（サーバー負荷ゼロ）",
+      "clientPreferHint": "ポリシーが許可する場合、Word/Excel/PPT をブラウザの Canvas/WASM で直接描画し Gotenberg 変換を省略します。"
+    },
+    "officeEditor": {
+      "title": "外部 Office オンラインエディタ",
+      "desc": "OnlyOffice Document Server などの外部編集ノードを接続し、障害時は自動で読み取り専用プレビューへフォールバックします。",
+      "probeBtn": "接続テスト",
+      "statusUnconfigured": "未設定",
+      "statusHealthy": "正常",
+      "statusCircuitOpen": "遮断中",
+      "statusOffline": "オフライン",
+      "probeSuccess": "エディタに接続できました（{{ms}} ms）",
+      "probeFailed": "エディタに接続できません：{{reason}}",
+      "enabled": "Office オンライン編集を有効化",
+      "enabledHint": "無効または障害時は Web クライアントが自動でブラウザ閲覧へフォールバックします。",
+      "provider": "エディタプロバイダ",
+      "serverUrl": "内部サーバー URL",
+      "publicUrl": "ブラウザ公開 URL",
+      "callbackBaseUrl": "Kanri コールバック基底 URL",
+      "autoLockMode": "自動チェックアウトロック",
+      "conflictPolicy": "同時編集競合ポリシー",
+      "maxFileSizeMb": "編集可能上限サイズ (MB)",
+      "circuitCooldownSeconds": "サーキット冷却時間 (秒)"
     }
   },
   "setup": {

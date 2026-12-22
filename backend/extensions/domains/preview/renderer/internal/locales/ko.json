@@ -1,5 +1,5 @@
 {
-  "renderer.cfg_conversion_strategy": "Office-to-PDF 변환 라우팅 전략(external_preferred, external_required, libreoffice_cli 또는 builtin_only)입니다.",
+  "renderer.cfg_conversion_strategy": "Office-to-PDF 변환 라우팅 전략(external_preferred, external_required, libreoffice_cli, builtin_only 또는 client_only)입니다.",
   "renderer.cfg_csv_preview_max_rows": "인라인 CSV 표 미리보기에서 렌더링할 최대 행 수입니다.",
   "renderer.cfg_default_presentation_view": "프레젠테이션의 기본 읽기 전용 보기 모드(slides 또는 pdf)입니다.",
   "renderer.cfg_default_spreadsheet_view": "스프레드시트의 기본 읽기 전용 보기 모드(grid 또는 pdf)입니다.",
@@ -22,6 +22,7 @@
   "renderer.cfg_max_concurrent_conversions": "서버 프로세스당 동시 실행할 최대 Office 변환 작업 수입니다.",
   "renderer.cfg_max_source_size_mb": "서버 측 변환에 허용되는 최대 원본 문서 크기(MB)입니다.",
   "renderer.cfg_office_client_max_file_mb": "브라우저 네이티브 읽기 전용 Office 렌더링에 허용되는 최대 파일 크기(MB)입니다.",
+  "renderer.cfg_office_client_prefer": "지원되는 Office 형식에서 서버 측 PDF 변환 대신 브라우저 로컬 고정밀 렌더링을 우선 사용합니다.",
   "renderer.cfg_office_client_viewer_mode": "브라우저 네이티브 Office 렌더링 정책(disabled, download_allowed_only 또는 always_with_overlay)입니다.",
   "renderer.cfg_poll_timeout_seconds": "비동기 미리보기 렌더링 상태를 폴링할 때 클라이언트가 대기하는 최대 시간(초)입니다.",
   "renderer.cfg_rasterizer_bin_path": "CLI PDF 래스터화에 사용할 pdftoppm 또는 mutool 실행 파일 이름 또는 경로입니다.",

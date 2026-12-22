@@ -1032,6 +1032,108 @@ components:
         updatedAt:
           type: string
           format: date-time
+    OfficeEditSessionResult:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [edit, readonly_fallback]
+        fallbackReason:
+          type: string
+        fallbackMessage:
+          type: string
+        retryable:
+          type: boolean
+        sessionId:
+          type: string
+        providerId:
+          type: string
+        scriptUrl:
+          type: string
+        documentKey:
+          type: string
+        editorConfig:
+          type: object
+          additionalProperties: true
+        lockAcquired:
+          type: boolean
+        lockKind:
+          type: string
+        lockedBy:
+          type: string
+        baseVersionNo:
+          type: integer
+          format: int64
+        expiresAt:
+          type: integer
+          format: int64
+    OfficeEditorAdminStatus:
+      type: object
+      required: [enabled, provider, editableFormats, maxFileSizeMb, autoLockMode, conflictPolicy, activeSessions, health]
+      properties:
+        enabled:
+          type: boolean
+        provider:
+          type: string
+        editableFormats:
+          type: array
+          items:
+            type: string
+        maxFileSizeMb:
+          type: integer
+        autoLockMode:
+          type: string
+          enum: [exclusive, advisory, none]
+        conflictPolicy:
+          type: string
+          enum: [save_conflict_copy, reject]
+        activeSessions:
+          type: integer
+          format: int64
+        health:
+          $ref: "#/components/schemas/OfficeEditorHealthSnapshot"
+    OfficeEditorHealthSnapshot:
+      type: object
+      required: [providerId, configured, healthy, circuitState]
+      properties:
+        providerId:
+          type: string
+        configured:
+          type: boolean
+        healthy:
+          type: boolean
+        circuitState:
+          type: string
+          enum: [closed, half_open, open]
+        latencyMs:
+          type: integer
+          format: int64
+        lastError:
+          type: string
+        checkedAtUnix:
+          type: integer
+          format: int64
+    OfficeEditorProbeResult:
+      type: object
+      required: [providerId, configured, reachable, circuitState, latencyMs]
+      properties:
+        providerId:
+          type: string
+        configured:
+          type: boolean
+        reachable:
+          type: boolean
+        circuitState:
+          type: string
+          enum: [closed, half_open, open]
+        latencyMs:
+          type: integer
+          format: int64
+        statusCode:
+          type: integer
+        message:
+          type: string
     PageMeta:
       type: object
       required: [hasMore]
@@ -1368,6 +1470,8 @@ components:
           type: integer
         previewUrl:
           type: string
+        rawStreamUrl:
+          type: string
         downloadUrl:
           type: string
         expiresAt:
@@ -1588,6 +1692,10 @@ components:
               enum: [disabled, download_allowed_only, always_with_overlay]
             officeClientMaxFileMb:
               type: integer
+            officeClientPrefer:
+              type: boolean
+            officeServerRenderEnabled:
+              type: boolean
             defaultSpreadsheetView:
               type: string
               enum: [grid, pdf]
@@ -1716,6 +1824,18 @@ components:
               type: boolean
             editorAssistEnabled:
               type: boolean
+        officeEditor:
+          type: object
+          required: [enabled, editableFormats, maxFileSizeMb]
+          properties:
+            enabled:
+              type: boolean
+            editableFormats:
+              type: array
+              items:
+                type: string
+            maxFileSizeMb:
+              type: integer
         feedback:
           type: object
           properties:
@@ -4973,6 +5093,49 @@ paths:
       responses:
         "200":
           description: Generated VAPID keypair metadata
+  /api/v1/admin/office-editor/probe:
+    post:
+      operationId: adminProbeOfficeEditor
+      tags: [admin, office]
+      summary: Run a live connectivity probe against the configured external Office editor server
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force:
+                  type: boolean
+      responses:
+        "200":
+          description: Live probe result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/OfficeEditorProbeResult"
+  /api/v1/admin/office-editor/status:
+    get:
+      operationId: adminGetOfficeEditorStatus
+      tags: [admin, office]
+      summary: Get Office online editor runtime status, circuit breaker state, and active session count
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: Office online editor status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/OfficeEditorAdminStatus"
   /api/v1/admin/org/reporting-lines/{accountId}:
     get:
       operationId: adminGetReportingLine
@@ -11667,6 +11830,40 @@ paths:
       responses:
         '200':
           description: OAuth 2.0 access token response
+  /api/v1/office-editor/callback/{providerId}/{sessionToken}:
+    post:
+      operationId: officeEditorCallback
+      tags: [library, office]
+      summary: Receive a JWT-signed save or lifecycle webhook callback from an external Office editor
+      security: []
+      parameters:
+        - name: providerId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sessionToken
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "200":
+          description: Provider acknowledgment payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: integer
   /api/v1/pats/scopes:
     get:
       operationId: listPersonalAccessTokenScopes
@@ -14212,6 +14409,47 @@ paths:
       responses:
         "204":
           description: Lock released
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/office-edit/session:
+    post:
+      operationId: createOfficeEditSession
+      tags: [library, office]
+      summary: Create an external online Office editing session or return a structured read-only fallback descriptor
+      security: [{sessionCookie: []}, {bearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locale:
+                  type: string
+      responses:
+        "200":
+          description: Active edit session descriptor or automatic read-only fallback reason
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/OfficeEditSessionResult"
+        "403":
+          description: Permission denied
+        "404":
+          description: File node not found
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session:
     post:
       operationId: createNodePreviewSession

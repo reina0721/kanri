@@ -27,6 +27,9 @@ RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /et
      fi \
   && if ! grep -Eq '\bmjs\b' /etc/nginx/mime.types; then \
        sed -i 's/^}$/    application\/javascript mjs;\n}/' /etc/nginx/mime.types; \
+     fi \
+  && if ! grep -Eq '\bwasm\b' /etc/nginx/mime.types; then \
+       sed -i 's/^}$/    application\/wasm wasm;\n}/' /etc/nginx/mime.types; \
      fi
 COPY --from=download --chown=101:101 /out/ /srv/kanri/
 COPY --chown=101:101 <<'CONF' /etc/nginx/kanri.conf.template

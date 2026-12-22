@@ -517,6 +517,11 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "GET /api/v1/admin/office-editor/status",
+      "leaf": "extensions/domains/library/officeedit",
+      "unit": "domains.officeedit.http"
+    },
+    {
       "route": "GET /api/v1/admin/org/reporting-lines/{accountId}",
       "leaf": "extensions/domains/org/teams",
       "unit": "domains.teams.http"
@@ -1817,6 +1822,11 @@
       "unit": "domains.notifications.http"
     },
     {
+      "route": "POST /api/v1/admin/office-editor/probe",
+      "leaf": "extensions/domains/library/officeedit",
+      "unit": "domains.officeedit.http"
+    },
+    {
       "route": "POST /api/v1/admin/org/reporting-lines/{accountId}/transfer-reports",
       "leaf": "extensions/domains/org/teams",
       "unit": "domains.teams.http"
@@ -2387,6 +2397,11 @@
       "unit": "domains.federation.http"
     },
     {
+      "route": "POST /api/v1/office-editor/callback/{providerId}/{sessionToken}",
+      "leaf": "extensions/domains/library/officeedit",
+      "unit": "domains.officeedit.http"
+    },
+    {
       "route": "POST /api/v1/realtime/tickets",
       "leaf": "extensions/domains/realtime/gateway",
       "unit": "domains.gateway.http"
@@ -2590,6 +2605,11 @@
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
       "leaf": "extensions/domains/library/locks",
       "unit": "domains.locks.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/office-edit/session",
+      "leaf": "extensions/domains/library/officeedit",
+      "unit": "domains.officeedit.http"
     },
     {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/preview-session",
@@ -2996,8 +3016,12 @@
       "sha256": "0ff134e96389dd7c4bd1ce4ff66d019d0acc69c429d0ae0aab3273eb54110234"
     },
     {
+      "leaf": "extensions/domains/library/officeedit",
+      "sha256": "fb924f815111f62020d6962b677423fe6658bc99c2feb667b603fdff38a9c34f"
+    },
+    {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "7c76c3f062e36fa24d2710b36a81ad7f60ab82888c2bff354aced0bd906fad26"
+      "sha256": "48f9d23081b6676623dc0284fc2ad56923c13617ff99d2d4e1af585c467679e1"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -3041,7 +3065,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "d75caaf64abd701073befb6053483a5a81ae93b4562fba4fbca83a6003596cf9"
+      "sha256": "10c617db2de096d37a127af0d36226b7d639adf2ccb05cc0082b8c64779deeff"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -3214,6 +3238,18 @@
         "OBJECT_STORAGE_REGION",
         "OBJECT_STORAGE_SECRET_ACCESS_KEY",
         "OBJECT_STORAGE_SIGNING_SECRET"
+      ]
+    },
+    {
+      "leaf": "extensions/integrations/onlyoffice",
+      "unit": "integrations.onlyoffice.provider",
+      "keys": [
+        "ONLYOFFICE_ALLOWED_INTERNAL_CIDRS",
+        "ONLYOFFICE_CALLBACK_BASE_URL",
+        "ONLYOFFICE_JWT_HEADER",
+        "ONLYOFFICE_JWT_SECRET",
+        "ONLYOFFICE_PUBLIC_URL",
+        "ONLYOFFICE_SERVER_URL"
       ]
     },
     {
@@ -3645,6 +3681,13 @@
       "unit": "domains.locks.setup",
       "ids": [
         "domains.locks"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/officeedit",
+      "unit": "domains.officeedit.setup",
+      "ids": [
+        "domains.officeedit"
       ]
     },
     {
@@ -5170,6 +5213,32 @@
         "nodeId",
         "readOnly",
         "spaceId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/officeedit",
+      "pkg": "extensions/domains/library/officeedit/internal/store",
+      "struct": "sessionDoc",
+      "fields": [
+        "accountId",
+        "baseVersionNo",
+        "callbackTokenHash",
+        "createdAt",
+        "documentKey",
+        "expiresAt",
+        "filename",
+        "lastActivityAt",
+        "lastVersionNo",
+        "lockAcquired",
+        "lockKind",
+        "mimeType",
+        "nodeId",
+        "parentId",
+        "providerId",
+        "sessionId",
+        "spaceId",
+        "status",
+        "superAdmin"
       ]
     },
     {

@@ -45,3 +45,18 @@ func TestRenderProfileHashChangesWithLayoutSettings(t *testing.T) {
 		t.Fatalf("expected distinct profile hashes: a=%q b=%q", a.RenderProfileHash(), b.RenderProfileHash())
 	}
 }
+
+func TestSupportsClientNativeFormat(t *testing.T) {
+	supported := []string{"report.docx", "sheet.xlsx", "legacy.xls", "deck.pptx", "doc.odt", "legacy.doc", "notes.rtf", "slides.odp"}
+	for _, f := range supported {
+		if !SupportsClientNativeFormat(f) {
+			t.Fatalf("expected %q to be client-native supported", f)
+		}
+	}
+	unsupported := []string{"archive.zip", "wps.wps", "et.et", "dps.dps", "photo.png", "noext"}
+	for _, f := range unsupported {
+		if SupportsClientNativeFormat(f) {
+			t.Fatalf("expected %q NOT to be client-native supported", f)
+		}
+	}
+}

@@ -5681,6 +5681,50 @@ export const generateAdminWatermarkSample = (body?: {
     data: body ?? {},
   })
 
+export interface AdminOfficeEditorHealthSnapshot {
+  providerId: string
+  configured: boolean
+  healthy: boolean
+  circuitState: 'closed' | 'half_open' | 'open' | string
+  latencyMs?: number
+  lastError?: string
+  checkedAtUnix?: number
+}
+
+export interface AdminOfficeEditorStatus {
+  enabled: boolean
+  provider: string
+  editableFormats: string[]
+  maxFileSizeMb: number
+  autoLockMode: 'exclusive' | 'advisory' | 'none' | string
+  conflictPolicy: 'save_conflict_copy' | 'reject' | string
+  activeSessions: number
+  health: AdminOfficeEditorHealthSnapshot
+}
+
+export interface AdminOfficeEditorProbeResult {
+  providerId: string
+  configured: boolean
+  reachable: boolean
+  circuitState: 'closed' | 'half_open' | 'open' | string
+  latencyMs: number
+  statusCode?: number
+  message?: string
+}
+
+export const getAdminOfficeEditorStatus = () =>
+  apiRequest<AdminOfficeEditorStatus>({
+    method: 'GET',
+    url: '/api/v1/admin/office-editor/status',
+  })
+
+export const probeAdminOfficeEditor = (body?: { force?: boolean }) =>
+  apiRequest<AdminOfficeEditorProbeResult>({
+    method: 'POST',
+    url: '/api/v1/admin/office-editor/probe',
+    data: body ?? { force: true },
+  })
+
 export const getAdminNotificationsStatus = () =>
   apiRequest<AdminNotificationsStatus>({
     method: 'GET',

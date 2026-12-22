@@ -907,6 +907,10 @@ components:
               enum: [disabled, download_allowed_only, always_with_overlay]
             officeClientMaxFileMb:
               type: integer
+            officeClientPrefer:
+              type: boolean
+            officeServerRenderEnabled:
+              type: boolean
             defaultSpreadsheetView:
               type: string
               enum: [grid, pdf]
@@ -1035,6 +1039,18 @@ components:
               type: boolean
             editorAssistEnabled:
               type: boolean
+        officeEditor:
+          type: object
+          required: [enabled, editableFormats, maxFileSizeMb]
+          properties:
+            enabled:
+              type: boolean
+            editableFormats:
+              type: array
+              items:
+                type: string
+            maxFileSizeMb:
+              type: integer
         feedback:
           type: object
           properties:

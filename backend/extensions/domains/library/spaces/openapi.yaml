@@ -1567,6 +1567,7 @@ components:
         previewKind: { type: string }
         sizeBytes: { type: integer }
         previewUrl: { type: string }
+        rawStreamUrl: { type: string }
         downloadUrl: { type: string }
         expiresAt: { type: string, format: date-time, nullable: true, description: Share link expiry (null if unlimited), example: "2026-12-24T13:05:00Z" }
         streamExpiresAt: { type: string, format: date-time, description: Stream grant expiry, example: "2026-12-09T13:05:00Z" }

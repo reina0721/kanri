@@ -59,6 +59,7 @@ type Settings struct {
 	SecureRasterFallbackPolicy     string
 	OfficeClientViewerMode         string
 	OfficeClientMaxFileMB          int
+	OfficeClientPrefer             bool
 	DefaultSpreadsheetView         string
 	DefaultPresentationView        string
 	SpreadsheetMaxFileMB           int
@@ -121,6 +122,7 @@ type rawSettings struct {
 	SecureRasterFallbackPolicy     string  `json:"secureRasterFallbackPolicy"`
 	OfficeClientViewerMode         string  `json:"officeClientViewerMode"`
 	OfficeClientMaxFileMB          int     `json:"officeClientMaxFileMb"`
+	OfficeClientPrefer             bool    `json:"officeClientPrefer"`
 	DefaultSpreadsheetView         string  `json:"defaultSpreadsheetView"`
 	DefaultPresentationView        string  `json:"defaultPresentationView"`
 	SpreadsheetMaxFileMB           int     `json:"spreadsheetMaxFileMb"`
@@ -175,6 +177,7 @@ func Defaults() Settings {
 		SecureRasterFallbackPolicy:     docpreview.SecureRasterFallbackPDF,
 		OfficeClientViewerMode:         docpreview.ClientViewerDownloadAllowedOnly,
 		OfficeClientMaxFileMB:          25,
+		OfficeClientPrefer:             false,
 		DefaultSpreadsheetView:         "grid",
 		DefaultPresentationView:        "slides",
 		SpreadsheetMaxFileMB:           30,
@@ -278,6 +281,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		SecureRasterFallbackPolicy:     d.SecureRasterFallbackPolicy,
 		OfficeClientViewerMode:         d.OfficeClientViewerMode,
 		OfficeClientMaxFileMB:          d.OfficeClientMaxFileMB,
+		OfficeClientPrefer:             d.OfficeClientPrefer,
 		DefaultSpreadsheetView:         d.DefaultSpreadsheetView,
 		DefaultPresentationView:        d.DefaultPresentationView,
 		SpreadsheetMaxFileMB:           d.SpreadsheetMaxFileMB,
@@ -338,6 +342,7 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 		SecureRasterFallbackPolicy:     strings.ToLower(strings.TrimSpace(loaded.SecureRasterFallbackPolicy)),
 		OfficeClientViewerMode:         strings.ToLower(strings.TrimSpace(loaded.OfficeClientViewerMode)),
 		OfficeClientMaxFileMB:          loaded.OfficeClientMaxFileMB,
+		OfficeClientPrefer:             loaded.OfficeClientPrefer,
 		DefaultSpreadsheetView:         strings.ToLower(strings.TrimSpace(loaded.DefaultSpreadsheetView)),
 		DefaultPresentationView:        strings.ToLower(strings.TrimSpace(loaded.DefaultPresentationView)),
 		SpreadsheetMaxFileMB:           loaded.SpreadsheetMaxFileMB,
@@ -392,7 +397,8 @@ func Load(ctx context.Context, reader runtimecfg.Reader) Settings {
 	}
 	switch out.ConversionStrategy {
 	case docpreview.StrategyExternalPreferred, docpreview.StrategyExternalRequired,
-		docpreview.StrategyLibreOfficeCLI, docpreview.StrategyBuiltinOnly:
+		docpreview.StrategyLibreOfficeCLI, docpreview.StrategyBuiltinOnly,
+		docpreview.StrategyClientOnly:
 	default:
 		out.ConversionStrategy = d.ConversionStrategy
 	}
@@ -551,7 +557,7 @@ func Schema() runtimecfg.SchemaSpec {
 				Key:            "conversionStrategy",
 				Type:           runtimecfg.TypeString,
 				Default:        docpreview.StrategyExternalPreferred,
-				Enum:           []string{docpreview.StrategyExternalPreferred, docpreview.StrategyExternalRequired, docpreview.StrategyLibreOfficeCLI, docpreview.StrategyBuiltinOnly},
+				Enum:           []string{docpreview.StrategyExternalPreferred, docpreview.StrategyExternalRequired, docpreview.StrategyLibreOfficeCLI, docpreview.StrategyBuiltinOnly, docpreview.StrategyClientOnly},
 				HotReload:      true,
 				DescriptionKey: "renderer.cfg_conversion_strategy",
 			},
@@ -617,6 +623,7 @@ func Schema() runtimecfg.SchemaSpec {
 				DescriptionKey: "renderer.cfg_office_client_viewer_mode",
 			},
 			{Key: "officeClientMaxFileMb", Type: runtimecfg.TypeInt, Default: 25, Min: ptr(1), Max: ptr(100), HotReload: true, DescriptionKey: "renderer.cfg_office_client_max_file_mb"},
+			{Key: "officeClientPrefer", Type: runtimecfg.TypeBool, Default: false, HotReload: true, DescriptionKey: "renderer.cfg_office_client_prefer"},
 			{
 				Key:            "defaultSpreadsheetView",
 				Type:           runtimecfg.TypeString,

@@ -115,6 +115,60 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 	return st, nil
 }
 
+type CoordinatorInputs struct {
+	Store api.Store
+}
+
+type lockCoordinatorAdapter struct {
+	store api.Store
+}
+
+func (a lockCoordinatorAdapter) AcquireNodeLock(ctx context.Context, spaceID, nodeID, kind, reason string, ttlMinutes int, accountID string, superAdmin bool) (api.LockLease, error) {
+	lk, err := a.store.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID:    spaceID,
+		NodeID:     nodeID,
+		Kind:       kind,
+		Reason:     reason,
+		TTLMinutes: ttlMinutes,
+		Actor:      api.Actor{AccountID: accountID, SuperAdmin: superAdmin},
+	})
+	if err != nil {
+		return api.LockLease{}, err
+	}
+	return api.LockLease{
+		SpaceID:   lk.SpaceID,
+		NodeID:    lk.NodeID,
+		HolderID:  lk.HolderID,
+		Kind:      lk.Kind,
+		ExpiresAt: lk.ExpiresAt,
+	}, nil
+}
+
+func (a lockCoordinatorAdapter) RenewNodeLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, accountID string, superAdmin bool) (api.LockLease, error) {
+	lk, err := a.store.RenewLock(ctx, spaceID, nodeID, ttlMinutes, api.Actor{AccountID: accountID, SuperAdmin: superAdmin})
+	if err != nil {
+		return api.LockLease{}, err
+	}
+	return api.LockLease{
+		SpaceID:   lk.SpaceID,
+		NodeID:    lk.NodeID,
+		HolderID:  lk.HolderID,
+		Kind:      lk.Kind,
+		ExpiresAt: lk.ExpiresAt,
+	}, nil
+}
+
+func (a lockCoordinatorAdapter) ReleaseNodeLock(ctx context.Context, spaceID, nodeID string, force bool, accountID string, superAdmin bool) error {
+	return a.store.ReleaseLock(ctx, spaceID, nodeID, force, api.Actor{AccountID: accountID, SuperAdmin: superAdmin})
+}
+
+func BindCoordinator(in CoordinatorInputs) (out api.Coordinator, err error) {
+	if in.Store == nil {
+		return nil, errors.New("domains.locks.coordinator requires locks store")
+	}
+	return lockCoordinatorAdapter{store: in.Store}, nil
+}
+
 type HTTPInputs struct {
 	Routes    transport.Routes
 	Store     api.Store

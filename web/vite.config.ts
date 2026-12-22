@@ -99,6 +99,11 @@ export default defineConfig(({ mode }) => {
         },
         injectManifest: {
           globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2}'],
+          globIgnores: [
+            '**/render-worker-*.js',
+            '**/mathjax-stix2*.js',
+            '**/silurus-*.js',
+          ],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },
         devOptions: {
@@ -124,6 +129,11 @@ export default defineConfig(({ mode }) => {
     },
     optimizeDeps: {
       include: ['mermaid'],
+      exclude: [
+        '@silurus/ooxml',
+        '@silurus/ooxml-legacy-office',
+        '@silurus/ooxml-opendocument',
+      ],
     },
     build: {
       assetsDir: 'static',

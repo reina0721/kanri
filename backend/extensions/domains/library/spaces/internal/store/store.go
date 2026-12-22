@@ -1967,26 +1967,39 @@ func (s *Store) maxInlineTextBytes(ctx context.Context) int64 {
 	return cfgpkg.Load(ctx, s.runtimeCfg).MaxInlineTextBytes
 }
 
-func (s *Store) officeClientViewerMode(ctx context.Context) string {
+func (s *Store) officeClientPreviewPolicy(ctx context.Context) (viewerMode, watermarkDeliveryMode string) {
 	def := struct {
 		OfficeClientViewerMode string `json:"officeClientViewerMode"`
+		WatermarkDeliveryMode  string `json:"watermarkDeliveryMode"`
 	}{
 		OfficeClientViewerMode: docpreview.ClientViewerDownloadAllowedOnly,
+		WatermarkDeliveryMode:  docpreview.WatermarkDeliveryTiered,
 	}
 	if s == nil || s.runtimeCfg == nil {
-		return def.OfficeClientViewerMode
+		return def.OfficeClientViewerMode, def.WatermarkDeliveryMode
 	}
 	cfg, _, err := runtimecfg.Load(ctx, s.runtimeCfg, "preview.renderer", def)
 	if err != nil {
-		return def.OfficeClientViewerMode
+		return def.OfficeClientViewerMode, def.WatermarkDeliveryMode
 	}
 	mode := strings.ToLower(strings.TrimSpace(cfg.OfficeClientViewerMode))
 	switch mode {
 	case docpreview.ClientViewerDisabled, docpreview.ClientViewerDownloadAllowedOnly, docpreview.ClientViewerAlwaysWithOverlay:
-		return mode
 	default:
-		return docpreview.ClientViewerDownloadAllowedOnly
+		mode = docpreview.ClientViewerDownloadAllowedOnly
 	}
+	wmMode := strings.ToLower(strings.TrimSpace(cfg.WatermarkDeliveryMode))
+	switch wmMode {
+	case docpreview.WatermarkDeliveryTiered, docpreview.WatermarkDeliveryServerAlways:
+	default:
+		wmMode = docpreview.WatermarkDeliveryTiered
+	}
+	return mode, wmMode
+}
+
+func (s *Store) officeClientViewerMode(ctx context.Context) string {
+	mode, _ := s.officeClientPreviewPolicy(ctx)
+	return mode
 }
 
 func (s *Store) CreatePreviewSession(ctx context.Context, spaceID, nodeID string, versionNo *int64, actor api.Actor) (api.PreviewSession, error) {
@@ -2055,13 +2068,15 @@ func (s *Store) CreatePreviewSessionWithPurpose(ctx context.Context, spaceID, no
 	}
 	mintRawStream := false
 	if doc.PreviewKind == "office" {
-		switch s.officeClientViewerMode(ctx) {
+		clientMode, wmDeliveryMode := s.officeClientPreviewPolicy(ctx)
+		serverBurnRequired := wmEnabled && wmDeliveryMode == docpreview.WatermarkDeliveryServerAlways
+		switch clientMode {
 		case docpreview.ClientViewerDisabled:
 			mintRawStream = false
 		case docpreview.ClientViewerAlwaysWithOverlay:
 			mintRawStream = !forceRaster
 		default: // download_allowed_only
-			mintRawStream = allowClientWM
+			mintRawStream = allowClientWM && !serverBurnRequired
 		}
 	}
 	rawStreamURL := ""

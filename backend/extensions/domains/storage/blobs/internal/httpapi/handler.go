@@ -995,7 +995,8 @@ func (h Handlers) servePreviewWithOptions(w http.ResponseWriter, r *http.Request
 
 	originalAllowed := !needsRendered
 	var renderErr error
-	if h.PreviewConverter != nil && (scopedMedia || needsImageTranscode || h.PreviewConverter.Supports(claims.MIMEType, claims.Filename)) {
+	invokeConverter := scopedMedia || needsImageTranscode || requireConversion || (!shared && h.PreviewConverter != nil && h.PreviewConverter.Supports(claims.MIMEType, claims.Filename))
+	if h.PreviewConverter != nil && invokeConverter {
 		out, rErr := h.PreviewConverter.Render(r.Context(), docpreview.RenderInput{
 			SHA256:                 claims.SHA256,
 			Filename:               claims.Filename,

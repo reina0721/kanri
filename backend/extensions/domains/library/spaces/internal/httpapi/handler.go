@@ -1944,6 +1944,9 @@ func toShareAccessDTO(res api.ShareAccessResult) map[string]any {
 		"watermarkEnabled": res.WatermarkEnabled,
 		"watermarkText":    res.WatermarkText,
 	}
+	if res.RawStreamURL != "" {
+		dto["rawStreamUrl"] = res.RawStreamURL
+	}
 	if res.StreamExpiresAt > 0 {
 		dto["streamExpiresAt"] = fmtTime(res.StreamExpiresAt)
 	}

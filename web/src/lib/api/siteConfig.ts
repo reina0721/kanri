@@ -80,6 +80,8 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     watermarkDeliveryMode: 'tiered',
     officeClientViewerMode: 'download_allowed_only',
     officeClientMaxFileMb: 25,
+    officeClientPrefer: false,
+    officeServerRenderEnabled: true,
     defaultSpreadsheetView: 'grid',
     defaultPresentationView: 'slides',
     spreadsheetMaxFileMb: 30,
@@ -93,6 +95,11 @@ export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
     emailBlockRemoteImages: true,
     streamGrantTtlSeconds: 300,
     maxInlineTextBytes: 4 * 1024 * 1024,
+  },
+  officeEditor: {
+    enabled: false,
+    editableFormats: ['docx', 'xlsx', 'pptx'],
+    maxFileSizeMb: 50,
   },
   realtime: { heartbeatSeconds: 25 },
   sync: {

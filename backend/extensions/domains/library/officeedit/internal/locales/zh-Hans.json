@@ -1,0 +1,22 @@
+{
+  "officeedit.cfg_enabled": "启用外置 Office 在线编辑功能。",
+  "officeedit.cfg_provider": "当前启用的外置 Office 编辑器提供方。",
+  "officeedit.cfg_server_url": "后端服务访问外置编辑器的内网地址（例如 http://onlyoffice:80）。",
+  "officeedit.cfg_public_url": "浏览器加载编辑器前端 SDK 的外部可访问基地址。",
+  "officeedit.cfg_jwt_secret": "用于签发编辑会话与校验保存回调的 HS256 JWT 共享密钥。",
+  "officeedit.cfg_jwt_header": "回调请求携带 JWT 的 HTTP 请求头名称（默认 Authorization）。",
+  "officeedit.cfg_callback_base_url": "供外置编辑器拉取原文件与推送保存回调的 Kanri 可达基地址。",
+  "officeedit.cfg_allowed_cidrs": "允许后端探测与拉取保存文档的内网 CIDR 白名单。",
+  "officeedit.cfg_request_timeout": "编辑器健康探测与保存文档回源下载的超时秒数。",
+  "officeedit.cfg_health_cache_ttl": "编辑器健康探测结果的短时缓存有效期（秒）。",
+  "officeedit.cfg_max_file_size_mb": "允许在线编辑的单个 Office 文件大小上限（MiB）。",
+  "officeedit.cfg_editable_formats": "允许在线编辑的 Office 文件扩展名白名单（默认 docx, xlsx, pptx）。",
+  "officeedit.cfg_auto_lock_mode": "进入在线编辑时自动申请的签出锁模式（独占/提醒/不加锁）。",
+  "officeedit.cfg_conflict_policy": "编辑期间原文件发生并发更新时的写回冲突处理策略。",
+  "officeedit.cfg_circuit_threshold": "触发编辑器熔断器的连续探测失败次数阈值。",
+  "officeedit.cfg_circuit_cooldown": "熔断器打开后的冷却恢复时间（秒）。",
+  "officeedit.invalid_input": "无效的 Office 编辑请求。",
+  "officeedit.forbidden": "无权访问该文档。",
+  "officeedit.not_found": "目标文档不存在。",
+  "officeedit.failed": "Office 在线编辑服务暂时不可用。"
+}

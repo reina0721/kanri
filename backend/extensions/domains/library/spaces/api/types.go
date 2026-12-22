@@ -478,6 +478,7 @@ type ShareAccessResult struct {
 	PreviewKind      string
 	SizeBytes        int64
 	PreviewURL       string
+	RawStreamURL     string
 	DownloadURL      string
 	ExpiresAt        int64
 	StreamExpiresAt  int64

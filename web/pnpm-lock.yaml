@@ -113,6 +113,15 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: ^1.4.1
         version: 1.4.2(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@silurus/ooxml':
+        specifier: ^0.91.2
+        version: 0.91.2
+      '@silurus/ooxml-legacy-office':
+        specifier: ^0.91.2
+        version: 0.91.2(@silurus/ooxml@0.91.2)
+      '@silurus/ooxml-opendocument':
+        specifier: ^0.91.2
+        version: 0.91.2(@silurus/ooxml@0.91.2)
       '@simplewebauthn/browser':
         specifier: ^14.2.0
         version: 14.2.0
@@ -2263,6 +2272,19 @@ packages:
     resolution: {integrity: sha512-X7FT0rNtt+BsMBV4A3pIK2TRbyfS1LwslTz0qw7cThJ4FUQntijz4DdMpFHE+Xf3bs+L+v1wofO59bSFCNDvHA==}
     cpu: [x64]
     os: [win32]
+
+  '@silurus/ooxml-legacy-office@0.91.2':
+    resolution: {integrity: sha512-FEfrKNI5htbvgYt9rkU3lWk0hbGXrgjqpXxNeeDBLti1sic4Ohh6Kmi9YOv+ti4/TvUYHeZbn1YSrKpEOsijkA==}
+    peerDependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml-opendocument@0.91.2':
+    resolution: {integrity: sha512-9uTSDNyJZlZjxhAQiGbFBscGlFzJTgvIc2WKKYvSh234Qp7eCSduKOAkRi3BB6Y3g5TK3qcSD1Wgc2ntOXT5/g==}
+    peerDependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml@0.91.2':
+    resolution: {integrity: sha512-S8CUhBWrWrEcfOOBbmL2SqUbfZkwqiZ8sH4fjgd+TLKp6lAOCFrr0R88lT6RTGf8duwOs7CkdPuTF+8TosrGig==}
 
   '@simplewebauthn/browser@14.2.0':
     resolution: {integrity: sha512-NQlI3PqGBCJ6HN/VdEltGWr4fqPawbDftgULgMJKd9H84rcJ/I7u11zXjCz7hBHf3/RlhOhXIeuPJo7jbJhu7w==}
@@ -7787,6 +7809,16 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.70.2':
     optional: true
+
+  '@silurus/ooxml-legacy-office@0.91.2(@silurus/ooxml@0.91.2)':
+    dependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml-opendocument@0.91.2(@silurus/ooxml@0.91.2)':
+    dependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml@0.91.2': {}
 
   '@simplewebauthn/browser@14.2.0': {}
 

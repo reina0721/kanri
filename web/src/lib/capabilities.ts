@@ -265,20 +265,87 @@ export function isFormatAllowedByPolicy(
   return true
 }
 
+const CLIENT_CANVAS_WORD_EXTS = new Set(['docx', 'docm', 'dotx', 'doc', 'odt'])
+const CLIENT_CANVAS_EXCEL_EXTS = new Set(['xlsx', 'xlsm', 'xltx', 'xls', 'ods'])
+const CLIENT_CANVAS_SLIDE_EXTS = new Set(['pptx', 'pptm', 'ppsx', 'potx', 'ppt', 'odp'])
+
+export function isClientCanvasWordFormat(name: string): boolean {
+  return CLIENT_CANVAS_WORD_EXTS.has(getFileExtension(name))
+}
+
+export function isClientCanvasSpreadsheetFormat(name: string): boolean {
+  return CLIENT_CANVAS_EXCEL_EXTS.has(getFileExtension(name))
+}
+
+export function isClientCanvasPresentationFormat(name: string): boolean {
+  return CLIENT_CANVAS_SLIDE_EXTS.has(getFileExtension(name))
+}
+
+export function isClientCanvasOfficeFormat(name: string): boolean {
+  const ext = getFileExtension(name)
+  return (
+    CLIENT_CANVAS_WORD_EXTS.has(ext) ||
+    CLIENT_CANVAS_EXCEL_EXTS.has(ext) ||
+    CLIENT_CANVAS_SLIDE_EXTS.has(ext)
+  )
+}
+
+export function isClientCompatWordFormat(name: string): boolean {
+  const ext = getFileExtension(name)
+  return ext === 'docx' || ext === 'rtf'
+}
+
+export type ClientNativeIneligibilityReason =
+  | 'disabled'
+  | 'dlp_restricted'
+  | 'file_too_large'
+  | 'no_stream'
+
+export function getClientNativeOfficeEligibility(opts: {
+  mode?: string
+  watermarkDeliveryMode?: string
+  maxFileMb?: number
+  canDownload: boolean
+  watermarkEnabled: boolean
+  secureRasterForced?: boolean
+  rawStreamUrl?: string
+  sizeBytes?: number
+}): { eligible: boolean; reason?: ClientNativeIneligibilityReason; maxBytes: number } {
+  const maxBytes = Math.max(1, opts.maxFileMb ?? 25) * 1024 * 1024
+  const mode = opts.mode || 'download_allowed_only'
+  if (mode === 'disabled') {
+    return { eligible: false, reason: 'disabled', maxBytes }
+  }
+  if (opts.secureRasterForced) {
+    return { eligible: false, reason: 'dlp_restricted', maxBytes }
+  }
+  if (opts.watermarkEnabled && opts.watermarkDeliveryMode === 'server_always') {
+    return { eligible: false, reason: 'dlp_restricted', maxBytes }
+  }
+  if (mode !== 'always_with_overlay' && (!opts.canDownload || opts.watermarkEnabled)) {
+    return { eligible: false, reason: 'dlp_restricted', maxBytes }
+  }
+  if (opts.sizeBytes !== undefined && opts.sizeBytes > maxBytes) {
+    return { eligible: false, reason: 'file_too_large', maxBytes }
+  }
+  if (!opts.rawStreamUrl) {
+    return { eligible: false, reason: 'no_stream', maxBytes }
+  }
+  return { eligible: true, maxBytes }
+}
+
 export function canUseClientNativeOfficeViewer(opts: {
   mode?: string
+  watermarkDeliveryMode?: string
   maxFileMb?: number
   canDownload: boolean
   watermarkEnabled: boolean
   sizeBytes?: number
 }): boolean {
-  const mode = opts.mode || 'download_allowed_only'
-  if (mode === 'disabled') return false
-  const maxBytes = Math.max(1, opts.maxFileMb ?? 25) * 1024 * 1024
-  if (opts.sizeBytes !== undefined && opts.sizeBytes > maxBytes) return false
-  if (mode === 'always_with_overlay') return true
-  // Default download_allowed_only: never leak raw Office binaries when download is disabled or watermarked.
-  return opts.canDownload && !opts.watermarkEnabled
+  return getClientNativeOfficeEligibility({
+    ...opts,
+    rawStreamUrl: 'present',
+  }).eligible
 }
 
 export function isAudioFile(name: string, mimeType?: string, previewKind?: string): boolean {

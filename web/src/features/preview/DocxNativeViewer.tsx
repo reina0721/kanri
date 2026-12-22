@@ -1,15 +1,27 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getFileExtension } from '@/lib/capabilities'
-import { ListTree, Loader2, Search, ZoomIn, ZoomOut } from 'lucide-react'
+import { formatBytes } from '@/lib/config'
+import { Download, FileText, ListTree, Loader2, Search, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import {
+  ClientPreviewSizeError,
+  fetchBoundedArrayBuffer,
+  sanitizeRenderedOfficeDom,
+} from './clientOfficeUtils'
+import type { PdfOutlineEntry } from './PdfCanvasViewer'
 
 export interface DocxNativeViewerProps {
   src: string
   filename: string
+  sizeBytes?: number
+  maxFileBytes?: number
+  canDownload?: boolean
   disableTextSelection?: boolean
+  onDownload?: () => void
   onFallbackToPdf?: () => void
+  onOutlineChange?: (entries: PdfOutlineEntry[], numPages: number) => void
 }
 
 interface HeadingEntry {
@@ -21,13 +33,19 @@ interface HeadingEntry {
 export function DocxNativeViewer({
   src,
   filename,
+  sizeBytes,
+  maxFileBytes = 25 * 1024 * 1024,
+  canDownload = true,
   disableTextSelection = false,
+  onDownload,
   onFallbackToPdf,
+  onOutlineChange,
 }: DocxNativeViewerProps) {
   const { t } = useTranslation('kanri')
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [oversized, setOversized] = useState<{ actual: number; max: number } | null>(null)
   const [zoom, setZoom] = useState(1)
   const [headings, setHeadings] = useState<HeadingEntry[]>([])
   const [showOutline, setShowOutline] = useState(false)
@@ -37,30 +55,30 @@ export function DocxNativeViewer({
   const ext = getFileExtension(filename)
 
   useEffect(() => {
+    if (!onOutlineChange) return
+    onOutlineChange(
+      headings.map((h) => ({
+        title: h.text,
+        level: (h.level <= 1 ? 1 : h.level === 2 ? 2 : 3) as 1 | 2 | 3,
+        onSelect: () => {
+          document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth' })
+        },
+      })),
+      0,
+    )
+  }, [headings, onOutlineChange])
+
+  useEffect(() => {
     let cancelled = false
     const ctrl = new AbortController()
     setLoading(true)
     setError(null)
+    setOversized(null)
     setHeadings([])
 
     async function renderNative() {
       try {
-        const res = await fetch(src, { credentials: 'include', signal: ctrl.signal })
-        if (!res.ok) {
-          let detail = ''
-          try {
-            const payload = (await res.json()) as { error?: { message?: string } }
-            detail = payload?.error?.message?.trim() || ''
-          } catch {
-            // Non-JSON error body
-          }
-          throw new Error(detail || `${t('viewer.officeRenderFailed')} (HTTP ${res.status})`)
-        }
-        const ct = (res.headers.get('content-type') || '').toLowerCase()
-        if (ct.includes('application/pdf')) {
-          throw new Error(t('viewer.officeRenderFailed'))
-        }
-        const buf = await res.arrayBuffer()
+        const buf = await fetchBoundedArrayBuffer(src, maxFileBytes, ctrl.signal, sizeBytes)
         if (cancelled) return
 
         const host = hostRef.current
@@ -96,6 +114,8 @@ export function DocxNativeViewer({
         }
 
         if (cancelled) return
+        sanitizeRenderedOfficeDom(host)
+
         // Extract heading outline from rendered DOM
         const nodes = Array.from(host.querySelectorAll('h1, h2, h3, h4, p[class*="heading"]'))
         const toc: HeadingEntry[] = []
@@ -111,10 +131,14 @@ export function DocxNativeViewer({
         setHeadings(toc)
         setLoading(false)
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : t('viewer.officeRenderFailed'))
+        if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) return
+        if (err instanceof ClientPreviewSizeError) {
+          setOversized({ actual: err.actualBytes, max: err.maxBytes })
           setLoading(false)
+          return
         }
+        setError(err instanceof Error ? err.message : t('viewer.officeRenderFailed'))
+        setLoading(false)
       }
     }
 
@@ -123,7 +147,7 @@ export function DocxNativeViewer({
       cancelled = true
       ctrl.abort()
     }
-  }, [src, ext, t])
+  }, [src, ext, maxFileBytes, sizeBytes, t])
 
   // Simple read-only in-document search highlighting
   useEffect(() => {
@@ -195,7 +219,36 @@ export function DocxNativeViewer({
         </div>
       </div>
 
-      {error ? (
+      {oversized ? (
+        <div
+          className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center text-xs"
+          data-testid="docx-native-oversized"
+        >
+          <FileText className="size-9 text-amber-500/80" />
+          <div className="max-w-md space-y-1">
+            <p className="text-sm font-medium">{t('viewer.clientFileTooLargeTitle')}</p>
+            <p className="text-xs text-muted-foreground">
+              {t('viewer.clientFileTooLargeDesc', {
+                size: formatBytes(oversized.actual),
+                limit: formatBytes(oversized.max),
+              })}
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {onFallbackToPdf && (
+              <Button type="button" size="sm" variant="outline" onClick={onFallbackToPdf}>
+                {t('viewer.switchToPdfView')}
+              </Button>
+            )}
+            {canDownload && onDownload && (
+              <Button type="button" size="sm" onClick={onDownload} className="gap-1.5">
+                <Download className="size-4" />
+                <span>{t('viewer.download')}</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : error ? (
         <div className="flex flex-col items-center justify-center gap-3 py-12 text-center text-xs">
           <p className="text-destructive">{error}</p>
           {onFallbackToPdf && (

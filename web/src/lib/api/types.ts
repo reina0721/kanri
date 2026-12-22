@@ -555,6 +555,7 @@ export interface ShareAccessPayload {
   previewKind?: string
   sizeBytes?: number
   previewUrl?: string
+  rawStreamUrl?: string
   downloadUrl?: string
   watermarkEnabled?: boolean
   watermarkText?: string

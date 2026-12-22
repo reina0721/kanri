@@ -103,6 +103,16 @@ type AIInfoReader interface {
 	GetPublicAIInfo(ctx context.Context) (PublicAIInfo, error)
 }
 
+type PublicOfficeEditorInfo = struct {
+	Enabled         bool
+	EditableFormats []string
+	MaxFileSizeMB   int
+}
+
+type OfficeEditorInfoReader interface {
+	GetPublicOfficeEditorInfo(ctx context.Context) (PublicOfficeEditorInfo, error)
+}
+
 // Handlers binds all HTTP routes owned by domains.runtimeconfig.
 type Handlers struct {
 	Store              api.Store
@@ -118,6 +128,7 @@ type Handlers struct {
 	FederationInfo     FederationInfoReader
 	PasskeysInfo       PasskeysInfoReader
 	AIInfo             AIInfoReader
+	OfficeEditorInfo   OfficeEditorInfoReader
 }
 
 type namespaceViewDTO struct {
@@ -222,6 +233,8 @@ type sitePreviewPolicyDTO struct {
 	SecureRasterMode              string   `json:"secureRasterMode"`
 	OfficeClientViewerMode        string   `json:"officeClientViewerMode"`
 	OfficeClientMaxFileMB         int      `json:"officeClientMaxFileMb"`
+	OfficeClientPrefer            bool     `json:"officeClientPrefer"`
+	OfficeServerRenderEnabled     bool     `json:"officeServerRenderEnabled"`
 	DefaultSpreadsheetView        string   `json:"defaultSpreadsheetView"`
 	DefaultPresentationView       string   `json:"defaultPresentationView"`
 	SpreadsheetMaxFileMB          int      `json:"spreadsheetMaxFileMb"`
@@ -317,28 +330,35 @@ type siteAnnouncementDTO struct {
 	Surfaces    []string `json:"surfaces,omitempty"`
 }
 
+type siteOfficeEditorPolicyDTO struct {
+	Enabled         bool     `json:"enabled"`
+	EditableFormats []string `json:"editableFormats"`
+	MaxFileSizeMB   int      `json:"maxFileSizeMb"`
+}
+
 type siteConfigDTO struct {
-	AnnouncementEnabled bool                  `json:"announcementEnabled"`
-	AnnouncementText    string                `json:"announcementText,omitempty"`
-	Announcement        *siteAnnouncementDTO  `json:"announcement,omitempty"`
-	SiteName            string                `json:"siteName"`
-	SiteTagline         string                `json:"siteTagline,omitempty"`
-	LogoURL             string                `json:"logoUrl,omitempty"`
-	FaviconURL          string                `json:"faviconUrl,omitempty"`
-	PublicBaseURL       string                `json:"publicBaseUrl,omitempty"`
-	DefaultLocale       string                `json:"defaultLocale"`
-	CustomFooterText    string                `json:"customFooterText,omitempty"`
-	SupportEmail        string                `json:"supportEmail,omitempty"`
-	Portal              sitePortalDTO         `json:"portal"`
-	Auth                siteAuthPolicyDTO     `json:"auth"`
-	Storage             siteStoragePolicyDTO  `json:"storage"`
-	PATs                sitePATPolicyDTO      `json:"pats"`
-	Preview             sitePreviewPolicyDTO  `json:"preview"`
-	Realtime            siteRealtimePolicyDTO `json:"realtime"`
-	Sync                siteSyncPolicyDTO     `json:"sync"`
-	AI                  siteAIPolicyDTO       `json:"ai"`
-	Feedback            siteFeedbackPolicyDTO `json:"feedback"`
-	Features            siteFeaturesPolicyDTO `json:"features"`
+	AnnouncementEnabled bool                      `json:"announcementEnabled"`
+	AnnouncementText    string                    `json:"announcementText,omitempty"`
+	Announcement        *siteAnnouncementDTO      `json:"announcement,omitempty"`
+	SiteName            string                    `json:"siteName"`
+	SiteTagline         string                    `json:"siteTagline,omitempty"`
+	LogoURL             string                    `json:"logoUrl,omitempty"`
+	FaviconURL          string                    `json:"faviconUrl,omitempty"`
+	PublicBaseURL       string                    `json:"publicBaseUrl,omitempty"`
+	DefaultLocale       string                    `json:"defaultLocale"`
+	CustomFooterText    string                    `json:"customFooterText,omitempty"`
+	SupportEmail        string                    `json:"supportEmail,omitempty"`
+	Portal              sitePortalDTO             `json:"portal"`
+	Auth                siteAuthPolicyDTO         `json:"auth"`
+	Storage             siteStoragePolicyDTO      `json:"storage"`
+	PATs                sitePATPolicyDTO          `json:"pats"`
+	Preview             sitePreviewPolicyDTO      `json:"preview"`
+	OfficeEditor        siteOfficeEditorPolicyDTO `json:"officeEditor"`
+	Realtime            siteRealtimePolicyDTO     `json:"realtime"`
+	Sync                siteSyncPolicyDTO         `json:"sync"`
+	AI                  siteAIPolicyDTO           `json:"ai"`
+	Feedback            siteFeedbackPolicyDTO     `json:"feedback"`
+	Features            siteFeaturesPolicyDTO     `json:"features"`
 }
 
 type mailTestRequest struct {
@@ -1249,6 +1269,24 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			}
 		}
 	}
+	officeEditorDTO := siteOfficeEditorPolicyDTO{
+		Enabled:         false,
+		EditableFormats: []string{"docx", "xlsx", "pptx"},
+		MaxFileSizeMB:   50,
+	}
+	if h.OfficeEditorInfo != nil {
+		if oe, oErr := h.OfficeEditorInfo.GetPublicOfficeEditorInfo(ctx); oErr == nil {
+			fmts := oe.EditableFormats
+			if fmts == nil {
+				fmts = []string{}
+			}
+			officeEditorDTO = siteOfficeEditorPolicyDTO{
+				Enabled:         oe.Enabled,
+				EditableFormats: fmts,
+				MaxFileSizeMB:   oe.MaxFileSizeMB,
+			}
+		}
+	}
 	now := clock.Now(h.Clock).UTC()
 	annActive := cfg.AnnouncementEnabled && (strings.TrimSpace(cfg.AnnouncementText) != "" || strings.TrimSpace(cfg.AnnouncementTitle) != "")
 	if annActive && strings.TrimSpace(cfg.AnnouncementStartsAt) != "" {
@@ -1360,6 +1398,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			SecureRasterMode:              policies["preview.renderer"].strDefault("secureRasterMode", "off"),
 			OfficeClientViewerMode:        policies["preview.renderer"].strDefault("officeClientViewerMode", "download_allowed_only"),
 			OfficeClientMaxFileMB:         int(policies["preview.renderer"].integerDefault("officeClientMaxFileMb", 25)),
+			OfficeClientPrefer:            policies["preview.renderer"].enabled("officeClientPrefer") || strings.EqualFold(policies["preview.renderer"].str("conversionStrategy"), "client_only"),
+			OfficeServerRenderEnabled:     policies["preview.renderer"].enabled("enabled") && !strings.EqualFold(policies["preview.renderer"].str("conversionStrategy"), "client_only"),
 			DefaultSpreadsheetView:        policies["preview.renderer"].strDefault("defaultSpreadsheetView", "grid"),
 			DefaultPresentationView:       policies["preview.renderer"].strDefault("defaultPresentationView", "slides"),
 			SpreadsheetMaxFileMB:          int(policies["preview.renderer"].integerDefault("spreadsheetMaxFileMb", 30)),
@@ -1374,6 +1414,7 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			StreamGrantTTLSeconds:         int(policies["storage.quotas"].integerDefault("streamGrantTtlSeconds", 300)),
 			MaxInlineTextBytes:            policies["library.spaces"].integerDefault("maxInlineTextBytes", 4<<20),
 		},
+		OfficeEditor: officeEditorDTO,
 		Realtime: siteRealtimePolicyDTO{
 			HeartbeatSeconds: int(policies["realtime.gateway"].integer("heartbeatSeconds")),
 		},

@@ -118,6 +118,8 @@ export interface components {
                 /** @enum {string} */
                 officeClientViewerMode?: "disabled" | "download_allowed_only" | "always_with_overlay";
                 officeClientMaxFileMb?: number;
+                officeClientPrefer?: boolean;
+                officeServerRenderEnabled?: boolean;
                 /** @enum {string} */
                 defaultSpreadsheetView?: "grid" | "pdf";
                 /** @enum {string} */
@@ -181,6 +183,11 @@ export interface components {
                 semanticSearchEnabled: boolean;
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
+            };
+            officeEditor?: {
+                enabled: boolean;
+                editableFormats: string[];
+                maxFileSizeMb: number;
             };
             feedback?: {
                 enabled?: boolean;

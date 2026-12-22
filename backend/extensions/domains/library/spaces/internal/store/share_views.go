@@ -11,6 +11,7 @@ import (
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
+	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
 	"golang.org/x/crypto/bcrypt"
@@ -282,8 +283,40 @@ func canStreamPreview(n nodeDoc) bool {
 	return false
 }
 
+func (s *Store) canShareRawOfficeStream(ctx context.Context, d shareDoc, sp spaceDoc, node nodeDoc, sensPol SensitivityPolicy, labelIDs []string, wmEnabled bool) bool {
+	if node.PreviewKind != "office" {
+		return false
+	}
+	forceRaster := false
+	if s.sensitivity != nil && len(labelIDs) > 0 {
+		if rp, ok := s.sensitivity.(rasterSensitivityResolver); ok {
+			if reqRaster, rErr := rp.RequiresRasterPreview(ctx, labelIDs); rErr == nil && reqRaster {
+				forceRaster = true
+			}
+		}
+	}
+	if forceRaster {
+		return false
+	}
+	clientMode, wmDeliveryMode := s.officeClientPreviewPolicy(ctx)
+	switch clientMode {
+	case docpreview.ClientViewerDisabled:
+		return false
+	case docpreview.ClientViewerAlwaysWithOverlay:
+		return true
+	default: // download_allowed_only
+		if d.Mode != api.ShareModePreviewAndDL || sensPol.DisableDownload || sensPol.ForceWatermark {
+			return false
+		}
+		if wmEnabled && wmDeliveryMode == docpreview.WatermarkDeliveryServerAlways {
+			return false
+		}
+		return true
+	}
+}
+
 func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDoc, root, node nodeDoc, issuer, viewer api.Actor, v shareView, now int64) (api.ShareAccessResult, error) {
-	sensPol, err := s.resolveNodeSensitivity(ctx, sp, node)
+	sensPol, labelIDs, err := s.resolveNodeSensitivityWithLabels(ctx, sp, node)
 	if err != nil {
 		return api.ShareAccessResult{}, err
 	}
@@ -316,6 +349,14 @@ func (s *Store) buildShareFileAccess(ctx context.Context, d shareDoc, sp spaceDo
 		}
 		out.PreviewURL = g.URL
 		out.StreamExpiresAt = g.ExpiresAt
+		if s.canShareRawOfficeStream(ctx, d, sp, node, sensPol, labelIDs, wm) {
+			rawIn := in
+			rawIn.RequireConversion = false
+			rawIn.WatermarkText = ""
+			if rawG, rErr := s.shareGrants.IssueShareStream(ctx, rawIn); rErr == nil {
+				out.RawStreamURL = rawG.URL
+			}
+		}
 	}
 	if d.Mode == api.ShareModePreviewAndDL {
 		err := s.shareDownload(ctx, sp, root, node, issuer, viewer)
@@ -419,8 +460,23 @@ func (s *Store) AuthorizeShareStream(ctx context.Context, in api.ShareStreamChec
 	}
 	switch in.Action {
 	case "preview":
-		if canStreamPreview(node) && in.RequireConversion == (node.PreviewKind == "office") {
-			return nil
+		if canStreamPreview(node) {
+			if in.RequireConversion == (node.PreviewKind == "office") {
+				return nil
+			}
+			if !in.RequireConversion && node.PreviewKind == "office" {
+				sensPol, labelIDs, sErr := s.resolveNodeSensitivityWithLabels(ctx, sp, node)
+				if sErr != nil {
+					return sErr
+				}
+				wm, _ := s.renderShareWatermark(sp, node, d.shareDoc, viewer)
+				if sensPol.ForceWatermark {
+					wm = true
+				}
+				if s.canShareRawOfficeStream(ctx, d.shareDoc, sp, node, sensPol, labelIDs, wm) {
+					return nil
+				}
+			}
 		}
 	case "download":
 		if d.Mode == api.ShareModePreviewAndDL {

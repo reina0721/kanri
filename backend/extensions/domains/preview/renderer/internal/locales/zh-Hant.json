@@ -1,5 +1,5 @@
 {
-  "renderer.cfg_conversion_strategy": "Office 轉 PDF 轉換路由策略（external_preferred、external_required、libreoffice_cli 或 builtin_only）。",
+  "renderer.cfg_conversion_strategy": "Office 轉 PDF 轉換路由策略（external_preferred、external_required、libreoffice_cli、builtin_only 或 client_only）。",
   "renderer.cfg_csv_preview_max_rows": "線上 CSV 表格預覽最多渲染的列數。",
   "renderer.cfg_default_presentation_view": "簡報檔案的預設唯讀閱讀檢視（slides 或 pdf）。",
   "renderer.cfg_default_spreadsheet_view": "試算表檔案的預設唯讀閱讀檢視（grid 或 pdf）。",
@@ -22,6 +22,7 @@
   "renderer.cfg_max_concurrent_conversions": "單一服務程序允許同時執行的 Office 轉換作業上限。",
   "renderer.cfg_max_source_size_mb": "伺服器端文件轉換允許的最大來源檔案大小（MB）。",
   "renderer.cfg_office_client_max_file_mb": "允許瀏覽器原生唯讀渲染的 Office 文件最大容量（MB）。",
+  "renderer.cfg_office_client_prefer": "對支援的 Office 格式優先使用瀏覽器本機高保真渲染，略過伺服器端轉 PDF 與上傳預熱。",
   "renderer.cfg_office_client_viewer_mode": "瀏覽器原生唯讀渲染安全策略（disabled、download_allowed_only 或 always_with_overlay）。",
   "renderer.cfg_poll_timeout_seconds": "用戶端輪詢非同步預覽渲染狀態的最長等待秒數。",
   "renderer.cfg_rasterizer_bin_path": "本機 CLI 光柵化工具（pdftoppm 或 mutool）的可執行檔名稱或路徑。",

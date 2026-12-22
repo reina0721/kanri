@@ -499,9 +499,10 @@ func populateEPUBMeta(data []byte, meta *docpreview.DocumentMeta) {
 // and console-configured enabled/disabled extension filters.
 func (e *Engine) FormatSupportMatrix(ctx context.Context) []docpreview.FormatSupportEntry {
 	cfg := e.effectiveSettings(ctx)
-	hasGotenberg := cfg.ExternalServiceURL != "" && (cfg.ConversionStrategy == docpreview.StrategyExternalPreferred ||
+	clientOnly := cfg.ConversionStrategy == docpreview.StrategyClientOnly
+	hasGotenberg := !clientOnly && cfg.ExternalServiceURL != "" && (cfg.ConversionStrategy == docpreview.StrategyExternalPreferred ||
 		cfg.ConversionStrategy == docpreview.StrategyExternalRequired || cfg.EnableExternalFallback)
-	hasLO := strings.TrimSpace(cfg.LibreOfficeBinPath) != "" || cfg.ConversionStrategy == docpreview.StrategyLibreOfficeCLI
+	hasLO := !clientOnly && (strings.TrimSpace(cfg.LibreOfficeBinPath) != "" || cfg.ConversionStrategy == docpreview.StrategyLibreOfficeCLI)
 
 	isAllowed := func(ext string) bool {
 		if len(cfg.DisabledFormats) > 0 && slices.Contains(cfg.DisabledFormats, ext) {
@@ -519,24 +520,24 @@ func (e *Engine) FormatSupportMatrix(ctx context.Context) []docpreview.FormatSup
 	}
 	specs := []spec{
 		{"docx", FormatGroupWord, true, true, true, false, true},
-		{"docm", FormatGroupWord, true, true, true, false, false},
-		{"dotx", FormatGroupWord, true, true, true, false, false},
-		{"doc", FormatGroupWord, true, true, true, false, false},
-		{"odt", FormatGroupWord, true, true, true, false, false},
+		{"docm", FormatGroupWord, true, true, true, false, true},
+		{"dotx", FormatGroupWord, true, true, true, false, true},
+		{"doc", FormatGroupWord, true, true, true, false, true},
+		{"odt", FormatGroupWord, true, true, true, false, true},
 		{"rtf", FormatGroupWord, true, true, true, false, true},
 		{"wps", FormatGroupWord, false, false, true, false, false},
 		{"xlsx", FormatGroupSpreadsheet, true, true, true, true, true},
 		{"xlsm", FormatGroupSpreadsheet, true, true, true, true, true},
 		{"xltx", FormatGroupSpreadsheet, true, true, true, true, true},
-		{"xls", FormatGroupSpreadsheet, true, true, true, true, false},
-		{"ods", FormatGroupSpreadsheet, true, true, true, true, false},
+		{"xls", FormatGroupSpreadsheet, true, true, true, true, true},
+		{"ods", FormatGroupSpreadsheet, true, true, true, true, true},
 		{"et", FormatGroupSpreadsheet, false, false, true, false, false},
 		{"pptx", FormatGroupPresentation, true, true, true, true, true},
-		{"pptm", FormatGroupPresentation, true, true, true, true, false},
+		{"pptm", FormatGroupPresentation, true, true, true, true, true},
 		{"ppsx", FormatGroupPresentation, true, true, true, true, true},
-		{"potx", FormatGroupPresentation, true, true, true, true, false},
-		{"ppt", FormatGroupPresentation, true, true, true, false, false},
-		{"odp", FormatGroupPresentation, true, true, true, true, false},
+		{"potx", FormatGroupPresentation, true, true, true, true, true},
+		{"ppt", FormatGroupPresentation, true, true, true, false, true},
+		{"odp", FormatGroupPresentation, true, true, true, true, true},
 		{"dps", FormatGroupPresentation, false, false, true, false, false},
 		{"pdf", FormatGroupPDF, true, true, false, false, true},
 		{"eml", FormatGroupEmail, true, true, false, false, true},
@@ -547,7 +548,7 @@ func (e *Engine) FormatSupportMatrix(ctx context.Context) []docpreview.FormatSup
 	out := make([]docpreview.FormatSupportEntry, 0, len(specs))
 	for _, s := range specs {
 		engines := make([]string, 0, 3)
-		if s.builtin {
+		if s.builtin && (!clientOnly || s.group == FormatGroupPDF) {
 			engines = append(engines, docpreview.EngineBuiltin)
 		}
 		if s.extPDF && hasGotenberg {
@@ -561,7 +562,7 @@ func (e *Engine) FormatSupportMatrix(ctx context.Context) []docpreview.FormatSup
 			Group:            s.group,
 			Enabled:          isAllowed(s.ext),
 			ExtractText:      s.extract,
-			BuiltinPDF:       s.builtin,
+			BuiltinPDF:       s.builtin && (!clientOnly || s.group == FormatGroupPDF),
 			ExternalPDF:      s.extPDF && (hasGotenberg || hasLO),
 			StructuredViewer: s.structV,
 			ClientNative:     s.cli,

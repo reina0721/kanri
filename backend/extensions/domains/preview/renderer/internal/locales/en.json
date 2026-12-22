@@ -1,5 +1,5 @@
 {
-  "renderer.cfg_conversion_strategy": "Office-to-PDF conversion routing strategy (external_preferred, external_required, libreoffice_cli, or builtin_only).",
+  "renderer.cfg_conversion_strategy": "Office-to-PDF conversion routing strategy (external_preferred, external_required, libreoffice_cli, builtin_only, or client_only).",
   "renderer.cfg_csv_preview_max_rows": "Maximum number of rows rendered in inline CSV table preview.",
   "renderer.cfg_default_presentation_view": "Default viewer mode for presentations (slides or pdf).",
   "renderer.cfg_default_spreadsheet_view": "Default viewer mode for spreadsheets (grid or pdf).",
@@ -22,6 +22,7 @@
   "renderer.cfg_max_concurrent_conversions": "Maximum number of concurrent Office conversion jobs per server process.",
   "renderer.cfg_max_source_size_mb": "Maximum source document size in megabytes accepted for server-side conversion.",
   "renderer.cfg_office_client_max_file_mb": "Maximum document size in megabytes allowed for browser-native read-only Office rendering.",
+  "renderer.cfg_office_client_prefer": "Prefer browser-side high-fidelity Office rendering over server-side PDF conversion for supported formats.",
   "renderer.cfg_office_client_viewer_mode": "Browser-native Office rendering policy (disabled, download_allowed_only, or always_with_overlay).",
   "renderer.cfg_poll_timeout_seconds": "Maximum seconds the client waits while polling asynchronous preview rendering status.",
   "renderer.cfg_rasterizer_bin_path": "Executable name or full path for pdftoppm or mutool when using CLI PDF rasterization.",

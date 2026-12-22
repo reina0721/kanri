@@ -193,6 +193,17 @@ func (s *Service) GetNodePreviewStatusVersion(ctx context.Context, spaceID, node
 		st.DeliveryMode = deliveryMode
 		return st, nil
 	}
+	if cfg.ConversionStrategy == docpreview.StrategyClientOnly && !isPDF(target.MIMEType, target.Filename) {
+		return api.ArtifactStatus{
+			SourceSHA256:   target.BlobHash,
+			Status:         api.StatusUnsupported,
+			ErrorCode:      docpreview.ErrorCodeClientOnly,
+			SourceFilename: target.Filename,
+			SourceMIMEType: target.MIMEType,
+			RasterEnforced: rasterEnforced,
+			DeliveryMode:   deliveryMode,
+		}, nil
+	}
 	if s.engine != nil && !s.engine.SupportsConvert(target.MIMEType, target.Filename) {
 		return api.ArtifactStatus{
 			SourceSHA256:   target.BlobHash,
@@ -232,6 +243,17 @@ func (s *Service) TriggerNodeRenderVersion(ctx context.Context, spaceID, nodeID,
 			RasterEnforced: rasterEnforced,
 			DeliveryMode:   deliveryMode,
 		}, api.ErrFormatDisabled
+	}
+	if cfg.ConversionStrategy == docpreview.StrategyClientOnly && !isPDF(target.MIMEType, target.Filename) && !strings.HasPrefix(strings.ToLower(target.MIMEType), "image/") && !isOCRImage(target.MIMEType, target.Filename) {
+		return api.ArtifactStatus{
+			SourceSHA256:   target.BlobHash,
+			Status:         api.StatusUnsupported,
+			ErrorCode:      docpreview.ErrorCodeClientOnly,
+			SourceFilename: target.Filename,
+			SourceMIMEType: target.MIMEType,
+			RasterEnforced: rasterEnforced,
+			DeliveryMode:   deliveryMode,
+		}, nil
 	}
 	if !s.engine.SupportsConvert(target.MIMEType, target.Filename) && !strings.HasPrefix(strings.ToLower(target.MIMEType), "image/") && !isOCRImage(target.MIMEType, target.Filename) {
 		return api.ArtifactStatus{
@@ -851,6 +873,9 @@ func (s *Service) TriggerBlobRender(ctx context.Context, sha256, filename, mimeT
 	}
 	if !cfg.IsFormatAllowed(filename) {
 		return api.BlobPreviewStatus{SourceSHA256: sha256, Status: api.StatusUnsupported, ErrorCode: "format_disabled"}, api.ErrFormatDisabled
+	}
+	if cfg.ConversionStrategy == docpreview.StrategyClientOnly && !isPDF(mimeType, filename) {
+		return api.BlobPreviewStatus{SourceSHA256: sha256, Status: api.StatusUnsupported, ErrorCode: docpreview.ErrorCodeClientOnly}, nil
 	}
 	if !s.engine.SupportsConvert(mimeType, filename) {
 		return api.BlobPreviewStatus{SourceSHA256: sha256, Status: api.StatusUnsupported}, nil

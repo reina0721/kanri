@@ -1,6 +1,7 @@
 # ADR: Read-Only Office Suite Preview Pipeline, Multi-Engine Orchestration, and Secure Rasterization
 
 Status: implemented
+Partially superseded by: [2026-12-22-office-client-preview-and-pluggable-editor.md](2026-12-22-office-client-preview-and-pluggable-editor.md) (browser-first `@silurus/ooxml` rendering, optional 1C1G Gotenberg decoupling, and pluggable external online editing with automatic read-only fallback)
 
 ## Problem
 

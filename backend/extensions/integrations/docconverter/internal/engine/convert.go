@@ -282,6 +282,9 @@ func (e *Engine) ConvertToPDF(ctx context.Context, req docpreview.ConvertRequest
 
 	case docpreview.StrategyBuiltinOnly:
 		// Proceed directly to structured pure-Go builtin renderer.
+
+	case docpreview.StrategyClientOnly:
+		return docpreview.ConvertResult{ErrorCode: docpreview.ErrorCodeClientOnly}, docpreview.ErrUnsupportedFormat
 	}
 
 	// Pure-Go zero-dependency structured PDF rendering fallback.
@@ -320,6 +323,8 @@ func effectiveConversionStrategy(cfg docpreview.RuntimeSettings) string {
 		return docpreview.StrategyLibreOfficeCLI
 	case docpreview.StrategyBuiltinOnly:
 		return docpreview.StrategyBuiltinOnly
+	case docpreview.StrategyClientOnly:
+		return docpreview.StrategyClientOnly
 	}
 	if cfg.EnableExternalFallback && cfg.ExternalServiceURL != "" {
 		return docpreview.StrategyExternalPreferred

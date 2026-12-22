@@ -34,6 +34,7 @@ const (
 	ErrorCodeUnsupportedFormat    = "unsupported_format"
 	ErrorCodeFontUnavailable      = "font_unavailable"
 	ErrorCodeConversionFailed     = "conversion_failed"
+	ErrorCodeClientOnly           = "client_only"
 
 	EngineBuiltin        = "builtin"
 	EngineGotenberg      = "gotenberg"
@@ -43,6 +44,7 @@ const (
 	StrategyExternalRequired  = "external_required"
 	StrategyLibreOfficeCLI    = "libreoffice_cli"
 	StrategyBuiltinOnly       = "builtin_only"
+	StrategyClientOnly        = "client_only"
 
 	RasterDriverDisabled    = "disabled"
 	RasterDriverPDFToPPMCLI = "pdftoppm_cli"
@@ -68,6 +70,24 @@ const (
 	DeliveryModePagedPDF    = "paged_pdf"
 	DeliveryModePagedRaster = "paged_raster"
 )
+
+// SupportsClientNativeFormat reports whether the web client can render this
+// Office filename directly in the browser without server-side PDF conversion.
+func SupportsClientNativeFormat(filename string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(filename))
+	dot := strings.LastIndexByte(trimmed, '.')
+	if dot < 0 || dot == len(trimmed)-1 {
+		return false
+	}
+	switch trimmed[dot+1:] {
+	case "docx", "docm", "dotx", "rtf", "doc", "odt",
+		"xlsx", "xlsm", "xltx", "xls", "ods",
+		"pptx", "pptm", "ppsx", "potx", "ppt", "odp":
+		return true
+	default:
+		return false
+	}
+}
 
 // ClassifyErrorCode maps a conversion error to a stable machine-readable diagnostic code.
 func ClassifyErrorCode(err error) string {
