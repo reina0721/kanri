@@ -119,12 +119,12 @@ type Profile struct {
 }
 
 type UploadIgnoreConfig struct {
-	EnabledPresets        []string          `json:"enabledPresets,omitempty"`
-	GlobalPatterns        string            `json:"globalPatterns,omitempty"`
-	SpacePatterns         map[string]string `json:"spacePatterns,omitempty"`
-	RespectLocalGitignore *bool             `json:"respectLocalGitignore,omitempty"`
-	RespectSpaceIgnore    *bool             `json:"respectSpaceIgnore,omitempty"`
-	PreflightMode         string            `json:"preflightMode,omitempty"`
+	EnabledPresets        []string
+	GlobalPatterns        string
+	SpacePatterns         map[string]string
+	RespectLocalGitignore *bool
+	RespectSpaceIgnore    *bool
+	PreflightMode         string
 }
 
 type Settings struct {

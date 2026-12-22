@@ -5,7 +5,6 @@
   "PATCH /api/v1/admin/space-blueprints/{blueprintId}",
   "PATCH /api/v1/admin/users/{uid}/profile",
   "PATCH /api/v1/me/profile",
-  "PATCH /api/v1/me/settings",
   "PATCH /api/v1/spaces/{spaceId}/acl/rules/{ruleId}",
   "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
   "PATCH /api/v1/spaces/{spaceId}/templates/{templateId}",
