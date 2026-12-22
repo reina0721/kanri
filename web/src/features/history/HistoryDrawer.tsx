@@ -293,7 +293,13 @@ export function HistoryDrawer({
                         {t('history.semanticTextDiffHint')}
                       </p>
                     )}
-                  <DiffViewer diff={diff} onClose={() => setDiff(null)} />
+                  <DiffViewer
+                    diff={diff}
+                    filename={node?.name}
+                    mimeType={node?.mimeType}
+                    spaceId={spaceId}
+                    onClose={() => setDiff(null)}
+                  />
                 </div>
               )}
 

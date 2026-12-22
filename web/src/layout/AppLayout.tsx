@@ -73,6 +73,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const tocPanelCollapsed = useTocPanelStore((s) => s.collapsed)
   const setSubheaderRoot = useLayoutPortalsStore((s) => s.setSubheaderRoot)
   const setTocPaneRoot = useLayoutPortalsStore((s) => s.setTocPaneRoot)
+  const editorLayoutKind = useLayoutPortalsStore((s) => s.editorLayoutKind)
   const sidebarWidth = useSidebarStore((s) => s.sidebarWidth)
   const setSidebarWidth = useSidebarStore((s) => s.setSidebarWidth)
   const isMobile = useIsMobile()
@@ -212,9 +213,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  const mainContainerStyle = !isEditor
-    ? 'app-layout__main-content-area-viewer'
-    : 'app-layout__main-content-area-editor'
+  const isViewportEditor = isEditor && editorLayoutKind !== 'stage'
+  const mainContainerStyle = isViewportEditor
+    ? 'app-layout__main-content-area-editor'
+    : 'app-layout__main-content-area-viewer'
 
   const effectiveSidebarWidth = !sidebarVisible
     ? 0
@@ -487,7 +489,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               ref={setTocPaneRoot}
               className={cn(
                 'app-layout__toc-pane',
-                tocPanelCollapsed && 'app-layout__toc-pane--collapsed',
+                (tocPanelCollapsed || isViewportEditor) && 'app-layout__toc-pane--collapsed',
+                isViewportEditor && 'hidden',
               )}
             />
           </div>

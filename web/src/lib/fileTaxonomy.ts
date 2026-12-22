@@ -5,6 +5,7 @@ import {
   isEbookFile,
   isEditableTextFile,
   isEmailFile,
+  isEnvFile,
   isImageFile,
   isMarkdownFile,
   isPdfFile,
@@ -247,6 +248,7 @@ export function classifyFileTaxonomy(
 
   if (
     DATA_CONFIG_EXTS.has(ext) ||
+    isEnvFile(name) ||
     mimeType === 'application/json' ||
     mimeType === 'application/yaml' ||
     mimeType === 'application/x-yaml' ||
@@ -254,7 +256,7 @@ export function classifyFileTaxonomy(
   ) {
     return {
       category: 'data_config',
-      badge: extUpper || 'DATA',
+      badge: isEnvFile(name) ? 'ENV' : extUpper || 'DATA',
       defaultWidth: 'wide',
       iconClass: 'text-cyan-600 dark:text-cyan-400',
       pillClass: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/20',

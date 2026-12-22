@@ -295,7 +295,7 @@ func defaultSettings(doc settingsDoc) api.Settings {
 		s.DefaultViewMode = "list"
 	}
 	if s.EditorMode == "" {
-		s.EditorMode = "split"
+		s.EditorMode = "wysiwyg"
 	}
 	return s
 }
@@ -401,7 +401,7 @@ func (s Registration) SeedWithMeta(ctx context.Context, uuid string, uid int64, 
 		ThemeType:       "system",
 		ReducedMotion:   false,
 		DefaultViewMode: "list",
-		EditorMode:      "split",
+		EditorMode:      "wysiwyg",
 		CreatedAt:       created,
 		UpdatedAt:       created,
 	}

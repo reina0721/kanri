@@ -62,7 +62,7 @@ func TestGetMeIndependentReads(t *testing.T) {
 		started := len(gate.started)
 		close(gate.release)
 		got := <-done
-		if started != 3 || got.err != nil || got.profile.Email != "reader@example.test" || got.profile.Username != "reader" || got.settings.Timezone != "UTC" {
+		if started != 3 || got.err != nil || got.profile.Email != "reader@example.test" || got.profile.Username != "reader" || got.settings.Timezone != "UTC" || got.settings.EditorMode != "wysiwyg" {
 			t.Fatalf("started %d independent reads, result %+v", started, got)
 		}
 	})

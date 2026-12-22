@@ -1,4 +1,4 @@
-import { getFileExtension, isCsvFile } from '@/lib/capabilities'
+import { getFileExtension, isCsvFile, isEnvFile } from '@/lib/capabilities'
 import { isIgnoreRulesFile } from '@/lib/fileTaxonomy'
 import Papa from 'papaparse'
 
@@ -105,12 +105,29 @@ export function extractStructuredOutline(
   }
 
   // TOML / INI / conf sections
-  if (['toml', 'ini', 'conf', 'cfg'].includes(ext)) {
+  if (['toml', 'ini', 'conf', 'cfg', 'properties'].includes(ext)) {
     lines.forEach((ln, i) => {
       const m = /^\s*(\[\[?[^\]]+\]\]?)\s*$/.exec(ln)
       if (m && m[1]) {
         const clean = m[1].replace(/^\[+|\]+$/g, '')
         push({ label: clean, level: m[1].startsWith('[[') ? 2 : 1, line: i + 1, badge: 'sec' })
+      }
+    })
+    return items
+  }
+
+  // ENV files: section comments or top-level variable keys
+  if (isEnvFile(name)) {
+    lines.forEach((ln, i) => {
+      const trimmed = ln.trim()
+      const commentHeading = /^#\s+(.+)$/.exec(trimmed)
+      if (commentHeading && commentHeading[1] && commentHeading[1].trim().length >= 2) {
+        push({ label: commentHeading[1].trim(), level: 1, line: i + 1, badge: '#' })
+        return
+      }
+      const keyMatch = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=/.exec(trimmed)
+      if (keyMatch && keyMatch[1]) {
+        push({ label: keyMatch[1], level: 2, line: i + 1, badge: 'env' })
       }
     })
     return items

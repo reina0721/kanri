@@ -1,11 +1,16 @@
 import { Button } from '@/components/ui/button'
+import { resolveVisualEditorFamily } from '@/features/editor/editorCapabilities'
 import type { DiffLine, VersionDiffPayload } from '@/lib/api/types'
-import { Columns2, Rows3, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Columns2, Eye, Rows3, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { VisualDiffView } from './VisualDiffView'
 
 interface DiffViewerProps {
   diff: VersionDiffPayload
+  filename?: string
+  mimeType?: string
+  spaceId?: string
   onClose?: () => void
 }
 
@@ -42,9 +47,19 @@ function pairLinesForSideBySide(lines: DiffLine[]): PairedRow[] {
   return rows
 }
 
-export function DiffViewer({ diff, onClose }: DiffViewerProps) {
+export function DiffViewer({ diff, filename, mimeType, onClose }: DiffViewerProps) {
   const { t } = useTranslation('kanri')
-  const [layout, setLayout] = useState<'side-by-side' | 'unified'>('side-by-side')
+  const visualFamily = useMemo(
+    () => (filename || mimeType ? resolveVisualEditorFamily(filename ?? '', mimeType) : 'none'),
+    [filename, mimeType],
+  )
+  const [layout, setLayout] = useState<'visual' | 'side-by-side' | 'unified'>(() =>
+    visualFamily !== 'none' ? 'visual' : 'side-by-side',
+  )
+
+  useEffect(() => {
+    setLayout(visualFamily !== 'none' ? 'visual' : 'side-by-side')
+  }, [visualFamily, diff.fromVersion, diff.toVersion])
 
   const paired = useMemo(() => pairLinesForSideBySide(diff.lines), [diff.lines])
   const hasChanges = useMemo(
@@ -66,12 +81,26 @@ export function DiffViewer({ diff, onClose }: DiffViewerProps) {
         </span>
         <div className="flex items-center gap-1">
           <div className="flex rounded-md border bg-background p-0.5">
+            {visualFamily !== 'none' && (
+              <Button
+                type="button"
+                size="sm"
+                variant={layout === 'visual' ? 'secondary' : 'ghost'}
+                className="h-6 px-2 text-[11px] gap-1"
+                onClick={() => setLayout('visual')}
+                data-testid="diff-mode-visual"
+              >
+                <Eye className="size-3" />
+                {t('history.visualDiff')}
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
               variant={layout === 'side-by-side' ? 'secondary' : 'ghost'}
               className="h-6 px-2 text-[11px] gap-1"
               onClick={() => setLayout('side-by-side')}
+              data-testid="diff-mode-side-by-side"
             >
               <Columns2 className="size-3" />
               {t('history.sideBySide')}
@@ -82,6 +111,7 @@ export function DiffViewer({ diff, onClose }: DiffViewerProps) {
               variant={layout === 'unified' ? 'secondary' : 'ghost'}
               className="h-6 px-2 text-[11px] gap-1"
               onClick={() => setLayout('unified')}
+              data-testid="diff-mode-unified"
             >
               <Rows3 className="size-3" />
               {t('history.unified')}
@@ -104,6 +134,14 @@ export function DiffViewer({ diff, onClose }: DiffViewerProps) {
 
       {!hasChanges ? (
         <p className="py-6 text-center text-xs text-muted-foreground">{t('history.noDiff')}</p>
+      ) : layout === 'visual' && visualFamily !== 'none' ? (
+        <VisualDiffView
+          lines={diff.lines}
+          family={visualFamily}
+          filename={filename ?? ''}
+          mimeType={mimeType}
+          onSwitchToRaw={() => setLayout('side-by-side')}
+        />
       ) : layout === 'side-by-side' ? (
         <div className="max-h-80 overflow-auto rounded-lg border bg-background font-mono text-xs custom-scrollbar">
           {paired.map((row, idx) => {

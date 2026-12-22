@@ -429,6 +429,8 @@ export function ApprovalDetailModal({
                     toVersion: diff.baseVersionNo + 1,
                     lines: diff.lines,
                   }}
+                  filename={req.targetName}
+                  spaceId={spaceId}
                 />
               ) : diffError ? (
                 <p className="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">

@@ -31,9 +31,18 @@ import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
 import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
 import type { Extension } from '@codemirror/state'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
+import {
+  resolveAvailableEditModes,
+  resolveDefaultEditView,
+  resolveStructuredConfigFormat,
+  resolveVisualEditorFamily,
+  supportsSplitPreview,
+} from '@/features/editor/editorCapabilities'
+import { EditorSessionBar } from '@/features/editor/EditorSessionBar'
 import { resolveEditorLanguage } from '@/features/editor/languageRegistry'
 import type { MarkdownEditorRef } from '@/features/editor/MarkdownEditor'
 import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlocker'
+import type { VisualEditorHandle } from '@/features/editor/visualEditorTypes'
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { extractTocEntries, type TocEntry } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
@@ -92,23 +101,22 @@ import { sanitizeFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useEditorStore } from '@/stores/editor'
 import { useFavoritesStore } from '@/stores/favorites'
+import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTreeStore } from '@/stores/tree'
-import { useUserSettingsStore } from '@/stores/userSettings'
+import { useUserSettingsStore, type EditorMode } from '@/stores/userSettings'
+import { useDebounce } from '@/lib/useDebounce'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  BookOpen,
   CheckSquare,
   Clock,
-  Columns2,
   Download,
   Edit3,
   FileCode2,
   FileDown,
   FileText,
-  GitPullRequestDraft,
   History,
   ListTree,
   Loader2,
@@ -116,15 +124,11 @@ import {
   MessageSquarePlus,
   MoreHorizontal,
   Printer,
-  Radio,
-  Save,
   Share2,
   Shield,
-  Sparkles,
   Star,
   Tag,
   Trash2,
-  Users,
   WifiOff,
   X,
 } from 'lucide-react'
@@ -137,6 +141,13 @@ import { DocumentMetadataBar } from './DocumentMetadataBar'
 
 const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
 const WysiwygMarkdownEditor = lazy(() => import('@/features/editor/WysiwygMarkdownEditor'))
+const TabularVisualEditor = lazy(() => import('@/features/editor/tabular/TabularVisualEditor'))
+const StructuredConfigVisualEditor = lazy(
+  () => import('@/features/editor/config/StructuredConfigVisualEditor'),
+)
+const IgnoreRulesVisualEditor = lazy(
+  () => import('@/features/editor/ignore/IgnoreRulesVisualEditor'),
+)
 
 const EMPTY_LINKS: NodeLink[] = []
 const EMPTY_SIBLINGS: SpaceNode[] = []
@@ -174,6 +185,7 @@ export function DocumentView({
 }: DocumentViewProps) {
   const { t } = useTranslation('kanri')
   const { t: tCommon } = useTranslation('common')
+  const { t: tEditor } = useTranslation('editor')
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const editorRef = useRef<MarkdownEditorRef | null>(null)
@@ -189,6 +201,8 @@ export function DocumentView({
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const profile = useSessionStore((s) => s.profile)
+  const authenticated = Boolean(profile?.accountId)
+  const setEditorLayoutKind = useLayoutPortalsStore((s) => s.setEditorLayoutKind)
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
   const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
@@ -259,8 +273,13 @@ export function DocumentView({
   const [collabProvider, setCollabProvider] = useState<KanriYjsProvider | null>(null)
   const [collabSynced, setCollabSynced] = useState(false)
   const [collabExtension, setCollabExtension] = useState<Extension | null>(null)
+  const [collabDirtyDialogOpen, setCollabDirtyDialogOpen] = useState(false)
+  const preCollabEditViewRef = useRef<EditorMode>('wysiwyg')
+  const [saveOptionsOpen, setSaveOptionsOpen] = useState(false)
 
   const autoSaveEnabled = useUserSettingsStore((s) => s.autoSave)
+  const toggleAutoSave = useUserSettingsStore((s) => s.toggleAutoSave)
+  const autoSaveStatus = useEditorStore((s) => s.autoSaveStatus)
   const setAutoSaveStatus = useEditorStore((s) => s.setAutoSaveStatus)
   const preferredEditorMode = useUserSettingsStore((s) => s.editorMode)
   const setPreferredEditorMode = useUserSettingsStore((s) => s.setEditorMode)
@@ -270,8 +289,9 @@ export function DocumentView({
   const parentKey = node.parentId || ROOT_KEY
   const siblingNodes = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_SIBLINGS)
   const structuredPreviewRef = useRef<StructuredTextPreviewHandle | null>(null)
-  const [activeEditView, setActiveEditView] = useState<'wysiwyg' | 'split' | 'markdown'>(
-    () => preferredEditorMode,
+  const visualEditorRef = useRef<VisualEditorHandle | null>(null)
+  const [activeEditView, setActiveEditView] = useState<EditorMode>(() =>
+    resolveDefaultEditView(node.name, node.mimeType, preferredEditorMode),
   )
 
   const isEditing = searchParams.get('mode') === 'edit'
@@ -591,8 +611,12 @@ export function DocumentView({
   }
 
   const handleSave = useCallback(
-    async (forceOverwrite = false, overrideContent?: string) => {
-      if (!doc) return
+    async (
+      forceOverwrite = false,
+      overrideContent?: string,
+      options?: { stayEditing?: boolean },
+    ): Promise<boolean> => {
+      if (!doc) return false
       const contentToSave = overrideContent ?? draft
       setSaving(true)
       try {
@@ -633,7 +657,10 @@ export function DocumentView({
         toast.success(
           t('viewer.savedToast', { version: updated.currentVersionNo ?? doc.versionNo + 1 }),
         )
-        setSearchParams({})
+        if (!options?.stayEditing) {
+          setSearchParams({})
+        }
+        return true
       } catch (err) {
         if (isApprovalRequiredError(err)) {
           setApprovalProposedContent(contentToSave)
@@ -653,6 +680,7 @@ export function DocumentView({
         } else {
           toast.error(mapApiError(err, t('common.unknownError')).message)
         }
+        return false
       } finally {
         setSaving(false)
       }
@@ -716,20 +744,27 @@ export function DocumentView({
     }
   }
 
-  // Ctrl+S / Cmd+S shortcut while editing
+  // Ctrl+S / Cmd+S (and Ctrl/Cmd+Shift+S for Save Options popover) while editing
   useEffect(() => {
     if (!isEditing || !canEdit) return
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
-        if (!saving) {
+        if (e.shiftKey) {
+          if (!collabMode) {
+            setSaveOptionsOpen((prev) => !prev)
+          }
+          return
+        }
+        if (!saving && !collabMode) {
           void handleSave(false)
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isEditing, canEdit, saving, handleSave])
+  }, [isEditing, canEdit, saving, collabMode, handleSave])
 
   const handleDownload = async () => {
     try {
@@ -820,10 +855,30 @@ export function DocumentView({
 
   const treeById = useTreeStore((s) => s.byId)
   const wikiTitleIndex = useMemo(() => buildWikiTitleIndex(treeById ?? {}), [treeById])
-  const isMd = doc ? isMarkdownFile(node.name, doc.mimeType) : false
+  const isMd = doc ? isMarkdownFile(node.name, doc.mimeType) : isMarkdownFile(node.name, node.mimeType)
+  const visualFamily = useMemo(
+    () => resolveVisualEditorFamily(node.name, doc?.mimeType ?? node.mimeType),
+    [node.name, doc?.mimeType, node.mimeType],
+  )
+  const availableEditModes = useMemo(
+    () => resolveAvailableEditModes(node.name, doc?.mimeType ?? node.mimeType),
+    [node.name, doc?.mimeType, node.mimeType],
+  )
+  const canSplitPreview = useMemo(
+    () => supportsSplitPreview(node.name, doc?.mimeType ?? node.mimeType),
+    [node.name, doc?.mimeType, node.mimeType],
+  )
+
+  // Keep activeEditView aligned with the current file family when switching nodes
+  useEffect(() => {
+    setActiveEditView(resolveDefaultEditView(node.name, doc?.mimeType ?? node.mimeType, preferredEditorMode))
+  }, [node.nodeId, node.name, doc?.mimeType, node.mimeType, preferredEditorMode])
+
+  const debouncedLiveDraft = useDebounce(draft, 150)
+  const activeSourceContent = isEditing ? debouncedLiveDraft : (doc?.content ?? '')
   const parsedMeta = useMemo(
-    () => (doc && isMd ? parseWikiFrontmatter(doc.content) : { frontmatter: { raw: {} }, body: '' }),
-    [doc, isMd],
+    () => (isMd && activeSourceContent ? parseWikiFrontmatter(activeSourceContent) : { frontmatter: { raw: {} }, body: '' }),
+    [isMd, activeSourceContent],
   )
   const readingStats = useMemo(
     () => (doc && isMd ? computeReadingStats(doc.content) : null),
@@ -847,9 +902,9 @@ export function DocumentView({
     return fileTaxonomy.defaultWidth
   }, [isMd, parsedMeta.frontmatter.width, widthByCategory, fileTaxonomy.category, fileTaxonomy.defaultWidth, contentWidth])
   const structuredOutline = useMemo(() => {
-    if (isMd || isEditing || !doc) return []
-    return extractStructuredOutline(node.name, doc.content, doc.mimeType)
-  }, [isMd, isEditing, doc, node.name])
+    if (isMd || !activeSourceContent) return []
+    return extractStructuredOutline(node.name, activeSourceContent, doc?.mimeType ?? node.mimeType)
+  }, [isMd, activeSourceContent, doc?.mimeType, node.mimeType, node.name])
   const structuredRailItems = useMemo<WikiRightRailOutlineItem[]>(
     () =>
       structuredOutline.map((item) => ({
@@ -858,6 +913,14 @@ export function DocumentView({
         level: item.level,
         badge: item.badge,
         onSelect: () => {
+          if (isEditing) {
+            if (item.colIndex !== undefined) {
+              visualEditorRef.current?.scrollToColumn?.(item.colIndex)
+            } else if (item.line !== undefined) {
+              visualEditorRef.current?.scrollToLine?.(item.line)
+            }
+            return
+          }
           if (item.colIndex !== undefined) {
             structuredPreviewRef.current?.scrollToColumn(item.colIndex)
           } else if (item.line !== undefined) {
@@ -865,7 +928,7 @@ export function DocumentView({
           }
         },
       })),
-    [structuredOutline],
+    [structuredOutline, isEditing],
   )
   const docInspectorSpecs = useMemo<WikiInspectorSpec[]>(() => {
     const specs: WikiInspectorSpec[] = [
@@ -883,10 +946,10 @@ export function DocumentView({
         mono: true,
       })
     }
-    if (doc?.content !== undefined && !isMd) {
+    if (activeSourceContent && !isMd) {
       specs.push({
         label: t('viewer.docInfoLines'),
-        value: String(doc.content.split(/\r?\n/).length),
+        value: String(activeSourceContent.split(/\r?\n/).length),
         mono: true,
       })
     }
@@ -899,16 +962,87 @@ export function DocumentView({
       })
     }
     return specs
-  }, [t, fileTaxonomy.badge, doc, node.mimeType, node.sizeBytes, node.blobHash, isMd])
+  }, [t, fileTaxonomy.badge, doc, node.mimeType, node.sizeBytes, node.blobHash, isMd, activeSourceContent])
   const tocEntries = useMemo(() => {
-    if (!isMd || isEditing || !doc) return []
+    if (!isMd || !activeSourceContent) return []
     const resolvedMd = preprocessWikilinks(
-      doc.content,
+      activeSourceContent,
       (title) => wikiTitleIndex.get(title.toLowerCase()) ?? [],
       outgoingLinks,
     )
     return extractTocEntries(resolvedMd)
-  }, [isMd, isEditing, doc, wikiTitleIndex, outgoingLinks])
+  }, [isMd, activeSourceContent, wikiTitleIndex, outgoingLinks])
+
+  const liveMdEditOutlineItems = useMemo<WikiRightRailOutlineItem[]>(
+    () =>
+      tocEntries.map((entry, idx) => ({
+        id: `${entry.id}-${idx}`,
+        label: entry.text,
+        level: Math.min(3, Math.max(1, entry.level)) as 1 | 2 | 3,
+        onSelect: () => {
+          visualEditorRef.current?.scrollToHeadingIndex?.(idx)
+        },
+      })),
+    [tocEntries],
+  )
+
+  const isVisualStageEdit = Boolean(
+    isEditing &&
+      canEdit &&
+      !collabMode &&
+      visualFamily !== 'none' &&
+      activeEditView === 'wysiwyg',
+  )
+
+  useEffect(() => {
+    if (!isEditing || !canEdit) {
+      setEditorLayoutKind('none')
+    } else if (isVisualStageEdit) {
+      setEditorLayoutKind('stage')
+    } else {
+      setEditorLayoutKind('viewport')
+    }
+    return () => {
+      setEditorLayoutKind('none')
+    }
+  }, [isEditing, canEdit, isVisualStageEdit, setEditorLayoutKind])
+
+  const enterCollabRoom = useCallback(() => {
+    preCollabEditViewRef.current = activeEditView
+    if (activeEditView === 'wysiwyg') {
+      setActiveEditView(canSplitPreview ? 'split' : 'markdown')
+    }
+    setCollabMode(true)
+  }, [activeEditView, canSplitPreview])
+
+  const handleRequestToggleCollab = useCallback(() => {
+    if (collabMode) {
+      if (collabProvider) {
+        setDraft(collabProvider.getText())
+      }
+      setCollabMode(false)
+      const prevView = preCollabEditViewRef.current
+      if (availableEditModes.includes(prevView)) {
+        setActiveEditView(prevView)
+      }
+      setEditorResetRev((r) => r + 1)
+      return
+    }
+    if (isDirty) {
+      setCollabDirtyDialogOpen(true)
+      return
+    }
+    enterCollabRoom()
+  }, [collabMode, collabProvider, availableEditModes, isDirty, enterCollabRoom])
+
+  const handleSelectEditView = useCallback(
+    (mode: EditorMode) => {
+      setActiveEditView(mode)
+      setPreferredEditorMode(mode, Boolean(authenticated))
+      setEditorResetRev((r) => r + 1)
+    },
+    [setPreferredEditorMode, authenticated],
+  )
 
   const onCreateMissingPage = useMemo(
     () => (canCreateSibling ? (title: string) => void handleCreateMissingPage(title) : undefined),
@@ -981,196 +1115,77 @@ export function DocumentView({
   const editorLanguage = resolveEditorLanguage(node.name, doc.mimeType)
 
   if (isEditing && canEdit) {
-    const useWysiwyg = isMd && !collabMode && activeEditView === 'wysiwyg'
-    return (
-      <div className="flex h-[calc(100dvh-55px)] flex-col">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-semibold" title={node.name}>
-              {displayTitle}
-            </span>
-            <span className="rounded bg-muted-surface px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
-              {t('viewer.versionTag', { version: doc.versionNo })}
-            </span>
-            {isDirty && !collabMode && (
-              <span className="h-2 w-2 rounded-full bg-amber-500" title="Unsaved changes" />
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isMd && !collabMode && (
-              <div
-                className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-xs"
-                role="group"
-                aria-label={t('settings.editorModeLabel')}
-                data-testid="editor-mode-switcher"
-              >
-                {(
-                  [
-                    { id: 'wysiwyg', icon: BookOpen, label: t('settings.editorModeWysiwyg') },
-                    { id: 'split', icon: Columns2, label: t('settings.editorModeSplit') },
-                    { id: 'markdown', icon: FileCode2, label: t('settings.editorModeMarkdown') },
-                  ] as const
-                ).map((opt) => {
-                  const Icon = opt.icon
-                  const active = activeEditView === opt.id
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveEditView(opt.id)
-                        setPreferredEditorMode(opt.id, false)
-                        setEditorResetRev((r) => r + 1)
-                      }}
-                      data-testid={`editor-mode-${opt.id}`}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${
-                        active
-                          ? 'bg-background text-foreground shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <Icon className="size-3.5" />
-                      <span className="hidden md:inline">{opt.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            {collabEnabled && !isExclusivelyLockedByOther && (
-              <Button
-                type="button"
-                size="sm"
-                variant={collabMode ? 'default' : 'outline'}
-                onClick={() => setCollabMode((v) => !v)}
-                className="gap-1.5"
-                data-testid="editor-collab-toggle"
-              >
-                {collabMode ? (
-                  <Radio className="size-3.5 animate-pulse" />
-                ) : (
-                  <Users className="size-3.5" />
-                )}
-                <span>
-                  {collabMode ? t('collab.leaveLiveBtn') : t('collab.startLiveBtn')}
-                </span>
-              </Button>
-            )}
-            {locksEnabled && !activeLock && (
-              <LockBadgeBar
-                spaceId={space.spaceId}
-                nodeId={node.nodeId}
-                canEdit={canEdit}
-                canManageAcl={canManageAcl}
-                compact
-              />
-            )}
-              <Input
-              value={changeNote}
-              onChange={(e) => setChangeNote(e.target.value)}
-              placeholder={t('viewer.changeNotePlaceholder')}
-              aria-label={t('viewer.changeNotePlaceholder')}
-              className="h-8 w-52 text-xs sm:w-64"
-              data-testid="editor-change-note"
-            />
-            {editorAiEnabled && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={aiAssisting}
-                    className="gap-1.5"
-                    data-testid="editor-ai-assist-btn"
-                  >
-                    {aiAssisting ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="size-3.5 text-primary" />
-                    )}
-                    <span className="hidden sm:inline">{t('ai.editorAssistLabel')}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    onClick={() => void handleEditorAiAssist('summarize')}
-                    data-testid="editor-ai-summarize"
-                  >
-                    {t('ai.assistSummarize')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    onClick={() => void handleEditorAiAssist('polish')}
-                    data-testid="editor-ai-polish"
-                  >
-                    {t('ai.assistPolish')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="cursor-pointer"
-                    onClick={() => void handleEditorAiAssist('suggest_tags')}
-                    data-testid="editor-ai-tags"
-                  >
-                    {t('ai.assistSuggestTags')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            {!collabMode && (
-              <Button
-                size="sm"
-                onClick={() => void handleSave(false)}
-                disabled={saving}
-                className="gap-1.5"
-                data-testid="editor-save-btn"
-              >
-                <Save className="size-3.5" />
-                <span>{saving ? t('common.saving') : t('viewer.saveDoc')}</span>
-              </Button>
-            )}
-            {approvalsEnabled && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={saving}
-                onClick={() => {
-                  setApprovalProposedContent(collabProvider ? collabProvider.getText() : draft)
-                  setApprovalTriggeredByPolicy(false)
-                  setApprovalModalOpen(true)
-                }}
-                className="gap-1.5"
-                data-testid="editor-submit-approval-btn"
-              >
-                <GitPullRequestDraft className="size-3.5" />
-                <span>{t('approvals.submitForReviewBtn')}</span>
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={requestExitEdit}
-              className="gap-1"
-              data-testid="editor-exit-btn"
-            >
-              <X className="size-3.5" />
-              <span>{t('viewer.exitEdit')}</span>
-            </Button>
-          </div>
-        </div>
+    const useWysiwyg = isVisualStageEdit
+    const showStructuredSplit = !isMd && canSplitPreview && activeEditView === 'split'
+    const splitPreviewKind: 'markdown' | 'structured' | 'none' = isMd
+      ? activeEditView === 'split'
+        ? 'markdown'
+        : 'none'
+      : showStructuredSplit
+        ? 'structured'
+        : 'none'
 
+    const sessionBarNode = (
+      <EditorSessionBar
+        spaceId={space.spaceId}
+        nodeId={node.nodeId}
+        filename={node.name}
+        displayTitle={displayTitle}
+        mimeType={doc.mimeType ?? node.mimeType}
+        previewKind={doc.previewKind ?? node.previewKind}
+        versionNo={doc.versionNo}
+        isDirty={isDirty}
+        saving={saving}
+        autoSaveEnabled={autoSaveEnabled}
+        autoSaveStatus={autoSaveStatus}
+        onToggleAutoSave={toggleAutoSave}
+        availableModes={availableEditModes}
+        activeEditView={activeEditView}
+        onSelectEditView={handleSelectEditView}
+        showWidthToggle={useWysiwyg}
+        contentWidth={effectiveContentWidth}
+        onContentWidthChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
+        collabEnabled={collabEnabled}
+        collabMode={collabMode}
+        isExclusivelyLockedByOther={isExclusivelyLockedByOther}
+        onToggleCollab={handleRequestToggleCollab}
+        locksEnabled={locksEnabled}
+        hasActiveLock={Boolean(activeLock)}
+        canEdit={canEdit}
+        canManageAcl={canManageAcl}
+        editorAiEnabled={editorAiEnabled}
+        aiAssisting={aiAssisting}
+        onAiAssist={(action) => void handleEditorAiAssist(action)}
+        approvalsEnabled={approvalsEnabled}
+        onOpenSubmitApproval={() => {
+          setApprovalProposedContent(collabProvider ? collabProvider.getText() : draft)
+          setApprovalTriggeredByPolicy(false)
+          setApprovalModalOpen(true)
+        }}
+        changeNote={changeNote}
+        onChangeNoteChange={setChangeNote}
+        onSave={() => void handleSave(false)}
+        onRequestExit={requestExitEdit}
+        saveOptionsOpen={saveOptionsOpen}
+        onSaveOptionsOpenChange={setSaveOptionsOpen}
+      />
+    )
+
+    const statusBanners = (
+      <>
         {servedOffline && (
-        <div
-          role="status"
-          data-testid="doc-offline-readonly-banner"
-          className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
-        >
-          <WifiOff className="size-3.5 shrink-0" />
-          <span>{t('pwa.offlineReadOnlyBanner')}</span>
-        </div>
-      )}
+          <div
+            role="status"
+            data-testid="doc-offline-readonly-banner"
+            className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+          >
+            <WifiOff className="size-3.5 shrink-0" />
+            <span>{t('pwa.offlineReadOnlyBanner')}</span>
+          </div>
+        )}
 
-      {locksEnabled && activeLock && (
-          <div className="border-b px-4 py-1.5">
+        {locksEnabled && activeLock && (
+          <div className="border-b border-border/60 px-4 py-1.5">
             <LockBadgeBar
               spaceId={space.spaceId}
               nodeId={node.nodeId}
@@ -1209,7 +1224,7 @@ export function DocumentView({
 
         {recoverableDraft && !collabMode && (
           <div
-            className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs text-amber-900 dark:text-amber-200"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-900 dark:text-amber-200"
             data-testid="editor-draft-recovery-banner"
           >
             <span>{t('viewer.draftFoundBanner')}</span>
@@ -1223,55 +1238,11 @@ export function DocumentView({
             </div>
           </div>
         )}
+      </>
+    )
 
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {collabMode && !collabSynced ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="size-5 animate-spin" />
-              <span>{t('collab.statusSyncing')}</span>
-            </div>
-          ) : (
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center text-muted-foreground">
-                  <Loader2 className="size-6 animate-spin" />
-                </div>
-              }
-            >
-              {useWysiwyg ? (
-                <WysiwygMarkdownEditor
-                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
-                  initialValue={draft}
-                  onChange={setDraft}
-                  spaceId={space.spaceId}
-                  nodeId={node.nodeId}
-                  parentId={node.parentId}
-                  spaceFileLimit={space.maxFileSizeBytes}
-                  canUpload={canCreateSibling}
-                />
-              ) : (
-                <MarkdownEditor
-                  ref={editorRef}
-                  key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${activeEditView}-${collabMode ? 'collab' : 'local'}`}
-                  initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
-                  onChange={collabMode ? ignoreCollabDraftChange : setDraft}
-                  spaceId={space.spaceId}
-                  nodeId={node.nodeId}
-                  parentId={node.parentId}
-                  spaceFileLimit={space.maxFileSizeBytes}
-                  path={`s/${space.spaceId}/node/${node.nodeId}`}
-                  mode={isMd ? 'markdown' : 'code'}
-                  language={editorLanguage}
-                  mimeType={doc.mimeType}
-                  collabExtension={collabExtension}
-                  canUpload={canCreateSibling}
-                  outgoingLinks={outgoingLinks}
-                />
-              )}
-            </Suspense>
-          )}
-        </div>
-
+    const editModals = (
+      <>
         <ConflictMergeModal
           open={conflictOpen}
           onOpenChange={setConflictOpen}
@@ -1307,6 +1278,40 @@ export function DocumentView({
           </AlertDialogContent>
         </AlertDialog>
 
+        <AlertDialog open={collabDirtyDialogOpen} onOpenChange={setCollabDirtyDialogOpen}>
+          <AlertDialogContent data-testid="collab-dirty-confirm-dialog">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{tEditor('collabGuard.title')}</AlertDialogTitle>
+              <AlertDialogDescription>{tEditor('collabGuard.description')}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-wrap gap-2">
+              <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setCollabDirtyDialogOpen(false)
+                  enterCollabRoom()
+                }}
+                data-testid="collab-discard-and-join-btn"
+              >
+                {tEditor('collabGuard.discardAndJoin')}
+              </Button>
+              <AlertDialogAction
+                onClick={() => {
+                  setCollabDirtyDialogOpen(false)
+                  void handleSave(false, undefined, { stayEditing: true }).then((ok) => {
+                    if (ok) enterCollabRoom()
+                  })
+                }}
+                data-testid="collab-save-and-join-btn"
+              >
+                {tEditor('collabGuard.saveAndJoin')}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <SubmitApprovalModal
           open={approvalModalOpen}
           onOpenChange={setApprovalModalOpen}
@@ -1326,6 +1331,123 @@ export function DocumentView({
             setSearchParams({})
           }}
         />
+      </>
+    )
+
+    if (useWysiwyg) {
+      const configFormat = resolveStructuredConfigFormat(node.name, doc.mimeType ?? node.mimeType)
+      return (
+        <>
+          {sessionBarNode}
+          <WikiStageContainer width={effectiveContentWidth} className="py-5">
+            <WikiRightRailPortal
+              spaceId={space.spaceId}
+              outlineTitle={isMd ? t('viewer.onThisPage') : t('viewer.structureOutline')}
+              outlineItems={isMd ? liveMdEditOutlineItems : structuredRailItems}
+              inspectorSpecs={isMd ? [] : docInspectorSpecs}
+              backlinks={backlinks}
+              outgoingLinks={outgoingLinks}
+              backlinksLoading={backlinksQ.isLoading}
+              onCreateMissingPage={onCreateMissingPage}
+            />
+            {statusBanners}
+            <Suspense
+              fallback={
+                <div className="flex min-h-[320px] items-center justify-center text-muted-foreground">
+                  <Loader2 className="size-6 animate-spin" />
+                </div>
+              }
+            >
+              {visualFamily === 'markdown' ? (
+                <WysiwygMarkdownEditor
+                  ref={visualEditorRef}
+                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+                  initialValue={draft}
+                  onChange={setDraft}
+                  spaceId={space.spaceId}
+                  nodeId={node.nodeId}
+                  parentId={node.parentId}
+                  spaceFileLimit={space.maxFileSizeBytes}
+                  canUpload={canCreateSibling}
+                />
+              ) : visualFamily === 'tabular' ? (
+                <TabularVisualEditor
+                  ref={visualEditorRef}
+                  key={`tabular-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+                  initialValue={draft}
+                  filename={node.name}
+                  mimeType={doc.mimeType ?? node.mimeType}
+                  onChange={setDraft}
+                  onSwitchToSource={() => handleSelectEditView('markdown')}
+                />
+              ) : visualFamily === 'ignore_rules' ? (
+                <IgnoreRulesVisualEditor
+                  ref={visualEditorRef}
+                  key={`ignore-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+                  initialValue={draft}
+                  filename={node.name}
+                  onChange={setDraft}
+                />
+              ) : configFormat ? (
+                <StructuredConfigVisualEditor
+                  ref={visualEditorRef}
+                  key={`config-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
+                  initialValue={draft}
+                  format={configFormat}
+                  onChange={setDraft}
+                  onSwitchToSource={() => handleSelectEditView('markdown')}
+                />
+              ) : null}
+            </Suspense>
+            {editModals}
+          </WikiStageContainer>
+        </>
+      )
+    }
+
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {sessionBarNode}
+        {statusBanners}
+
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {collabMode && !collabSynced ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-5 animate-spin" />
+              <span>{t('collab.statusSyncing')}</span>
+            </div>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-muted-foreground">
+                  <Loader2 className="size-6 animate-spin" />
+                </div>
+              }
+            >
+              <MarkdownEditor
+                ref={editorRef}
+                key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${activeEditView}-${collabMode ? 'collab' : 'local'}`}
+                initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
+                onChange={collabMode ? ignoreCollabDraftChange : setDraft}
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                parentId={node.parentId}
+                spaceFileLimit={space.maxFileSizeBytes}
+                path={`s/${space.spaceId}/node/${node.nodeId}`}
+                filename={node.name}
+                mode={isMd ? 'markdown' : 'code'}
+                splitPreviewKind={splitPreviewKind}
+                forceShowPreview={splitPreviewKind !== 'none'}
+                language={editorLanguage}
+                mimeType={doc.mimeType}
+                collabExtension={collabExtension}
+                canUpload={canCreateSibling}
+                outgoingLinks={outgoingLinks}
+              />
+            </Suspense>
+          )}
+        </div>
+        {editModals}
       </div>
     )
   }

@@ -159,6 +159,11 @@ export function isCsvFile(name: string, mimeType?: string): boolean {
   return ext === 'csv' || ext === 'tsv'
 }
 
+export function isEnvFile(name: string): boolean {
+  const lower = name.trim().toLowerCase()
+  return lower === '.env' || lower.startsWith('.env.') || lower.endsWith('.env')
+}
+
 export function isEditableTextFile(name: string, mimeType?: string, previewKind?: string): boolean {
   if (isImageFile(name, mimeType, previewKind)) return false
   if (isMarkdownFile(name, mimeType)) return true
@@ -174,7 +179,13 @@ export function isEditableTextFile(name: string, mimeType?: string, previewKind?
     return true
   }
   const lower = name.trim().toLowerCase()
-  if (lower === '.gitignore' || lower === '.kanriignore' || lower === '.dockerignore' || lower === '.npmignore') {
+  if (
+    lower === '.gitignore' ||
+    lower === '.kanriignore' ||
+    lower === '.dockerignore' ||
+    lower === '.npmignore' ||
+    isEnvFile(lower)
+  ) {
     return true
   }
   const ext = getFileExtension(name)

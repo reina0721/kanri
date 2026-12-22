@@ -6,16 +6,22 @@
 
 import { create } from 'zustand'
 
+export type EditorLayoutKind = 'none' | 'stage' | 'viewport'
+
 type LayoutPortalsStore = {
   subheaderRoot: HTMLElement | null
   tocPaneRoot: HTMLElement | null
+  editorLayoutKind: EditorLayoutKind
   setSubheaderRoot: (element: HTMLElement | null) => void
   setTocPaneRoot: (element: HTMLElement | null) => void
+  setEditorLayoutKind: (kind: EditorLayoutKind) => void
 }
 
 export const useLayoutPortalsStore = create<LayoutPortalsStore>()((set) => ({
   subheaderRoot: null,
   tocPaneRoot: null,
+  editorLayoutKind: 'none',
   setSubheaderRoot: (subheaderRoot) => set({ subheaderRoot }),
   setTocPaneRoot: (tocPaneRoot) => set({ tocPaneRoot }),
+  setEditorLayoutKind: (editorLayoutKind) => set({ editorLayoutKind }),
 }))

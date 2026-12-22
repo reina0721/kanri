@@ -1,66 +1,43 @@
 import { Button } from '@/components/ui/button'
-import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { uploadAsset } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import pLimit from 'p-limit'
-import { toast } from 'sonner'
-import { attachmentMarkdown } from './attachmentMarkdown'
-import { lowlightInstance } from './lowlightInstance'
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
-import Highlight from '@tiptap/extension-highlight'
-import Image from '@tiptap/extension-image'
-import Link from '@tiptap/extension-link'
-import Placeholder from '@tiptap/extension-placeholder'
-import { Table } from '@tiptap/extension-table'
-import TableCell from '@tiptap/extension-table-cell'
-import TableHeader from '@tiptap/extension-table-header'
-import TableRow from '@tiptap/extension-table-row'
-import TaskItem from '@tiptap/extension-task-item'
-import TaskList from '@tiptap/extension-task-list'
-import Typography from '@tiptap/extension-typography'
-import { Markdown } from '@tiptap/markdown'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { BubbleMenu } from '@tiptap/react/menus'
-import StarterKit from '@tiptap/starter-kit'
+import { Plus, Upload } from 'lucide-react'
+import pLimit from 'p-limit'
 import {
-  Bold,
-  CheckSquare,
-  Code,
-  Code2,
-  Columns3,
-  Heading1,
-  Heading2,
-  Heading3,
-  Highlighter,
-  Info,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
-  Minus,
-  Paperclip,
-  Quote,
-  Redo2,
-  Rows3,
-  Strikethrough,
-  Table as TableIcon,
-  Trash2,
-  Undo2,
-  Upload,
-  Workflow,
-} from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
-
-const FRONTMATTER_SPLIT_RE = /^(---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))/
-
-function splitFrontmatter(markdown: string): { head: string; body: string } {
-  const m = markdown.match(FRONTMATTER_SPLIT_RE)
-  if (!m) return { head: '', body: markdown }
-  return { head: m[1], body: markdown.slice(m[1].length) }
-}
+import { toast } from 'sonner'
+import type { VisualEditorHandle } from './visualEditorTypes'
+import { BlockHandleOverlay } from './markdown/BlockHandleOverlay'
+import { FrontmatterPropertiesCard } from './markdown/FrontmatterPropertiesCard'
+import {
+  applyFrontmatterPatch,
+  parseEditableFrontmatter,
+  splitMarkdownFrontmatter,
+  type FrontmatterUpdatePatch,
+} from './markdown/frontmatterModel'
+import {
+  LinkAndWikiPicker,
+  type LinkPickerInitialState,
+} from './markdown/LinkAndWikiPicker'
+import { createKanriMarkdownExtensions } from './markdown/markdownExtensionsFactory'
+import { SelectionBubbleMenu } from './markdown/SelectionBubbleMenu'
+import { SlashCommandMenu } from './markdown/SlashCommandMenu'
+import { TableContextControls } from './markdown/TableContextControls'
+import {
+  findUploadPlaceholderPos,
+  uploadPlaceholderPluginKey,
+} from './markdown/wysiwygUploadPlaceholder'
 
 export interface WysiwygMarkdownEditorProps {
   initialValue?: string
@@ -72,565 +49,543 @@ export interface WysiwygMarkdownEditorProps {
   canUpload?: boolean
 }
 
-export default function WysiwygMarkdownEditor({
-  initialValue = '',
-  onChange,
-  spaceId,
-  parentId,
-  spaceFileLimit,
-  canUpload = true,
-}: WysiwygMarkdownEditorProps) {
-  const { t } = useTranslation('editor')
-  const { head: initialFrontmatter, body: initialBody } = useMemo(
-    () => splitFrontmatter(initialValue),
-    [initialValue],
-  )
-  const frontmatterRef = useRef(initialFrontmatter)
-  const onChangeRef = useRef(onChange)
-  useEffect(() => {
-    onChangeRef.current = onChange
-  }, [onChange])
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const [dragActive, setDragActive] = useState(false)
+const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEditorProps>(
+  function WysiwygMarkdownEditor(
+    {
+      initialValue = '',
+      onChange,
+      spaceId,
+      parentId,
+      spaceFileLimit,
+      canUpload = true,
+    },
+    ref,
+  ) {
+    const { t } = useTranslation('editor')
+    const initialSplit = useMemo(() => splitMarkdownFrontmatter(initialValue), [initialValue])
+    const [frontmatterHead, setFrontmatterHead] = useState(initialSplit.rawHead)
+    const frontmatterHeadRef = useRef(initialSplit.rawHead)
+    const eolRef = useRef(initialSplit.eol)
+    const bodyDirtyRef = useRef(false)
+    const initialBodyRef = useRef(initialSplit.body)
+    const isInitializingRef = useRef(true)
 
-  const globalFileLimit = useSiteConfigStore((s) => s.config.storage.globalMaxFileBytes)
-  const maxAssetUploadSizeBytes = Math.min(
-    spaceFileLimit || Infinity,
-    globalFileLimit || Infinity,
-  )
-  const destination = useMemo(() => ({ spaceId, parentId }), [spaceId, parentId])
+    const onChangeRef = useRef(onChange)
+    useEffect(() => {
+      onChangeRef.current = onChange
+    }, [onChange])
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        codeBlock: false,
-      }),
-      CodeBlockLowlight.configure({
-        lowlight: lowlightInstance,
-      }),
-      Highlight.configure({ multicolor: false }),
-      Link.configure({
-        openOnClick: false,
-        autolink: true,
-        HTMLAttributes: {
-          rel: 'noopener noreferrer nofollow',
-        },
-      }),
-      Image.configure({
-        allowBase64: false,
-        HTMLAttributes: {
-          class: 'rounded-lg border border-border/60 max-w-full h-auto my-3',
-        },
-      }),
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Typography,
-      Placeholder.configure({
-        placeholder: t('wysiwyg.placeholder', {
-          defaultValue: 'Write something inspiring, or use the toolbar to insert blocks…',
-        }),
-      }),
-      Markdown.configure({
-        indentation: { style: 'space', size: 2 },
-      }),
-    ],
-    content: initialBody,
-    contentType: 'markdown',
-    editorProps: {
-      attributes: {
-        class: 'tiptap-wiki-editor prose dark:prose-invert max-w-none focus:outline-none',
-        'data-testid': 'wysiwyg-editor-content',
+    const canvasRef = useRef<HTMLDivElement | null>(null)
+    const fileInputRef = useRef<HTMLInputElement | null>(null)
+    const [dragActive, setDragActive] = useState(false)
+    const [forceSlashPos, setForceSlashPos] = useState<{
+      from: number
+      to: number
+      top: number
+      left: number
+    } | null>(null)
+    const [linkPickerOpen, setLinkPickerOpen] = useState(false)
+    const [linkPickerInitial, setLinkPickerInitial] = useState<LinkPickerInitialState | null>(null)
+
+    const globalFileLimit = useSiteConfigStore((s) => s.config.storage.globalMaxFileBytes)
+    const maxAssetUploadSizeBytes = Math.min(
+      spaceFileLimit || Infinity,
+      globalFileLimit || Infinity,
+    )
+    const destination = useMemo(() => ({ spaceId, parentId }), [spaceId, parentId])
+
+    const editableFrontmatter = useMemo(
+      () => parseEditableFrontmatter(frontmatterHead),
+      [frontmatterHead],
+    )
+
+    const openWikiLinkEditor = useCallback(
+      (attrs: { target: string; anchor?: string | null; alias?: string | null; pos: number }) => {
+        setLinkPickerInitial({
+          mode: 'space',
+          wikiTarget: attrs.target,
+          wikiAnchor: attrs.anchor,
+          wikiAlias: attrs.alias,
+          wikiNodePos: attrs.pos,
+        })
+        setLinkPickerOpen(true)
       },
-    },
-    onUpdate: ({ editor: ed }) => {
-      const md = ed.getMarkdown()
-      onChangeRef.current(frontmatterRef.current + md)
-    },
-  })
+      [],
+    )
 
-  const insertUploadedMarkdown = useCallback(
-    (snippet: string) => {
+    const extensions = useMemo(
+      () =>
+        createKanriMarkdownExtensions({
+          placeholder: t('wysiwyg.placeholder'),
+          onClickWikiLink: openWikiLinkEditor,
+          includeUiPlugins: true,
+        }),
+      [t, openWikiLinkEditor],
+    )
+
+    const editor = useEditor({
+      extensions,
+      content: initialSplit.body,
+      contentType: 'markdown',
+      editorProps: {
+        attributes: {
+          class:
+            'markdown-preview wysiwyg-prose-canvas min-h-[58vh] focus:outline-none',
+          'data-testid': 'wysiwyg-editor-content',
+        },
+      },
+      onCreate: () => {
+        isInitializingRef.current = false
+      },
+      onUpdate: ({ editor: ed, transaction }) => {
+        // Pristine zero-false-dirty guarantee: ignore initialization or non-doc transactions
+        if (isInitializingRef.current || !transaction.docChanged) return
+        bodyDirtyRef.current = true
+        const md = ed.getMarkdown()
+        onChangeRef.current(frontmatterHeadRef.current + md)
+      },
+    })
+
+    // Detect `[[` trigger to open integrated Space Document Link Picker
+    useEffect(() => {
       if (!editor) return
-      const imgMatch = snippet.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/)
-      if (imgMatch) {
-        editor.chain().focus().setImage({ src: imgMatch[2], alt: imgMatch[1] }).run()
-        return
+      const handleSelectionOrUpdate = () => {
+        if (linkPickerOpen || editor.isActive('codeBlock')) return
+        const { selection } = editor.state
+        if (!selection.empty) return
+        const $from = selection.$from
+        const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+        if (textBefore.endsWith('[[')) {
+          setLinkPickerInitial({
+            mode: 'space',
+            replaceRange: { from: $from.pos - 2, to: $from.pos },
+          })
+          setLinkPickerOpen(true)
+        }
       }
-      const linkMatch = snippet.trim().match(/^\[([^\]]+)\]\(([^)]+)\)$/)
-      if (linkMatch) {
-        editor
-          .chain()
-          .focus()
-          .insertContent(`<a href="${linkMatch[2]}">${linkMatch[1]}</a> `)
-          .run()
-        return
+      editor.on('update', handleSelectionOrUpdate)
+      return () => {
+        editor.off('update', handleSelectionOrUpdate)
       }
-      editor.chain().focus().insertContent(snippet).run()
-    },
-    [editor],
-  )
+    }, [editor, linkPickerOpen])
 
-  const uploadFiles = useCallback(
-    async (files: File[]) => {
-      if (!canUpload || files.length === 0) return
-      const limit = pLimit(3)
-      await Promise.all(
-        files.map((file) =>
-          limit(async () => {
-            if (file.size > maxAssetUploadSizeBytes) {
-              toast.error(
-                t('markdownEditor.fileTooLarge', {
-                  maxSize: formatBytes(maxAssetUploadSizeBytes),
+    // Ctrl/Cmd+K shortcut for Link & Wiki Picker
+    useEffect(() => {
+      if (!editor) return
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.isComposing || e.keyCode === 229) return
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          if (!canvasRef.current?.contains(document.activeElement)) return
+          e.preventDefault()
+          const attrs = editor.getAttributes('link')
+          const { from, to } = editor.state.selection
+          const selectedText = from < to ? editor.state.doc.textBetween(from, to, ' ') : ''
+          setLinkPickerInitial({
+            mode: attrs.href ? 'external' : 'space',
+            url: typeof attrs.href === 'string' ? attrs.href : '',
+            label: selectedText,
+          })
+          setLinkPickerOpen(true)
+        }
+      }
+      window.addEventListener('keydown', onKeyDown)
+      return () => window.removeEventListener('keydown', onKeyDown)
+    }, [editor])
+
+    // Handle Frontmatter property patch without touching untouched Markdown body
+    const handleFrontmatterPatch = useCallback(
+      (patch: FrontmatterUpdatePatch) => {
+        const nextHead = applyFrontmatterPatch(frontmatterHeadRef.current, eolRef.current, patch)
+        frontmatterHeadRef.current = nextHead
+        setFrontmatterHead(nextHead)
+        const currentBody =
+          bodyDirtyRef.current && editor ? editor.getMarkdown() : initialBodyRef.current
+        onChangeRef.current(nextHead + currentBody)
+      },
+      [editor],
+    )
+
+    // In-place upload progress card + AbortController cancellation
+    const uploadFiles = useCallback(
+      async (files: FileList | File[]) => {
+        if (!editor) return
+        const list = Array.from(files)
+        if (list.length === 0) return
+        if (!canUpload) {
+          toast.error(t('markdownEditor.uploadNoPermission'))
+          return
+        }
+        const limit = pLimit(2)
+        await Promise.all(
+          list.map((file) =>
+            limit(async () => {
+              if (file.size > maxAssetUploadSizeBytes) {
+                toast.error(
+                  t('markdownEditor.fileTooLarge', {
+                    maxSize: formatBytes(maxAssetUploadSizeBytes),
+                  }),
+                )
+                return
+              }
+              const uploadId = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+              const abortCtrl = new AbortController()
+              const insertPos = editor.state.selection.from
+
+              editor.view.dispatch(
+                editor.state.tr.setMeta(uploadPlaceholderPluginKey, {
+                  action: 'add',
+                  id: uploadId,
+                  pos: insertPos,
+                  filename: file.name || 'image.png',
+                  percent: 6,
+                  onCancel: () => abortCtrl.abort(),
                 }),
               )
+
+              try {
+                const uploaded = await uploadAsset(destination, file, {
+                  signal: abortCtrl.signal,
+                  onProgress: (pct) => {
+                    if (editor.isDestroyed) return
+                    editor.view.dispatch(
+                      editor.state.tr.setMeta(uploadPlaceholderPluginKey, {
+                        action: 'progress',
+                        id: uploadId,
+                        filename: file.name || 'image.png',
+                        percent: pct,
+                        onCancel: () => abortCtrl.abort(),
+                      }),
+                    )
+                  },
+                })
+                if (editor.isDestroyed) return
+                const latestPos =
+                  findUploadPlaceholderPos(editor.state, uploadId) ?? editor.state.selection.from
+                editor.view.dispatch(
+                  editor.state.tr.setMeta(uploadPlaceholderPluginKey, {
+                    action: 'remove',
+                    id: uploadId,
+                  }),
+                )
+
+                const isImg =
+                  file.type.startsWith('image/') ||
+                  /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(file.name)
+                if (isImg) {
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContentAt(latestPos, {
+                      type: 'image',
+                      attrs: { src: uploaded.file, alt: uploaded.name },
+                    })
+                    .run()
+                } else {
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContentAt(latestPos, [
+                      {
+                        type: 'text',
+                        text: uploaded.name,
+                        marks: [{ type: 'link', attrs: { href: uploaded.file } }],
+                      },
+                      { type: 'text', text: ' ' },
+                    ])
+                    .run()
+                }
+              } catch (err) {
+                if (!editor.isDestroyed) {
+                  editor.view.dispatch(
+                    editor.state.tr.setMeta(uploadPlaceholderPluginKey, {
+                      action: 'remove',
+                      id: uploadId,
+                    }),
+                  )
+                }
+                if (abortCtrl.signal.aborted) {
+                  toast.info(t('uploadCard.cancelledToast', { name: file.name }))
+                  return
+                }
+                toast.error(
+                  mapApiError(
+                    err,
+                    t('markdownEditor.uploadErrorFallback', { filename: file.name }),
+                  ).message,
+                )
+              }
+            }),
+          ),
+        )
+      },
+      [editor, canUpload, maxAssetUploadSizeBytes, destination, t],
+    )
+
+    const openLinkPickerFromSelection = useCallback(() => {
+      if (!editor) return
+      const attrs = editor.getAttributes('link')
+      const { from, to } = editor.state.selection
+      const selectedText = from < to ? editor.state.doc.textBetween(from, to, ' ') : ''
+      setLinkPickerInitial({
+        mode: attrs.href ? 'external' : 'space',
+        url: typeof attrs.href === 'string' ? attrs.href : '',
+        label: selectedText,
+      })
+      setLinkPickerOpen(true)
+    }, [editor])
+
+    // Expose VisualEditorHandle for live right-rail outline jump & focus
+    useImperativeHandle(
+      ref,
+      () => ({
+        focus: () => editor?.commands.focus(),
+        undo: () => editor?.chain().focus().undo().run(),
+        redo: () => editor?.chain().focus().redo().run(),
+        scrollToHeadingIndex: (index: number) => {
+          const dom = editor?.view.dom
+          if (!dom) return
+          const headings = dom.querySelectorAll('h1, h2, h3, h4, h5, h6')
+          const target = headings[index]
+          if (target instanceof HTMLElement) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          }
+        },
+      }),
+      [editor],
+    )
+
+    const handleDrop = useCallback(
+      (e: React.DragEvent) => {
+        if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return
+        e.preventDefault()
+        setDragActive(false)
+        void uploadFiles(e.dataTransfer.files)
+      },
+      [uploadFiles],
+    )
+
+    const handlePaste = useCallback(
+      (e: React.ClipboardEvent) => {
+        const files = e.clipboardData?.files
+        if (files && files.length > 0) {
+          e.preventDefault()
+          void uploadFiles(files)
+        }
+      },
+      [uploadFiles],
+    )
+
+    return (
+      <div
+        ref={canvasRef}
+        data-wysiwyg-canvas="true"
+        className="relative flex flex-col pb-24"
+        onDragEnter={(e) => {
+          if (e.dataTransfer.types.includes('Files')) setDragActive(true)
+        }}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDragActive(true)
+          }
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDragActive(false)
+        }}
+        onDrop={handleDrop}
+        onPaste={handlePaste}
+        data-testid="wysiwyg-editor"
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files) {
+              void uploadFiles(e.target.files)
+              e.target.value = ''
+            }
+          }}
+        />
+
+        {dragActive && (
+          <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-primary/10 backdrop-blur-[1px]">
+            <div className="flex items-center gap-2 rounded-xl border border-primary/40 bg-background/95 px-5 py-3 text-sm font-medium text-primary shadow-xl">
+              <Upload className="size-4" />
+              <span>
+                {canUpload
+                  ? t('markdownEditor.dropOverlayHint')
+                  : t('markdownEditor.uploadNoPermission')}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Collapsible Visual Document Properties (Frontmatter) */}
+        <FrontmatterPropertiesCard
+          meta={editableFrontmatter}
+          onPatch={handleFrontmatterPatch}
+        />
+
+        {/* Quiet paper-like authoring canvas with left gutter block handle */}
+        <div className="relative pl-0 sm:pl-10">
+          {editor && (
+            <>
+              <BlockHandleOverlay
+                editor={editor}
+                canvasRef={canvasRef}
+                onOpenSlashAtBlock={(info) => setForceSlashPos(info)}
+              />
+              <SelectionBubbleMenu
+                editor={editor}
+                onOpenLinkPicker={openLinkPickerFromSelection}
+              />
+              <TableContextControls editor={editor} canvasRef={canvasRef} />
+              <SlashCommandMenu
+                editor={editor}
+                canUpload={canUpload}
+                onTriggerUpload={() => fileInputRef.current?.click()}
+                onTriggerLinkPicker={openLinkPickerFromSelection}
+                forceOpenAtPos={forceSlashPos}
+                onCloseForceOpen={() => setForceSlashPos(null)}
+              />
+            </>
+          )}
+
+          <EditorContent editor={editor} />
+
+          {/* Touch / mobile ergonomic insert-block button */}
+          {editor && (
+            <div className="mt-4 flex items-center gap-2 sm:hidden">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1.5 text-xs text-muted-foreground"
+                onClick={() => {
+                  const endPos = editor.state.doc.content.size
+                  editor.chain().focus().insertContentAt(endPos, { type: 'paragraph' }).run()
+                  setForceSlashPos({
+                    from: editor.state.selection.from,
+                    to: editor.state.selection.to,
+                    top: 120,
+                    left: 12,
+                  })
+                }}
+              >
+                <Plus className="size-3.5" />
+                <span>{t('blockHandle.insertBelow')}</span>
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Integrated Space Document + External URL + Attachment Picker (Zero window.prompt) */}
+        <LinkAndWikiPicker
+          open={linkPickerOpen}
+          spaceId={spaceId}
+          initial={linkPickerInitial}
+          canUpload={canUpload}
+          onClose={() => {
+            setLinkPickerOpen(false)
+            setLinkPickerInitial(null)
+            window.requestAnimationFrame(() => editor?.commands.focus())
+          }}
+          onSelectWikiLink={({ target, anchor, alias, replaceRange, wikiNodePos }) => {
+            if (!editor) return
+            if (typeof wikiNodePos === 'number') {
+              const node = editor.state.doc.nodeAt(wikiNodePos)
+              if (node && node.type.name === 'wikiLink') {
+                editor
+                  .chain()
+                  .focus()
+                  .setNodeSelection(wikiNodePos)
+                  .updateAttributes('wikiLink', { target, anchor: anchor ?? null, alias: alias ?? null })
+                  .run()
+                return
+              }
+            }
+            const chain = editor.chain().focus()
+            if (replaceRange && replaceRange.to > replaceRange.from) {
+              chain.deleteRange(replaceRange)
+            }
+            chain
+              .insertContent({
+                type: 'wikiLink',
+                attrs: { target, anchor: anchor ?? null, alias: alias ?? null },
+              })
+              .insertContent(' ')
+              .run()
+          }}
+          onSelectNodeLink={({ spaceId: targetSpace, nodeId: targetNode, label, replaceRange }) => {
+            if (!editor) return
+            const href = `kanri-node://${targetSpace}/${targetNode}`
+            const chain = editor.chain().focus()
+            if (replaceRange && replaceRange.to > replaceRange.from) {
+              chain.deleteRange(replaceRange)
+            }
+            chain
+              .insertContent([
+                {
+                  type: 'text',
+                  text: label,
+                  marks: [{ type: 'link', attrs: { href } }],
+                },
+                { type: 'text', text: ' ' },
+              ])
+              .run()
+          }}
+          onSelectExternalLink={({ url, label, replaceRange }) => {
+            if (!editor) return
+            const { from, to } = editor.state.selection
+            const chain = editor.chain().focus()
+            if (replaceRange && replaceRange.to > replaceRange.from) {
+              chain.deleteRange(replaceRange)
+              chain
+                .insertContent([
+                  {
+                    type: 'text',
+                    text: label || url,
+                    marks: [{ type: 'link', attrs: { href: url } }],
+                  },
+                  { type: 'text', text: ' ' },
+                ])
+                .run()
               return
             }
-            try {
-              const asset = await uploadAsset(destination, file)
-              const snippet = attachmentMarkdown(asset.name, file.type, asset.file)
-              insertUploadedMarkdown(snippet)
-              toast.success(t('markdownEditor.uploadedToast', { filename: asset.name }))
-            } catch (err) {
-              toast.error(
-                mapApiError(
-                  err,
-                  t('markdownEditor.uploadErrorFallback', { filename: file.name }),
-                ).message,
-              )
+            if (from < to && !label) {
+              chain.extendMarkRange('link').setLink({ href: url }).run()
+            } else if (from < to && label) {
+              chain
+                .deleteRange({ from, to })
+                .insertContent({
+                  type: 'text',
+                  text: label,
+                  marks: [{ type: 'link', attrs: { href: url } }],
+                })
+                .run()
+            } else {
+              chain
+                .insertContent([
+                  {
+                    type: 'text',
+                    text: label || url,
+                    marks: [{ type: 'link', attrs: { href: url } }],
+                  },
+                  { type: 'text', text: ' ' },
+                ])
+                .run()
             }
-          }),
-        ),
-      )
-    },
-    [canUpload, destination, insertUploadedMarkdown, maxAssetUploadSizeBytes, t],
-  )
-
-  const handleSetLink = useCallback(() => {
-    if (!editor) return
-    const previousUrl = (editor.getAttributes('link').href as string | undefined) ?? ''
-    const url = window.prompt(t('toolbar.linkPrompt', { defaultValue: 'Enter URL' }), previousUrl)
-    if (url === null) return
-    if (url.trim() === '') {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run()
-      return
-    }
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run()
-  }, [editor, t])
-
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      if (!e.dataTransfer?.files?.length) return
-      e.preventDefault()
-      setDragActive(false)
-      if (canUpload) {
-        void uploadFiles(Array.from(e.dataTransfer.files))
-      }
-    },
-    [canUpload, uploadFiles],
-  )
-
-  const handlePaste = useCallback(
-    (e: React.ClipboardEvent) => {
-      const files = Array.from(e.clipboardData?.files ?? [])
-      if (files.length === 0) return
-      e.preventDefault()
-      if (canUpload) {
-        void uploadFiles(files)
-      }
-    },
-    [canUpload, uploadFiles],
-  )
-
-  if (!editor) return null
-
-  const inTable = editor.isActive('table')
-
-  return (
-    <div
-      className="relative flex h-full flex-col bg-background"
-      onDragOver={(e) => {
-        if (e.dataTransfer?.types?.includes('Files')) {
-          e.preventDefault()
-          setDragActive(true)
-        }
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setDragActive(false)
-        }
-      }}
-      onDrop={handleDrop}
-      onPaste={handlePaste}
-    >
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? [])
-          e.target.value = ''
-          if (files.length > 0) void uploadFiles(files)
-        }}
-      />
-
-      {dragActive && (
-        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[1px]">
-          <div className="flex items-center gap-2 rounded-lg border bg-background/95 px-4 py-2.5 text-sm font-medium text-primary shadow-md">
-            <Upload className="size-4" />
-            <span>
-              {canUpload
-                ? t('markdownEditor.dropOverlayHint')
-                : t('markdownEditor.uploadNoPermission')}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Rich Block Formatting Toolbar */}
-      <div className="flex flex-wrap items-center gap-0.5 border-b bg-muted/30 px-3 py-1.5">
-        <TooltipWrapper label={t('toolbar.undoTooltip')}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            disabled={!editor.can().undo()}
-            onClick={() => editor.chain().focus().undo().run()}
-          >
-            <Undo2 className="size-3.5" />
-          </Button>
-        </TooltipWrapper>
-        <TooltipWrapper label={t('toolbar.redoTooltip')}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            disabled={!editor.can().redo()}
-            onClick={() => editor.chain().focus().redo().run()}
-          >
-            <Redo2 className="size-3.5" />
-          </Button>
-        </TooltipWrapper>
-
-        <span className="mx-1 h-4 w-px bg-border" />
-
-        {([1, 2, 3] as const).map((lvl) => {
-          const Icon = lvl === 1 ? Heading1 : lvl === 2 ? Heading2 : Heading3
-          return (
-            <Button
-              key={lvl}
-              type="button"
-              variant={editor.isActive('heading', { level: lvl }) ? 'secondary' : 'ghost'}
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => editor.chain().focus().toggleHeading({ level: lvl }).run()}
-              aria-label={`Heading ${lvl}`}
-            >
-              <Icon className="size-3.5" />
-            </Button>
-          )
-        })}
-
-        <span className="mx-1 h-4 w-px bg-border" />
-
-        <Button
-          type="button"
-          variant={editor.isActive('bold') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleBold().run()}
-          aria-label={t('toolbar.boldTooltip')}
-        >
-          <Bold className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('italic') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          aria-label={t('toolbar.italicTooltip')}
-        >
-          <Italic className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('strike') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleStrike().run()}
-          aria-label={t('toolbar.strikethroughTooltip')}
-        >
-          <Strikethrough className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('highlight') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleHighlight().run()}
-          aria-label={t('toolbar.highlightTooltip', { defaultValue: 'Highlight' })}
-        >
-          <Highlighter className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('code') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleCode().run()}
-          aria-label={t('toolbar.inlineCodeTooltip')}
-        >
-          <Code className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('link') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={handleSetLink}
-          aria-label={t('toolbar.linkTooltip')}
-        >
-          <Link2 className="size-3.5" />
-        </Button>
-
-        <span className="mx-1 h-4 w-px bg-border" />
-
-        <Button
-          type="button"
-          variant={editor.isActive('bulletList') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleBulletList().run()}
-          aria-label={t('toolbar.bulletListTooltip')}
-        >
-          <List className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('orderedList') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          aria-label={t('toolbar.orderedListTooltip')}
-        >
-          <ListOrdered className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('taskList') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleTaskList().run()}
-          aria-label={t('toolbar.taskListTooltip')}
-        >
-          <CheckSquare className="size-3.5" />
-        </Button>
-
-        <span className="mx-1 h-4 w-px bg-border" />
-
-        <Button
-          type="button"
-          variant={editor.isActive('blockquote') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          aria-label={t('toolbar.blockquoteTooltip')}
-        >
-          <Quote className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={() =>
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: 'blockquote',
-                content: [
-                  { type: 'paragraph', content: [{ type: 'text', text: '[!NOTE]' }] },
-                  { type: 'paragraph', content: [{ type: 'text', text: 'Key takeaway…' }] },
-                ],
-              })
-              .run()
-          }
-          aria-label={t('toolbar.calloutTooltip')}
-        >
-          <Info className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('codeBlock') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-          aria-label={t('toolbar.codeBlockTooltip')}
-        >
-          <Code2 className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={() =>
-            editor
-              .chain()
-              .focus()
-              .setCodeBlock({ language: 'mermaid' })
-              .insertContent('flowchart LR\n  A[Start] --> B[Done]')
-              .run()
-          }
-          aria-label={t('toolbar.mermaidTooltip')}
-        >
-          <Workflow className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={inTable ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() =>
-            editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-          }
-          aria-label={t('toolbar.tableTooltip')}
-        >
-          <TableIcon className="size-3.5" />
-        </Button>
-        {inTable && (
-          <>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => editor.chain().focus().addRowAfter().run()}
-              aria-label="Add row"
-            >
-              <Rows3 className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => editor.chain().focus().addColumnAfter().run()}
-              aria-label="Add column"
-            >
-              <Columns3 className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-destructive"
-              onClick={() => editor.chain().focus().deleteTable().run()}
-              aria-label="Delete table"
-            >
-              <Trash2 className="size-3.5" />
-            </Button>
-          </>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().setHorizontalRule().run()}
-          aria-label={t('toolbar.horizontalRuleTooltip')}
-        >
-          <Minus className="size-3.5" />
-        </Button>
-        {canUpload && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label={t('toolbar.attachmentsButton')}
-          >
-            <Paperclip className="size-3.5" />
-          </Button>
-        )}
+          }}
+          onRemoveLink={() => {
+            editor?.chain().focus().extendMarkRange('link').unsetLink().run()
+          }}
+          onUploadAttachment={() => fileInputRef.current?.click()}
+        />
       </div>
+    )
+  },
+)
 
-      {/* Floating selection BubbleMenu */}
-      <BubbleMenu
-        editor={editor}
-        className="flex items-center gap-0.5 rounded-lg border bg-popover p-1 shadow-lg"
-      >
-        <Button
-          type="button"
-          variant={editor.isActive('bold') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleBold().run()}
-        >
-          <Bold className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('italic') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-        >
-          <Italic className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('strike') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleStrike().run()}
-        >
-          <Strikethrough className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('highlight') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleHighlight().run()}
-        >
-          <Highlighter className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('code') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => editor.chain().focus().toggleCode().run()}
-        >
-          <Code className="size-3.5" />
-        </Button>
-        <Button
-          type="button"
-          variant={editor.isActive('link') ? 'secondary' : 'ghost'}
-          size="icon"
-          className="h-7 w-7"
-          onClick={handleSetLink}
-        >
-          <Link2 className="size-3.5" />
-        </Button>
-      </BubbleMenu>
-
-      {/* Visual Document Canvas */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-8 sm:px-12">
-        <div className="mx-auto w-full max-w-[780px]">
-          <EditorContent editor={editor} />
-        </div>
-      </div>
-    </div>
-  )
-}
+export default WysiwygMarkdownEditor

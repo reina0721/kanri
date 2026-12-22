@@ -107,7 +107,7 @@ function normalizeThemeMode(raw?: string): ThemeMode | null {
 
 function normalizeEditorMode(raw?: string): EditorMode {
   if (raw === 'markdown' || raw === 'wysiwyg' || raw === 'split') return raw
-  return 'split'
+  return 'wysiwyg'
 }
 
 function normalizeAccentColor(raw?: string): string {

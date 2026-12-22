@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import MarkdownPreview from '../preview/MarkdownPreview'
+import { StructuredTextPreview } from '../preview/StructuredTextPreview'
 import MarkdownCodeEditor from './MarkdownCodeEditor'
 import MarkdownToolbar from './MarkdownToolbar'
 import {
@@ -68,6 +69,9 @@ type Props = {
   spaceFileLimit?: number
   path?: string
   mode?: 'markdown' | 'code'
+  filename?: string
+  splitPreviewKind?: 'markdown' | 'structured' | 'none'
+  forceShowPreview?: boolean
   language?: EditorLanguageId | string
   mimeType?: string
   collabExtension?: Extension | null
@@ -85,6 +89,9 @@ const MarkdownEditor = (
     spaceFileLimit,
     path,
     mode = 'markdown',
+    filename,
+    splitPreviewKind,
+    forceShowPreview,
     language = 'markdown',
     mimeType,
     collabExtension = null,
@@ -137,7 +144,14 @@ const MarkdownEditor = (
 
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor')
 
-  const effectiveShowPreview = isCodeMode ? false : showPreview
+  const effectiveSplitKind =
+    splitPreviewKind ?? (isCodeMode ? 'none' : 'markdown')
+  const effectiveShowPreview =
+    effectiveSplitKind === 'none'
+      ? false
+      : forceShowPreview !== undefined
+        ? forceShowPreview
+        : showPreview
 
   const {
     desktopSplitRef,
@@ -488,15 +502,23 @@ const MarkdownEditor = (
         id="markdown-preview-container"
       >
         <div className="p-4">
-          <MarkdownPreview
-            content={debouncedPreview}
-            path={path}
-            outgoingLinks={outgoingLinks}
-          />
+          {effectiveSplitKind === 'structured' ? (
+            <StructuredTextPreview
+              name={filename || 'file.txt'}
+              mimeType={mimeType}
+              content={debouncedPreview}
+            />
+          ) : (
+            <MarkdownPreview
+              content={debouncedPreview}
+              path={path}
+              outgoingLinks={outgoingLinks}
+            />
+          )}
         </div>
       </div>
     )
-  }, [debouncedPreview, setPreviewRef, path, outgoingLinks])
+  }, [debouncedPreview, effectiveSplitKind, filename, mimeType, setPreviewRef, path, outgoingLinks])
 
   return (
     <div

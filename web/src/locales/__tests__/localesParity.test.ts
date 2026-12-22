@@ -124,12 +124,12 @@ describe('5-Locale i18n parity & UI hygiene guards', () => {
     })
   }
 
-  it('uses zero native window.confirm() calls anywhere in web/src', () => {
+  it('uses zero native window.confirm() or window.prompt() calls anywhere in web/src', () => {
     const files = walkTsFiles(SRC_ROOT)
     const offenders: string[] = []
     for (const file of files) {
       const content = fs.readFileSync(file, 'utf8')
-      if (/\bwindow\.confirm\s*\(/.test(content)) {
+      if (/\bwindow\.(confirm|prompt)\s*\(/.test(content)) {
         offenders.push(path.relative(SRC_ROOT, file))
       }
     }
