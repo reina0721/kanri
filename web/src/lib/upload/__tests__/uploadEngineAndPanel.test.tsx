@@ -142,11 +142,28 @@ describe('Upload engine, storage resilience, and UploadQueuePanel (FB-0007 & FB-
 
   it('streams micro-batches without full barrier and cancelAll stops background work and aborts sessions', async () => {
     const abortSpy = vi.spyOn(storageAPI, 'abortUploadSession').mockResolvedValue(undefined)
+    let hashedCount = 0
     const hashSpy = vi.spyOn(storageAPI, 'computeFileSHA256').mockImplementation(
       async (_blob, _onProgress, signal) => {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-        await new Promise((r) => setTimeout(r, 5))
-        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+        const idx = hashedCount++
+        // Allow the first micro-batch (25 files) to complete immediately, while deterministically
+        // pausing the remaining 5 files until Cancel All aborts them (no setTimeout race).
+        if (idx >= 25) {
+          return new Promise<string>((_resolve, reject) => {
+            if (signal?.aborted) {
+              reject(new DOMException('Aborted', 'AbortError'))
+              return
+            }
+            signal?.addEventListener(
+              'abort',
+              () => {
+                reject(new DOMException('Aborted', 'AbortError'))
+              },
+              { once: true },
+            )
+          })
+        }
         return '1'.repeat(64)
       },
     )

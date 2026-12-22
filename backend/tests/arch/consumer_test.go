@@ -38,7 +38,7 @@ func writeLocalConsumerModule(t *testing.T, dir, root, modulePath string, module
 		t.Fatal(err)
 	}
 	var file strings.Builder
-	fmt.Fprintf(&file, "module %s\n\ngo 1.27.4\n", modulePath)
+	fmt.Fprintf(&file, "module %s\n\ngo 1.27.5\n", modulePath)
 	for _, module := range modules {
 		name := product + "/" + module
 		var version string

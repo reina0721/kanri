@@ -177,7 +177,9 @@ func TestPositiveFixtureBoundaries(t *testing.T) {
 		}
 		relative, err := filepath.Rel(root, dir)
 		if err != nil {
-			t.Fatal(err)
+			// Module cache packages on another Windows drive cannot be made relative to root;
+			// they live outside the repository and are not local fixture directories.
+			continue
 		}
 		name := filepath.ToSlash(relative)
 		if !under(name, ".cache") && !under(name, "..") && fixtureDir(name) {

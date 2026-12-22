@@ -249,15 +249,29 @@ jobs:
           jq -e --argjson pre "$prerelease" --arg marker "<!-- kanri-$RELEASE_CHANNEL $GITHUB_SHA -->" \
             '.isPrerelease == $pre and (.body | contains($marker))' <<<"$info" >/dev/null
           for file in *; do
+            [[ -f "$file" ]] || continue
             if ! jq -e --arg n "$file" 'any(.assets[]; .name == $n)' <<<"$info" >/dev/null; then
               jq -e '.isDraft' <<<"$info" >/dev/null
-              gh release upload "$APP_VERSION" -R "$repo" "$file"
+              for attempt in 1 2 3; do
+                if gh release upload "$APP_VERSION" -R "$repo" --clobber "$file"; then
+                  break
+                fi
+                if [[ $attempt -eq 3 ]]; then
+                  echo "Failed to upload release asset $file after 3 attempts" >&2
+                  exit 1
+                fi
+                echo "Upload failed for $file (attempt $attempt/3); retrying in $((attempt * 5))s..." >&2
+                sleep $((attempt * 5))
+              done
             fi
           done
           release_id=$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -r --arg tag "$APP_VERSION" '.[] | select(.tag_name == $tag) | .id')
           test -n "$release_id"
-          gh api "repos/$repo/releases/$release_id/assets" --jq '.[] | [.name,.digest] | @tsv' | sort > "$RUNNER_TEMP/remote"
-          for f in *; do printf '%s\tsha256:%s\n' "$f" "$(sha256sum "$f" | cut -d' ' -f1)"; done | sort > "$RUNNER_TEMP/local"
+          gh api --paginate "repos/$repo/releases/$release_id/assets?per_page=100" --jq '.[] | [.name,.digest] | @tsv' | sort > "$RUNNER_TEMP/remote"
+          for f in *; do
+            [[ -f "$f" ]] || continue
+            printf '%s\tsha256:%s\n' "$f" "$(sha256sum "$f" | cut -d' ' -f1)"
+          done | sort > "$RUNNER_TEMP/local"
           diff -u "$RUNNER_TEMP/local" "$RUNNER_TEMP/remote"
           if jq -e '.isDraft' <<<"$info" >/dev/null; then
             gh release edit "$APP_VERSION" -R "$repo" --draft=false --prerelease="$prerelease" --latest="$latest"

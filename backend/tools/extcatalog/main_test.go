@@ -19,7 +19,7 @@ import (
 
 func TestConfigInventoryUsesSelectedRulesWithoutReadingValues(t *testing.T) {
 	root := t.TempDir()
-	put(t, root, "go.mod", "module example.org/portable\n\ngo 1.27.4\n")
+	put(t, root, "go.mod", "module example.org/portable\n\ngo 1.27.5\n")
 	profile(t, root, "platform.first", "platform.second")
 	for _, id := range []string{"first", "second", "absent"} {
 		leaf(t, root, "platform/"+id, spi.Declaration{
@@ -98,7 +98,7 @@ func TestDiscoveryOrderStalenessAndBuildConditions(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	var original []byte
 	for _, root := range []string{first, second} {
-		put(t, root, "go.mod", "module example.org/portable\n\ngo 1.27.4\n")
+		put(t, root, "go.mod", "module example.org/portable\n\ngo 1.27.5\n")
 		profile(t, root, "platform.one")
 		leaf(t, root, "platform/first", spi.Declaration{ID: "platform.one", Register: "Bind"}, "package one\nfunc Bind()error{return nil}\n")
 		leaf(t, root, "domains/archive/second", spi.Declaration{ID: "domains.two", Register: "Bind"}, "package two\nfunc Bind()error{return nil}\n")
@@ -178,8 +178,8 @@ func TestPortableTypedBindingsAndCollectionLifetime(t *testing.T) {
 	}
 	backend := filepath.Dir(filepath.Dir(filepath.Dir(file)))
 	shared := "github.com/reina0721/kanri/backend/"
-	put(t, root, "go.mod", "module example.org/independent\n\ngo 1.27.4\n\nrequire (\n"+shared+"contracts v0.0.0\n"+shared+"kernel v0.0.0\n)\n")
-	put(t, root, "go.work", "go 1.27.4\n\nuse (\n.\n"+strconv.Quote(filepath.ToSlash(filepath.Join(backend, "kernel")))+"\n"+strconv.Quote(filepath.ToSlash(filepath.Join(backend, "contracts")))+"\n)\n")
+	put(t, root, "go.mod", "module example.org/independent\n\ngo 1.27.5\n\nrequire (\n"+shared+"contracts v0.0.0\n"+shared+"kernel v0.0.0\n)\n")
+	put(t, root, "go.work", "go 1.27.5\n\nuse (\n.\n"+strconv.Quote(filepath.ToSlash(filepath.Join(backend, "kernel")))+"\n"+strconv.Quote(filepath.ToSlash(filepath.Join(backend, "contracts")))+"\n)\n")
 	if err := cli(t, root, "template"); err != nil {
 		t.Fatal(err)
 	}

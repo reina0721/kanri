@@ -28,10 +28,10 @@ func wiringModule(t *testing.T) string {
 		t.Fatal("could not locate the workspace modules")
 	}
 	backend := filepath.Dir(filepath.Dir(filepath.Dir(toolFile)))
-	put(t, root, "go.mod", "module example.org/wiring\n\ngo 1.27.4\n\nrequire (\n"+
+	put(t, root, "go.mod", "module example.org/wiring\n\ngo 1.27.5\n\nrequire (\n"+
 		"github.com/reina0721/kanri/backend/kernel v0.0.0\n"+
 		"github.com/reina0721/kanri/backend/contracts v0.0.0\n)\n")
-	put(t, root, "go.work", "go 1.27.4\n\nuse (\n.\n"+
+	put(t, root, "go.work", "go 1.27.5\n\nuse (\n.\n"+
 		strconv.Quote(filepath.ToSlash(filepath.Join(backend, "kernel")))+"\n"+
 		strconv.Quote(filepath.ToSlash(filepath.Join(backend, "contracts")))+"\n)\n")
 	if err := cli(t, root, "template"); err != nil {

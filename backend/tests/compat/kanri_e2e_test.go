@@ -622,8 +622,11 @@ func runKanriEndToEndKnowledgeSpaceACLAndDesktopSync(t *testing.T, srv *fixtures
 		t.Fatal("image preview did not use the local API")
 	}
 	imageStatus, imageBytes, imageHeaders := viewer.doJSON(http.MethodGet, imageURL, nil, nil)
-	if imageStatus != http.StatusOK || imageHeaders.Get("Content-Type") != "image/png" || !bytes.Equal(imageBytes, localContent) {
-		t.Fatalf("PNG stream status=%d type=%q bytes=%d", imageStatus, imageHeaders.Get("Content-Type"), len(imageBytes))
+	imageCfg, imageCfgErr := png.DecodeConfig(bytes.NewReader(imageBytes))
+	imageMatches := bytes.Equal(imageBytes, localContent) ||
+		(imageHeaders.Get("X-Kanri-Watermarked") == "true" && imageCfgErr == nil && imageCfg.Width == 2 && imageCfg.Height == 3)
+	if imageStatus != http.StatusOK || imageHeaders.Get("Content-Type") != "image/png" || !imageMatches {
+		t.Fatalf("PNG stream status=%d type=%q watermarked=%q bytes=%d cfgErr=%v", imageStatus, imageHeaders.Get("Content-Type"), imageHeaders.Get("X-Kanri-Watermarked"), len(imageBytes), imageCfgErr)
 	}
 
 	// Mutate an ACL rule -> ACLEpoch bumps -> sync/changes alerts client fullResyncRequired=true!

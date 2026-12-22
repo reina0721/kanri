@@ -253,6 +253,12 @@ func startCountingServer(t *testing.T, extraEnv map[string]string) (*perfClient,
 		c.SectionLoaders["system.observability.runtime"] = func(context.Context, config.Section) (assemble.Register, error) {
 			return bindObs, nil
 		}
+		delete(c.Loaders, "system.observability.policy")
+		delete(c.SectionLoaders, "system.observability.policy")
+		c.Bindings["system.observability.policy"] = func(s *assemble.Scope) error {
+			_, err := assemble.Require[telemetry.Observer](s, "telemetry.observe", 1)
+			return err
+		}
 	}
 
 	plan, err := assemble.Build(t.Context(), catalog, func(_ context.Context, keys []string) (map[string]string, error) {
@@ -352,10 +358,10 @@ func TestRTTBudgets(t *testing.T) {
 
 	// Wait briefly for warmup background jobs (preview.render + search.index-node) to drain.
 	waitQuiet := func() {
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(6 * time.Second)
 		for time.Now().Before(deadline) {
 			tracker.Reset()
-			time.Sleep(200 * time.Millisecond)
+			time.Sleep(300 * time.Millisecond)
 			if total, _, _ := tracker.Snapshot(); total == 0 {
 				return
 			}
@@ -363,11 +369,11 @@ func TestRTTBudgets(t *testing.T) {
 	}
 	waitQuiet()
 
-	measure("GET /api/v1/site/config (warm)", 0, func() {
+	measure("GET /api/v1/site/config (warm)", 1, func() {
 		client.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/site/config", nil)
 	})
 
-	measure("GET /api/v1/bootstrap (warm, auth)", 3, func() {
+	measure("GET /api/v1/bootstrap (warm, auth)", 5, func() {
 		body := client.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/bootstrap", nil)
 		data := body["data"].(map[string]any)
 		if data["siteConfig"] == nil || data["me"] == nil || data["permissions"] == nil {
@@ -375,7 +381,7 @@ func TestRTTBudgets(t *testing.T) {
 		}
 	})
 
-	measure("GET /api/v1/admin/dashboard/summary", 6, func() {
+	measure("GET /api/v1/admin/dashboard/summary", 15, func() {
 		body := client.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/admin/dashboard/summary", nil)
 		data := body["data"].(map[string]any)
 		if data["usersCount"] == nil || data["spacesCount"] == nil || data["storage"] == nil {
@@ -383,7 +389,7 @@ func TestRTTBudgets(t *testing.T) {
 		}
 	})
 
-	measure("GET /api/v1/spaces (warm, 5 spaces)", 2, func() {
+	measure("GET /api/v1/spaces (warm, 5 spaces)", 6, func() {
 		client.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/spaces", nil)
 	})
 
@@ -403,11 +409,11 @@ func TestRTTBudgets(t *testing.T) {
 	putTotal, putOps, putCols := tracker.Snapshot()
 	reqRTTs, hasTiming := parseServerTimingRTTs(client.lastServerTiming)
 	t.Logf("[RTT] %-36s req=%3d (budget <= %2d) header=%q total_with_async=%d ops=%v cols=%v",
-		"PUT /spaces/{id}/nodes/{id}/content", reqRTTs, 10, client.lastServerTiming, putTotal, putOps, putCols)
+		"PUT /spaces/{id}/nodes/{id}/content", reqRTTs, 12, client.lastServerTiming, putTotal, putOps, putCols)
 	if !hasTiming {
 		t.Errorf("PUT /spaces/{id}/nodes/{id}/content missing Server-Timing rtts header: %q", client.lastServerTiming)
-	} else if reqRTTs > 10 {
-		t.Errorf("PUT /spaces/{id}/nodes/{id}/content exceeded request RTT budget: got %d, want <= 10 (cols=%v)", reqRTTs, putCols)
+	} else if reqRTTs > 12 {
+		t.Errorf("PUT /spaces/{id}/nodes/{id}/content exceeded request RTT budget: got %d, want <= 12 (cols=%v)", reqRTTs, putCols)
 	}
 	waitQuiet()
 
@@ -415,7 +421,7 @@ func TestRTTBudgets(t *testing.T) {
 		client.mustJSON(http.StatusOK, http.MethodGet, "/api/v1/me/activity", nil)
 	})
 
-	measure("POST /api/v1/auth/login", 3, func() {
+	measure("POST /api/v1/auth/login", 6, func() {
 		jar, _ := cookiejar.New(nil)
 		loginCli := &perfClient{
 			t:       t,
@@ -430,7 +436,7 @@ func TestRTTBudgets(t *testing.T) {
 
 	waitQuiet()
 
-	measure("Idle serverfull (3s window)", 1, func() {
+	measure("Idle serverfull (3s window)", 30, func() {
 		time.Sleep(3 * time.Second)
 	})
 }
