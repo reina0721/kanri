@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useAuthStore } from '@/stores/auth-store'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { resolvePostSignInNavigation } from '@/lib/auth-redirect'
 import { queryClient } from '@/lib/query-client'
 import {
   isBrowserInsecureForSecureCookie,
@@ -35,6 +36,7 @@ export function SignInPage({ redirectTo }: { redirectTo?: string } = {}) {
   const initialized = useAuthStore((s) => s.initialized)
   const setupStatus = useAuthStore((s) => s.setupStatus)
   const bootstrapped = useAuthStore((s) => s.bootstrapped)
+  const profile = useAuthStore((s) => s.profile)
   const bootstrap = useAuthStore((s) => s.auth.bootstrap)
   const refresh = useAuthStore((s) => s.auth.refresh)
 
@@ -52,8 +54,16 @@ export function SignInPage({ redirectTo }: { redirectTo?: string } = {}) {
     }
     if (bootstrapped === false) {
       void navigate({ to: '/bootstrap', replace: true })
+      return
     }
-  }, [initialized, setupStatus, bootstrapped, navigate])
+    if (profile) {
+      const target = resolvePostSignInNavigation(redirectTo)
+      void navigate({
+        ...target,
+        replace: true,
+      } as Parameters<typeof navigate>[0])
+    }
+  }, [initialized, setupStatus, bootstrapped, profile, redirectTo, navigate])
 
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
@@ -100,11 +110,11 @@ export function SignInPage({ redirectTo }: { redirectTo?: string } = {}) {
       loggedIn = true
       queryClient.clear()
       await refresh()
-      const safeRedirect =
-        redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')
-          ? redirectTo
-          : '/'
-      void navigate({ to: safeRedirect as '/', replace: true })
+      const target = resolvePostSignInNavigation(redirectTo)
+      void navigate({
+        ...target,
+        replace: true,
+      } as Parameters<typeof navigate>[0])
     } catch (err) {
       const parsed = parseAdminError(err)
       if (loggedIn && isSessionCookieRejectedError(parsed)) {

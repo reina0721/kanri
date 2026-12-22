@@ -28,6 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import { NotificationSettingsTab } from '@/features/settings/NotificationSettingsTab'
 import { OfflineCacheCard, PasskeysCard } from '@/features/settings/PasskeysAndOfflineCard'
+import { UploadRulesSettingsTab } from '@/features/settings/UploadRulesSettingsTab'
 import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as dlpAPI from '@/lib/api/dlp'
@@ -71,6 +72,7 @@ import {
   Moon,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   Trash2,
@@ -590,7 +592,7 @@ export function SettingsPage() {
       <Tabs defaultValue="profile" className="space-y-4">
         <TabsList
           className={`grid w-full grid-cols-2 ${
-            notificationsEnabled ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+            notificationsEnabled ? 'sm:grid-cols-6' : 'sm:grid-cols-5'
           }`}
         >
           <TabsTrigger value="profile" className="gap-1.5">
@@ -608,6 +610,14 @@ export function SettingsPage() {
           <TabsTrigger value="devices" className="gap-1.5">
             <Laptop className="size-3.5" />
             <span>{t('settings.devicesTab')}</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="upload-rules"
+            className="gap-1.5"
+            data-testid="settings-upload-rules-tab"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            <span>{t('uploadRules.tabLabel')}</span>
           </TabsTrigger>
           {notificationsEnabled && (
             <TabsTrigger
@@ -1551,6 +1561,10 @@ export function SettingsPage() {
               )}
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="upload-rules">
+          <UploadRulesSettingsTab />
         </TabsContent>
 
         {notificationsEnabled && (

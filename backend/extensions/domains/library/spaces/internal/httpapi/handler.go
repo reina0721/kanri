@@ -418,6 +418,9 @@ type spaceDTO struct {
 	WatermarkOnDownload       bool                      `json:"watermarkOnDownload"`
 	WatermarkTemplate         string                    `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID string                    `json:"defaultSensitivityLabelId,omitempty"`
+	UploadIgnorePatterns      string                    `json:"uploadIgnorePatterns,omitempty"`
+	UploadIgnorePresets       []string                  `json:"uploadIgnorePresets,omitempty"`
+	UploadIgnoreEnforced      bool                      `json:"uploadIgnoreEnforced,omitempty"`
 	OwnerAccountID            string                    `json:"ownerAccountId"`
 	OwnerAccountName          string                    `json:"ownerAccountName,omitempty"`
 	OwnerAccountUsername      string                    `json:"ownerAccountUsername,omitempty"`
@@ -508,6 +511,9 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		WatermarkOnDownload:       s.WatermarkOnDownload,
 		WatermarkTemplate:         s.WatermarkTemplate,
 		DefaultSensitivityLabelID: s.DefaultSensitivityLabelID,
+		UploadIgnorePatterns:      s.UploadIgnorePatterns,
+		UploadIgnorePresets:       slices.Clone(s.UploadIgnorePresets),
+		UploadIgnoreEnforced:      s.UploadIgnoreEnforced,
 		OwnerAccountID:            s.OwnerAccountID,
 		OwnerAccountStatus:        s.OwnerAccountStatus,
 		OwnerTeamID:               s.OwnerTeamID,
@@ -882,6 +888,9 @@ type createSpaceRequest struct {
 	WatermarkOnDownload       bool                      `json:"watermarkOnDownload,omitempty"`
 	WatermarkTemplate         *string                   `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID string                    `json:"defaultSensitivityLabelId,omitempty"`
+	UploadIgnorePatterns      string                    `json:"uploadIgnorePatterns,omitempty"`
+	UploadIgnorePresets       []string                  `json:"uploadIgnorePresets,omitempty"`
+	UploadIgnoreEnforced      bool                      `json:"uploadIgnoreEnforced,omitempty"`
 	OwnerTeamID               string                    `json:"ownerTeamId,omitempty"`
 	CoOwnerTeamIDs            []string                  `json:"coOwnerTeamIds,omitempty"`
 	OwnerTeamMemberPreset     string                    `json:"ownerTeamMemberPreset,omitempty"`
@@ -1030,6 +1039,9 @@ func (h Handlers) createSpaceWithMode(w http.ResponseWriter, r *http.Request, p 
 		WatermarkOnDownload:       req.WatermarkOnDownload,
 		WatermarkTemplate:         template,
 		DefaultSensitivityLabelID: req.DefaultSensitivityLabelID,
+		UploadIgnorePatterns:      req.UploadIgnorePatterns,
+		UploadIgnorePresets:       req.UploadIgnorePresets,
+		UploadIgnoreEnforced:      req.UploadIgnoreEnforced,
 		OwnerTeamID:               req.OwnerTeamID,
 		CoOwnerTeamIDs:            req.CoOwnerTeamIDs,
 		OwnerTeamMemberPreset:     req.OwnerTeamMemberPreset,
@@ -1069,6 +1081,9 @@ type updateSpaceRequest struct {
 	WatermarkOnDownload       *bool                      `json:"watermarkOnDownload,omitempty"`
 	WatermarkTemplate         *string                    `json:"watermarkTemplate,omitempty"`
 	DefaultSensitivityLabelID transport.Optional[string] `json:"defaultSensitivityLabelId,omitempty"`
+	UploadIgnorePatterns      *string                    `json:"uploadIgnorePatterns,omitempty"`
+	UploadIgnorePresets       *[]string                  `json:"uploadIgnorePresets,omitempty"`
+	UploadIgnoreEnforced      *bool                      `json:"uploadIgnoreEnforced,omitempty"`
 	OwnerTeamID               *string                    `json:"ownerTeamId,omitempty"`
 	CoOwnerTeamIDs            *[]string                  `json:"coOwnerTeamIds,omitempty"`
 	SyncDepartmentACL         string                     `json:"syncDepartmentAcl,omitempty"`
@@ -1150,6 +1165,11 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 	if hasCo {
 		coIDs = *req.CoOwnerTeamIDs
 	}
+	var ignorePresets []string
+	hasIgnorePresets := req.UploadIgnorePresets != nil
+	if hasIgnorePresets {
+		ignorePresets = *req.UploadIgnorePresets
+	}
 	updated, err := h.Store.UpdateSpace(r.Context(), api.UpdateSpaceInput{
 		SpaceID:                   spaceID,
 		Name:                      req.Name,
@@ -1161,6 +1181,10 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		WatermarkOnDownload:       req.WatermarkOnDownload,
 		WatermarkTemplate:         req.WatermarkTemplate,
 		DefaultSensitivityLabelID: defSens,
+		UploadIgnorePatterns:      req.UploadIgnorePatterns,
+		UploadIgnorePresets:       ignorePresets,
+		HasUploadIgnorePresets:    hasIgnorePresets,
+		UploadIgnoreEnforced:      req.UploadIgnoreEnforced,
 		OwnerTeamID:               req.OwnerTeamID,
 		CoOwnerTeamIDs:            coIDs,
 		HasCoOwnerTeamIDs:         hasCo,

@@ -159,10 +159,13 @@ type spaceDoc struct {
 	HeadRevision        int64  `ds:"headRevision"`
 	TrashRetentionDays  int    `ds:"trashRetentionDays"`
 	MaxFileSizeBytes    int64  `ds:"maxFileSizeBytes,omitempty"`
-	WatermarkEnabled          bool   `ds:"watermarkEnabled"`
-	WatermarkOnDownload       bool   `ds:"watermarkOnDownload,omitempty"`
-	WatermarkTemplate         string `ds:"watermarkTemplate,omitempty"`
-	DefaultSensitivityLabelID string `ds:"defaultSensitivityLabelId,omitempty"`
+	WatermarkEnabled          bool     `ds:"watermarkEnabled"`
+	WatermarkOnDownload       bool     `ds:"watermarkOnDownload,omitempty"`
+	WatermarkTemplate         string   `ds:"watermarkTemplate,omitempty"`
+	DefaultSensitivityLabelID string   `ds:"defaultSensitivityLabelId,omitempty"`
+	UploadIgnorePatterns      string   `ds:"uploadIgnorePatterns,omitempty"`
+	UploadIgnorePresets       []string `ds:"uploadIgnorePresets,omitempty"`
+	UploadIgnoreEnforced      bool     `ds:"uploadIgnoreEnforced,omitempty"`
 	OwnerAccountID            string   `ds:"ownerAccountId"`
 	OwnerTeamID               string   `ds:"ownerTeamId,omitempty"`
 	CoOwnerTeamIDs            []string `ds:"coOwnerTeamIds,omitempty"`
@@ -880,6 +883,9 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 		WatermarkOnDownload:       d.WatermarkOnDownload,
 		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(d.WatermarkTemplate),
 		DefaultSensitivityLabelID: d.DefaultSensitivityLabelID,
+		UploadIgnorePatterns:      d.UploadIgnorePatterns,
+		UploadIgnorePresets:       slices.Clone(d.UploadIgnorePresets),
+		UploadIgnoreEnforced:      d.UploadIgnoreEnforced,
 		OwnerAccountID:            d.OwnerAccountID,
 		OwnerTeamID:               d.OwnerTeamID,
 		CoOwnerTeamIDs:            slices.Clone(d.CoOwnerTeamIDs),
@@ -1357,6 +1363,14 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 	if err != nil {
 		return api.Space{}, err
 	}
+	cleanIgnorePatterns, ok := spaces.ValidateUploadIgnorePatterns(in.UploadIgnorePatterns)
+	if !ok {
+		return api.Space{}, api.ErrInvalidInput
+	}
+	cleanIgnorePresets, ok := spaces.SanitizeUploadIgnorePresets(in.UploadIgnorePresets)
+	if !ok {
+		return api.Space{}, api.ErrInvalidInput
+	}
 	doc := spaceDoc{
 		SpaceID:                   spaceID,
 		Slug:                      slug,
@@ -1370,6 +1384,9 @@ func (s *Store) CreateSpace(ctx context.Context, in api.CreateSpaceInput) (api.S
 		WatermarkOnDownload:       in.WatermarkOnDownload,
 		WatermarkTemplate:         spaces.NormalizeWatermarkTemplate(in.WatermarkTemplate),
 		DefaultSensitivityLabelID: strings.TrimSpace(in.DefaultSensitivityLabelID),
+		UploadIgnorePatterns:      cleanIgnorePatterns,
+		UploadIgnorePresets:       cleanIgnorePresets,
+		UploadIgnoreEnforced:      in.UploadIgnoreEnforced,
 		OwnerAccountID:            in.Actor.AccountID,
 		OwnerTeamID:               ownerTeamID,
 		CoOwnerTeamIDs:            coOwnerTeamIDs,
@@ -1528,6 +1545,31 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 		} else {
 			upd = upd.Set("defaultSensitivityLabelId", lbl)
 		}
+	}
+	if in.UploadIgnorePatterns != nil {
+		cleanPatterns, valid := spaces.ValidateUploadIgnorePatterns(*in.UploadIgnorePatterns)
+		if !valid {
+			return api.Space{}, api.ErrInvalidInput
+		}
+		if strings.TrimSpace(cleanPatterns) == "" {
+			upd = upd.Unset("uploadIgnorePatterns")
+		} else {
+			upd = upd.Set("uploadIgnorePatterns", cleanPatterns)
+		}
+	}
+	if in.HasUploadIgnorePresets {
+		cleanPresets, valid := spaces.SanitizeUploadIgnorePresets(in.UploadIgnorePresets)
+		if !valid {
+			return api.Space{}, api.ErrInvalidInput
+		}
+		if len(cleanPresets) == 0 {
+			upd = upd.Unset("uploadIgnorePresets")
+		} else {
+			upd = upd.Set("uploadIgnorePresets", cleanPresets)
+		}
+	}
+	if in.UploadIgnoreEnforced != nil {
+		upd = upd.Set("uploadIgnoreEnforced", *in.UploadIgnoreEnforced)
 	}
 	oldStewards := combineStewardTeamIDs(curSpace.OwnerTeamID, curSpace.CoOwnerTeamIDs)
 	nextOwnerTeamID := curSpace.OwnerTeamID

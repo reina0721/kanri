@@ -128,3 +128,9 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
   - 升级无边框对齐阅读画布，支持 YAML Frontmatter 解析（文档封面、图标、副标题/摘要、宽窄版面切换与 CJK+Latin 字数/预计阅读时间统计），补齐 `--table-header-bg`、标题锚点定位与 `prefers-reduced-motion` 支持。
   - 升级代码块头部语言栏、换行切换与内联复制按钮；Mermaid 图表卡片支持居中自然尺寸、图表/源码切换、SVG 下载与全屏缩放灯箱；升级语义 Callout（`tip`/`note`/`warning`/`caution`）图标与自定义标题，并开启单美元行内 KaTeX 数学公式。
   - 引入 `@tiptap/react` v3 所见即所得块级编辑器（含浮动格式菜单、表格操控、拖拽/粘贴上传与 Frontmatter 无损保留），支持 `WYSIWYG | Split | Markdown` 三模式切换与偏好持久化，并恢复草稿保留、本地自动保存、`?q=` 搜索定位、出链解析与 IME 快捷键保护。
+- [x] **Wiki 全格式内容舞台统一表达与多媒体/二进制阅读器增强（`WikiStageShell`, `FileTypeIcon`, `StructuredTextPreview`, `MediaStudioPlayer`, `BinaryFilePassport`）**：
+  - 构建 16 类统一文件分类（`fileTaxonomy.ts`）与按类别持久化记忆的三档自适应舞台宽度（阅读 `860px` / 宽版 `1240px` / 全宽 `100%`），在文档视图（`DocumentView`）、文件预览视图（`FilePreviewView`）、目录树（`TreePanel`）与目录网格/列表（`FolderView`）统一呈现可折叠上下文条、右侧通用大纲/文件检视器（含一键复制完整 SHA-256）与反向链接导航及上下同级翻页卡片（`WikiSiblingFooter`）。
+  - 为 Go/TS/JS/Python/Rust/SQL/CSS/HTML/JSON/YAML/TOML/INI/CSV/Diff/`.kanriignore` 抽取结构化大纲并支持行/列联动跳转（`extractStructuredOutline.ts`），升级 JSON 交互树（`StructuredDataTree`）、基于 `rehype-sanitize` 的安全 HTML/SVG 沙箱预览（`SafeMarkupPreview`）、音视频演播卡片（`MediaStudioPlayer`）及高质感二进制档案卡（`BinaryFilePassport`），并同步增强 PDF、Office、图片、ZIP（自动选中 `README.md`）、EPUB 与邮件阅读器的大纲联动与阅读视口高度。
+- [x] **类 `.gitignore` 多层级文件夹上传忽略规则、预检工作台与规则学习中心（`ignoreRules.ts`, `UploadPreflightDialog`, `IgnoreRulesEditor`, `UploadRulesSettingsTab`）**：
+  - 实现线性时间零 ReDoS `.gitignore` 语义匹配引擎，支持否定放行（`!`）、仅匹配目录（`/`）、根锚定、`/**/` 等全部通配模式，内置 5 套预设规则（敏感密钥、系统垃圾、版本控制与构建产物、IDE 元数据、媒体临时文件）与 4 层叠加栈（内置预设 → 个人全局 → 空间个人/共享规则 → 目录内 `.kanriignore`/`.gitignore`，`.kanriignore` 优先），并在拖拽扫描阶段执行早期目录剪枝（`extractDroppedEntriesWithPrune`）。
+  - 文件夹上传前唤起虚拟滚动预检工作台（`UploadPreflightDialog`）：展示剪枝目录、密钥泄漏风险告警、逐文件命中层级溯源徽标、空间强制规则锁保护及快捷反向加规（单次/存入空间/存入个人全局）；提供内嵌 6 卡片 `.gitignore` 交互速查手册与实时路径测试器（`IgnoreRulesEditor`），并在个人设置「上传规则」与空间设置支持规则同步至空间根 `.kanriignore`。

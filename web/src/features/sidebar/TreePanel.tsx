@@ -1,3 +1,4 @@
+import { FileTypeIcon } from '@/components/FileTypeIcon'
 import { FolderPickerDialog } from '@/components/FolderPickerDialog'
 import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { Button } from '@/components/ui/button'
@@ -21,7 +22,7 @@ import { NewFromTemplateModal } from '@/features/templates/NewFromTemplateModal'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import type { SpaceNode } from '@/lib/api/types'
-import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
+import { hasCapability } from '@/lib/capabilities'
 import { formatDateTime } from '@/lib/dateLocale'
 import { cn } from '@/lib/utils'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
@@ -35,9 +36,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  File,
   FilePlus2,
-  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -379,10 +378,13 @@ export function TreePanel() {
               ) : (
                 <Folder className="size-4 shrink-0 text-amber-500" />
               )
-            ) : isMarkdownFile(node.name, node.mimeType) ? (
-              <FileText className="size-4 shrink-0 text-primary" />
             ) : (
-              <File className="size-4 shrink-0 text-muted-foreground" />
+              <FileTypeIcon
+                name={node.name}
+                mimeType={node.mimeType}
+                previewKind={node.previewKind}
+                className="size-4"
+              />
             )}
             <span className="truncate">{node.name}</span>
             {activeLock && (

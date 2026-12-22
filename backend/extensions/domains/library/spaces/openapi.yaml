@@ -77,6 +77,11 @@ paths:
                 watermarkOnDownload: { type: boolean }
                 watermarkTemplate: { type: string }
                 defaultSensitivityLabelId: { type: string }
+                uploadIgnorePatterns: { type: string }
+                uploadIgnorePresets:
+                  type: array
+                  items: { type: string, enum: [secrets, os_junk, vcs_build, ide_meta, media_temp] }
+                uploadIgnoreEnforced: { type: boolean }
       responses:
         "200": { description: Updated space metadata }
     delete:

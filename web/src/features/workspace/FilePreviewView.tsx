@@ -1,4 +1,3 @@
-import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import {
   AlertDialog,
@@ -17,20 +16,34 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
+import { BacklinksPanel } from '@/features/links/BacklinksPanel'
+import { BinaryFilePassport } from '@/features/preview/BinaryFilePassport'
+import type { EpubChapterItem } from '@/features/preview/EpubBookViewer'
 import { ImageLightbox, type LightboxGalleryItem } from '@/features/preview/ImageLightbox'
+import { MediaStudioPlayer, type MediaMetadataSnapshot } from '@/features/preview/MediaStudioPlayer'
+import type { PdfOutlineEntry } from '@/features/preview/PdfCanvasViewer'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
-import { diagnoseStreamFailure, isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
+import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
+import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as previewAPI from '@/lib/api/preview'
 import * as recentAPI from '@/lib/api/recent'
 import type {
   BreadcrumbItem,
   DocumentMeta,
+  NodeLink,
   PreviewArtifactStatus,
   PreviewSessionPayload,
   Space,
@@ -50,6 +63,8 @@ import {
   isZipFile,
 } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
+import { toContentWidth } from '@/lib/contentWidth'
+import { classifyFileTaxonomy } from '@/lib/fileTaxonomy'
 import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
@@ -57,15 +72,15 @@ import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useStepUpStore } from '@/stores/stepUp'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
+import { useUserSettingsStore } from '@/stores/userSettings'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Download,
-  File as FileIcon,
   History,
   Info,
   Loader2,
-  Lock,
   MessageSquare,
+  MoreHorizontal,
   Share2,
   Shield,
   Star,
@@ -79,6 +94,17 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
+import {
+  FileCategoryBadge,
+  FileTypeIcon,
+  WikiContextBar,
+  WikiRightRailPortal,
+  WikiSiblingFooter,
+  WikiStageContainer,
+  WikiWidthToggle,
+  type WikiInspectorSpec,
+  type WikiRightRailOutlineItem,
+} from './WikiStageShell'
 
 const PdfCanvasViewer = lazy(() =>
   import('@/features/preview/PdfCanvasViewer').then((m) => ({ default: m.PdfCanvasViewer })),
@@ -101,195 +127,7 @@ const EpubBookViewer = lazy(() =>
 )
 
 const EMPTY_SIBLINGS: SpaceNode[] = []
-
-interface MediaStreamPlayerProps {
-  kind: 'audio' | 'video'
-  initialUrl: string
-  initialExpiresAt: string
-  canDownload: boolean
-  renewSession: () => Promise<PreviewSessionPayload>
-  onDownload?: () => void
-}
-
-function MediaStreamPlayer({
-  kind,
-  initialUrl,
-  initialExpiresAt,
-  canDownload,
-  renewSession,
-  onDownload,
-}: MediaStreamPlayerProps) {
-  const { t } = useTranslation('kanri')
-  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null)
-  const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null)
-  const renewingRef = useRef(false)
-  const errorAttemptsRef = useRef(0)
-  const probeAbortRef = useRef<AbortController | null>(null)
-
-  const [streamUrl, setStreamUrl] = useState(initialUrl)
-  const [expiresAt, setExpiresAt] = useState(initialExpiresAt)
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [errorDetail, setErrorDetail] = useState<string | null>(null)
-
-  useEffect(() => {
-    probeAbortRef.current?.abort()
-    setStreamUrl(initialUrl)
-    setExpiresAt(initialExpiresAt)
-    setLoadFailed(false)
-    setErrorDetail(null)
-    errorAttemptsRef.current = 0
-    return () => {
-      probeAbortRef.current?.abort()
-    }
-  }, [initialUrl, initialExpiresAt])
-
-  const performRenewal = useCallback(async () => {
-    if (renewingRef.current) return
-    renewingRef.current = true
-    try {
-      const el = mediaRef.current
-      if (el) {
-        pendingResumeRef.current = {
-          time: Number.isFinite(el.currentTime) ? el.currentTime : 0,
-          shouldPlay: !el.paused,
-        }
-      }
-      const next = await renewSession()
-      setLoadFailed(false)
-      setErrorDetail(null)
-      setStreamUrl(resolveApiUrl(next.streamUrl))
-      setExpiresAt(next.expiresAt)
-    } catch (err) {
-      pendingResumeRef.current = null
-      setLoadFailed(true)
-      setErrorDetail(mapApiError(err).message)
-    } finally {
-      renewingRef.current = false
-    }
-  }, [renewSession])
-
-  // Proactive renewal 60s before preview session expires
-  useEffect(() => {
-    const expMs = Date.parse(expiresAt)
-    if (!Number.isFinite(expMs)) return
-    const delayMs = expMs - Date.now() - 60_000
-    if (delayMs <= 0) return
-    const timer = window.setTimeout(() => {
-      void performRenewal()
-    }, delayMs)
-    return () => window.clearTimeout(timer)
-  }, [expiresAt, performRenewal])
-
-  const handleLoadedMetadata = () => {
-    errorAttemptsRef.current = 0
-    setLoadFailed(false)
-    setErrorDetail(null)
-    const pending = pendingResumeRef.current
-    const el = mediaRef.current
-    if (!pending || !el) return
-    pendingResumeRef.current = null
-    try {
-      if (pending.time > 0) {
-        el.currentTime = pending.time
-      }
-      if (pending.shouldPlay) {
-        void el.play().catch(() => {})
-      }
-    } catch {
-      // ignore seek errors on unbuffered streams
-    }
-  }
-
-  const handleMediaError = () => {
-    if (errorAttemptsRef.current < 2) {
-      errorAttemptsRef.current += 1
-      void performRenewal()
-      return
-    }
-    setLoadFailed(true)
-    probeAbortRef.current?.abort()
-    const ctrl = new AbortController()
-    probeAbortRef.current = ctrl
-    void diagnoseStreamFailure(streamUrl, ctrl.signal).then((detail) => {
-      if (!ctrl.signal.aborted && detail) {
-        setErrorDetail(detail)
-      }
-    })
-  }
-
-  const handleManualRetry = () => {
-    errorAttemptsRef.current = 0
-    setLoadFailed(false)
-    setErrorDetail(null)
-    void performRenewal()
-  }
-
-  if (loadFailed) {
-    return (
-      <div
-        role="alert"
-        className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center text-sm"
-        data-testid={`file-${kind}-error`}
-      >
-        <p className="font-medium">{t('viewer.previewLoadFailed')}</p>
-        {errorDetail && (
-          <p className="max-w-md text-xs leading-relaxed text-muted-foreground break-words">
-            {errorDetail}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleManualRetry}>
-            {t('upload.retry')}
-          </Button>
-          {canDownload && onDownload && (
-            <Button variant="secondary" size="sm" onClick={onDownload} className="gap-1.5">
-              <Download className="size-3.5" />
-              <span>{t('viewer.download')}</span>
-            </Button>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  if (kind === 'audio') {
-    return (
-      <div className="flex justify-center py-12">
-        <audio
-          ref={(el) => {
-            mediaRef.current = el
-          }}
-          controls
-          crossOrigin="use-credentials"
-          controlsList={canDownload ? undefined : 'nodownload'}
-          src={streamUrl}
-          onLoadedMetadata={handleLoadedMetadata}
-          onError={handleMediaError}
-          className="w-full max-w-lg"
-          data-testid="file-audio-player"
-        />
-      </div>
-    )
-  }
-
-  return (
-    <div className="flex justify-center bg-black/90 p-2">
-      <video
-        ref={(el) => {
-          mediaRef.current = el
-        }}
-        controls
-        crossOrigin="use-credentials"
-        controlsList={canDownload ? undefined : 'nodownload'}
-        src={streamUrl}
-        onLoadedMetadata={handleLoadedMetadata}
-        onError={handleMediaError}
-        className="max-h-[72vh] max-w-full rounded"
-        data-testid="file-video-player"
-      />
-    </div>
-  )
-}
+const EMPTY_LINKS: NodeLink[] = []
 
 interface FilePreviewViewProps {
   space: Space
@@ -328,11 +166,22 @@ export function FilePreviewView({
   )
   const activeLock = locksEnabled && isLockActive(rawNodeLock) ? rawNodeLock : null
 
+  const widthByCategory = useUserSettingsStore((s) => s.widthByCategory)
+  const setCategoryContentWidth = useUserSettingsStore((s) => s.setCategoryContentWidth)
+
   const [loading, setLoading] = useState(true)
   const [session, setSession] = useState<PreviewSessionPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [officeArtifact, setOfficeArtifact] = useState<PreviewArtifactStatus | null>(null)
   const [exportingPdf, setExportingPdf] = useState(false)
+
+  // Dynamic outline & live telemetry reported by embedded rich viewers for the right rail
+  const [pdfOutline, setPdfOutline] = useState<PdfOutlineEntry[]>([])
+  const [pdfPageCount, setPdfPageCount] = useState<number>(0)
+  const [epubChapters, setEpubChapters] = useState<EpubChapterItem[]>([])
+  const [imageDims, setImageDims] = useState<{ width: number; height: number } | null>(null)
+  const [mediaMeta, setMediaMeta] = useState<MediaMetadataSnapshot | null>(null)
+  const [zipStats, setZipStats] = useState<{ fileCount: number; totalUncompressed: number } | null>(null)
 
   // Document Info Modal
   const [docInfoOpen, setDocInfoOpen] = useState(false)
@@ -355,6 +204,15 @@ export function FilePreviewView({
   const canManageAcl = hasCapability(node.effectiveCapabilities, 'manage_acl')
   const canEdit = hasCapability(node.effectiveCapabilities, 'edit')
   const canDelete = hasCapability(node.effectiveCapabilities, 'delete')
+
+  const backlinksQ = useQuery({
+    queryKey: ['node-backlinks', space.spaceId, node.nodeId],
+    queryFn: ({ signal }) => linksAPI.listNodeBacklinks(space.spaceId, node.nodeId, signal),
+    enabled: Boolean(space.spaceId && node.nodeId),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const backlinks = backlinksQ.data ?? EMPTY_LINKS
 
   const openCommentsQ = useQuery({
     queryKey: ['node-comments-open-count', space.spaceId, node.nodeId],
@@ -402,6 +260,12 @@ export function FilePreviewView({
     setError(null)
     setOfficeArtifact(null)
     setDocMeta(null)
+    setPdfOutline([])
+    setPdfPageCount(0)
+    setEpubChapters([])
+    setImageDims(null)
+    setMediaMeta(null)
+    setZipStats(null)
     nodesAPI
       .createPreviewSession(space.spaceId, node.nodeId, { signal: controller.signal })
       .then((res) => {
@@ -543,6 +407,17 @@ export function FilePreviewView({
 
   const canDownload = session?.canDownload ?? false
   const streamUrl = session ? resolveApiUrl(session.streamUrl) : ''
+  const effectiveMime = session?.mimeType || node.mimeType || 'application/octet-stream'
+
+  const fileTaxonomy = useMemo(
+    () => classifyFileTaxonomy(node.name, effectiveMime, session?.previewKind ?? node.previewKind),
+    [node.name, effectiveMime, session?.previewKind, node.previewKind],
+  )
+
+  const effectiveWidth = useMemo(() => {
+    const stored = widthByCategory[fileTaxonomy.category]
+    return stored ? toContentWidth(stored) : fileTaxonomy.defaultWidth
+  }, [widthByCategory, fileTaxonomy.category, fileTaxonomy.defaultWidth])
 
   const renewCurrentSession = useCallback(
     () => nodesAPI.createPreviewSession(space.spaceId, node.nodeId),
@@ -595,6 +470,11 @@ export function FilePreviewView({
     [space.spaceId, node.nodeId],
   )
 
+  const handlePdfOutlineChange = useCallback((entries: PdfOutlineEntry[], numPages: number) => {
+    setPdfOutline(entries)
+    setPdfPageCount(numPages)
+  }, [])
+
   const isOffice = Boolean(
     session && isOfficeFile(node.name, session.mimeType, session.previewKind),
   )
@@ -639,194 +519,347 @@ export function FilePreviewView({
     return { items, initialIndex: currentIdx }
   }, [session, node.name, node.nodeId, siblingNodes, streamUrl, space.spaceId])
 
+  // Build dynamic right-rail outline items from active viewer
+  const rightRailOutline = useMemo<WikiRightRailOutlineItem[]>(() => {
+    if (pdfOutline.length > 0) {
+      return pdfOutline.map((item, idx) => ({
+        id: `pdf-outline-${idx}`,
+        label: item.title,
+        level: item.level,
+        badge: item.page ? `p.${item.page}` : undefined,
+        onSelect: item.onSelect,
+      }))
+    }
+    if (epubChapters.length > 0) {
+      return epubChapters.map((ch) => ({
+        id: `epub-${ch.id}`,
+        label: ch.label,
+        level: ch.level,
+        active: ch.active,
+        onSelect: ch.onSelect,
+      }))
+    }
+    return []
+  }, [pdfOutline, epubChapters])
+
+  const inspectorSpecs = useMemo<WikiInspectorSpec[]>(() => {
+    const specs: WikiInspectorSpec[] = [
+      { label: t('viewer.docInfoFormat'), value: fileTaxonomy.badge, mono: true },
+      { label: t('viewer.docInfoMime'), value: effectiveMime, mono: true },
+    ]
+    if (node.sizeBytes !== undefined) {
+      specs.push({
+        label: t('viewer.docInfoSize'),
+        value: formatBytes(node.sizeBytes),
+        mono: true,
+      })
+    }
+    if (node.currentVersionNo) {
+      specs.push({
+        label: t('viewer.docInfoVersion'),
+        value: `v${node.currentVersionNo}`,
+        mono: true,
+      })
+    }
+    if (imageDims) {
+      specs.push({
+        label: t('viewer.docInfoDimensions'),
+        value: `${imageDims.width} × ${imageDims.height}`,
+        mono: true,
+      })
+    }
+    if (mediaMeta?.videoWidth && mediaMeta?.videoHeight) {
+      specs.push({
+        label: t('viewer.docInfoDimensions'),
+        value: `${mediaMeta.videoWidth} × ${mediaMeta.videoHeight}`,
+        mono: true,
+      })
+    }
+    if (mediaMeta?.durationSec && mediaMeta.durationSec > 0) {
+      const total = Math.round(mediaMeta.durationSec)
+      const mins = Math.floor(total / 60)
+      const secs = total % 60
+      specs.push({
+        label: t('viewer.docInfoDuration'),
+        value: `${mins}:${String(secs).padStart(2, '0')}`,
+        mono: true,
+      })
+    }
+    const pages = pdfPageCount || officeArtifact?.pageCount || docMeta?.pageCount
+    if (pages && pages > 0) {
+      specs.push({ label: t('viewer.docInfoPages'), value: String(pages), mono: true })
+    }
+    if (zipStats) {
+      specs.push({
+        label: t('viewer.docInfoEntries'),
+        value: `${zipStats.fileCount} (${formatBytes(zipStats.totalUncompressed)})`,
+        mono: true,
+      })
+    }
+    if (officeArtifact?.converterEngine) {
+      specs.push({
+        label: t('viewer.docInfoEngine'),
+        value: officeArtifact.converterEngine,
+        mono: true,
+      })
+    }
+    const sha = officeArtifact?.sourceSha256 || node.blobHash
+    if (sha) {
+      specs.push({
+        label: 'SHA-256',
+        value: `${sha.slice(0, 12)}…`,
+        mono: true,
+        copyValue: sha,
+      })
+    }
+    return specs
+  }, [
+    t,
+    fileTaxonomy.badge,
+    effectiveMime,
+    node.sizeBytes,
+    node.currentVersionNo,
+    node.blobHash,
+    imageDims,
+    mediaMeta,
+    pdfPageCount,
+    officeArtifact,
+    docMeta?.pageCount,
+    zipStats,
+  ])
+
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-8">
+    <WikiStageContainer width={effectiveWidth}>
+      <WikiRightRailPortal
+        spaceId={space.spaceId}
+        outlineTitle={
+          epubChapters.length > 0 ? t('viewer.epubChapters') : t('viewer.onThisPage')
+        }
+        outlineItems={rightRailOutline}
+        inspectorSpecs={inspectorSpecs}
+        backlinks={backlinks}
+        backlinksLoading={backlinksQ.isLoading}
+      />
+
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{node.name}</h1>
-            {node.currentVersionNo && (
-              <span className="rounded-full bg-muted-surface px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                {t('viewer.versionTag', { version: node.currentVersionNo })}
+      {/* Unified Calm Editorial Header */}
+      <header className="space-y-3 border-b border-border/60 pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40">
+                <FileTypeIcon
+                  name={node.name}
+                  mimeType={effectiveMime}
+                  previewKind={session?.previewKind ?? node.previewKind}
+                  className="size-5"
+                />
               </span>
-            )}
-            {session && !session.canDownload && (
-              <span
-                className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-200"
-                data-testid="preview-only-badge"
+              <h1
+                className="break-all text-2xl font-bold tracking-tight text-foreground sm:text-[30px]"
+                title={node.name}
               >
-                {t('viewer.previewOnlyBadge')}
-              </span>
-            )}
-            <RetentionBadges status={retention.status} />
-          </div>
-          {node.sizeBytes !== undefined && (
-            <p className="text-xs text-muted-foreground">
-              {formatBytes(node.sizeBytes)} · {node.mimeType || 'application/octet-stream'}
-            </p>
-          )}
-          {(tags.length > 0 || canEdit) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <Tag className="size-3.5 text-muted-foreground" />
-              {tags.map((tag) => (
+                {node.name}
+              </h1>
+              <FileCategoryBadge
+                name={node.name}
+                mimeType={effectiveMime}
+                previewKind={session?.previewKind ?? node.previewKind}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+              {node.currentVersionNo ? (
+                <span className="rounded-full bg-muted-surface px-2 py-0.5 font-medium">
+                  {t('viewer.versionTag', { version: node.currentVersionNo })}
+                </span>
+              ) : null}
+              {node.sizeBytes !== undefined && <span>{formatBytes(node.sizeBytes)}</span>}
+              {session && !session.canDownload && (
                 <span
-                  key={tag}
-                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs"
+                  className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200"
+                  data-testid="preview-only-badge"
                 >
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/tags?tag=${encodeURIComponent(tag)}`)}
-                    className="hover:text-primary transition-colors"
+                  {t('viewer.previewOnlyBadge')}
+                </span>
+              )}
+              <RetentionBadges status={retention.status} />
+            </div>
+
+            {(tags.length > 0 || canEdit) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <Tag className="size-3.5 text-muted-foreground" />
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 rounded-full bg-muted/70 px-2 py-0.5 text-xs"
                   >
-                    #{tag}
-                  </button>
-                  {canEdit && (
                     <button
                       type="button"
-                      disabled={savingTags}
-                      onClick={() => void persistTags(tags.filter((x) => x !== tag))}
-                      className="text-muted-foreground hover:text-destructive"
-                      aria-label={t('a11y.removeTag', { tag })}
+                      onClick={() => navigate(`/tags?tag=${encodeURIComponent(tag)}`)}
+                      className="transition-colors hover:text-primary"
                     >
-                      <X className="size-3" />
+                      #{tag}
                     </button>
-                  )}
-                </span>
-              ))}
-              {canEdit && (
-                <Input
-                  value={tagDraft}
-                  onChange={(e) => setTagDraft(e.target.value)}
-                  onKeyDown={handleAddTag}
-                  placeholder={t('viewer.addTagPlaceholder')}
-                  disabled={savingTags}
-                  className="h-6 w-36 text-xs px-2"
-                />
-              )}
-            </div>
-          )}
-        </div>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={savingTags}
+                        onClick={() => void persistTags(tags.filter((x) => x !== tag))}
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label={t('a11y.removeTag', { tag })}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {canEdit && (
+                  <Input
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={handleAddTag}
+                    placeholder={t('viewer.addTagPlaceholder')}
+                    disabled={savingTags}
+                    className="h-6 w-36 px-2 text-xs"
+                  />
+                )}
+              </div>
+            )}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
-            aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
-            onClick={() => void toggleBookmark(space.spaceId, node.nodeId, node.name, node.kind)}
-            data-testid="file-star-btn"
-          >
-            <Star
-              className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
+          {/* Primary Action + Clean Overflow Menu (matches DocumentView hierarchy) */}
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 print:hidden">
+            <Button
+              size="sm"
+              variant="ghost"
+              title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+              aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
+              onClick={() => void toggleBookmark(space.spaceId, node.nodeId, node.name, node.kind)}
+              data-testid="file-star-btn"
+            >
+              <Star
+                className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
+              />
+            </Button>
+            <WikiWidthToggle
+              width={effectiveWidth}
+              onChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
             />
-          </Button>
-          {locksEnabled && !activeLock && (
-            <LockBadgeBar
-              spaceId={space.spaceId}
-              nodeId={node.nodeId}
-              canEdit={canEdit}
-              canManageAcl={canManageAcl}
-              compact
-            />
-          )}
-          {commentsEnabled && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                openComments(space.spaceId, node, {
-                  initialVersionNo: session?.versionNo ?? node.currentVersionNo,
-                })
-              }
-              className="gap-1.5"
-              data-testid="file-comments-btn"
-            >
-              <MessageSquare className="size-3.5" />
-              <span>{t('comments.buttonLabel')}</span>
-              {openCommentsCount > 0 && (
-                <span className="rounded-full bg-primary/15 px-1.5 py-0.2 text-[10px] font-semibold text-primary">
-                  {openCommentsCount}
-                </span>
-              )}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void handleOpenDocInfo()}
-            className="gap-1.5"
-            data-testid="file-info-btn"
-          >
-            <Info className="size-3.5" />
-            <span className="hidden sm:inline">{t('viewer.docInfo')}</span>
-          </Button>
-          {canDownload && (
-            <Button
-              size="sm"
-              onClick={() => void handleDownload()}
-              className="gap-1.5"
-              data-testid="file-download-btn"
-            >
-              <Download className="size-3.5" />
-              <span>{t('viewer.download')}</span>
-            </Button>
-          )}
-          {canHistory && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openHistory(space.spaceId, node, 'versions')}
-              className="gap-1.5"
-            >
-              <History className="size-3.5" />
-              <span>{t('tree.history')}</span>
-            </Button>
-          )}
-          {canShare && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openShare(space.spaceId, node)}
-              className="gap-1.5"
-            >
-              <Share2 className="size-3.5" />
-              <span>{t('tree.share')}</span>
-            </Button>
-          )}
-          {canManageAcl && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openAcl(space.spaceId, node)}
-              className="gap-1.5"
-            >
-              <Shield className="size-3.5" />
-              <span>{t('tree.permissions')}</span>
-            </Button>
-          )}
-          {canDelete && (
-            <TooltipWrapper
-              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
-            >
-              <span className="inline-flex">
+            {canDownload && (
+              <Button
+                size="sm"
+                onClick={() => void handleDownload()}
+                className="gap-1.5"
+                data-testid="file-download-btn"
+              >
+                <Download className="size-3.5" />
+                <span>{t('viewer.download')}</span>
+              </Button>
+            )}
+            {locksEnabled && !activeLock && (
+              <LockBadgeBar
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                canEdit={canEdit}
+                canManageAcl={canManageAcl}
+                compact
+              />
+            )}
+            {commentsEnabled && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openComments(space.spaceId, node, {
+                    initialVersionNo: session?.versionNo ?? node.currentVersionNo,
+                  })
+                }
+                className="gap-1.5"
+                data-testid="file-comments-btn"
+              >
+                <MessageSquare className="size-3.5" />
+                <span className="hidden sm:inline">{t('comments.buttonLabel')}</span>
+                {openCommentsCount > 0 ? (
+                  <span className="rounded-full bg-primary/15 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums text-primary">
+                    {openCommentsCount}
+                  </span>
+                ) : null}
+              </Button>
+            )}
+            {canShare && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => openShare(space.spaceId, node)}
+                className="gap-1.5"
+                data-testid="file-share-btn"
+              >
+                <Share2 className="size-3.5" />
+                <span className="hidden sm:inline">{t('tree.share')}</span>
+              </Button>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={deleting || retention.isDeleteProtected}
-                  onClick={() => setDeleteOpen(true)}
-                  className="gap-1.5 text-destructive hover:text-destructive"
-                  data-testid="file-delete-btn"
+                  className="h-8 w-8 p-0"
+                  aria-label={t('common.actions')}
+                  data-testid="file-more-actions-btn"
                 >
-                  <Trash2 className="size-3.5" />
-                  <span>{t('common.delete')}</span>
+                  <MoreHorizontal className="size-4" />
                 </Button>
-              </span>
-            </TooltipWrapper>
-          )}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem
+                  className="cursor-pointer gap-2"
+                  onClick={() => void handleOpenDocInfo()}
+                  data-testid="file-info-btn"
+                >
+                  <Info className="size-3.5" />
+                  <span>{t('viewer.docInfo')}</span>
+                </DropdownMenuItem>
+                {canHistory && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openHistory(space.spaceId, node, 'versions')}
+                  >
+                    <History className="size-3.5" />
+                    <span>{t('tree.history')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canManageAcl && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openAcl(space.spaceId, node)}
+                  >
+                    <Shield className="size-3.5" />
+                    <span>{t('tree.permissions')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDelete && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={deleting || retention.isDeleteProtected}
+                      title={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : undefined}
+                      className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                      onClick={() => setDeleteOpen(true)}
+                      data-testid="file-delete-btn"
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>{t('common.delete')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
+      </header>
 
       {locksEnabled && activeLock && (
         <LockBadgeBar
@@ -837,19 +870,29 @@ export function FilePreviewView({
         />
       )}
 
-      <DocumentMetadataBar
-        spaceId={space.spaceId}
+      {/* Collapsible Context & Governance Bar */}
+      <WikiContextBar
+        space={space}
         node={node}
-        canEdit={canEdit}
-        onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
+        siblings={siblingNodes}
+        specs={inspectorSpecs}
+        metadataContent={
+          <DocumentMetadataBar
+            spaceId={space.spaceId}
+            node={node}
+            canEdit={canEdit}
+            onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
+          />
+        }
       />
 
+      {/* Primary Content Stage — zero redundant double-card wrapper */}
       {loading ? (
-        <div className="flex items-center justify-center py-20 text-muted-foreground">
+        <div className="flex min-h-[42vh] items-center justify-center text-muted-foreground">
           <Loader2 className="size-6 animate-spin" />
         </div>
       ) : error || !session ? (
-        <div className="rounded-xl border p-12 text-center text-sm text-destructive">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-12 text-center text-sm text-destructive">
           {error || t('common.unknownError')}
         </div>
       ) : (
@@ -858,7 +901,7 @@ export function FilePreviewView({
           watermarkText={session.watermarkText}
           disableDownload={!session.canDownload}
         >
-          <div className="overflow-hidden rounded-xl border bg-card p-4">
+          <div className="w-full" data-testid="file-preview-stage">
             {isImageFile(node.name, session.mimeType, session.previewKind) ? (
               <ImageLightbox
                 src={streamUrl}
@@ -866,6 +909,7 @@ export function FilePreviewView({
                 sizeBytes={node.sizeBytes}
                 gallery={siblingGallery?.items}
                 initialIndex={siblingGallery?.initialIndex}
+                onDimensionsChange={setImageDims}
                 renewSource={async () =>
                   resolveApiUrl(
                     (await nodesAPI.createPreviewSession(space.spaceId, node.nodeId)).streamUrl,
@@ -876,7 +920,7 @@ export function FilePreviewView({
             ) : isPdfFile(node.name, session.mimeType, session.previewKind) ? (
               <Suspense
                 fallback={
-                  <div className="flex justify-center py-14">
+                  <div className="flex min-h-[42vh] items-center justify-center">
                     <Loader2 className="size-5 animate-spin text-muted-foreground" />
                   </div>
                 }
@@ -886,12 +930,14 @@ export function FilePreviewView({
                   title={node.name}
                   disableTextSelection={!session.canDownload}
                   initialSearchQuery={initialSearchQuery}
+                  defaultViewMode="continuous"
+                  onOutlineChange={handlePdfOutlineChange}
                 />
               </Suspense>
             ) : isOffice ? (
               <Suspense
                 fallback={
-                  <div className="flex justify-center py-14">
+                  <div className="flex min-h-[42vh] items-center justify-center">
                     <Loader2 className="size-5 animate-spin text-muted-foreground" />
                   </div>
                 }
@@ -917,18 +963,23 @@ export function FilePreviewView({
                   exportingPdf={exportingPdf}
                   onOpenDocInfo={() => void handleOpenDocInfo()}
                   onArtifactChange={setOfficeArtifact}
+                  onOutlineChange={handlePdfOutlineChange}
                 />
               </Suspense>
             ) : isEmail ? (
               !formatAllowed ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-                  <Lock className="size-10 text-amber-500/70" />
-                  <p className="text-sm font-medium">{t('viewer.officeErrorFormatDisabled')}</p>
-                </div>
+                <BinaryFilePassport
+                  node={node}
+                  mimeType={effectiveMime}
+                  hintText={t('viewer.officeErrorFormatDisabled')}
+                  canDownload={session.canDownload}
+                  onDownload={session.canDownload ? () => void handleDownload() : undefined}
+                  policyBlocked
+                />
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex justify-center py-14">
+                    <div className="flex min-h-[42vh] items-center justify-center">
                       <Loader2 className="size-5 animate-spin text-muted-foreground" />
                     </div>
                   }
@@ -943,14 +994,18 @@ export function FilePreviewView({
               )
             ) : isEbook ? (
               !formatAllowed ? (
-                <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-                  <Lock className="size-10 text-amber-500/70" />
-                  <p className="text-sm font-medium">{t('viewer.officeErrorFormatDisabled')}</p>
-                </div>
+                <BinaryFilePassport
+                  node={node}
+                  mimeType={effectiveMime}
+                  hintText={t('viewer.officeErrorFormatDisabled')}
+                  canDownload={session.canDownload}
+                  onDownload={session.canDownload ? () => void handleDownload() : undefined}
+                  policyBlocked
+                />
               ) : (
                 <Suspense
                   fallback={
-                    <div className="flex justify-center py-14">
+                    <div className="flex min-h-[42vh] items-center justify-center">
                       <Loader2 className="size-5 animate-spin text-muted-foreground" />
                     </div>
                   }
@@ -959,13 +1014,14 @@ export function FilePreviewView({
                     src={streamUrl}
                     title={node.name}
                     disableTextSelection={!session.canDownload}
+                    onChaptersChange={setEpubChapters}
                   />
                 </Suspense>
               )
             ) : isZipFile(session.mimeType, node.name) ? (
               <Suspense
                 fallback={
-                  <div className="flex justify-center py-14">
+                  <div className="flex min-h-[42vh] items-center justify-center">
                     <Loader2 className="size-5 animate-spin text-muted-foreground" />
                   </div>
                 }
@@ -976,45 +1032,64 @@ export function FilePreviewView({
                   sizeBytes={node.sizeBytes ?? session.sizeBytes}
                   canDownload={session.canDownload}
                   onDownload={() => void handleDownload()}
+                  onStatsChange={setZipStats}
                 />
               </Suspense>
             ) : isAudioFile(node.name, session.mimeType, session.previewKind) ? (
-              <MediaStreamPlayer
+              <MediaStudioPlayer
                 kind="audio"
+                title={node.name}
+                mimeType={effectiveMime}
+                sizeBytes={node.sizeBytes ?? session.sizeBytes}
                 initialUrl={streamUrl}
                 initialExpiresAt={session.expiresAt}
                 canDownload={session.canDownload}
                 renewSession={renewCurrentSession}
                 onDownload={session.canDownload ? () => void handleDownload() : undefined}
+                onMetadataLoaded={setMediaMeta}
               />
             ) : isVideoFile(node.name, session.mimeType, session.previewKind) ? (
-              <MediaStreamPlayer
+              <MediaStudioPlayer
                 kind="video"
+                title={node.name}
+                mimeType={effectiveMime}
+                sizeBytes={node.sizeBytes ?? session.sizeBytes}
                 initialUrl={streamUrl}
                 initialExpiresAt={session.expiresAt}
                 canDownload={session.canDownload}
                 renewSession={renewCurrentSession}
                 onDownload={session.canDownload ? () => void handleDownload() : undefined}
+                onMetadataLoaded={setMediaMeta}
               />
             ) : (
-              <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-                <FileIcon className="size-12 text-muted-foreground/50" />
-                <p className="max-w-md text-sm font-medium">
-                  {isUnrenderableImageFile(node.name, session.mimeType)
+              <BinaryFilePassport
+                node={node}
+                mimeType={effectiveMime}
+                hintText={
+                  isUnrenderableImageFile(node.name, session.mimeType)
                     ? t('viewer.unrenderableImageHint')
-                    : t('viewer.binaryPreviewHint')}
-                </p>
-                {session.canDownload && (
-                  <Button size="sm" onClick={() => void handleDownload()} className="gap-1.5">
-                    <Download className="size-4" />
-                    <span>{t('viewer.download')}</span>
-                  </Button>
-                )}
-              </div>
+                    : t('viewer.binaryPreviewHint')
+                }
+                canDownload={session.canDownload}
+                onDownload={session.canDownload ? () => void handleDownload() : undefined}
+              />
             )}
           </div>
         </WatermarkShield>
       )}
+
+      <WikiSiblingFooter
+        spaceId={space.spaceId}
+        currentNodeId={node.nodeId}
+        siblings={siblingNodes}
+      />
+
+      <BacklinksPanel
+        inline
+        currentSpaceId={space.spaceId}
+        backlinks={backlinks}
+        loading={backlinksQ.isLoading}
+      />
 
       {/* Document Info Modal */}
       <Dialog open={docInfoOpen} onOpenChange={setDocInfoOpen}>
@@ -1052,25 +1127,23 @@ export function FilePreviewView({
                 </>
               )}
               <dt className="text-muted-foreground">{t('viewer.docInfoMime')}</dt>
-              <dd className="font-mono break-all">
-                {session?.mimeType || node.mimeType || 'application/octet-stream'}
-              </dd>
+              <dd className="font-mono break-all">{effectiveMime}</dd>
               {node.sizeBytes !== undefined && (
                 <>
                   <dt className="text-muted-foreground">{t('viewer.docInfoSize')}</dt>
                   <dd>{formatBytes(node.sizeBytes)}</dd>
                 </>
               )}
-              {node.currentVersionNo && (
+              {node.currentVersionNo ? (
                 <>
                   <dt className="text-muted-foreground">{t('viewer.docInfoVersion')}</dt>
                   <dd>v{node.currentVersionNo}</dd>
                 </>
-              )}
-              {(docMeta?.pageCount || officeArtifact?.pageCount) ? (
+              ) : null}
+              {(docMeta?.pageCount || officeArtifact?.pageCount || pdfPageCount) ? (
                 <>
                   <dt className="text-muted-foreground">{t('viewer.docInfoPages')}</dt>
-                  <dd>{docMeta?.pageCount || officeArtifact?.pageCount}</dd>
+                  <dd>{docMeta?.pageCount || officeArtifact?.pageCount || pdfPageCount}</dd>
                 </>
               ) : null}
               {docMeta?.sheetCount ? (
@@ -1130,6 +1203,6 @@ export function FilePreviewView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </WikiStageContainer>
   )
 }

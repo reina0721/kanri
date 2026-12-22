@@ -36,6 +36,7 @@ interface ImageLightboxProps {
   gallery?: LightboxGalleryItem[]
   initialIndex?: number
   onActiveItemChange?: (item: LightboxGalleryItem, index: number) => void
+  onDimensionsChange?: (dims: { width: number; height: number } | null) => void
   className?: string
 }
 
@@ -52,6 +53,7 @@ function LightboxStage({
   totalCount,
   onPrev,
   onNext,
+  onDimensionsChange,
 }: {
   src: string
   alt?: string
@@ -65,9 +67,11 @@ function LightboxStage({
   totalCount: number
   onPrev?: () => void
   onNext?: () => void
+  onDimensionsChange?: (dims: { width: number; height: number } | null) => void
 }) {
   const { t } = useTranslation('kanri')
   const [rotation, setRotation] = useState(0)
+  const [backdrop, setBackdrop] = useState<'neutral' | 'checker' | 'dark'>('neutral')
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorDetail, setErrorDetail] = useState<string | null>(null)
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
@@ -250,6 +254,22 @@ function LightboxStage({
               >
                 <RotateCcw className="size-3.5" />
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={() =>
+                  setBackdrop((b) => (b === 'neutral' ? 'checker' : b === 'checker' ? 'dark' : 'neutral'))
+                }
+                title={t('viewer.backdropToggle')}
+              >
+                {backdrop === 'neutral'
+                  ? t('viewer.backdropLight')
+                  : backdrop === 'checker'
+                    ? t('viewer.backdropGrid')
+                    : t('viewer.backdropDark')}
+              </Button>
               {allowFullscreen && onOpenFullscreen && (
                 <Button
                   type="button"
@@ -266,7 +286,15 @@ function LightboxStage({
             </div>
           </div>
 
-          <div className="relative flex min-h-[320px] max-h-[72vh] items-center justify-center overflow-hidden bg-muted/30 p-4">
+          <div
+            className={`relative flex min-h-[420px] max-h-[82vh] items-center justify-center overflow-hidden p-5 ${
+              backdrop === 'dark'
+                ? 'bg-neutral-950'
+                : backdrop === 'checker'
+                  ? 'bg-[radial-gradient(hsl(var(--border))_1px,transparent_1px)] [background-size:16px_16px] bg-muted/20'
+                  : 'bg-muted/30'
+            }`}
+          >
             {loadState === 'loading' && (
               <p role="status" className="absolute text-sm text-muted-foreground">
                 {t('common.loading')}
@@ -312,7 +340,9 @@ function LightboxStage({
                   onLoad={(e) => {
                     const el = e.currentTarget
                     if (el.naturalWidth > 0 && el.naturalHeight > 0) {
-                      setDimensions({ width: el.naturalWidth, height: el.naturalHeight })
+                      const dims = { width: el.naturalWidth, height: el.naturalHeight }
+                      setDimensions(dims)
+                      onDimensionsChange?.(dims)
                     }
                     setErrorDetail(null)
                     setLoadState('ready')
@@ -321,7 +351,7 @@ function LightboxStage({
                   alt={alt || ''}
                   draggable={false}
                   style={{ transform: `rotate(${rotation}deg)` }}
-                  className="max-h-[66vh] max-w-full rounded object-contain transition-transform duration-150"
+                  className="max-h-[76vh] max-w-full rounded object-contain transition-transform duration-150"
                 />
               )}
             </TransformComponent>
@@ -342,6 +372,7 @@ export function ImageLightbox({
   gallery,
   initialIndex = 0,
   onActiveItemChange,
+  onDimensionsChange,
   className,
 }: ImageLightboxProps) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false)
@@ -410,6 +441,7 @@ export function ImageLightbox({
         totalCount={items.length}
         onPrev={handlePrev}
         onNext={handleNext}
+        onDimensionsChange={onDimensionsChange}
         onOpenFullscreen={() => setFullscreenOpen(true)}
       />
 

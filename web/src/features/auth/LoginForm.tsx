@@ -25,9 +25,25 @@ import { useTranslation } from 'react-i18next'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 
+const WEB_AUTH_ROUTE_PREFIXES = ['/login', '/register', '/forgot-password', '/reset-password']
+
 function safeRedirectPath(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/'
-  return raw
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return '/'
+  try {
+    const parsed = new URL(raw, 'http://localhost')
+    if (parsed.origin !== 'http://localhost') return '/'
+    const normalizedPath = parsed.pathname.replace(/\/+$/, '') || '/'
+    if (
+      WEB_AUTH_ROUTE_PREFIXES.some(
+        (prefix) => normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`),
+      )
+    ) {
+      return '/'
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return '/'
+  }
 }
 
 export default function LoginForm() {

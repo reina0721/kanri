@@ -1,3 +1,4 @@
+import { FileCategoryBadge, FileTypeIcon } from '@/components/FileTypeIcon'
 import { FolderPickerDialog } from '@/components/FolderPickerDialog'
 import { TooltipWrapper } from '@/components/TooltipWrapper'
 import { WatermarkShield } from '@/components/WatermarkShield'
@@ -42,7 +43,6 @@ import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib
 import {
   hasCapability,
   isImageFile,
-  isMarkdownFile,
   isOfficeFile,
   isPdfFile,
 } from '@/lib/capabilities'
@@ -50,10 +50,14 @@ import { formatBytes } from '@/lib/config'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { extractClipboardFiles } from '@/lib/upload/fileDropPaste'
 import {
-  extractDroppedEntries,
+  extractDroppedEntriesWithPrune,
   extractInputEntries,
+  extractLocalIgnoreFiles,
   useUploadQueueStore,
+  type DroppedFileEntry,
+  type PrunedDirectoryEntry,
 } from '@/lib/upload/uploadManager'
+import { buildUploadIgnoreMatcher, detectSecretRisk } from '@/lib/upload/ignoreRules'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { isLockActive, useLocksStore } from '@/stores/locks'
@@ -69,10 +73,8 @@ import {
   ArrowUpDown,
   BookOpen,
   Copy,
-  File,
   FileArchive,
   FilePlus2,
-  FileText,
   Folder,
   FolderPlus,
   FolderUp,
@@ -101,6 +103,10 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { BatchTagsDialog, type BatchTagsSubmission } from './BatchTagsDialog'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+import {
+  UploadPreflightDialog,
+  type UploadPreflightPayload,
+} from './UploadPreflightDialog'
 
 const EMPTY_NODES: SpaceNode[] = []
 const BATCH_DELETE_CHUNK_SIZE = 200
@@ -211,6 +217,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [batchBusy, setBatchBusy] = useState(false)
   const [templateCreateOpen, setTemplateCreateOpen] = useState(false)
   const [templateManageOpen, setTemplateManageOpen] = useState(false)
+  const [preflightPayload, setPreflightPayload] = useState<UploadPreflightPayload | null>(null)
+  const [preflightOpen, setPreflightOpen] = useState(false)
 
   useEffect(() => {
     setSelectedIds(new Set())
@@ -390,7 +398,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   }, [space.spaceId, readmeNode])
 
   const handleEnqueueUpload = useCallback(
-    async (entries: ReturnType<typeof extractInputEntries>) => {
+    async (entries: DroppedFileEntry[]) => {
       if (entries.length === 0) return
       await enqueueFiles({
         spaceId: space.spaceId,
@@ -401,6 +409,115 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
       })
     },
     [enqueueFiles, space.spaceId, space.maxFileSizeBytes, folder?.nodeId, canOverwrite],
+  )
+
+  const resolveSpaceIgnoreFileText = useCallback(async (): Promise<string | undefined> => {
+    const userCfg = useUserSettingsStore.getState().uploadIgnore
+    if (!userCfg.respectSpaceIgnore) return undefined
+    const rootChildren = useTreeStore.getState().childrenByParent[ROOT_KEY] ?? []
+    const ignoreNode = rootChildren.find(
+      (n) =>
+        n.kind === 'file' &&
+        !n.traverseOnly &&
+        (n.name.toLowerCase() === '.kanriignore' || n.name.toLowerCase() === '.gitignore'),
+    )
+    if (!ignoreNode) return undefined
+    try {
+      const text = await nodesAPI.readNodeTextContent(space.spaceId, ignoreNode.nodeId)
+      return text.content
+    } catch {
+      return undefined
+    }
+  }, [space.spaceId])
+
+  const handlePrepareUpload = useCallback(
+    async (scan: {
+      entries: DroppedFileEntry[]
+      prunedDirs?: PrunedDirectoryEntry[]
+      hasDirectory?: boolean
+    }) => {
+      const prunedDirs = scan.prunedDirs ?? []
+      if (scan.entries.length === 0 && prunedDirs.length === 0) return
+
+      const userCfg = useUserSettingsStore.getState().uploadIgnore
+      const hasDirectory =
+        Boolean(scan.hasDirectory) ||
+        prunedDirs.length > 0 ||
+        scan.entries.some((e) => Boolean(e.relativeDir))
+
+      const [localIgnoreFiles, spaceIgnoreFileText] = await Promise.all([
+        extractLocalIgnoreFiles(scan.entries),
+        resolveSpaceIgnoreFileText(),
+      ])
+
+      const matcher = buildUploadIgnoreMatcher({
+        userConfig: userCfg,
+        spaceId: space.spaceId,
+        spaceSharedPatterns: space.uploadIgnorePatterns,
+        spaceSharedPresets: space.uploadIgnorePresets,
+        spaceEnforced: Boolean(space.uploadIgnoreEnforced),
+        spaceIgnoreFileText,
+        localIgnoreFiles,
+        labels: {
+          preset: (id) => t(`uploadRules.presets.${id}.title`),
+          global: t('uploadRules.layerGlobal'),
+          spaceShared: t('uploadRules.layerSpaceShared'),
+          spacePersonal: t('uploadRules.layerSpacePersonal'),
+          spaceFile: '.kanriignore',
+          localFile: (p) => t('uploadRules.layerLocalFile', { path: p }),
+        },
+      })
+
+      let anyIgnored = prunedDirs.length > 0
+      let anySecret = false
+      const allowedEntries: DroppedFileEntry[] = []
+      for (const entry of scan.entries) {
+        const relPath = entry.relativeDir
+          ? `${entry.relativeDir}/${entry.file.name}`
+          : entry.file.name
+        const res = matcher.evaluate(relPath, false)
+        if (res.ignored) {
+          anyIgnored = true
+        } else {
+          allowedEntries.push(entry)
+          if (detectSecretRisk(relPath)) anySecret = true
+        }
+        if (res.riskLevel === 'secret' || detectSecretRisk(relPath)) {
+          anySecret = true
+        }
+      }
+
+      const shouldOpenPreflight =
+        userCfg.preflightMode === 'always' ||
+        (userCfg.preflightMode === 'silent'
+          ? anySecret
+          : hasDirectory || anyIgnored || anySecret)
+
+      if (shouldOpenPreflight) {
+        setPreflightPayload({
+          entries: scan.entries,
+          prunedDirs,
+          localIgnoreFiles,
+          spaceIgnoreFileText,
+          hasDirectory,
+        })
+        setPreflightOpen(true)
+        return
+      }
+
+      if (allowedEntries.length > 0) {
+        await handleEnqueueUpload(allowedEntries)
+      }
+    },
+    [
+      handleEnqueueUpload,
+      resolveSpaceIgnoreFileText,
+      space.spaceId,
+      space.uploadIgnorePatterns,
+      space.uploadIgnorePresets,
+      space.uploadIgnoreEnforced,
+      t,
+    ],
   )
 
   // Reset drag overlay on window blur / dragend and support Ctrl+V paste upload in folder view
@@ -937,7 +1054,25 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         if (!e.dataTransfer.types.includes('Files')) return
         if (e.dataTransfer.items?.length || e.dataTransfer.files?.length) {
           e.preventDefault()
-          void extractDroppedEntries(e.dataTransfer).then(handleEnqueueUpload)
+          const userCfg = useUserSettingsStore.getState().uploadIgnore
+          const pruneMatcher = buildUploadIgnoreMatcher({
+            userConfig: userCfg,
+            spaceId: space.spaceId,
+            spaceSharedPatterns: space.uploadIgnorePatterns,
+            spaceSharedPresets: space.uploadIgnorePresets,
+            spaceEnforced: Boolean(space.uploadIgnoreEnforced),
+            labels: {
+              preset: (id) => t(`uploadRules.presets.${id}.title`),
+              global: t('uploadRules.layerGlobal'),
+              spaceShared: t('uploadRules.layerSpaceShared'),
+              spacePersonal: t('uploadRules.layerSpacePersonal'),
+              spaceFile: '.kanriignore',
+              localFile: (p) => t('uploadRules.layerLocalFile', { path: p }),
+            },
+          })
+          void extractDroppedEntriesWithPrune(e.dataTransfer, (relDir) =>
+            pruneMatcher.canPruneDirectory(relDir),
+          ).then((scan) => handlePrepareUpload(scan))
         }
       }}
     >
@@ -1035,7 +1170,10 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 className="hidden"
                 onChange={(e) => {
                   if (e.target.files) {
-                    void handleEnqueueUpload(extractInputEntries(e.target.files))
+                    void handlePrepareUpload({
+                      entries: extractInputEntries(e.target.files),
+                      hasDirectory: false,
+                    })
                     e.target.value = ''
                   }
                 }}
@@ -1048,7 +1186,10 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                 className="hidden"
                 onChange={(e) => {
                   if (e.target.files) {
-                    void handleEnqueueUpload(extractInputEntries(e.target.files))
+                    void handlePrepareUpload({
+                      entries: extractInputEntries(e.target.files),
+                      hasDirectory: true,
+                    })
                     e.target.value = ''
                   }
                 }}
@@ -1364,12 +1505,23 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                         )}
                         {item.kind === 'folder' ? (
                           <Folder className="size-5 shrink-0 text-amber-500" />
-                        ) : isMarkdownFile(item.name, item.mimeType) ? (
-                          <FileText className="size-5 shrink-0 text-primary" />
                         ) : (
-                          <File className="size-5 shrink-0 text-muted-foreground" />
+                          <FileTypeIcon
+                            name={item.name}
+                            mimeType={item.mimeType}
+                            previewKind={item.previewKind}
+                            className="size-5"
+                          />
                         )}
                         <span className="truncate font-medium flex-1">{item.name}</span>
+                        {item.kind === 'file' && (
+                          <FileCategoryBadge
+                            name={item.name}
+                            mimeType={item.mimeType}
+                            previewKind={item.previewKind}
+                            className="hidden sm:inline-flex"
+                          />
+                        )}
                         {renderLockIndicator(item)}
                         {item.traverseOnly && (
                           <Lock className="size-3.5 shrink-0 text-muted-foreground" />
@@ -1573,12 +1725,22 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                           <div className="flex flex-wrap items-center gap-2">
                             {item.kind === 'folder' ? (
                               <Folder className="size-4 shrink-0 text-amber-500" />
-                            ) : isMarkdownFile(item.name, item.mimeType) ? (
-                              <FileText className="size-4 shrink-0 text-primary" />
                             ) : (
-                              <File className="size-4 shrink-0 text-muted-foreground" />
+                              <FileTypeIcon
+                                name={item.name}
+                                mimeType={item.mimeType}
+                                previewKind={item.previewKind}
+                                className="size-4"
+                              />
                             )}
                             <span className="font-medium">{item.name}</span>
+                            {item.kind === 'file' && (
+                              <FileCategoryBadge
+                                name={item.name}
+                                mimeType={item.mimeType}
+                                previewKind={item.previewKind}
+                              />
+                            )}
                             {renderLockIndicator(item)}
                             {item.traverseOnly && (
                               <span className="inline-flex items-center gap-0.5 rounded bg-muted-surface px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -1989,6 +2151,15 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           </AlertDialogContent>
         </AlertDialog>
       )}
+
+      {/* Upload Preflight & .gitignore Rules Studio */}
+      <UploadPreflightDialog
+        open={preflightOpen}
+        onOpenChange={setPreflightOpen}
+        space={space}
+        payload={preflightPayload}
+        onConfirmUpload={(selected) => void handleEnqueueUpload(selected)}
+      />
 
       {/* New From Template & Manage Space Templates */}
       <NewFromTemplateModal

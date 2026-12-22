@@ -1,46 +1,51 @@
 ---
 name: lifecycle-security-and-antiabuse
 description: >-
-  Production application security, adversarial anti-abuse, access-control/ACL audit,
-  rich-text/SVG/document-preview sanitization, converter/AV sandboxing, SSRF defense,
-  and webhook/auth hardening skill. Activate before shipping auth, permissions, ACLs,
-  file uploads, previews, Office/OCR/ClamAV pipelines, webhooks/SSO, or public endpoints.
+  Use before shipping authentication, authorization, untrusted markup or vector
+  rendering, file uploads, subprocess or parser sandboxes, outbound fetches and
+  webhooks, financial or quota ledgers, or public endpoints exposed to automated abuse.
 ---
 
-# 黑产攻防、权限越权审计与媒体沙箱安检官
+# 应用安全边界、黑产反滥用与账本攻防审计
 
-上线前切换白帽黑客与风控视角，逐项封死六条生死防线；每条风险必须输出 **「攻击构造路径 → 业务危害 → 代码精确封堵动作」**，高危未封死前严禁放行。
+本文件用于在功能发版前切换至攻击者与风控对抗视角，系统性封堵越权读写、脚本注入、解析器沙箱逃逸、内网探测、并发薅取账本与资源耗尽漏洞。所有审计结论须直接给出**恶意请求构造路径 → 击穿后的实际危害 → 代码层精确封堵动作**。
 
-## 一、越权与水平篡改防线（IDOR & Broken Access Control）
+## 一、服务端资源级权限与批量归属核验（防 IDOR 与越权）
 
-- **永不信任前端传来的 ID 与角色标志，界面隐藏按钮不等于安全**：
-  - 逐个读写接口检查：将路径或包体中的 `spaceId` / `nodeId` / `versionId` / `shareId` / `tokenId` / `deviceId` 换成他人或无权空间的 ID 时，服务端是否在权威资源边界强制校验归属与 ACL（显式拒绝优先、继承打断与仅遍历权限不可越权读内容）？
-  - **批量接口防夹带**：批量删除、移动、授权或同步提交接口，必须校验数组内**每一项**均归当前操作人授权（防 9 个合法 ID 混 1 个越权 ID）；
-  - **管理面默认拒绝（Fail-Closed）**：管理端与高危写入（密钥、存储拓扑、ACL 强改、系统升级、审计导出）在服务端强制校验静态权限码 + 短期二次提权（Step-Up）。
+- **前端隐藏入口绝不等于权限控制**：一切读写接口必须在服务端权威资源层执行默认拒绝（Fail-Closed）的身份与权限校验。
+- **水平越权与批量夹带逐项核验**：
+  - 将请求路径、查询串或消息体中的目标实体 ID 替换为另一普通用户持有的私有资源 ID（如未公开草稿、私有集合、订单或会话句柄），核验服务端查询与更新语句是否强制绑定当前主体归属条件（`owner_id`）或严格校验可见性状态机；
+  - 批量操作接口（批量删除、批量转移、批量导出）必须校验入参列表中的**每一个目标项**均归当前调用者合法支配，严防“9 个合法自有 ID 中混入 1 个他人 ID”绕过外层粗粒度检查；
+  - 修改全局安全配置、导出全量敏感数据、人工调账或吊销核心密钥等高危管理操作，除校验静态角色权限码外，须强制执行短期二次身份核验（Step-Up Authentication）。
 
-## 二、富文本、预览渲染与凭据隔离防线（XSS & Token Isolation）
+## 二、不可信富文本/矢量净化与会话凭据边界（防 XSS 与 CSRF）
 
-- Markdown、富文本、`.eml`/`.msg` 邮件正文、SVG 与文档预览严禁裸开 `dangerouslySetInnerHTML`；白名单净化器必须封杀 `javascript:` / `data:text/html` 外链、邮件远程追踪图及 SVG 内 `<script>`、`onload/onerror`、`foreignObject`；
-- **预览流与下载流加密隔离**：用户上传原文件访问强制安全 `Content-Type`、`Content-Disposition`（`inline` 预览票据与 `attachment` 下载票据密钥/用途分离）与 `X-Content-Type-Options: nosniff`，杜绝伪装 `.html`/`.svg` 在主站同源域下脚本执行；
-- 会话 Cookie 强制 `HttpOnly` + `Secure` + `SameSite`，高敏管理 `Bearer` 令牌绝不裸存 `localStorage`；所有 Cookie 写接口服务端严格校验 `Origin` / `Sec-Fetch-Site` 防 CSRF。
+- **富文本、Markdown 与 SVG 严格白名单净化**：凡渲染用户输入的富文本、Markdown 或自定义矢量图，严禁未经净化直接注入原始 HTML（如裸用 `dangerouslySetInnerHTML` / `v-html`）；白名单净化器必须剥离 `javascript:`、`data:text/html` 等危险伪协议链接，以及 SVG 内部的 `<script>`、`onload / onerror` 事件属性与 `<foreignObject>` 可执行载荷。
+- **不可信上传文件独立源与禁执行响应头**：用户上传的原始文件直链下载应隔离在独立的非主站静态域名下（或强制附加安全 `Content-Type`、`Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff`），杜绝攻击者上传伪装成图片的 `.html / .svg` 在主站同源上下文中被浏览器当作脚本页面直接执行。
+- **会话凭据与跨站写防护**：浏览器会话 Cookie 强制启用 `HttpOnly`、`Secure` 与合理的 `SameSite` 属性，不在 `localStorage` 中明文存放高权限长期管理密钥；一切接受浏览器自动携带 Cookie 鉴权的状态变更写接口，必须在服务端严格校验 `Origin` / `Sec-Fetch-Site` 或抗伪造令牌以阻断跨站请求伪造（CSRF）。
 
-## 三、上传、文档转换沙箱与 SSRF 防线
+## 三、文件解析沙箱、无 Shell 子进程与出站 SSRF 防线
 
-- **上传与转换器沙箱**：不信客户端后缀名与 `Content-Type`，服务端验文件头魔数（Magic Bytes）与单文件/分片总字节上限；调用 LibreOffice / Gotenberg / OCR / ClamAV / 图像处理时一律使用**无 Shell 参数数组（`exec.Command`）**，设硬超时、内存/像素解压上限（防 100KB 炸成 20GB 图像解压炸弹）并隔离临时工作目录；
-- **出站请求防内网穿透（SSRF）**：凡接受外部配置或用户 URL 的出站抓取（Webhook、IM 推送、OIDC/SAML/LDAP、外部知识库导入、远端文档转换），在自定义 Dialer 解析真实 IP 后拦截环回（`127.0.0.0/8`）、私网段（`10/8`、`172.16/12`、`192.168/16`）、云元数据（`169.254.169.254`）与 IPv6 本地段（防 DNS Rebinding 绕过），并限制重定向次数与响应体大小。
+- **真实魔数校验与解码资源沙箱**：绝不信任客户端声明的文件扩展名与 `Content-Type` 头，服务端读取头部字节核验真实文件魔数（Magic Bytes）并卡死单文件与总分片体积上限；图像与归档解析强制校验像素宽高及解压膨胀比上限（防百千字节压缩包解压成数十吉字节耗尽内存）；调用外部处理程序（如媒体编解码、文档转换）时**必须使用无 Shell 参数数组直接执行（严禁将外部文件名拼接到 `sh -c` 字符串中）**，禁用解析器的外部网络/本地文件包含协议，并施加子进程超时与内存限额。
+- **出站请求防内网穿透（SSRF 与 DNS Rebinding 防护）**：凡允许外部指定 URL 由服务端发起请求的链路（如出站 Webhook 投递、远程订阅抓取、远程头像拉取），必须在底层网络自定义拨号器（Dialer）建立连接前校验解析出的**真实目标 IP**——一律拦截环回地址（`127.0.0.0/8`、`::1`）、局域网私网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、链路本地与云元数据地址（`169.254.169.254` 等），防止通过二次 DNS 重绑定绕过前置域名检查，并严格限制重定向跳数与响应体读取上限。
 
-## 四、外部回调、稀缺/配额变更与防重放
+## 四、外部回调验签与资金/稀缺配额防并发薅取
 
-- Webhook、OAuth/OIDC/SAML 回调与签名票据必须采用**恒定时间比较（Constant-Time HMAC / 公钥验签）**校验原始包体签名与时间戳窗口防重放；
-- 涉及配额扣减、批次同步提交、一次性票据核销与稀缺标识注册，一律绑定幂等键与数据库原子条件更新，杜绝并发时间差双扣或重放。
+- **恒定时间验签与防重放**：支付网关、第三方登录与外部事件回调入口，在处理任何业务逻辑前必须先对原始请求字节流执行**恒定时间比较（Constant-Time HMAC 或非对称公钥验签）**，同时校验事件时间戳窗口与唯一事件 ID 幂等去重，阻断伪造回调与抓包重放。
+- **账本与稀缺资源原子扣减**：凡涉及资金余额、积分额度、优惠权益或限量排他标识申领，一律绑定业务幂等键，并在数据库层通过不可变流水记录配合行级带非负前置条件的原子更新完成，根除“先读内存判断够不够、再分步写回”的时间差并发刷钱漏洞；退款与争议撤回须具备精确的冻结或逆向冲正链路。
 
-## 五、刷量、成本耗尽与算力打死防线
+## 五、外部计费接口防刷、重算力限流与复杂度攻击防护
 
-- **高成本入口双层限流**：发送邮件/验证码、触发 AI RAG/Embedding、OCR 或 Office 重转换的接口，同时按来源 IP 段 + 账号/目标施加速率限制、冷却与配额上限，防黑产刷爆外部 API 账单或拖死转换池；
-- **重 CPU 哈希保护**：Argon2id 验密必须加**最大并发在途信号量（In-Flight Cap）**，撞库洪峰下超限快速拒绝，防 CPU 锁死 100% 拖垮已登录用户；
-- **防 ReDoS 与深层载荷**：用户或策略配置的正则采用线性时间引擎（Go RE2）或限制复杂度与超时；严格限制请求 JSON 深度与分页 `pageSize` 上限。
+- **外部计费触发口双维度频控**：触发短信下发、邮件发送、昂贵计算任务或第三方付费接口的端点，必须同时按**来源 IP/网段 + 目标账号或接收号码/地址**施加滑动窗口频控、指数退避冷却与风险挑战，防止自动化脚本半夜盗刷配额制造账单灾难。
+- **密码哈希与高 CPU 端点在途并发保护**：`Argon2id` / `bcrypt` 等慢哈希验密属于刻意设计的重 CPU 操作；突发撞库洪峰下必须通过有界并发信号量（In-Flight Semaphore）限制同时计算的请求数，超限立即快速返回服务繁忙状态码，防止撞库流量锁死全机 CPU 拖垮正常业务请求。
+- **抵御算法复杂度拒绝服务（ReDoS 与深层嵌套载荷）**：凡接受用户自定义匹配规则处一律采用线性时间安全正则引擎并限制模式长度；所有入口严格限制请求体字节数、JSON/XML 嵌套深度与单页查询 `limit / pageSize` 硬上限。
 
-## 六、凭据零泄露与防篡改审计
+## 六、全链路凭据零泄漏与不可篡改安全审计
 
-- 数据库密码、签名私钥、对象存储密钥、PAT、会话令牌、加密主密钥与验证码原文，在任意级别（含 `DEBUG`）日志、报错响应、指标与崩溃快照中 100% 脱敏清零；
-- 认证变更、提权、ACL 调整、离职封禁、DLP 隔离放行、存储热切与系统升级，全部写入不可由普通业务接口篡改的安全审计链（含操作人、目标、摘要、来源 IP 与 `requestId`）。
+- 数据库连接串、签名私钥、云存储密钥、会话令牌与一次性验证码明文，在一切日志级别（含 `DEBUG`）、对外错误响应、监控标签与崩溃转储中 **100% 脱敏清零**；
+- 登录鉴权变更、密码/多因素重置、权限升降、高危数据导出、手工账务调整与运行配置修改，必须写入普通业务接口无权删改的独立安全审计记录（完整留存操作主体、目标对象、变更摘要、可信来源 IP 与请求追踪标识）。
+
+## 适用边界与协作交接
+
+- **主导范围**：发版前安全代码审计、权限与会话隔离核查、外部文件/URL/回调输入攻防、账本防薅与抗自动化刷量风控审查。
+- **协作交接**：底层数据库事务隔离级别与发件箱账本结构协同 `master-data-kleppmann-ousterhout`；生产环境 TLS、安全响应头、可信代理网段与密钥运行时注入协同 `lifecycle-ship-and-deploy`。

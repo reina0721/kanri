@@ -174,18 +174,28 @@ type ipRegionDoc struct {
 	UpdatedAt   int64  `json:"updatedAt,omitempty"`
 }
 
+type uploadIgnoreDoc struct {
+	EnabledPresets        []string          `json:"enabledPresets,omitempty"`
+	GlobalPatterns        string            `json:"globalPatterns,omitempty"`
+	SpacePatterns         map[string]string `json:"spacePatterns,omitempty"`
+	RespectLocalGitignore *bool             `json:"respectLocalGitignore,omitempty"`
+	RespectSpaceIgnore    *bool             `json:"respectSpaceIgnore,omitempty"`
+	PreflightMode         string            `json:"preflightMode,omitempty"`
+}
+
 type settingsDoc struct {
-	UUID            string `json:"UUID"`
-	UID             int64  `json:"uid"`
-	Locale          string `json:"locale,omitempty"`
-	Timezone        string `json:"timezone,omitempty"`
-	ThemeType       string `json:"themeType,omitempty"`
-	AccentColor     string `json:"accentColor,omitempty"`
-	ReducedMotion   bool   `json:"reducedMotion,omitempty"`
-	DefaultViewMode string `json:"defaultViewMode,omitempty"`
-	EditorMode      string `json:"editorMode,omitempty"`
-	CreatedAt       int64  `json:"createDateTime,omitempty"`
-	UpdatedAt       int64  `json:"editDateTime,omitempty"`
+	UUID            string           `json:"UUID"`
+	UID             int64            `json:"uid"`
+	Locale          string           `json:"locale,omitempty"`
+	Timezone        string           `json:"timezone,omitempty"`
+	ThemeType       string           `json:"themeType,omitempty"`
+	AccentColor     string           `json:"accentColor,omitempty"`
+	ReducedMotion   bool             `json:"reducedMotion,omitempty"`
+	DefaultViewMode string           `json:"defaultViewMode,omitempty"`
+	EditorMode      string           `json:"editorMode,omitempty"`
+	UploadIgnore    *uploadIgnoreDoc `json:"uploadIgnore,omitempty"`
+	CreatedAt       int64            `json:"createDateTime,omitempty"`
+	UpdatedAt       int64            `json:"editDateTime,omitempty"`
 }
 
 func toProfile(doc infoDoc, acct *AccountSummary) api.Profile {
@@ -234,6 +244,32 @@ func toCard(doc infoDoc) api.ProfileCard {
 	}
 }
 
+func cloneUploadIgnoreDoc(d *uploadIgnoreDoc) *api.UploadIgnoreConfig {
+	if d == nil {
+		return nil
+	}
+	out := &api.UploadIgnoreConfig{
+		EnabledPresets: slices.Clone(d.EnabledPresets),
+		GlobalPatterns: d.GlobalPatterns,
+		PreflightMode:  d.PreflightMode,
+	}
+	if len(d.SpacePatterns) > 0 {
+		out.SpacePatterns = make(map[string]string, len(d.SpacePatterns))
+		for k, v := range d.SpacePatterns {
+			out.SpacePatterns[k] = v
+		}
+	}
+	if d.RespectLocalGitignore != nil {
+		v := *d.RespectLocalGitignore
+		out.RespectLocalGitignore = &v
+	}
+	if d.RespectSpaceIgnore != nil {
+		v := *d.RespectSpaceIgnore
+		out.RespectSpaceIgnore = &v
+	}
+	return out
+}
+
 func defaultSettings(doc settingsDoc) api.Settings {
 	s := api.Settings{
 		Locale:          doc.Locale,
@@ -243,6 +279,7 @@ func defaultSettings(doc settingsDoc) api.Settings {
 		ReducedMotion:   doc.ReducedMotion,
 		DefaultViewMode: doc.DefaultViewMode,
 		EditorMode:      doc.EditorMode,
+		UploadIgnore:    cloneUploadIgnoreDoc(doc.UploadIgnore),
 		UpdatedAt:       doc.UpdatedAt,
 	}
 	if s.Locale == "" {

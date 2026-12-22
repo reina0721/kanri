@@ -472,7 +472,7 @@ export function EmailArchiveViewer({
       )}
 
       {/* Email Body */}
-      <div className="max-h-[60vh] overflow-auto p-4">
+      <div className="min-h-[40vh] p-5 sm:p-6">
         {viewMode === 'html' && sanitized ? (
           <div
             className="prose prose-sm max-w-none dark:prose-invert"

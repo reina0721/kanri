@@ -5418,7 +5418,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update the authenticated user's UI and editor preferences */
+        /** Update the authenticated user's UI, editor, and upload ignore preferences */
         patch: operations["updateMySettings"];
         trace?: never;
     };
@@ -19345,7 +19345,34 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    locale?: "en" | "zh-Hans" | "zh-Hant" | "ja" | "ko";
+                    timezone?: string;
+                    /** @enum {string} */
+                    themeType?: "light" | "dark" | "system";
+                    accentColor?: string;
+                    reducedMotion?: boolean;
+                    /** @enum {string} */
+                    defaultViewMode?: "list" | "grid";
+                    /** @enum {string} */
+                    editorMode?: "wysiwyg" | "markdown" | "split";
+                    uploadIgnore?: {
+                        enabledPresets?: ("secrets" | "os_junk" | "vcs_build" | "ide_meta" | "media_temp")[];
+                        globalPatterns?: string;
+                        spacePatterns?: {
+                            [key: string]: string;
+                        };
+                        respectLocalGitignore?: boolean;
+                        respectSpaceIgnore?: boolean;
+                        /** @enum {string} */
+                        preflightMode?: "smart" | "always" | "silent";
+                    };
+                };
+            };
+        };
         responses: {
             /** @description Updated user settings */
             200: {
@@ -20626,6 +20653,9 @@ export interface operations {
                     watermarkOnDownload?: boolean;
                     watermarkTemplate?: string;
                     defaultSensitivityLabelId?: string;
+                    uploadIgnorePatterns?: string;
+                    uploadIgnorePresets?: ("secrets" | "os_junk" | "vcs_build" | "ide_meta" | "media_temp")[];
+                    uploadIgnoreEnforced?: boolean;
                 };
             };
         };

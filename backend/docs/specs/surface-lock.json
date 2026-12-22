@@ -2973,7 +2973,7 @@
     },
     {
       "leaf": "extensions/domains/identity/profiles",
-      "sha256": "6cc1caaf80f447321450c93beba1528cae754bf659e55035267f462ede6276fe"
+      "sha256": "08ba6cab15bc29761c125f9a1da6a9d66d0ff57260fcd09b19bdee189b845888"
     },
     {
       "leaf": "extensions/domains/identity/rbac",
@@ -2997,7 +2997,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "e96b5a6a27e0fb9caba52ddfdf1775f74f4589c6fa790b110c097b1670a55cb9"
+      "sha256": "7c76c3f062e36fa24d2710b36a81ad7f60ab82888c2bff354aced0bd906fad26"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -4784,7 +4784,21 @@
         "reducedMotion",
         "themeType",
         "timezone",
-        "uid"
+        "uid",
+        "uploadIgnore"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/identity/profiles",
+      "pkg": "extensions/domains/identity/profiles/internal/store",
+      "struct": "uploadIgnoreDoc",
+      "fields": [
+        "enabledPresets",
+        "globalPatterns",
+        "preflightMode",
+        "respectLocalGitignore",
+        "respectSpaceIgnore",
+        "spacePatterns"
       ]
     },
     {
@@ -5507,6 +5521,9 @@
         "trashUsedBytes",
         "uniquePhysicalBytes",
         "updatedAt",
+        "uploadIgnoreEnforced",
+        "uploadIgnorePatterns",
+        "uploadIgnorePresets",
         "usageReconciledAt",
         "watermarkEnabled",
         "watermarkOnDownload",

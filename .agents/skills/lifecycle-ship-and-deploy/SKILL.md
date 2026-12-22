@@ -1,41 +1,45 @@
 ---
 name: lifecycle-ship-and-deploy
 description: >-
-  Production deployment, TLS/reverse-proxy setup, CDN cache-poisoning & session-bleed
-  prevention, zero-downtime rolling upgrades, secret injection, crawler isolation (noindex),
-  PWA/mobile polish, and release smoke-test skill. Activate when preparing production
-  configs, Nginx/Caddy/Cloudflare rules, Docker/Helm/systemd units, or release gates.
+  Use when preparing production deployment topologies, reverse-proxy and TLS configs,
+  CDN caching rules, runtime secret injection, zero-downtime rolling upgrades,
+  database schema rollouts, or post-release smoke checks.
 ---
 
-# 公网部署、代理防串号、发布总闸与 Web 收官官
+# 生产部署拓扑、边缘防串号、滚动升级与发布核验
 
-把代码安全送上公网与内网生产环境的最后一道总闸门，防住“CDN 缓存登录态串号”“WS/SSE 60 秒准时断线”“发版瞬间 502”与“后台被搜索引擎收录”等经典事故。
+本文件定义将服务端与客户端安全推向公网生产环境的发布工程门禁（融合 `gstack /ship` 发布纪律与云原生反向代理/边缘网络实战经验），重点防范本地开发环境无法暴露的**边缘缓存隐私串号、滚动重启瞬时 `502`、长连接定时断流与破坏性改表回滚死锁**。
 
-## 一、CDN / 边缘缓存防串号与安全响应头
+## 一、CDN 与边缘缓存防串号准则（含 Web / API 网关场景）
 
-- **带身份与隔离流绝对禁公网缓存**：凡读取 `Cookie` / `Authorization`、或命中 `/api/*`、`/storage/preview/*`、`/storage/download/*`、管理端路由的响应，强制携带 `Cache-Control: no-store`（或 `private, no-cache`）并在 CDN 规则层显式 Bypass Cache，严防将某用户的私密文档或会话响应缓存分发给他人；
-- **多语言与安全响应头**：允许缓存的静态/公开资源若随编码或语言变化须正确声明 `Vary`；全站 HTTPS 配齐 `Strict-Transport-Security`、`X-Content-Type-Options: nosniff`、`frame-ancestors` / `X-Frame-Options`、`Referrer-Policy: strict-origin-when-cross-origin` 与收紧的 `CSP`。
+- **携带身份上下文的响应严禁共享缓存**：凡读取 `Cookie`、`Authorization` 头或返回用户私有数据、管理后台视图与动态会话状态的路由，必须强制写出 `Cache-Control: no-store`（或 `private, no-cache`），并在 CDN 边缘层显式配置绕过缓存规则——杜绝边缘节点将首个登录用户的个人信息响应缓存后分发给后续匿名访客。
+- **公开协商响应的 `Vary` 隔离**：启用边缘或反向代理缓存的公开 SSR 页面与公共只读接口，若响应内容随 `Accept-Language`、`Accept-Encoding` 或特定协商头变化，必须准确声明对应 `Vary` 响应头（或按路径前缀物理分流），防止跨语种或跨编码访客拿到错乱缓存。
+- **全套安全传输响应头就位**：公网 HTTPS 入口统一配齐 `Strict-Transport-Security (HSTS)`、`X-Content-Type-Options: nosniff`、`frame-ancestors` / `X-Frame-Options` 防点击劫持、`Referrer-Policy: strict-origin-when-cross-origin` 以及收敛的 `Content-Security-Policy (CSP)`。
 
-## 二、反向代理（Nginx / Caddy / Ingress）与长连接对齐
+## 二、反向代理、同站会话拓扑与长连接参数对齐
 
-- **同站（Same-Site）域名规划**：Web、Console 与 API 优先部署在同一主域下（同源 `/api/v1` 反代或同主域子域并对齐 `SameSite=Lax` + `Secure`），避免跨站第三方 Cookie 被 Safari ITP 静默拦截；
-- **摘流时间窗对齐（防发版 `502`）**：进程停机排空等待上限必须大于 **「负载均衡 `/readyz` 摘流探测周期 + 正常请求最大耗时」**；
-- **可信客户端 IP 链**：仅当连接来自显式配置的 `Trusted Proxy CIDRs` 时采信 `X-Forwarded-For / X-Real-IP`，绝不盲信客户端伪造头绕过限流与审计；
-- **WS / SSE 专项参数**：反代透传 `Upgrade` / `Connection` 头、**关闭响应缓冲（`proxy_buffering off` 防止 SSE 被攒包）**、空闲读超时大于应用层心跳周期；
-- **上传体积对齐**：反代 `client_max_body_size` 与后端单次/分片上传上限严格匹配，防半路截断吐出原生 HTML `413` 搞崩前端解析。
+- **同站（Same-Site）域名拓扑保障跨浏览器会话稳健**：前端站点与关联 API / 实时网关优先规划在同一主站域名之下（通过同源路径反代，或置于同一注册主域的子域并正确匹配 `SameSite=Lax` + `Secure`），避免跨站第三方 Cookie 被移动端浏览器（如 Safari ITP）默认静默拦截导致登录态失效。
+- **停机排空窗口大于负载均衡摘流探测周期（消除发版瞬间 `502`）**：实例收到 `SIGTERM` 将就绪探针（`/readyz`）置为 `503` 后，上游负载均衡器感知并摘除节点存在一个轮询间隔；**服务进程的优雅排空总超时必须大于「负载均衡健康检查间隔 × 失活阈值 + 常规在途请求最大耗时」**，确保流量完全切走后进程才关闭监听套接字。
+- **真实客户端 IP 仅采信受控代理链**：限流与审计强依赖真实来源 IP——后端仅在直连对端属于显式配置的**可信反向代理网段（Trusted Proxy CIDRs）**时才解析 `X-Forwarded-For / X-Real-IP`，绝不无条件信任公网客户端自行伪造的转发头绕过 IP 频控。
+- **流式长连接（WebSocket / SSE）代理专项配置**：转发实时流路由时显式透传 `Upgrade / Connection` 头、**关闭反向代理响应缓冲（如 `proxy_buffering off`，防止 SSE 事件被攒满缓冲区才下发）**，并将代理空闲读超时设为大于应用层心跳周期，消除每逢 60 秒准时断线的顽疾；同时对齐反代与后端的请求体最大字节限制，避免大包上传被反代半途硬截断返回非结构化 HTML `413` 页面。
 
-## 三、生产配置、密钥注入与滚动双兼容
+## 三、生产环境零后门与运行时平滑密钥注入
 
-- **零开发后门**：生产关闭所有调试/跳过 TLS 校验/弱口令引导开关；`/metrics` 等运维端仅监听 `127.0.0.1` 或内网受控网段；
-- **密钥零入镜、零入库**：签名私钥、加密主密钥与数据库凭据通过受限权限文件（`0600`）或 KMS/Secrets Manager 注入，支持新旧双密钥平滑轮换无需全员强制重登；
-- **滚动发布前向/后向双兼容**：遵循 Expand → Contract（先加可空/带默认值新字段，稳定后下一版再删旧列），确保紧急回退上一代二进制不读崩生产库。
+- **生产启动防呆核查**：上线配置必须关闭一切本地开发便利开关（如跳过上游 TLS 证书校验、演示弱口令或调试剖析端口外网监听）；内部监控指标（`/metrics`）与管理诊断端口仅绑定本机环回 `127.0.0.1` 或受控内网段，绝不裸露于公网。
+- **密钥零入库与双密钥平滑轮换**：私钥、数据库凭据与会话主密钥一律经由受限权限文件（`0600`）或密钥管理服务在运行期注入，严禁打入容器镜像层或提交进版本库；签名与会话加密支持「当前主密钥签发 + 保留上一代旧密钥验签」的平滑轮换窗口，确保定期换密时无需将全站在线用户强制踢下线。
 
-## 四、Web 门面与移动端最后细节
+## 四、持久化结构变更的滚动与回切双兼容（`Expand → Contract`）
 
-- **搜索引擎隔离与分享防泄密**：管理控制台（`console`）与私密工作区路由双重配置 `robots.txt` 与 `<meta name="robots" content="noindex, nofollow">`；外链分享页绝不在未验密/受限状态下通过 Meta 或首屏 JSON 泄露私密正文与文件直链；
-- **移动端与 PWA 体面**：iOS Safari 输入框字号低于 `16px` 聚焦时会强行放大页面且难恢复，移动端表单须规避；底部粘性栏预留 `env(safe-area-inset-bottom)`；补齐 Favicon、`manifest.webmanifest` 与符合产品气质的 `404` / `500` / 维护页，不暴露原始英文报错白板。
+- 零停机滚动升级以及上线异常紧急回切上一版二进制期间，**新旧两代进程会同时读写同一套生产存储**：
+  - 新增字段必须具备安全默认值或允许为空，确保尚未升级的旧实例读取新记录时不报错；
+  - 废弃或重命名既有字段必须拆分为跨版本两步（首版代码停止依赖旧列但存储中保留兼容，待版本彻底稳定确认无需回滚后，后续版本再执行物理删列），保障任何时刻一键退回上一版程序均能立即正常读写。
 
-## 五、供应链审计与发版 3 分钟五步冒烟
+## 五、供应链完整性与切流后三分钟冒烟验活
 
-- 发布产物经依赖漏洞调用图扫描（`govulncheck`）与 `SHA-256` 校验清单核验；
-- 切流后立刻完成五步验活：① `/healthz` 与 `/readyz` 返回 `200`；② 页面与静态资源零 `404` / 零 CSP 报错；③ 登录、鉴权与退出正常；④ 预览流与 WS/SSE 握手正常；⑤ 盯紧错误率与 P99 延迟 5 分钟无尖刺。
+- 构建生产发布产物前执行依赖锁文件哈希核验与已知高危漏洞可达性扫描，生成产物摘要清单（如 `SHA-256`）或数字签名；
+- 生产流量切换后立即执行最小闭环冒烟核验：① `/healthz` 与 `/readyz` 正常响应；② 匿名访问公开入口静态资源零 `404`、零 CSP 拦截报错；③ 登录鉴权与登出链路正常；④ 流式长连接（若有）握手畅通；⑤ 持续盯防错误率与尾延迟曲线 5 分钟确认无异常抬升。
+
+## 适用边界与协作交接
+
+- **主导范围**：生产反向代理/CDN/TLS 规则、环境变量与运行时密钥上线核查、零停机滚动发布与数据库兼容顺序、上线冒烟放行。
+- **协作交接**：运行期突发故障止血回切与灾备恢复演练交接 `lifecycle-sre-and-antifragile`；面向公众 Web 站点的社交预览卡片与搜索引擎收录规则核验交接 `lifecycle-public-launch-readiness`。

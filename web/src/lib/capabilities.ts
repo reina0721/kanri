@@ -173,9 +173,13 @@ export function isEditableTextFile(name: string, mimeType?: string, previewKind?
   ) {
     return true
   }
+  const lower = name.trim().toLowerCase()
+  if (lower === '.gitignore' || lower === '.kanriignore' || lower === '.dockerignore' || lower === '.npmignore') {
+    return true
+  }
   const ext = getFileExtension(name)
   return [
-    'txt', 'json', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'conf', 'cfg', 'properties', 'env', 'gitignore',
+    'txt', 'json', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'conf', 'cfg', 'properties', 'env', 'gitignore', 'kanriignore',
     'js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'go', 'py', 'rs', 'java', 'kt', 'swift', 'c', 'cpp', 'cc', 'h', 'hpp', 'cs', 'rb', 'php',
     'vue', 'svelte', 'graphql', 'gql', 'proto', 'tf', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'css', 'scss', 'less', 'html', 'htm',
     'diff', 'patch', 'log', 'dockerfile',

@@ -271,6 +271,9 @@ type Space struct {
 	WatermarkOnDownload       bool
 	WatermarkTemplate         string
 	DefaultSensitivityLabelID string
+	UploadIgnorePatterns      string
+	UploadIgnorePresets       []string
+	UploadIgnoreEnforced      bool
 	OwnerAccountID            string
 	OwnerAccountStatus        string
 	OwnerTeamID               string
@@ -561,6 +564,9 @@ type CreateSpaceInput struct {
 	WatermarkOnDownload       bool
 	WatermarkTemplate         string
 	DefaultSensitivityLabelID string
+	UploadIgnorePatterns      string
+	UploadIgnorePresets       []string
+	UploadIgnoreEnforced      bool
 	OwnerTeamID               string
 	CoOwnerTeamIDs            []string
 	OwnerTeamMemberPreset     string
@@ -585,6 +591,10 @@ type UpdateSpaceInput struct {
 	WatermarkOnDownload       *bool
 	WatermarkTemplate         *string
 	DefaultSensitivityLabelID *string
+	UploadIgnorePatterns      *string
+	UploadIgnorePresets       []string
+	HasUploadIgnorePresets    bool
+	UploadIgnoreEnforced      *bool
 	OwnerTeamID               *string
 	CoOwnerTeamIDs            []string
 	HasCoOwnerTeamIDs         bool

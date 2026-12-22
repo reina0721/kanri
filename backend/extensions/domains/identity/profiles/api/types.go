@@ -118,6 +118,15 @@ type Profile struct {
 	UpdatedAt          int64
 }
 
+type UploadIgnoreConfig struct {
+	EnabledPresets        []string          `json:"enabledPresets,omitempty"`
+	GlobalPatterns        string            `json:"globalPatterns,omitempty"`
+	SpacePatterns         map[string]string `json:"spacePatterns,omitempty"`
+	RespectLocalGitignore *bool             `json:"respectLocalGitignore,omitempty"`
+	RespectSpaceIgnore    *bool             `json:"respectSpaceIgnore,omitempty"`
+	PreflightMode         string            `json:"preflightMode,omitempty"`
+}
+
 type Settings struct {
 	Locale          string
 	Timezone        string
@@ -126,6 +135,7 @@ type Settings struct {
 	ReducedMotion   bool
 	DefaultViewMode string
 	EditorMode      string
+	UploadIgnore    *UploadIgnoreConfig
 	UpdatedAt       int64
 }
 

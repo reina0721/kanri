@@ -37,9 +37,25 @@ import { useExternalUnloadBlocker } from '@/features/editor/useExternalUnloadBlo
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { extractTocEntries, type TocEntry } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
-import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
+import { StructuredTextPreview, type StructuredTextPreviewHandle } from '@/features/preview/StructuredTextPreview'
+import { extractStructuredOutline } from '@/features/preview/extractStructuredOutline'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
 import { useHeadingsSection } from '@/features/preview/useHeadingsSection'
+import {
+  FileCategoryBadge,
+  FileTypeIcon,
+  WikiContextBar,
+  WikiRightRailPortal,
+  WikiSiblingFooter,
+  WikiStageContainer,
+  WikiWidthToggle,
+  type WikiInspectorSpec,
+  type WikiRightRailOutlineItem,
+} from './WikiStageShell'
+import { classifyFileTaxonomy } from '@/lib/fileTaxonomy'
+import { formatBytes } from '@/lib/config'
+import { toContentWidth } from '@/lib/contentWidth'
+import { ROOT_KEY } from '@/stores/tree'
 import { buildWikiTitleIndex, preprocessWikilinks } from '@/lib/preprocessWikilinks'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
@@ -76,7 +92,6 @@ import { sanitizeFilename } from '@/lib/windowsFilename'
 import { useDrawersStore } from '@/stores/drawers'
 import { useEditorStore } from '@/stores/editor'
 import { useFavoritesStore } from '@/stores/favorites'
-import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import { isLockActive, useLocksStore } from '@/stores/locks'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
@@ -97,10 +112,8 @@ import {
   History,
   ListTree,
   Loader2,
-  Maximize2,
   MessageSquare,
   MessageSquarePlus,
-  Minimize2,
   MoreHorizontal,
   Printer,
   Radio,
@@ -116,7 +129,6 @@ import {
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -127,6 +139,7 @@ const MarkdownEditor = lazy(() => import('@/features/editor/MarkdownEditor'))
 const WysiwygMarkdownEditor = lazy(() => import('@/features/editor/WysiwygMarkdownEditor'))
 
 const EMPTY_LINKS: NodeLink[] = []
+const EMPTY_SIBLINGS: SpaceNode[] = []
 
 function DocumentTocDesktopPanel({ entries }: { entries: TocEntry[] }) {
   const headingsSection = useHeadingsSection(entries)
@@ -174,7 +187,6 @@ export function DocumentView({
   const openComments = useDrawersStore((s) => s.openComments)
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
-  const tocPaneRoot = useLayoutPortalsStore((s) => s.tocPaneRoot)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
   const profile = useSessionStore((s) => s.profile)
   const approvalsEnabled = useSiteConfigStore((s) => s.config.features.approvalsEnabled)
@@ -253,7 +265,11 @@ export function DocumentView({
   const preferredEditorMode = useUserSettingsStore((s) => s.editorMode)
   const setPreferredEditorMode = useUserSettingsStore((s) => s.setEditorMode)
   const contentWidth = useUserSettingsStore((s) => s.contentWidth)
-  const setContentWidth = useUserSettingsStore((s) => s.setContentWidth)
+  const widthByCategory = useUserSettingsStore((s) => s.widthByCategory)
+  const setCategoryContentWidth = useUserSettingsStore((s) => s.setCategoryContentWidth)
+  const parentKey = node.parentId || ROOT_KEY
+  const siblingNodes = useTreeStore((s) => s.childrenByParent[parentKey] ?? EMPTY_SIBLINGS)
+  const structuredPreviewRef = useRef<StructuredTextPreviewHandle | null>(null)
   const [activeEditView, setActiveEditView] = useState<'wysiwyg' | 'split' | 'markdown'>(
     () => preferredEditorMode,
   )
@@ -817,7 +833,73 @@ export function DocumentView({
     () => (isMd ? formatWikiDisplayTitle(node.name, parsedMeta.frontmatter.title) : node.name),
     [isMd, node.name, parsedMeta.frontmatter.title],
   )
-  const effectiveContentWidth = parsedMeta.frontmatter.width ?? contentWidth
+  const fileTaxonomy = useMemo(
+    () => classifyFileTaxonomy(node.name, doc?.mimeType ?? node.mimeType, doc?.previewKind ?? node.previewKind),
+    [node.name, doc?.mimeType, node.mimeType, doc?.previewKind, node.previewKind],
+  )
+  const effectiveContentWidth = useMemo(() => {
+    if (isMd && parsedMeta.frontmatter.width) {
+      return toContentWidth(parsedMeta.frontmatter.width)
+    }
+    const stored = widthByCategory[fileTaxonomy.category]
+    if (stored) return toContentWidth(stored)
+    if (isMd) return toContentWidth(contentWidth)
+    return fileTaxonomy.defaultWidth
+  }, [isMd, parsedMeta.frontmatter.width, widthByCategory, fileTaxonomy.category, fileTaxonomy.defaultWidth, contentWidth])
+  const structuredOutline = useMemo(() => {
+    if (isMd || isEditing || !doc) return []
+    return extractStructuredOutline(node.name, doc.content, doc.mimeType)
+  }, [isMd, isEditing, doc, node.name])
+  const structuredRailItems = useMemo<WikiRightRailOutlineItem[]>(
+    () =>
+      structuredOutline.map((item) => ({
+        id: item.id,
+        label: item.label,
+        level: item.level,
+        badge: item.badge,
+        onSelect: () => {
+          if (item.colIndex !== undefined) {
+            structuredPreviewRef.current?.scrollToColumn(item.colIndex)
+          } else if (item.line !== undefined) {
+            structuredPreviewRef.current?.scrollToLine(item.line)
+          }
+        },
+      })),
+    [structuredOutline],
+  )
+  const docInspectorSpecs = useMemo<WikiInspectorSpec[]>(() => {
+    const specs: WikiInspectorSpec[] = [
+      { label: t('viewer.docInfoFormat'), value: fileTaxonomy.badge, mono: true },
+      {
+        label: t('viewer.docInfoMime'),
+        value: doc?.mimeType || node.mimeType || 'text/plain',
+        mono: true,
+      },
+    ]
+    if (doc?.sizeBytes !== undefined || node.sizeBytes !== undefined) {
+      specs.push({
+        label: t('viewer.docInfoSize'),
+        value: formatBytes(doc?.sizeBytes ?? node.sizeBytes ?? 0),
+        mono: true,
+      })
+    }
+    if (doc?.content !== undefined && !isMd) {
+      specs.push({
+        label: t('viewer.docInfoLines'),
+        value: String(doc.content.split(/\r?\n/).length),
+        mono: true,
+      })
+    }
+    if (node.blobHash) {
+      specs.push({
+        label: 'SHA-256',
+        value: `${node.blobHash.slice(0, 12)}…`,
+        mono: true,
+        copyValue: node.blobHash,
+      })
+    }
+    return specs
+  }, [t, fileTaxonomy.badge, doc, node.mimeType, node.sizeBytes, node.blobHash, isMd])
   const tocEntries = useMemo(() => {
     if (!isMd || isEditing || !doc) return []
     const resolvedMd = preprocessWikilinks(
@@ -1249,37 +1331,20 @@ export function DocumentView({
   }
 
   return (
-    <div
-      className={`page-viewer mx-auto w-full space-y-6 px-4 py-6 sm:px-8 ${
-        effectiveContentWidth === 'wide' ? 'max-w-[1160px]' : 'max-w-[840px]'
-      }`}
-      data-content-width={effectiveContentWidth}
-    >
-      {tocPaneRoot &&
-        createPortal(
-          isMd && tocEntries.length > 0 ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <DocumentTocDesktopPanel entries={tocEntries} />
-              <BacklinksPanel
-                currentSpaceId={space.spaceId}
-                backlinks={backlinks}
-                outgoingLinks={outgoingLinks}
-                loading={backlinksQ.isLoading}
-                onCreateMissingPage={onCreateMissingPage}
-              />
-            </div>
-          ) : (
-            <BacklinksPanel
-              standalone
-              currentSpaceId={space.spaceId}
-              backlinks={backlinks}
-              outgoingLinks={outgoingLinks}
-              loading={backlinksQ.isLoading}
-              onCreateMissingPage={onCreateMissingPage}
-            />
-          ),
-          tocPaneRoot,
-        )}
+    <WikiStageContainer width={effectiveContentWidth}>
+      <WikiRightRailPortal
+        spaceId={space.spaceId}
+        outlineTitle={isMd ? undefined : t('viewer.structureOutline')}
+        outlineItems={isMd ? [] : structuredRailItems}
+        customOutlineNode={
+          isMd && tocEntries.length > 0 ? <DocumentTocDesktopPanel entries={tocEntries} /> : undefined
+        }
+        inspectorSpecs={isMd ? [] : docInspectorSpecs}
+        backlinks={backlinks}
+        outgoingLinks={outgoingLinks}
+        backlinksLoading={backlinksQ.isLoading}
+        onCreateMissingPage={onCreateMissingPage}
+      />
 
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
@@ -1307,18 +1372,34 @@ export function DocumentView({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              {isMd && parsedMeta.frontmatter.icon && (
+              {isMd && parsedMeta.frontmatter.icon ? (
                 <span className="text-3xl leading-none select-none" aria-hidden="true">
                   {parsedMeta.frontmatter.icon}
                 </span>
-              )}
+              ) : !isMd ? (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40">
+                  <FileTypeIcon
+                    name={node.name}
+                    mimeType={doc.mimeType}
+                    previewKind={doc.previewKind}
+                    className="size-5"
+                  />
+                </span>
+              ) : null}
               <h1
-                className="text-3xl font-bold tracking-tight text-foreground sm:text-[32px]"
+                className="text-2xl font-bold tracking-tight text-foreground sm:text-[32px] break-all"
                 data-testid="doc-title"
                 title={node.name}
               >
                 {displayTitle}
               </h1>
+              {!isMd && (
+                <FileCategoryBadge
+                  name={node.name}
+                  mimeType={doc.mimeType}
+                  previewKind={doc.previewKind}
+                />
+              )}
             </div>
             {isMd && parsedMeta.frontmatter.subtitle && (
               <p className="text-base leading-relaxed text-muted-foreground">
@@ -1403,24 +1484,10 @@ export function DocumentView({
                 className={`size-4 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`}
               />
             </Button>
-            {isMd && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setContentWidth(effectiveContentWidth === 'wide' ? 'default' : 'wide')
-                }
-                title={effectiveContentWidth === 'wide' ? 'Standard width' : 'Wide width'}
-                aria-label={effectiveContentWidth === 'wide' ? 'Standard width' : 'Wide width'}
-                data-testid="doc-width-toggle-btn"
-              >
-                {effectiveContentWidth === 'wide' ? (
-                  <Minimize2 className="size-4" />
-                ) : (
-                  <Maximize2 className="size-4" />
-                )}
-              </Button>
-            )}
+            <WikiWidthToggle
+              width={effectiveContentWidth}
+              onChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
+            />
             {canEdit && (
               <Button
                 size="sm"
@@ -1622,11 +1689,19 @@ export function DocumentView({
         />
       )}
 
-      <DocumentMetadataBar
-        spaceId={space.spaceId}
+      <WikiContextBar
+        space={space}
         node={node}
-        canEdit={canEdit}
-        onNodeUpdated={onNodeUpdated}
+        siblings={siblingNodes}
+        specs={isMd ? [] : docInspectorSpecs}
+        metadataContent={
+          <DocumentMetadataBar
+            spaceId={space.spaceId}
+            node={node}
+            canEdit={canEdit}
+            onNodeUpdated={onNodeUpdated}
+          />
+        }
       />
 
       <WatermarkShield
@@ -1681,6 +1756,7 @@ export function DocumentView({
             </article>
           ) : (
             <StructuredTextPreview
+              ref={structuredPreviewRef}
               name={node.name}
               mimeType={doc.mimeType}
               content={doc.content}
@@ -1688,6 +1764,12 @@ export function DocumentView({
           )}
         </div>
       </WatermarkShield>
+
+      <WikiSiblingFooter
+        spaceId={space.spaceId}
+        currentNodeId={node.nodeId}
+        siblings={siblingNodes}
+      />
 
       <BacklinksPanel
         inline
@@ -1752,6 +1834,6 @@ export function DocumentView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </WikiStageContainer>
   )
 }

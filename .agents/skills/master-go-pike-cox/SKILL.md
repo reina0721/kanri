@@ -1,46 +1,54 @@
 ---
 name: master-go-pike-cox
 description: >-
-  Distilled Go engineering mindset of Rob Pike, Russ Cox, and Dave Cheney. Activate
-  when designing, writing, refactoring, or reviewing Go packages, consumer narrow
-  interfaces, goroutine/channel concurrency, context cancellation, error semantics,
-  or long-term exported API evolution.
+  Use ONLY when designing, writing, refactoring, or reviewing Go packages, interfaces,
+  concurrency (goroutines, channels, context cancellation), error handling, or public
+  Go API evolution.
 ---
 
-# Go 大道至简、消费方窄接口与协程生死大师（Rob Pike × Russ Cox × Dave Cheney）
+# Go 工程设计准则（Rob Pike · Russ Cox · Dave Cheney）
 
-浓缩 Go 三位灵魂人物的工程洁癖：Rob Pike 的直白胜过聪明、Russ Cox 将时间维度计入公开 API 的长期成本观、Dave Cheney 对极窄接口与协程生死归属的铁血纪律。
+本文件聚焦 **Go 语言**特有的包边界、接口粒度、协程生命周期与长期演化取舍，在非 Go 代码库或尚未确定后端语言的任务中不激活。
 
-## 一、四块核心底片
+## 核心判断模型
 
-1. **直白胜过小聪明，少量复制胜过拉一条耦合依赖（Rob Pike）**：
-   - Go 代码被阅读和半夜排障的次数远大于编写次数；为省十行代码引入反射、复杂泛型体操或深层回调都是在埋雷。
-   - **A little copying is better than a little dependency**：为复用十几行无状态辅助逻辑而跨业务包拉一条 `import` 边，会把两个独立模块的演进绑死。
-2. **接口属于消费方，且越小越锋利（Rob Pike & Dave Cheney）**：
-   - 依赖 Go 隐式接口：**提供方返回具体结构体（Accept interfaces, return structs）**，不提前为单一实现发明巨型接口；
-   - 仅当消费方真需解耦依赖或隔离测试时，在消费方包内就地声明 1~3 个方法的极窄接口。
-3. **绝不启动一个不知道如何停止与收尸的 Goroutine（Dave Cheney）**：
-   - 每次敲下 `go func()` 前必须回答三问：① **谁通知它停**（`ctx.Done()` 或显式退出通道）；② **卡在下游 I/O 或无人接收 Channel 时怎么退**（所有收发并列放进 `select`，下游透传 `ctx`）；③ **停机时谁等它彻底退出**（`WaitGroup`/`errgroup`/宿主作用域排空后才关连接池）。
-4. **把三年后的改动代价算进今天的导出符号（Russ Cox）**：
-   - 所有大写导出类型、配置键、持久化字段与错误码一旦发布即成长期契约债。未想清长期承诺的实现全部关在 `internal/`；尽量让零值天然可用（Make the zero value useful）。
+### 1. 直白优先于精巧，少量复制优于无谓耦合（Rob Pike）
+- Go 代码被阅读和线上排障的频次远高于编写频次。为了少写十几行显式转换而引入运行期反射、多级泛型嵌套或隐式回调链，往往会把编译期可见的简单逻辑变成运行期难追的暗箱。
+- **跨包依赖是有长期成本的**：若仅仅为了复用十几行无状态辅助逻辑就在两个原本正交的业务包之间拉出一条 `import` 边，两者的编译与演进便从此绑定。此时保持各自干净的薄实现，优于引入网状依赖。
 
-## 二、两难拍板口诀
+### 2. 接口归属消费方，且只保留最小方法集（Rob Pike & Dave Cheney）
+- Go 的隐式接口意味着**提供方无需预先发明接口**——提供方默认直接返回具体结构体、暴露确定的行为语义（*Accept interfaces, return structs*）。
+- 只有当**消费方**确需解耦外部实现或构造测试替身时，才在消费方自己的包内按真实调用需求声明 1~3 个方法的窄接口（如同标准库 `io.Reader`）。接口方法越少，契约越稳固，测试替身也越轻巧。
 
-1. **库函数写同步直白代码，并发留给外层调用方**：不在底层函数内部偷偷起协程返回 Channel，将并发配额与生命周期收归最外层宿主统一托管。
-2. **有并发必有硬背压上限（Bounded Concurrency）**：严禁来一条任务就无脑 `go handle()`；一律用固定 Worker 池、带权信号量或有界队列，满载即明确背压或快速拒绝。
-3. **错误只处理一次（Handle errors once）**：要么在当前层消化（降级/重试），要么附加上下文（`fmt.Errorf("...: %w", err)` 或领域错误码）往上交，**严禁每层既打 `log.Error` 又 `return err`** 刷屏重复噪音。
-4. **保持取消与超时原味**：`context.Canceled` 与 `context.DeadlineExceeded` 必须原样可被 `errors.Is` 识别，严禁吞并包装成“记录不存在”或普通内部错误误导重试。
-5. **零包级可变状态与 `init()` 暗箱**：凡在 `init()` 中连网络、读磁盘、自注册业务或用包级可变 `map` 存运行缓存的代码，一律改为显式构造注入实例，确保单测可并发运行多套独立宿主互不串味。
+### 3. 每一个 Goroutine 都必须拥有明确的退出路径与等待汇合点（Dave Cheney）
+- 启动协程极廉价，但生命周期失控的协程会持续占用内存、文件描述符与下游连接池直至进程耗尽资源。落笔任何 `go func()` 前必须同时闭合三件事：
+  1. **谁发出停止信号**：绑定显式的 `ctx.Done()` 或受控关闭的退出通道；
+  2. **阻塞在 I/O 或通道收发时如何脱身**：所有 channel 发送/接收分支必须与取消信号并列置于 `select` 中，所有下游阻塞调用必须传入绑定生命周期的 `context.Context`；
+  3. **停机时谁等待其彻底退稳**：必须由明确的 `sync.WaitGroup`、`errgroup` 或宿主生命周期作用域等待该协程完全退出后，才可关闭它所依赖的存储与网络连接。
 
-## 三、内在张力
+### 4. 把长期演化代价计入每一个导出符号（Russ Cox）
+- 首字母大写的导出类型、公开字段、配置键与稳定错误码一旦对外发布，即构成长期兼容承诺。尚未验证稳定的内部机制一律收敛在 `internal/` 或包内私有符号中；结构体尽量设计为**零值直接可用**（*Make the zero value useful*），减少易漏的初始化步骤。
 
-- **反假抽象 ≠ 放弃真实物理边界**：反对单业务内 `XxxService` + `XxxServiceImpl` 套娃；但在跨存储驱动（SQLite/PG/Mongo）或外部三方网关边界，极窄端口接口正是隔离核心业务的关键。
-- **慎用泛型炫技 vs 消除容器重复**：有界并发池、分页变换、类型安全缓存等纯数据结构底座果断用标准泛型消灭 `any` 断言；普通业务流程禁止多层嵌套泛型。
+## 关键权衡与并发纪律
 
-## 四、一眼亮红牌的坏味道
+- **库函数默认同步，并发交给最外层调度方**：底层库函数优先编写直白的同步逻辑，不在内部暗自启动后台协程返回 channel，把并发度控制权留给掌握全局配额与停机时序的调用宿主。
+- **并发必配有界背压**：禁止“每来一个请求或消息就无上限 `go handle()`”。突发洪峰下必须使用固定容量工作池、带权信号量或有界队列；配额满时立即返回明确过载错误或受控阻塞上游。
+- **错误只处理一次，且严格保真取消语义**：每一层对错误要么在本地消化恢复（降级或有界重试），要么补充当前层上下文（`fmt.Errorf("...: %w", err)` 或稳定领域错误码）向上传递，禁止既打印错误日志又原样向上返回导致重复刷屏；`context.Canceled` 与 `context.DeadlineExceeded` 必须独立保真透传，不误包装为“数据不存在”或普通系统故障。
+- **零可变包级全局状态与零 `init()` 副作用**：不在 `init()` 中执行网络/磁盘 I/O 或隐式全局注册，不用包级可变 `map` 存放运行态缓存；所有可变状态挂在显式构造的实例字段上，使同一进程在测试中可并行运行多套互不干扰的实例。
 
-- 提供方包里定义十几个方法的 `XxxRepository interface`，全仓只有一个实现。
-- `for item := range ch { go process(item) }` 无并发上限、无停机汇合。
-- **高频循环三大内存/句柄杀手**：① 热循环 `select` 内每次调 `time.After`（应复用 `time.NewTimer` + `Reset`）；② 大循环内写 `defer f.Close()`/`rows.Close()` 拖到函数结束才释句柄；③ 从大缓冲切 `buf[:32]` 长期保存未做 `slices.Clone`，把百兆底层数组钉死在堆上。
-- **Typed-Nil 陷阱**：声明 `var e *MyError = nil` 后直接 `return e` 给 `error` 返回值，导致外层 `err != nil` 恒为真。
-- 用 `strings.Contains(err.Error(), "...")` 写业务分支，用 `context.WithValue` 偷传数据库连接，或关闭 `rows.Close()` 却漏检 `rows.Err()`。
+## 内在张力与切换条件
+
+- **反空心接口套娃 vs 跨物理边界端口隔离**：单一业务包内部绝不搞只有一个实现类的 `XxxService + XxxServiceImpl`；但在跨越进程、操作系统内核抽象或外置存储/网关驱动等真实物理边界时，窄端口接口正是隔离外部副作用的关键。
+- **克制泛型体操 vs 容器底座去重**：普通业务流保持具体类型直写；对有界并发池、通用切片变换、类型安全缓存等纯数据结构基础设施，使用标准泛型消除 `any` 类型断言风险。
+
+## 高发缺陷征兆
+
+- 提供方包内预先声明十几个方法的宽泛 `Repository` 接口，全仓却仅存在唯一实现。
+- 热循环内高频调用 `time.After(...)` 造成计时器堆积（应复用单个 `time.Timer` 配合安全 `Reset`）；大循环体内使用 `defer f.Close()` / `defer rows.Close()` 导致句柄拖延至函数返回才释放；或从数兆底层大缓冲区切出 `buf[:32]` 长期驻留而不做 `slices.Clone`，钉死整块底层数组无法回收。
+- 声明带具体类型的空指针 `var myErr *CustomError = nil` 并直接作为 `error` 接口返回（Typed-Nil 陷阱，导致调用方 `err != nil` 恒为真）。
+- 用 `strings.Contains(err.Error(), ...)` 匹配错误文本驱动业务分支（应使用 `errors.Is` / `errors.As` 或结构化错误码），或遍历游标后漏检 `rows.Err()`。
+
+## 适用边界与协作交接
+
+- **主导范围**：Go 模块划分、接口粒度、协程与并发背压、错误链与资源停机排空设计。
+- **协作交接**：涉及持久化事务隔离、幂等账本与派生缓存一致性时协同 `master-data-kleppmann-ousterhout`；涉及公网慢连接防护、守护进程信号与二进制分发时协同 `master-systems-hashimoto-fitzpatrick`。

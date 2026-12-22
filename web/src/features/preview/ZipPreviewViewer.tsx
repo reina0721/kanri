@@ -27,6 +27,7 @@ interface ZipPreviewViewerProps {
   sizeBytes?: number
   canDownload?: boolean
   onDownload?: () => void
+  onStatsChange?: (stats: { fileCount: number; totalUncompressed: number }) => void
 }
 
 interface ZipTreeEntry {
@@ -123,6 +124,7 @@ export function ZipPreviewViewer({
   sizeBytes,
   canDownload = false,
   onDownload,
+  onStatsChange,
 }: ZipPreviewViewerProps) {
   const { t } = useTranslation('kanri')
   const zipMaxMb = useSiteConfigStore((s) => s.config.preview.zipPreviewMaxMb || 50)
@@ -184,11 +186,24 @@ export function ZipPreviewViewer({
           setFilesMap(unzipped)
           // Expand top-level folders by default
           const topDirs = new Set<string>()
+          const filePaths: string[] = []
           for (const key of Object.keys(unzipped)) {
             const slash = key.indexOf('/')
             if (slash > 0) topDirs.add(key.slice(0, slash))
+            if (!key.endsWith('/')) filePaths.push(key)
           }
           setExpandedDirs(topDirs)
+          // Auto-select README.md or the first previewable file so users see rich content immediately
+          const readmePick = filePaths.find((p) => /(^|\/)readme\.md$/i.test(p))
+          const firstPreviewable =
+            readmePick ??
+            filePaths.find((p) => {
+              const nm = p.split('/').pop() || p
+              return isMarkdownFile(nm) || isEditableTextFile(nm) || isImageFile(nm)
+            })
+          if (firstPreviewable) {
+            setSelectedPath(firstPreviewable)
+          }
           setLoading(false)
         })
       })
@@ -219,6 +234,12 @@ export function ZipPreviewViewer({
     }
     return { fileCount, totalUncompressed }
   }, [filesMap])
+
+  useEffect(() => {
+    if (filesMap) {
+      onStatsChange?.(stats)
+    }
+  }, [filesMap, stats, onStatsChange])
 
   const selectedEntry = useMemo(() => {
     if (!selectedPath || !filesMap) return null
@@ -400,8 +421,8 @@ export function ZipPreviewViewer({
         </div>
       </div>
 
-      <div className="grid min-h-[380px] max-h-[70vh] grid-cols-1 md:grid-cols-12">
-        <div className="overflow-y-auto border-b p-2 custom-scrollbar md:col-span-5 md:border-b-0 md:border-r">
+      <div className="grid min-h-[540px] max-h-[82vh] grid-cols-1 md:grid-cols-12">
+        <div className="overflow-y-auto border-b p-2.5 custom-scrollbar md:col-span-4 md:border-b-0 md:border-r">
           {tree.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">{t('common.empty')}</p>
           ) : (
@@ -409,7 +430,7 @@ export function ZipPreviewViewer({
           )}
         </div>
 
-        <div className="overflow-auto p-3 custom-scrollbar md:col-span-7">
+        <div className="overflow-auto p-4 custom-scrollbar md:col-span-8">
           {!selectedEntry ? (
             <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
               <FileArchive className="size-8 opacity-40" />

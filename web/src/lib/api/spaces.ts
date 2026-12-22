@@ -78,6 +78,9 @@ export async function updateSpace(
     watermarkOnDownload?: boolean
     watermarkTemplate?: string
     defaultSensitivityLabelId?: string | null
+    uploadIgnorePatterns?: string
+    uploadIgnorePresets?: string[]
+    uploadIgnoreEnforced?: boolean
     ownerTeamId?: string
     coOwnerTeamIds?: string[]
     syncDepartmentAcl?: 'add_new' | 'replace_old' | 'none'

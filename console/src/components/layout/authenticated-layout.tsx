@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
 import { Loader2, RefreshCw, ServerOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { buildRedirectFromLocation, isAuthRoutePath } from '@/lib/auth-redirect'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -51,17 +52,29 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
       return
     }
     if (!profile) {
-      const currentTarget =
-        location.pathname && location.pathname !== '/'
-          ? `${location.pathname}${location.searchStr || ''}`
-          : undefined
+      if (isAuthRoutePath(location.pathname)) return
+      const currentTarget = buildRedirectFromLocation(
+        location.pathname,
+        location.searchStr,
+        location.hash,
+      )
       void navigate({
         to: '/sign-in',
         search: currentTarget ? { redirect: currentTarget } : {},
         replace: true,
       })
     }
-  }, [initialized, backendUnreachable, setupStatus, bootstrapped, profile, navigate, location.pathname, location.searchStr])
+  }, [
+    initialized,
+    backendUnreachable,
+    setupStatus,
+    bootstrapped,
+    profile,
+    navigate,
+    location.pathname,
+    location.searchStr,
+    location.hash,
+  ])
 
   if (initialized && backendUnreachable) {
     return (

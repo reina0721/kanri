@@ -38,6 +38,13 @@ interface PdfSearchMatch {
   matchIndexInPage: number
 }
 
+export interface PdfOutlineEntry {
+  title: string
+  level: 1 | 2 | 3
+  page?: number
+  onSelect: () => void
+}
+
 interface PdfCanvasViewerProps {
   /** Direct PDF URL (native PDF files) */
   src?: string
@@ -54,6 +61,10 @@ interface PdfCanvasViewerProps {
   initialSearchQuery?: string
   /** Optional document heading outline supplied by backend DocumentMeta */
   externalOutline?: OutlineItem[]
+  /** Initial page display mode (defaults to 'single' for embedded viewers) */
+  defaultViewMode?: 'single' | 'continuous'
+  /** Notify host stage of resolved outline entries & page count for right-rail integration */
+  onOutlineChange?: (entries: PdfOutlineEntry[], numPages: number) => void
 }
 
 function applySearchHighlight(
@@ -370,6 +381,8 @@ export function PdfCanvasViewer({
   rasterMode = false,
   initialSearchQuery = '',
   externalOutline,
+  defaultViewMode = 'single',
+  onOutlineChange,
 }: PdfCanvasViewerProps) {
   const { t } = useTranslation('kanri')
   const protection = useWatermarkProtection()
@@ -389,7 +402,7 @@ export function PdfCanvasViewer({
   const [rotation, setRotation] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<'single' | 'continuous'>('single')
+  const [viewMode, setViewMode] = useState<'single' | 'continuous'>(defaultViewMode)
 
   // Outline / Bookmarks
   const [outline, setOutline] = useState<PdfOutlineNode[]>([])
@@ -691,6 +704,44 @@ export function PdfCanvasViewer({
 
   const hasExternalOutline = Boolean(externalOutline && externalOutline.length > 0)
   const hasAnyOutline = (!isPagedStream && outline.length > 0) || hasExternalOutline
+
+  const handleOutlineClickRef = useRef(handleOutlineClick)
+  useEffect(() => {
+    handleOutlineClickRef.current = handleOutlineClick
+  })
+
+  useEffect(() => {
+    if (!onOutlineChange) return
+    const items: PdfOutlineEntry[] = []
+    if (!isPagedStream && outline.length > 0) {
+      const walk = (nodes: PdfOutlineNode[], depth: number) => {
+        for (const n of nodes) {
+          const lvl = Math.min(3, Math.max(1, depth + 1)) as 1 | 2 | 3
+          items.push({
+            title: n.title,
+            level: lvl,
+            onSelect: () => {
+              void handleOutlineClickRef.current(n)
+            },
+          })
+          if (n.items?.length) walk(n.items, depth + 1)
+        }
+      }
+      walk(outline, 0)
+    } else if (externalOutline && externalOutline.length > 0) {
+      for (const it of externalOutline) {
+        items.push({
+          title: it.title,
+          level: Math.min(3, Math.max(1, it.level || 1)) as 1 | 2 | 3,
+          page: it.page,
+          onSelect: () => {
+            if (it.page) goToPage(it.page)
+          },
+        })
+      }
+    }
+    onOutlineChange(items, numPages)
+  }, [onOutlineChange, isPagedStream, outline, externalOutline, numPages, goToPage])
 
   return (
     <div

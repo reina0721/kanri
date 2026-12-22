@@ -199,15 +199,25 @@ type profileDTO struct {
 	UpdatedAt         string         `json:"updatedAt,omitempty"`
 }
 
+type uploadIgnoreDTO struct {
+	EnabledPresets        []string          `json:"enabledPresets,omitempty"`
+	GlobalPatterns        string            `json:"globalPatterns,omitempty"`
+	SpacePatterns         map[string]string `json:"spacePatterns,omitempty"`
+	RespectLocalGitignore *bool             `json:"respectLocalGitignore,omitempty"`
+	RespectSpaceIgnore    *bool             `json:"respectSpaceIgnore,omitempty"`
+	PreflightMode         string            `json:"preflightMode,omitempty"`
+}
+
 type settingsDTO struct {
-	Locale          string `json:"locale"`
-	Timezone        string `json:"timezone"`
-	ThemeType       string `json:"themeType"`
-	AccentColor     string `json:"accentColor,omitempty"`
-	ReducedMotion   bool   `json:"reducedMotion"`
-	DefaultViewMode string `json:"defaultViewMode"`
-	EditorMode      string `json:"editorMode"`
-	UpdatedAt       string `json:"updatedAt,omitempty"`
+	Locale          string           `json:"locale"`
+	Timezone        string           `json:"timezone"`
+	ThemeType       string           `json:"themeType"`
+	AccentColor     string           `json:"accentColor,omitempty"`
+	ReducedMotion   bool             `json:"reducedMotion"`
+	DefaultViewMode string           `json:"defaultViewMode"`
+	EditorMode      string           `json:"editorMode"`
+	UploadIgnore    *uploadIgnoreDTO `json:"uploadIgnore,omitempty"`
+	UpdatedAt       string           `json:"updatedAt,omitempty"`
 }
 
 type meResponse struct {
@@ -225,13 +235,14 @@ type patchProfileRequest struct {
 }
 
 type patchSettingsRequest struct {
-	Locale          *string `json:"locale,omitempty"`
-	Timezone        *string `json:"timezone,omitempty"`
-	ThemeType       *string `json:"themeType,omitempty"`
-	AccentColor     *string `json:"accentColor,omitempty"`
-	ReducedMotion   *bool   `json:"reducedMotion,omitempty"`
-	DefaultViewMode *string `json:"defaultViewMode,omitempty"`
-	EditorMode      *string `json:"editorMode,omitempty"`
+	Locale          *string          `json:"locale,omitempty"`
+	Timezone        *string          `json:"timezone,omitempty"`
+	ThemeType       *string          `json:"themeType,omitempty"`
+	AccentColor     *string          `json:"accentColor,omitempty"`
+	ReducedMotion   *bool            `json:"reducedMotion,omitempty"`
+	DefaultViewMode *string          `json:"defaultViewMode,omitempty"`
+	EditorMode      *string          `json:"editorMode,omitempty"`
+	UploadIgnore    *uploadIgnoreDTO `json:"uploadIgnore,omitempty"`
 }
 
 func formatMillis(ms int64) string {
@@ -309,6 +320,112 @@ func toProfileDTO(p api.Profile, includePrivate bool) profileDTO {
 	return dto
 }
 
+func toUploadIgnoreDTO(cfg *api.UploadIgnoreConfig) *uploadIgnoreDTO {
+	if cfg == nil {
+		return nil
+	}
+	dto := &uploadIgnoreDTO{
+		EnabledPresets: slices.Clone(cfg.EnabledPresets),
+		GlobalPatterns: cfg.GlobalPatterns,
+		PreflightMode:  cfg.PreflightMode,
+	}
+	if len(cfg.SpacePatterns) > 0 {
+		dto.SpacePatterns = make(map[string]string, len(cfg.SpacePatterns))
+		for k, v := range cfg.SpacePatterns {
+			dto.SpacePatterns[k] = v
+		}
+	}
+	if cfg.RespectLocalGitignore != nil {
+		v := *cfg.RespectLocalGitignore
+		dto.RespectLocalGitignore = &v
+	}
+	if cfg.RespectSpaceIgnore != nil {
+		v := *cfg.RespectSpaceIgnore
+		dto.RespectSpaceIgnore = &v
+	}
+	return dto
+}
+
+func validateUploadIgnorePatterns(raw string) (string, bool) {
+	if len(raw) > 65536 || !utf8.ValidString(raw) {
+		return "", false
+	}
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) > 1000 {
+		return "", false
+	}
+	for _, ln := range lines {
+		if len(ln) > 512 {
+			return "", false
+		}
+	}
+	return normalized, true
+}
+
+func sanitizeUploadIgnoreDTO(in *uploadIgnoreDTO) (map[string]any, bool) {
+	if in == nil {
+		return nil, true
+	}
+	allowedPresets := map[string]struct{}{
+		"secrets":    {},
+		"os_junk":    {},
+		"vcs_build":  {},
+		"ide_meta":   {},
+		"media_temp": {},
+	}
+	presets := make([]string, 0, len(in.EnabledPresets))
+	for _, raw := range in.EnabledPresets {
+		p := strings.TrimSpace(raw)
+		if _, ok := allowedPresets[p]; !ok {
+			return nil, false
+		}
+		if !slices.Contains(presets, p) {
+			presets = append(presets, p)
+		}
+	}
+	globalPatterns, ok := validateUploadIgnorePatterns(in.GlobalPatterns)
+	if !ok {
+		return nil, false
+	}
+	if len(in.SpacePatterns) > 200 {
+		return nil, false
+	}
+	spacePatterns := make(map[string]string, len(in.SpacePatterns))
+	for rawSpaceID, rawRules := range in.SpacePatterns {
+		sid := strings.TrimSpace(rawSpaceID)
+		if sid == "" || len(sid) > 128 {
+			return nil, false
+		}
+		cleanRules, valid := validateUploadIgnorePatterns(rawRules)
+		if !valid {
+			return nil, false
+		}
+		if strings.TrimSpace(cleanRules) != "" {
+			spacePatterns[sid] = cleanRules
+		}
+	}
+	mode := strings.TrimSpace(in.PreflightMode)
+	switch mode {
+	case "", "smart", "always", "silent":
+	default:
+		return nil, false
+	}
+	out := map[string]any{
+		"enabledPresets": presets,
+		"globalPatterns": globalPatterns,
+		"spacePatterns":  spacePatterns,
+		"preflightMode":  mode,
+	}
+	if in.RespectLocalGitignore != nil {
+		out["respectLocalGitignore"] = *in.RespectLocalGitignore
+	}
+	if in.RespectSpaceIgnore != nil {
+		out["respectSpaceIgnore"] = *in.RespectSpaceIgnore
+	}
+	return out, true
+}
+
 func toSettingsDTO(s api.Settings) settingsDTO {
 	return settingsDTO{
 		Locale:          s.Locale,
@@ -318,6 +435,7 @@ func toSettingsDTO(s api.Settings) settingsDTO {
 		ReducedMotion:   s.ReducedMotion,
 		DefaultViewMode: s.DefaultViewMode,
 		EditorMode:      s.EditorMode,
+		UploadIgnore:    toUploadIgnoreDTO(s.UploadIgnore),
 		UpdatedAt:       formatMillis(s.UpdatedAt),
 	}
 }
@@ -826,6 +944,14 @@ func (h Handlers) patchMySettings(w http.ResponseWriter, r *http.Request, p acce
 			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
 			return
 		}
+	}
+	if req.UploadIgnore != nil {
+		sanitized, valid := sanitizeUploadIgnoreDTO(req.UploadIgnore)
+		if !valid {
+			h.writeErr(w, r, http.StatusUnprocessableEntity, "profiles.invalid_input")
+			return
+		}
+		fields["uploadIgnore"] = sanitized
 	}
 	updated, err := h.Store.UpdateSettings(r.Context(), p.AccountID, p.UID, fields, clock.Now(h.Clock).UnixMilli())
 	if err != nil {

@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import ReactDOM from 'react-dom/client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createRouter } from '@tanstack/react-router'
+import { buildRedirectFromLocation, isAuthRoutePath } from '@/lib/auth-redirect'
 import i18next from '@/lib/i18n'
 import {
   queryClient,
@@ -24,15 +25,19 @@ const router = createRouter({
 })
 
 registerAuth401Handler(() => {
-  useAuthStore.getState().auth.reset()
   const loc = router.state.location
-  const redirect =
-    loc.pathname && loc.pathname !== '/sign-in'
-      ? `${loc.pathname}${loc.searchStr || ''}`
-      : undefined
+  if (isAuthRoutePath(loc.pathname)) {
+    if (useAuthStore.getState().profile) {
+      useAuthStore.getState().auth.reset()
+    }
+    return
+  }
+  useAuthStore.getState().auth.reset()
+  const redirect = buildRedirectFromLocation(loc.pathname, loc.searchStr, loc.hash)
   void router.navigate({
     to: '/sign-in',
     search: redirect ? { redirect } : undefined,
+    replace: true,
   })
 })
 

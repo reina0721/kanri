@@ -169,4 +169,62 @@ describe('two-step sign-in', () => {
     const screen = await render(<QueryClientProvider client={client}><SignInPage /></QueryClientProvider>)
     await expect.element(screen.getByTestId('insecure-http-session-alert')).not.toBeInTheDocument()
   })
+
+  it('falls back to / when redirectTo points back to /sign-in', async () => {
+    login.mockReturnValueOnce({ accountId: 'a1', uid: 1, sessionId: 's1', expiresAt: '2026-12-31T00:00:00Z' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={client}>
+        <SignInPage redirectTo='/sign-in?redirect=%2Fsign-in%3Fredirect%3D%252Fsign-in' />
+      </QueryClientProvider>,
+    )
+    await userEvent.fill(screen.getByTestId('console-login-identifier'), 'admin')
+    await userEvent.fill(screen.getByTestId('console-login-password'), 'test password')
+    await userEvent.click(screen.getByTestId('console-login-submit'))
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
+  })
+
+  it('preserves pathname and query params when redirectTo is a protected route', async () => {
+    login.mockReturnValueOnce({ accountId: 'a1', uid: 1, sessionId: 's1', expiresAt: '2026-12-31T00:00:00Z' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const screen = await render(
+      <QueryClientProvider client={client}>
+        <SignInPage redirectTo='/users?page=2' />
+      </QueryClientProvider>,
+    )
+    await userEvent.fill(screen.getByTestId('console-login-identifier'), 'admin')
+    await userEvent.fill(screen.getByTestId('console-login-password'), 'test password')
+    await userEvent.click(screen.getByTestId('console-login-submit'))
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/users',
+      search: { page: '2' },
+      replace: true,
+    })
+  })
+
+  it('redirects away immediately when profile is already authenticated', async () => {
+    useAuthStore.setState({
+      ...state,
+      bootstrapped: true,
+      initialized: true,
+      profile: {
+        accountId: 'a1',
+        uid: 1,
+        email: 'admin@example.test',
+        username: 'admin',
+        displayName: 'Admin',
+        roles: ['super_admin'],
+      } as never,
+      auth: { ...state.auth, refresh },
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    await render(
+      <QueryClientProvider client={client}>
+        <SignInPage redirectTo='/sign-in?redirect=%2Fsign-in' />
+      </QueryClientProvider>,
+    )
+    expect(navigate).toHaveBeenCalledWith({ to: '/', replace: true })
+  })
 })

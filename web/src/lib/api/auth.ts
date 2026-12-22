@@ -139,6 +139,7 @@ export async function patchMySettings(
       | 'reducedMotion'
       | 'defaultViewMode'
       | 'editorMode'
+      | 'uploadIgnore'
     >
   >,
 ): Promise<UserSettings> {

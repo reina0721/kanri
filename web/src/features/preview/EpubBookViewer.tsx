@@ -13,16 +13,26 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+export interface EpubChapterItem {
+  id: string
+  label: string
+  level: 1 | 2 | 3
+  active: boolean
+  onSelect: () => void
+}
+
 export interface EpubBookViewerProps {
   src: string
   title: string
   disableTextSelection?: boolean
+  onChaptersChange?: (chapters: EpubChapterItem[]) => void
 }
 
 export function EpubBookViewer({
   src,
   title,
   disableTextSelection = false,
+  onChaptersChange,
 }: EpubBookViewerProps) {
   const { t } = useTranslation('kanri')
   const viewerRef = useRef<HTMLDivElement | null>(null)
@@ -141,6 +151,29 @@ export function EpubBookViewer({
     void renditionRef.current?.display(href)
   }, [])
 
+  useEffect(() => {
+    if (!onChaptersChange) return
+    const flat: EpubChapterItem[] = []
+    const walk = (items: NavItem[], depth: number) => {
+      for (const item of items) {
+        const lvl = Math.min(3, Math.max(1, depth + 1)) as 1 | 2 | 3
+        const active = Boolean(
+          currentHref && item.href && currentHref.includes(item.href.split('#')[0] || ''),
+        )
+        flat.push({
+          id: item.id || item.href,
+          label: item.label?.trim() || item.href,
+          level: lvl,
+          active,
+          onSelect: () => jumpToHref(item.href),
+        })
+        if (item.subitems?.length) walk(item.subitems, depth + 1)
+      }
+    }
+    walk(toc, 0)
+    onChaptersChange(flat)
+  }, [onChaptersChange, toc, currentHref, jumpToHref])
+
   const renderTocItems = (items: NavItem[], depth = 0) =>
     items.map((item) => {
       const active = currentHref && item.href && currentHref.includes(item.href.split('#')[0] || '')
@@ -247,7 +280,7 @@ export function EpubBookViewer({
           <p>{error}</p>
         </div>
       ) : (
-        <div className="flex h-[68vh] min-h-[420px] overflow-hidden">
+        <div className="flex h-[78vh] min-h-[520px] overflow-hidden">
           {tocOpen && toc.length > 0 && (
             <aside
               className="hidden w-56 shrink-0 space-y-0.5 overflow-y-auto border-r bg-muted/20 p-2 sm:block custom-scrollbar"

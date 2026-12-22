@@ -11426,10 +11426,56 @@ paths:
     patch:
       operationId: updateMySettings
       tags: [identity, profiles]
-      summary: Update the authenticated user's UI and editor preferences
+      summary: Update the authenticated user's UI, editor, and upload ignore preferences
       security:
         - sessionCookie: []
         - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locale:
+                  type: string
+                  enum: [en, zh-Hans, zh-Hant, ja, ko]
+                timezone:
+                  type: string
+                themeType:
+                  type: string
+                  enum: [light, dark, system]
+                accentColor:
+                  type: string
+                reducedMotion:
+                  type: boolean
+                defaultViewMode:
+                  type: string
+                  enum: [list, grid]
+                editorMode:
+                  type: string
+                  enum: [wysiwyg, markdown, split]
+                uploadIgnore:
+                  type: object
+                  properties:
+                    enabledPresets:
+                      type: array
+                      items:
+                        type: string
+                        enum: [secrets, os_junk, vcs_build, ide_meta, media_temp]
+                    globalPatterns:
+                      type: string
+                    spacePatterns:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    respectLocalGitignore:
+                      type: boolean
+                    respectSpaceIgnore:
+                      type: boolean
+                    preflightMode:
+                      type: string
+                      enum: [smart, always, silent]
       responses:
         "200":
           description: Updated user settings
@@ -12625,6 +12671,15 @@ paths:
                   type: string
                 defaultSensitivityLabelId:
                   type: string
+                uploadIgnorePatterns:
+                  type: string
+                uploadIgnorePresets:
+                  type: array
+                  items:
+                    type: string
+                    enum: [secrets, os_junk, vcs_build, ide_meta, media_temp]
+                uploadIgnoreEnforced:
+                  type: boolean
       responses:
         "200":
           description: Updated space metadata

@@ -41,6 +41,15 @@ export interface DirectoryUserCard {
   email?: string
 }
 
+export interface UploadIgnoreSettingsDTO {
+  enabledPresets?: string[]
+  globalPatterns?: string
+  spacePatterns?: Record<string, string>
+  respectLocalGitignore?: boolean
+  respectSpaceIgnore?: boolean
+  preflightMode?: 'smart' | 'always' | 'silent' | string
+}
+
 export interface UserSettings {
   locale: string
   timezone: string
@@ -49,6 +58,7 @@ export interface UserSettings {
   reducedMotion: boolean
   defaultViewMode: string
   editorMode: string
+  uploadIgnore?: UploadIgnoreSettingsDTO
   updatedAt?: string
 }
 
@@ -125,6 +135,9 @@ export interface Space {
   watermarkOnDownload?: boolean
   watermarkTemplate?: string
   defaultSensitivityLabelId?: string
+  uploadIgnorePatterns?: string
+  uploadIgnorePresets?: string[]
+  uploadIgnoreEnforced?: boolean
   ownerAccountId: string
   ownerAccountName?: string
   ownerAccountUsername?: string

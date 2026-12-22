@@ -78,6 +78,7 @@ export interface OfficeDocumentViewerProps {
   exportingPdf?: boolean
   onOpenDocInfo?: () => void
   onArtifactChange?: (artifact: PreviewArtifactStatus | null) => void
+  onOutlineChange?: (entries: Array<{ title: string; level: 1 | 2 | 3; page?: number; onSelect: () => void }>, numPages: number) => void
 }
 
 type OfficeViewMode = 'pdf' | 'grid' | 'slides' | 'native'
@@ -177,6 +178,7 @@ export function OfficeDocumentViewer({
   exportingPdf = false,
   onOpenDocInfo,
   onArtifactChange,
+  onOutlineChange,
 }: OfficeDocumentViewerProps) {
   const { t } = useTranslation('kanri')
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
@@ -674,6 +676,7 @@ export function OfficeDocumentViewer({
               disableTextSelection={!canDownload}
               initialSearchQuery={initialSearchQuery}
               externalOutline={artifact.docMeta?.outline}
+              onOutlineChange={onOutlineChange}
             />
           ) : (
             <PdfCanvasViewer
@@ -684,6 +687,7 @@ export function OfficeDocumentViewer({
               getPageUrl={getPageUrl}
               initialSearchQuery={initialSearchQuery}
               externalOutline={artifact.docMeta?.outline}
+              onOutlineChange={onOutlineChange}
             />
           )}
         </Suspense>

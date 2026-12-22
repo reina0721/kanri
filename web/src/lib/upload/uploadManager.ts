@@ -9,6 +9,7 @@ import {
 import { inferBrowserMimeType } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import i18next from '@/lib/i18n'
+import { MAX_RULES_BYTES, type IgnoreMatchResult } from '@/lib/upload/ignoreRules'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useTreeStore } from '@/stores/tree'
@@ -19,6 +20,23 @@ export interface DroppedFileEntry {
   file: File
   /** Forward-slash separated subdirectory path relative to drop target (empty for top-level files) */
   relativeDir: string
+}
+
+export interface PrunedDirectoryEntry {
+  relativeDir: string
+  match: IgnoreMatchResult
+}
+
+export interface DroppedBatchScanResult {
+  entries: DroppedFileEntry[]
+  prunedDirs: PrunedDirectoryEntry[]
+  hasDirectory: boolean
+}
+
+export interface LocalIgnoreFileEntry {
+  baseDir: string
+  filename: string
+  content: string
 }
 
 export type UploadTaskStatus =
@@ -126,7 +144,12 @@ type FsEntry = {
   }
 }
 
-async function readDirectoryEntry(entry: FsEntry, prefix: string): Promise<DroppedFileEntry[]> {
+async function readDirectoryEntry(
+  entry: FsEntry,
+  prefix: string,
+  pruner?: (relDir: string) => IgnoreMatchResult | null,
+  prunedOut?: PrunedDirectoryEntry[],
+): Promise<DroppedFileEntry[]> {
   const results: DroppedFileEntry[] = []
   if (entry.isFile && entry.file) {
     const f = await new Promise<File>((resolve, reject) => entry.file!(resolve, reject))
@@ -134,6 +157,14 @@ async function readDirectoryEntry(entry: FsEntry, prefix: string): Promise<Dropp
     return results
   }
   if (entry.isDirectory && entry.createReader) {
+    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (pruner) {
+      const prunedMatch = pruner(nextPrefix)
+      if (prunedMatch && prunedMatch.ignored) {
+        prunedOut?.push({ relativeDir: nextPrefix, match: prunedMatch })
+        return results
+      }
+    }
     const reader = entry.createReader()
     const subEntries: FsEntry[] = []
     while (true) {
@@ -143,16 +174,18 @@ async function readDirectoryEntry(entry: FsEntry, prefix: string): Promise<Dropp
       if (!batch || batch.length === 0) break
       subEntries.push(...batch)
     }
-    const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name
     for (const child of subEntries) {
-      const nested = await readDirectoryEntry(child, nextPrefix)
+      const nested = await readDirectoryEntry(child, nextPrefix, pruner, prunedOut)
       results.push(...nested)
     }
   }
   return results
 }
 
-export async function extractDroppedEntries(dataTransfer: DataTransfer): Promise<DroppedFileEntry[]> {
+export async function extractDroppedEntriesWithPrune(
+  dataTransfer: DataTransfer,
+  pruner?: (relDir: string) => IgnoreMatchResult | null,
+): Promise<DroppedBatchScanResult> {
   const items = dataTransfer.items ? Array.from(dataTransfer.items) : []
   const withEntry: FsEntry[] = []
   for (const it of items) {
@@ -163,17 +196,49 @@ export async function extractDroppedEntries(dataTransfer: DataTransfer): Promise
 
   if (withEntry.length > 0) {
     const all: DroppedFileEntry[] = []
+    const prunedDirs: PrunedDirectoryEntry[] = []
+    const hasDirectory = withEntry.some((e) => e.isDirectory)
     for (const entry of withEntry) {
-      const extracted = await readDirectoryEntry(entry, '')
+      const extracted = await readDirectoryEntry(entry, '', pruner, prunedDirs)
       all.push(...extracted)
     }
-    return all
+    return { entries: all, prunedDirs, hasDirectory }
   }
 
-  return Array.from(dataTransfer.files ?? []).map((file) => ({
+  const entries = Array.from(dataTransfer.files ?? []).map((file) => ({
     file,
     relativeDir: '',
   }))
+  return { entries, prunedDirs: [], hasDirectory: false }
+}
+
+export async function extractDroppedEntries(dataTransfer: DataTransfer): Promise<DroppedFileEntry[]> {
+  const scanned = await extractDroppedEntriesWithPrune(dataTransfer)
+  return scanned.entries
+}
+
+export async function extractLocalIgnoreFiles(
+  entries: readonly DroppedFileEntry[],
+): Promise<LocalIgnoreFileEntry[]> {
+  const found: LocalIgnoreFileEntry[] = []
+  const MAX_IGNORE_FILES = 30
+  for (const entry of entries) {
+    if (found.length >= MAX_IGNORE_FILES) break
+    const lower = entry.file.name.toLowerCase()
+    if (lower !== '.gitignore' && lower !== '.kanriignore') continue
+    if (entry.file.size > MAX_RULES_BYTES) continue
+    try {
+      const content = await entry.file.text()
+      found.push({
+        baseDir: normalizeRelativeDir(entry.relativeDir),
+        filename: entry.file.name,
+        content,
+      })
+    } catch {
+      // Ignore unreadable local ignore file
+    }
+  }
+  return found
 }
 
 export function extractInputEntries(files: FileList | File[]): DroppedFileEntry[] {

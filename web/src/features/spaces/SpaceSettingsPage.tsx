@@ -23,6 +23,9 @@ import { Progress } from '@/components/ui/progress'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { IgnoreRulesEditor } from '@/features/workspace/IgnoreRulesEditor'
+import type { UploadIgnorePresetId } from '@/lib/upload/ignoreRules'
+import { UPLOAD_IGNORE_PRESETS } from '@/lib/upload/ignoreRules'
 import * as dlpAPI from '@/lib/api/dlp'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -59,6 +62,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   Webhook,
 } from 'lucide-react'
@@ -183,6 +187,13 @@ export function SpaceSettingsPage() {
   const [loadingSchema, setLoadingSchema] = useState(false)
   const [savingSchema, setSavingSchema] = useState(false)
 
+  // Tab 5: Space Upload Ignore Rules
+  const [spaceIgnorePatterns, setSpaceIgnorePatterns] = useState('')
+  const [spaceIgnorePresets, setSpaceIgnorePresets] = useState<UploadIgnorePresetId[]>([])
+  const [spaceIgnoreEnforced, setSpaceIgnoreEnforced] = useState(false)
+  const [savingIgnoreRules, setSavingIgnoreRules] = useState(false)
+  const [syncingIgnoreFile, setSyncingIgnoreFile] = useState(false)
+
   const hydrateFormFromSpace = useCallback((sp: Space) => {
     setName(sp.name)
     setDescription(sp.description || '')
@@ -199,6 +210,12 @@ export function SpaceSettingsPage() {
     setDefaultSensitivityLabelId(sp.defaultSensitivityLabelId || '')
     setOwnerTeamId(sp.ownerTeamId || '')
     setCoOwnerTeamIds(sp.coOwnerTeamIds ?? [])
+    setSpaceIgnorePatterns(sp.uploadIgnorePatterns || '')
+    const validPresetIds = new Set<string>(UPLOAD_IGNORE_PRESETS.map((p) => p.id))
+    setSpaceIgnorePresets(
+      ((sp.uploadIgnorePresets ?? []).filter((p) => validPresetIds.has(p)) as UploadIgnorePresetId[]),
+    )
+    setSpaceIgnoreEnforced(Boolean(sp.uploadIgnoreEnforced))
   }, [])
 
   const fetchSpace = useCallback(async () => {
@@ -554,6 +571,59 @@ export function SpaceSettingsPage() {
     }
   }
 
+  const handleSaveIgnoreRules = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!space) return
+    setSavingIgnoreRules(true)
+    try {
+      const updated = await spacesAPI.updateSpace(space.spaceId, {
+        uploadIgnorePatterns: spaceIgnorePatterns,
+        uploadIgnorePresets: spaceIgnorePresets,
+        uploadIgnoreEnforced: spaceIgnoreEnforced,
+      })
+      setSpace(updated)
+      upsertSpace(updated)
+      hydrateFormFromSpace(updated)
+      toast.success(t('uploadRules.rulesSavedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setSavingIgnoreRules(false)
+    }
+  }
+
+  const handleSyncKanriignoreFile = async () => {
+    if (!space) return
+    setSyncingIgnoreFile(true)
+    try {
+      const rootTree = await nodesAPI.listTree(space.spaceId, { page: 1, pageSize: 100 })
+      const existing = rootTree.items.find(
+        (n) => n.kind === 'file' && n.name.toLowerCase() === '.kanriignore',
+      )
+      const body = `${spaceIgnorePatterns.trimEnd()}\n`
+      if (existing) {
+        await nodesAPI.updateFileContent(space.spaceId, existing.nodeId, {
+          baseVersionNo: existing.currentVersionNo ?? 1,
+          content: body,
+          mimeType: 'text/plain',
+          changeNote: 'Synced .kanriignore from space settings',
+        })
+      } else {
+        await nodesAPI.createFile(space.spaceId, {
+          name: '.kanriignore',
+          content: body,
+          mimeType: 'text/plain',
+          changeNote: 'Created .kanriignore from space settings',
+        })
+      }
+      toast.success(t('uploadRules.kanriignoreFileCreatedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setSyncingIgnoreFile(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20 text-muted-foreground">
@@ -618,7 +688,7 @@ export function SpaceSettingsPage() {
       </div>
 
       <Tabs defaultValue="general" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-5">
           <TabsTrigger value="general" className="gap-1.5" data-testid="space-settings-tab-general">
             <Settings className="size-3.5" />
             <span>{t('spaceSettings.tabGeneral')}</span>
@@ -638,6 +708,14 @@ export function SpaceSettingsPage() {
           <TabsTrigger value="schema" className="gap-1.5" data-testid="space-settings-tab-schema">
             <ListChecks className="size-3.5" />
             <span>{t('spaceSettings.tabSchema')}</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="upload-rules"
+            className="gap-1.5"
+            data-testid="space-settings-tab-upload-rules"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            <span>{t('uploadRules.tabLabel')}</span>
           </TabsTrigger>
         </TabsList>
 
@@ -1301,6 +1379,75 @@ export function SpaceSettingsPage() {
               </div>
             </form>
           )}
+        </TabsContent>
+
+        {/* TAB 5: UPLOAD IGNORE RULES */}
+        <TabsContent value="upload-rules">
+          <form
+            onSubmit={(e) => void handleSaveIgnoreRules(e)}
+            className="space-y-5 rounded-xl border bg-card p-6"
+            data-testid="space-upload-rules-panel"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+              <div className="space-y-0.5">
+                <h2 className="text-base font-semibold">{t('uploadRules.spaceSettingsTitle')}</h2>
+                <p className="text-xs text-muted-foreground">
+                  {t('uploadRules.spaceSettingsDesc')}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={syncingIgnoreFile}
+                onClick={() => void handleSyncKanriignoreFile()}
+                className="gap-1.5 text-xs"
+                data-testid="space-sync-kanriignore-btn"
+              >
+                {syncingIgnoreFile && <Loader2 className="size-3.5 animate-spin" />}
+                <span>{t('uploadRules.syncKanriignoreFileBtn')}</span>
+              </Button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3">
+              <div>
+                <Label className="text-xs font-semibold">
+                  {t('uploadRules.enforceSpaceRulesLabel')}
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  {t('uploadRules.enforceSpaceRulesDesc')}
+                </p>
+              </div>
+              <Switch
+                checked={spaceIgnoreEnforced}
+                onCheckedChange={setSpaceIgnoreEnforced}
+                data-testid="space-ignore-enforced-switch"
+              />
+            </div>
+
+            <IgnoreRulesEditor
+              presets={spaceIgnorePresets}
+              onPresetsChange={setSpaceIgnorePresets}
+              patterns={spaceIgnorePatterns}
+              onPatternsChange={setSpaceIgnorePatterns}
+              label={t('uploadRules.spacePatternsLabel')}
+              description={t('uploadRules.spacePatternsDesc')}
+              testIdPrefix="space-upload-rules"
+            />
+
+            <div className="flex justify-end border-t pt-4">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingIgnoreRules}
+                className="gap-1.5"
+                data-testid="space-upload-rules-save-btn"
+              >
+                {savingIgnoreRules && <Loader2 className="size-3.5 animate-spin" />}
+                <span>{savingIgnoreRules ? t('common.saving') : t('common.save')}</span>
+              </Button>
+            </div>
+          </form>
         </TabsContent>
       </Tabs>
 

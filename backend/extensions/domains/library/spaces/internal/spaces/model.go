@@ -42,6 +42,46 @@ func ValidSpaceName(name string) bool {
 	return n >= 1 && n <= 80
 }
 
+// ValidateUploadIgnorePatterns bounds .kanriignore / .gitignore text length and line counts.
+func ValidateUploadIgnorePatterns(raw string) (string, bool) {
+	if len(raw) > 65536 || !utf8.ValidString(raw) {
+		return "", false
+	}
+	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) > 1000 {
+		return "", false
+	}
+	for _, ln := range lines {
+		if len(ln) > 512 {
+			return "", false
+		}
+	}
+	return normalized, true
+}
+
+// SanitizeUploadIgnorePresets validates built-in upload ignore preset IDs.
+func SanitizeUploadIgnorePresets(raw []string) ([]string, bool) {
+	allowed := map[string]struct{}{
+		"secrets":    {},
+		"os_junk":    {},
+		"vcs_build":  {},
+		"ide_meta":   {},
+		"media_temp": {},
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		p := strings.TrimSpace(item)
+		if _, ok := allowed[p]; !ok {
+			return nil, false
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, true
+}
+
 // ValidateNodeName enforces cross-platform (Windows + macOS + Linux) filename safety
 // and returns the NFC display name and lowercase collision-prevention key.
 func ValidateNodeName(raw string) (display string, normalized string, ok bool) {
@@ -115,7 +155,7 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 	switch ext {
 	case ".md", ".markdown", ".mdx":
 		return "markdown"
-	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore":
+	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text"
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".java", ".kt", ".swift", ".rb", ".php",
 		".c", ".cpp", ".cc", ".h", ".hpp", ".cs", ".vue", ".svelte", ".graphql", ".gql", ".proto", ".tf",
@@ -179,7 +219,7 @@ func DefaultMIMEForName(filename string) string {
 	switch ext {
 	case ".md", ".markdown", ".mdx":
 		return "text/markdown; charset=utf-8"
-	case ".txt", ".log", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore":
+	case ".txt", ".log", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text/plain; charset=utf-8"
 	case ".json", ".jsonl", ".ndjson":
 		return "application/json; charset=utf-8"
