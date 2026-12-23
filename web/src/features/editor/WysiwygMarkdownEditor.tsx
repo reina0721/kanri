@@ -130,7 +130,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       editorProps: {
         attributes: {
           class:
-            'markdown-preview wysiwyg-prose-canvas min-h-[58vh] focus:outline-none',
+            'tiptap-wiki-editor prose prose-sm sm:prose-base dark:prose-invert max-w-none wysiwyg-prose-canvas min-h-[58vh] focus:outline-none',
           'data-testid': 'wysiwyg-editor-content',
         },
       },
@@ -377,8 +377,6 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
 
     return (
       <div
-        ref={canvasRef}
-        data-wysiwyg-canvas="true"
         className="relative flex flex-col pb-24"
         onDragEnter={(e) => {
           if (e.dataTransfer.types.includes('Files')) setDragActive(true)
@@ -428,8 +426,12 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           onPatch={handleFrontmatterPatch}
         />
 
-        {/* Quiet paper-like authoring canvas with left gutter block handle */}
-        <div className="relative pl-0 sm:pl-10">
+        {/* Quiet paper-like authoring canvas with left gutter block handle and right gutter for table column strip */}
+        <div
+          ref={canvasRef}
+          data-wysiwyg-canvas="true"
+          className="relative pl-0 pr-0 sm:pl-10 sm:pr-7"
+        >
           {editor && (
             <>
               <BlockHandleOverlay

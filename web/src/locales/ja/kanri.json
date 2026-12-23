@@ -1010,6 +1010,7 @@
   },
   "realtime": {
     "contentUpdated": "他のメンバーがファイルを更新しました。",
+    "contentUpdatedSelf": "別の端末またはタブでこのスペースを更新しました。",
     "aclUpdated": "このスペースでの権限が更新されました。",
     "refreshNow": "今すぐ更新",
     "connected": "リアルタイム更新接続中",

@@ -27,6 +27,9 @@ export function TableContextControls({ editor, canvasRef }: TableContextControls
 
   useEffect(() => {
     if (!editor) return
+    let observedTable: HTMLTableElement | null = null
+    let ro: ResizeObserver | null = null
+
     const update = () => {
       if (!editor.isActive('table') || !canvasRef.current) {
         setRect(null)
@@ -41,12 +44,38 @@ export function TableContextControls({ editor, canvasRef }: TableContextControls
           setRect(null)
           return
         }
+        if (observedTable !== table) {
+          ro?.disconnect()
+          observedTable = table
+          if (typeof ResizeObserver !== 'undefined') {
+            ro = new ResizeObserver(() => {
+              const tRect = table.getBoundingClientRect()
+              const cRect = canvasRef.current?.getBoundingClientRect()
+              if (!cRect) return
+              const wrapper = table.closest('.tableWrapper') as HTMLElement | null
+              const wRect = wrapper?.getBoundingClientRect()
+              const left = Math.max(0, (wRect ? wRect.left : tRect.left) - cRect.left)
+              const rawWidth = wRect ? wRect.width : tRect.width
+              setRect({
+                top: tRect.top - cRect.top,
+                left,
+                width: Math.max(0, Math.min(rawWidth, cRect.width - left)),
+                height: tRect.height,
+              })
+            })
+            ro.observe(table)
+          }
+        }
         const tableRect = table.getBoundingClientRect()
         const canvasRect = canvasRef.current.getBoundingClientRect()
+        const wrapper = table.closest('.tableWrapper') as HTMLElement | null
+        const wrapperRect = wrapper?.getBoundingClientRect()
+        const left = Math.max(0, (wrapperRect ? wrapperRect.left : tableRect.left) - canvasRect.left)
+        const rawWidth = wrapperRect ? wrapperRect.width : tableRect.width
         setRect({
           top: tableRect.top - canvasRect.top,
-          left: tableRect.left - canvasRect.left,
-          width: tableRect.width,
+          left,
+          width: Math.max(0, Math.min(rawWidth, canvasRect.width - left)),
           height: tableRect.height,
         })
       } catch {
@@ -54,10 +83,12 @@ export function TableContextControls({ editor, canvasRef }: TableContextControls
       }
     }
 
+    update()
     editor.on('selectionUpdate', update)
     editor.on('update', update)
     window.addEventListener('resize', update)
     return () => {
+      ro?.disconnect()
       editor.off('selectionUpdate', update)
       editor.off('update', update)
       window.removeEventListener('resize', update)
@@ -68,10 +99,10 @@ export function TableContextControls({ editor, canvasRef }: TableContextControls
 
   return (
     <>
-      {/* Floating micro-toolbar anchored cleanly above the active table */}
+      {/* Floating micro-toolbar anchored cleanly in the reserved breathing margin above the active table */}
       <div
         style={{
-          top: Math.max(0, rect.top - 36),
+          top: Math.max(0, rect.top - 40),
           left: Math.max(0, rect.left),
         }}
         className="absolute z-30 flex flex-wrap items-center gap-0.5 rounded-lg border border-border bg-popover/95 px-1.5 py-1 text-xs shadow-md backdrop-blur-sm"
@@ -152,16 +183,16 @@ export function TableContextControls({ editor, canvasRef }: TableContextControls
         </button>
       </div>
 
-      {/* Subtle bottom-edge "+ Add row" bar */}
+      {/* Subtle bottom-edge "+ Add row" bar seated in reserved table bottom margin */}
       <button
         type="button"
         style={{
-          top: rect.top + rect.height + 4,
+          top: rect.top + rect.height + 6,
           left: rect.left,
           width: rect.width,
         }}
         onClick={() => editor.chain().focus().addRowAfter().run()}
-        className="absolute z-20 flex h-5 items-center justify-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/30 text-[10px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+        className="absolute z-20 flex h-6 items-center justify-center gap-1 rounded-md border border-dashed border-border/70 bg-muted/30 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
         data-testid="wysiwyg-table-edge-add-row"
       >
         <Plus className="size-3" />

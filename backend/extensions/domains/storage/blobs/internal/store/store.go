@@ -209,6 +209,25 @@ func (s *Store) activeCASCache(ctx context.Context) *blobs.CASReadCache {
 	return s.casCache
 }
 
+const smallObjectReadAttemptTimeout = 15 * time.Second
+
+func isTransientBlobReadError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, objectstore.ErrNotFound) || errors.Is(err, api.ErrNotFound) || errors.Is(err, api.ErrContentTooLarge) || errors.Is(err, blobs.ErrCASSkipCache) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, objectstore.ErrUnavailable) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "eof") ||
+		strings.Contains(lower, "timeout")
+}
+
 // GetCachedObject returns immutable SHA-256 object bytes from the bounded W-TinyLFU cache
 // for non-local object stores (e.g. S3/R2/MinIO), coalescing concurrent misses via otter.
 // Local filesystem stores bypass this cache to rely directly on the OS page cache.
@@ -222,31 +241,51 @@ func (s *Store) GetCachedObject(ctx context.Context, objects objectstore.Store, 
 	}
 	maxObj := cache.MaxObjectBytes()
 	return cache.GetOrLoad(ctx, key, func(loadCtx context.Context) (blobs.CachedObject, error) {
-		out, err := objects.GetObject(loadCtx, objectstore.GetInput{Key: key})
-		if err != nil {
-			return blobs.CachedObject{}, err
-		}
-		defer out.Body.Close()
-		if maxObj > 0 && out.ContentLength > maxObj {
-			// Skip caching objects larger than the configured per-object cap.
-			return blobs.CachedObject{}, blobs.ErrCASSkipCache
-		}
 		limit := maxObj
 		if limit <= 0 {
 			limit = int64(blobs.DefaultCASReadCacheMaxObjectKB) << 10
 		}
-		data, err := io.ReadAll(io.LimitReader(out.Body, limit+1))
-		if err != nil {
-			return blobs.CachedObject{}, err
+		var lastErr error
+		for attempt := 0; attempt < 2; attempt++ {
+			if loadCtx.Err() != nil {
+				return blobs.CachedObject{}, loadCtx.Err()
+			}
+			attemptCtx, cancel := context.WithTimeout(loadCtx, smallObjectReadAttemptTimeout)
+			out, err := objects.GetObject(attemptCtx, objectstore.GetInput{Key: key})
+			if err != nil {
+				cancel()
+				lastErr = err
+				if attempt == 0 && loadCtx.Err() == nil && isTransientBlobReadError(err) {
+					continue
+				}
+				return blobs.CachedObject{}, err
+			}
+			if maxObj > 0 && out.ContentLength > maxObj {
+				_ = out.Body.Close()
+				cancel()
+				// Skip caching objects larger than the configured per-object cap.
+				return blobs.CachedObject{}, blobs.ErrCASSkipCache
+			}
+			data, err := io.ReadAll(io.LimitReader(out.Body, limit+1))
+			_ = out.Body.Close()
+			cancel()
+			if err != nil {
+				lastErr = err
+				if attempt == 0 && loadCtx.Err() == nil && isTransientBlobReadError(err) {
+					continue
+				}
+				return blobs.CachedObject{}, err
+			}
+			if int64(len(data)) > limit {
+				return blobs.CachedObject{}, blobs.ErrCASSkipCache
+			}
+			return blobs.CachedObject{
+				Data:        data,
+				ContentType: out.Info.ContentType,
+				ETag:        out.Info.ETag,
+			}, nil
 		}
-		if int64(len(data)) > limit {
-			return blobs.CachedObject{}, blobs.ErrCASSkipCache
-		}
-		return blobs.CachedObject{
-			Data:        data,
-			ContentType: out.Info.ContentType,
-			ETag:        out.Info.ETag,
-		}, nil
+		return blobs.CachedObject{}, lastErr
 	})
 }
 
@@ -839,26 +878,44 @@ func (s *Store) ReadBounded(ctx context.Context, hash string, maxBytes int64) ([
 	} else if cErr != nil && !errors.Is(cErr, objectstore.ErrNotFound) {
 		return nil, api.BlobInfo{}, cErr
 	}
-	out, err := s.getObjectWithPlacementFallback(ctx, info.SHA256, objectstore.GetInput{Key: info.ObjectKey})
-	if err != nil {
-		if errors.Is(err, objectstore.ErrNotFound) {
-			return nil, api.BlobInfo{}, api.ErrNotFound
-		}
-		return nil, api.BlobInfo{}, err
-	}
-	defer out.Body.Close()
 	limit := maxBytes
 	if limit <= 0 {
 		limit = 8 << 20
 	}
-	data, err := io.ReadAll(io.LimitReader(out.Body, limit+1))
-	if err != nil {
-		return nil, api.BlobInfo{}, err
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return nil, api.BlobInfo{}, ctx.Err()
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, smallObjectReadAttemptTimeout)
+		out, err := s.getObjectWithPlacementFallback(attemptCtx, info.SHA256, objectstore.GetInput{Key: info.ObjectKey})
+		if err != nil {
+			cancel()
+			if errors.Is(err, objectstore.ErrNotFound) {
+				return nil, api.BlobInfo{}, api.ErrNotFound
+			}
+			lastErr = err
+			if attempt == 0 && ctx.Err() == nil && isTransientBlobReadError(err) {
+				continue
+			}
+			return nil, api.BlobInfo{}, err
+		}
+		data, err := io.ReadAll(io.LimitReader(out.Body, limit+1))
+		_ = out.Body.Close()
+		cancel()
+		if err != nil {
+			lastErr = err
+			if attempt == 0 && ctx.Err() == nil && isTransientBlobReadError(err) {
+				continue
+			}
+			return nil, api.BlobInfo{}, err
+		}
+		if int64(len(data)) > limit {
+			return nil, info, api.ErrContentTooLarge
+		}
+		return data, info, nil
 	}
-	if int64(len(data)) > limit {
-		return nil, info, api.ErrContentTooLarge
-	}
-	return data, info, nil
+	return nil, api.BlobInfo{}, lastErr
 }
 
 // OpenBlob opens a direct streaming reader over the blob's underlying object storage entry

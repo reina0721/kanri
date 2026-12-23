@@ -36,6 +36,7 @@ export function createKanriMarkdownExtensions(
   const extensions: AnyExtension[] = [
     StarterKit.configure({
       codeBlock: false,
+      link: false,
     }),
     ContainerCalloutExtension,
     CalloutExtension,

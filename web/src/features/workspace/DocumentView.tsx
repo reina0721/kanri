@@ -1,4 +1,5 @@
 import { useStepUpStore } from '@/stores/stepUp'
+import { markLocalSpaceMutation, useRealtimeStore } from '@/stores/realtime'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import {
   AlertDialog,
@@ -625,12 +626,15 @@ export function DocumentView({
           const fresh = await nodesAPI.getNode(space.spaceId, node.nodeId)
           baseVersionNo = fresh.currentVersionNo ?? doc.versionNo
         }
+        markLocalSpaceMutation(space.spaceId, node.nodeId)
         const updated = await nodesAPI.updateFileContent(space.spaceId, node.nodeId, {
           baseVersionNo,
           content: contentToSave,
           mimeType: doc.mimeType,
           changeNote: changeNote.trim() || undefined,
         })
+        markLocalSpaceMutation(space.spaceId, node.nodeId)
+        useRealtimeStore.getState().dismissContentNoticeForSpace(space.spaceId)
         const nextVersionNo = updated.currentVersionNo ?? doc.versionNo + 1
         lastLocallySavedVersionRef.current = { nodeId: node.nodeId, versionNo: nextVersionNo }
         upsertNode(updated)
@@ -707,6 +711,7 @@ export function DocumentView({
         cleanTitle.includes('.') ? cleanTitle : `${cleanTitle}.md`,
       )
       try {
+        markLocalSpaceMutation(space.spaceId)
         const created = await nodesAPI.createFile(space.spaceId, {
           parentId: node.parentId || undefined,
           name: filename,
@@ -729,6 +734,7 @@ export function DocumentView({
 
   const handleSaveAsNewFile = async (newName: string, content: string) => {
     try {
+      markLocalSpaceMutation(space.spaceId)
       const created = await nodesAPI.createFile(space.spaceId, {
         parentId: node.parentId || undefined,
         name: newName,

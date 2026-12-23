@@ -1010,6 +1010,7 @@
   },
   "realtime": {
     "contentUpdated": "Space files were updated by a team member.",
+    "contentUpdatedSelf": "You updated this space from another device or tab.",
     "aclUpdated": "Your permissions in this space were updated.",
     "refreshNow": "Refresh now",
     "connected": "Live updates active",

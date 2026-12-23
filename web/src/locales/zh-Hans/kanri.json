@@ -1010,6 +1010,7 @@
   },
   "realtime": {
     "contentUpdated": "资料空间已有同事更新了内容。",
+    "contentUpdatedSelf": "您在其他设备或标签页更新了此空间的内容。",
     "aclUpdated": "您在此空间的权限已更新。",
     "refreshNow": "点击刷新",
     "connected": "实时更新已连接",

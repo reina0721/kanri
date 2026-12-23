@@ -2781,27 +2781,60 @@
     user-select: none;
   }
 
+  .tiptap-wiki-editor .tableWrapper {
+    margin: 2.75rem 0 2.5rem;
+    overflow-x: auto;
+    border-radius: 0.5rem;
+  }
+
   .tiptap-wiki-editor table {
     width: 100%;
+    table-layout: auto;
     border-collapse: collapse;
-    margin: 1.25rem 0;
+    margin: 2.75rem 0 2.5rem;
     border-radius: 0.5rem;
     overflow: hidden;
     border: 1px solid hsl(var(--border));
+    font-size: 0.925rem;
+    line-height: 1.55;
+  }
+
+  .tiptap-wiki-editor .tableWrapper > table {
+    margin: 0;
   }
 
   .tiptap-wiki-editor th,
   .tiptap-wiki-editor td {
+    position: relative;
     border: 1px solid hsl(var(--border));
-    padding: 0.5rem 0.75rem;
-    min-width: 80px;
+    padding: 0.55rem 0.75rem;
+    min-width: 96px;
     vertical-align: top;
+    word-break: break-word;
+  }
+
+  .tiptap-wiki-editor th > p,
+  .tiptap-wiki-editor td > p {
+    margin: 0;
+  }
+
+  .tiptap-wiki-editor th > p + p,
+  .tiptap-wiki-editor td > p + p {
+    margin-top: 0.35rem;
   }
 
   .tiptap-wiki-editor th {
     background: hsl(var(--table-header-bg));
     font-weight: 600;
     text-align: left;
+  }
+
+  .tiptap-wiki-editor .selectedCell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: hsl(var(--primary) / 0.1);
+    pointer-events: none;
   }
 
   .tiptap-wiki-editor pre {

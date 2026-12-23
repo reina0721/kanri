@@ -58,6 +58,82 @@ export interface RequestOptions {
   signal?: AbortSignal
   headers?: Record<string, string>
   query?: Record<string, QueryParamValue>
+  /** Per-attempt timeout in milliseconds; defaults to 20000ms for non-binary calls. Pass 0 to disable. */
+  timeoutMs?: number
+}
+
+const DEFAULT_API_TIMEOUT_MS = 20_000
+const TRANSIENT_GET_RETRY_DELAY_MS = 300
+const RETRYABLE_GATEWAY_STATUSES = new Set([502, 503, 504])
+
+function isTransientNetworkError(err: unknown): boolean {
+  if (!(err instanceof TypeError)) return false
+  const msg = err.message.toLowerCase()
+  // Never retry deterministic URL parsing / invalid request construction errors (e.g. jsdom relative URLs)
+  if (msg.includes('failed to parse url') || msg.includes('invalid url')) {
+    return false
+  }
+  return true
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  )
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+  }
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      window.clearTimeout(timer)
+      reject(new DOMException('The operation was aborted.', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<Response> {
+  if (timeoutMs <= 0) {
+    return fetch(url, { ...init, signal: externalSignal })
+  }
+  const controller = new AbortController()
+  let timedOut = false
+  const onExternalAbort = () => controller.abort()
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort()
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+  const timer = window.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } catch (err) {
+    if (timedOut && !externalSignal?.aborted) {
+      throw new KanriApiError(504, 'http.timeout', 'Request timed out')
+    }
+    throw err
+  } finally {
+    window.clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
+  }
 }
 
 export function getActiveLocale(): string {
@@ -119,7 +195,7 @@ export async function apiRequestWithMeta<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<{ data: T; page?: PageMeta }> {
-  const { method = 'GET', body, signal, headers = {}, query } = options
+  const { method = 'GET', body, signal, headers = {}, query, timeoutMs } = options
   const url = buildUrl(path, query)
 
   const reqHeaders: Record<string, string> = {
@@ -128,8 +204,10 @@ export async function apiRequestWithMeta<T>(
     ...headers,
   }
   let reqBody: BodyInit | undefined
+  const isBinaryUpload =
+    body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer
   if (body !== undefined) {
-    if (body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer) {
+    if (isBinaryUpload) {
       reqBody = body
     } else {
       reqHeaders['Content-Type'] = 'application/json'
@@ -137,13 +215,54 @@ export async function apiRequestWithMeta<T>(
     }
   }
 
-  const res = await fetch(url, {
-    method,
-    credentials: 'include',
-    headers: reqHeaders,
-    body: reqBody,
-    signal,
-  })
+  const effectiveTimeoutMs =
+    timeoutMs !== undefined ? timeoutMs : isBinaryUpload ? 0 : DEFAULT_API_TIMEOUT_MS
+  const maxAttempts = method === 'GET' ? 2 : 1
+
+  let res: Response | null = null
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const candidate = await fetchWithTimeout(
+        url,
+        {
+          method,
+          credentials: 'include',
+          headers: reqHeaders,
+          body: reqBody,
+        },
+        effectiveTimeoutMs,
+        signal,
+      )
+      if (
+        attempt < maxAttempts &&
+        RETRYABLE_GATEWAY_STATUSES.has(candidate.status) &&
+        !signal?.aborted
+      ) {
+        // Consume body before retrying to release the underlying connection cleanly.
+        await candidate.text().catch(() => {})
+        await sleepAbortable(TRANSIENT_GET_RETRY_DELAY_MS, signal)
+        continue
+      }
+      res = candidate
+      break
+    } catch (err) {
+      if (signal?.aborted || isAbortError(err)) {
+        throw err
+      }
+      const isRetryableErr =
+        isTransientNetworkError(err) ||
+        (err instanceof KanriApiError && RETRYABLE_GATEWAY_STATUSES.has(err.status))
+      if (attempt < maxAttempts && isRetryableErr) {
+        await sleepAbortable(TRANSIENT_GET_RETRY_DELAY_MS, signal)
+        continue
+      }
+      throw err
+    }
+  }
+
+  if (!res) {
+    throw new KanriApiError(502, 'http.502', 'Bad Gateway')
+  }
 
   if (res.status === 204) {
     return { data: undefined as T }

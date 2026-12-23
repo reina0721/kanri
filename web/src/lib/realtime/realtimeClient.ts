@@ -2,12 +2,14 @@ import { resolveApiUrl } from '@/lib/api/client'
 import { issueRealtimeTicket } from '@/lib/api/realtime'
 import {
   dispatchRealtimeEvent,
+  isRecentLocalSpaceMutation,
   subscribeRealtimeEvents,
   subscribeRealtimeEventType,
   useRealtimeStore,
   type RealtimeEventListener,
   type RealtimeStructuredEvent,
 } from '@/stores/realtime'
+import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
@@ -275,6 +277,23 @@ export class RealtimeClient {
       return
     }
 
+    const effectiveSpaceId = spaceId || activeSpaceId || undefined
+    const actorAccountId =
+      asNonEmptyString(payloadObj.actorAccountId) || asNonEmptyString(parsed.data?.actorAccountId)
+    const currentAccountId = useSessionStore.getState().profile?.accountId
+    const isSelfActor = Boolean(
+      actorAccountId && currentAccountId && actorAccountId === currentAccountId,
+    )
+
+    // Suppress echo banners caused by this browser tab's own save/create/delete/rename mutations.
+    if (
+      !isAcl &&
+      isRecentLocalSpaceMutation(effectiveSpaceId, nodeId) &&
+      (!actorAccountId || isSelfActor)
+    ) {
+      return
+    }
+
     const isEditing =
       typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('mode') === 'edit'
@@ -286,10 +305,11 @@ export class RealtimeClient {
     }
 
     useRealtimeStore.getState().notifyEvent({
-      spaceId: spaceId || activeSpaceId || undefined,
+      spaceId: effectiveSpaceId,
       kind: isAcl ? 'acl' : 'content',
       eventType,
       receivedAt,
+      selfActor: !isAcl && isSelfActor ? true : undefined,
     })
   }
 

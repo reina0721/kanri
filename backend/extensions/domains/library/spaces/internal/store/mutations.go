@@ -162,7 +162,7 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 		return api.Node{}, err
 	}
 	s.cacheNodeName(ctx, in.SpaceID, doc.NodeID, doc.Name, cacheEpoch)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize, in.Actor.AccountID, doc.NodeID)
 	dec, _ := s.evalNode(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor)
 	return toNode(doc, dec), nil
 }
@@ -350,7 +350,7 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	s.syncNodeLinks(ctx, in.SpaceID, doc.NodeID, doc.Name, doc.MIMEType, doc.BlobHash, in.InlineText, in.Now)
 	s.pinIfProtected(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, doc.BlobHash)
 	s.trackNodeMetric(in.SpaceID, doc.NodeID, 0, 0, 1)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, doc.NodeID)
 	s.emitDomainEvent(ctx, "node.created", in.SpaceID, doc.NodeID, in.Actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "mimeType": doc.MIMEType, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
 	})
@@ -536,7 +536,7 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 	s.syncNodeLinks(ctx, in.SpaceID, updated.NodeID, updated.Name, updated.MIMEType, updated.BlobHash, in.InlineText, in.Now)
 	s.pinIfProtected(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, updated.OwnerAccountID, updated.CreatedAt, updated.BlobHash)
 	s.trackNodeMetric(in.SpaceID, updated.NodeID, 0, 0, 1)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, updated.NodeID)
 	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
 		"name": updated.Name, "kind": updated.Kind, "mimeType": updated.MIMEType, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
 	})
@@ -806,7 +806,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 				s.rewriteIncomingWikilinks(ctx, in.SpaceID, updated.NodeID, doc.Name, updated.Name, in.Actor, in.Now)
 			}
 		}
-		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize, in.Actor.AccountID, updated.NodeID)
 		s.emitDomainEvent(ctx, "node.moved", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
 			"name": updated.Name, "oldPath": oldPath, "newPath": newPath,
 		})
@@ -1034,7 +1034,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 	for _, id := range deletedIDs {
 		s.invalidateNodeName(spaceID, id)
 	}
-	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize)
+	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceWebOrganize, actor.AccountID, doc.NodeID)
 	s.emitDomainEvent(ctx, "node.deleted", spaceID, doc.NodeID, actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "path": oldPath,
 	})
@@ -1550,7 +1550,7 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 	if err != nil {
 		return api.Node{}, err
 	}
-	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore)
+	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore, actor.AccountID, restored.NodeID)
 	s.emitDomainEvent(ctx, "node.restored", spaceID, restored.NodeID, actor.AccountID, map[string]any{
 		"name": restored.Name, "kind": restored.Kind, "blobHash": restored.BlobHash, "versionNo": restored.CurrentVersionNo,
 	})

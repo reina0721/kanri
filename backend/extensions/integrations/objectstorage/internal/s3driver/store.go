@@ -123,9 +123,15 @@ func New(opts Options) *Store {
 		headerTimeout = defaultResponseHeaderTimeout
 	}
 	rt := opts.HTTPClient.Transport
+	const maxIdleConnTimeout = 30 * time.Second
 	applyTimeout := func(tr *http.Transport) {
 		if tr.ResponseHeaderTimeout == 0 || tr.ResponseHeaderTimeout < headerTimeout {
 			tr.ResponseHeaderTimeout = headerTimeout
+		}
+		// Close idle pooled connections before SeaweedFS/S3/proxy idle timeouts
+		// so subsequent GetObject reads do not hit stale half-closed sockets.
+		if tr.IdleConnTimeout == 0 || tr.IdleConnTimeout > maxIdleConnTimeout {
+			tr.IdleConnTimeout = maxIdleConnTimeout
 		}
 	}
 	if cloner, ok := rt.(interface {

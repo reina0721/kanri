@@ -1,3 +1,4 @@
+import { markLocalSpaceMutation } from '@/stores/realtime'
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
 import type {
   BatchOpResult,
@@ -65,6 +66,7 @@ export async function createFolder(
   spaceId: string,
   payload: { parentId?: string; name: string },
 ): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<SpaceNode>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/folders`, {
     method: 'POST',
     body: payload,
@@ -83,6 +85,7 @@ export async function createFile(
     tags?: string[]
   },
 ): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<SpaceNode>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/files`, {
     method: 'POST',
     body: payload,
@@ -116,6 +119,7 @@ export async function updateFileContent(
     changeNote?: string
   },
 ): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, nodeId)
   return apiRequest<SpaceNode>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/content`,
     {
@@ -141,6 +145,7 @@ export async function updateNode(
   nodeId: string,
   payload: UpdateNodePayload,
 ): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, nodeId)
   return apiRequest<SpaceNode>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}`,
     {
@@ -155,6 +160,7 @@ export async function copyFileNode(
   nodeId: string,
   payload: { targetParentId?: string; name?: string },
 ): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<SpaceNode>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/copy`,
     {
@@ -165,6 +171,7 @@ export async function copyFileNode(
 }
 
 export async function deleteNodeToTrash(spaceId: string, nodeId: string): Promise<void> {
+  markLocalSpaceMutation(spaceId, nodeId)
   await apiRequest(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}`,
     { method: 'DELETE' },
@@ -225,6 +232,7 @@ export async function batchMoveNodes(
   spaceId: string,
   payload: { nodeIds: string[]; targetParentId?: string; moveToRoot?: boolean },
 ): Promise<BatchOpResult> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<BatchOpResult>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/move`,
     {
@@ -238,6 +246,7 @@ export async function batchCopyNodes(
   spaceId: string,
   payload: { nodeIds: string[]; targetParentId?: string },
 ): Promise<BatchOpResult> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<BatchOpResult>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/copy`,
     {
@@ -251,6 +260,7 @@ export async function batchDeleteNodes(
   spaceId: string,
   nodeIds: string[],
 ): Promise<BatchOpResult> {
+  markLocalSpaceMutation(spaceId)
   return apiRequest<BatchOpResult>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/batch/delete`,
     {

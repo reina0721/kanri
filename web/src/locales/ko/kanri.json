@@ -1010,6 +1010,7 @@
   },
   "realtime": {
     "contentUpdated": "팀원이 스페이스 자료를 업데이트했습니다.",
+    "contentUpdatedSelf": "다른 기기 또는 탭에서 이 스페이스를 업데이트했습니다.",
     "aclUpdated": "이 스페이스에 대한 권한이 업데이트되었습니다.",
     "refreshNow": "지금 새로 고침",
     "connected": "실시간 업데이트 연결됨",

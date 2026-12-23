@@ -980,15 +980,22 @@ func (s *Store) requireVisibleAndCap(ctx context.Context, spaceID, nodeID string
 	return dec, nil
 }
 
-func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisionNo int64, source string) {
+func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisionNo int64, source, actorAccountID, nodeID string) {
 	if s.realtime == nil {
 		return
 	}
-	payload, _ := json.Marshal(map[string]any{
+	msg := map[string]any{
 		"spaceId":      spaceID,
 		"headRevision": revisionNo,
 		"source":       source,
-	})
+	}
+	if actorAccountID != "" {
+		msg["actorAccountId"] = actorAccountID
+	}
+	if nodeID != "" {
+		msg["nodeId"] = nodeID
+	}
+	payload, _ := json.Marshal(msg)
 	_ = realtime.PublishRoom(ctx, s.realtime, "space:"+spaceID, "space.updated", payload)
 }
 
@@ -2133,9 +2140,20 @@ func (s *Store) ReadTextContent(ctx context.Context, spaceID, nodeID string, ver
 	if err != nil {
 		return api.TextContent{}, err
 	}
-	data, _, err := s.blobs.ReadBounded(ctx, hash, s.maxInlineTextBytes(ctx))
-	if err != nil {
+	maxBytes := s.maxInlineTextBytes(ctx)
+	if maxBytes > 0 && size > maxBytes {
 		return api.TextContent{}, api.ErrContentTooLarge
+	}
+	data, _, err := s.blobs.ReadBounded(ctx, hash, maxBytes)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return api.TextContent{}, err
+		}
+		lowerErr := strings.ToLower(err.Error())
+		if strings.Contains(lowerErr, "exceeds") || strings.Contains(lowerErr, "too large") {
+			return api.TextContent{}, api.ErrContentTooLarge
+		}
+		return api.TextContent{}, err
 	}
 	s.trackNodeMetric(spaceID, doc.NodeID, 1, 0, 0)
 	wmEnabled := sp.WatermarkEnabled || sensPol.ForceWatermark

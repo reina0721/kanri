@@ -119,11 +119,19 @@ export default defineConfig(({ mode }) => {
       ...(allowedHosts !== undefined ? { allowedHosts } : {}),
       ...(usePolling ? { watch: { usePolling: true } } : {}),
       proxy: {
-        '^/(?:api|healthz|readyz)(?:[/?]|$)': {
+        '^/api/v1/(?:realtime/(?:ws|sse)|collab/|spaces/[^/]+/nodes/[^/]+/collab/ws)': {
           target: apiTarget,
           changeOrigin: false,
           secure: false,
           ws: true,
+        },
+        '^/(?:api|healthz|readyz)(?:[/?]|$)': {
+          target: apiTarget,
+          changeOrigin: false,
+          secure: false,
+          ws: false,
+          proxyTimeout: 30_000,
+          timeout: 30_000,
         },
       },
     },

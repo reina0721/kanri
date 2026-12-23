@@ -39,7 +39,11 @@ export function RealtimeBanner() {
           <Sparkles className="size-4 shrink-0 text-primary" />
         )}
         <span className="truncate font-medium">
-          {notice.kind === 'acl' ? t('realtime.aclUpdated') : t('realtime.contentUpdated')}
+          {notice.kind === 'acl'
+            ? t('realtime.aclUpdated')
+            : notice.selfActor
+              ? t('realtime.contentUpdatedSelf')
+              : t('realtime.contentUpdated')}
         </span>
       </div>
       <div className="flex items-center gap-1.5 shrink-0">

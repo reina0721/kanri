@@ -1232,7 +1232,7 @@ func (s *Store) CommitSyncPush(ctx context.Context, in api.SyncCommitInput) (api
 	out.MovedCount = moved
 	out.DeletedCount = deleted
 	out.RevisionNo = revNo
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceDesktopSync)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceDesktopSync, in.AccountID, "")
 	s.emitDomainEvent(ctx, "sync.committed", in.SpaceID, "", in.AccountID, map[string]any{
 		"revisionNo": revNo, "clientId": in.ClientID, "added": added, "modified": modified, "moved": moved, "deleted": deleted,
 	})
@@ -1536,6 +1536,6 @@ func (s *Store) RollbackSyncRevision(ctx context.Context, spaceID string, revisi
 	if err != nil {
 		return 0, err
 	}
-	s.publishSpaceUpdated(ctx, spaceID, newRevNo, api.SourceRestore)
+	s.publishSpaceUpdated(ctx, spaceID, newRevNo, api.SourceRestore, accountID, "")
 	return newRevNo, nil
 }

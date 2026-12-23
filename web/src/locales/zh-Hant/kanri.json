@@ -1010,6 +1010,7 @@
   },
   "realtime": {
     "contentUpdated": "資料空間已有同事更新內容。",
+    "contentUpdatedSelf": "您在其他裝置或分頁更新了此空間的內容。",
     "aclUpdated": "您在此空間的權限已變更。",
     "refreshNow": "點擊重新整理",
     "connected": "即時更新已連線",

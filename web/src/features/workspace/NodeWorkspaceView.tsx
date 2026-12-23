@@ -176,12 +176,13 @@ export function NodeWorkspaceView() {
 
   // Smooth traverse-only guidance: show accessible children directly in FolderView
   if (node.kind === 'folder') {
-    return <FolderView space={space} folder={node} breadcrumbs={breadcrumbs} />
+    return <FolderView key={node.nodeId} space={space} folder={node} breadcrumbs={breadcrumbs} />
   }
 
   if (isEditableTextFile(node.name, node.mimeType, node.previewKind)) {
     return (
       <DocumentView
+        key={node.nodeId}
         space={space}
         node={node}
         breadcrumbs={breadcrumbs}
@@ -192,6 +193,7 @@ export function NodeWorkspaceView() {
 
   return (
     <FilePreviewView
+      key={node.nodeId}
       space={space}
       node={node}
       breadcrumbs={breadcrumbs}

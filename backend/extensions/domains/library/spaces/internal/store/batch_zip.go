@@ -229,7 +229,7 @@ func (s *Store) BatchMoveNodes(ctx context.Context, in api.BatchMoveInput) (api.
 		return api.BatchOpResult{}, err
 	}
 	if revNo > 0 {
-		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize, in.Actor.AccountID, "")
 		for _, id := range movedIDs {
 			s.emitDomainEvent(ctx, "node.moved", in.SpaceID, id, in.Actor.AccountID, map[string]any{"batch": true})
 		}
@@ -400,7 +400,7 @@ func (s *Store) BatchCopyNodes(ctx context.Context, in api.BatchCopyInput) (api.
 	if err != nil {
 		return api.BatchOpResult{}, err
 	}
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize, in.Actor.AccountID, "")
 	for _, nid := range createdIDs {
 		s.emitDomainEvent(ctx, "node.created", in.SpaceID, nid, in.Actor.AccountID, map[string]any{"batch": true})
 	}
@@ -606,7 +606,7 @@ func (s *Store) BatchDeleteNodes(ctx context.Context, in api.BatchNodeIDsInput) 
 	}
 	s.cleanupNodeLinks(ctx, in.SpaceID, allDeletedIDs)
 	if revNo > 0 {
-		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize)
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, api.SourceWebOrganize, in.Actor.AccountID, "")
 	}
 	for _, id := range allDeletedIDs {
 		s.invalidateNodeName(in.SpaceID, id)
