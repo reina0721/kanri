@@ -187,7 +187,20 @@ func (s *Store) resolveContentBlob(ctx context.Context, inlineText *string, blob
 			mt = spaces.DefaultMIMEForName(filename)
 		}
 		info, err := s.blobs.PutBytes(ctx, []byte(*inlineText), mt, actorID, now)
-		return resolvedBlob{info: info, mimeType: mt}, err
+		if err != nil {
+			lower := strings.ToLower(err.Error())
+			switch {
+			case strings.Contains(lower, "quarantin"):
+				return resolvedBlob{}, api.ErrQuarantined
+			case strings.Contains(lower, "blocked by") || strings.Contains(lower, "ingestion"):
+				return resolvedBlob{}, api.ErrIngestionBlocked
+			case strings.Contains(lower, "size limit") || strings.Contains(lower, "exceeds"):
+				return resolvedBlob{}, api.ErrContentTooLarge
+			default:
+				return resolvedBlob{}, err
+			}
+		}
+		return resolvedBlob{info: info, mimeType: mt}, nil
 	}
 	info, found, err := s.blobs.GetBlob(ctx, blobHash)
 	if err != nil {

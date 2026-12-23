@@ -1,4 +1,5 @@
 import { EditorSessionBar } from '@/features/editor/EditorSessionBar'
+import WysiwygMarkdownEditor from '@/features/editor/WysiwygMarkdownEditor'
 import StructuredConfigVisualEditor from '@/features/editor/config/StructuredConfigVisualEditor'
 import IgnoreRulesVisualEditor from '@/features/editor/ignore/IgnoreRulesVisualEditor'
 import TabularVisualEditor from '@/features/editor/tabular/TabularVisualEditor'
@@ -128,5 +129,47 @@ describe('Visual editors & quiet session bar interactions', () => {
     fireEvent.change(newRuleInput, { target: { value: 'dist/' } })
     fireEvent.click(screen.getByTestId('ignore-add-rule-btn'))
     expect(onChange).toHaveBeenCalledWith(expect.stringContaining('dist/'))
+  })
+
+  it('renders permanent visual formatting toolbar, inserts rich blocks by click, supports find/replace, and shows live status bar', () => {
+    const onChange = vi.fn()
+    render(
+      <WysiwygMarkdownEditor
+        initialValue={'Hello Kanri team\n\nKanri makes docs easy.\n'}
+        onChange={onChange}
+        spaceId="sp-1"
+        nodeId="nd-1"
+      />,
+    )
+
+    // Permanent toolbar and all core controls are immediately discoverable
+    expect(screen.getByTestId('wysiwyg-format-toolbar')).toBeVisible()
+    expect(screen.getByTestId('wysiwyg-toolbar-insert-btn')).toBeVisible()
+    expect(screen.getByTestId('wysiwyg-style-h1')).toBeInTheDocument()
+    expect(screen.getByTestId('wysiwyg-btn-bold')).toBeVisible()
+    expect(screen.getByTestId('wysiwyg-btn-clear-format')).toBeVisible()
+    expect(screen.getByTestId('wysiwyg-btn-table')).toBeInTheDocument()
+    expect(screen.getByTestId('wysiwyg-btn-callout')).toBeInTheDocument()
+    expect(screen.getByTestId('wysiwyg-btn-mermaid')).toBeInTheDocument()
+    expect(screen.getByTestId('wysiwyg-btn-math')).toBeInTheDocument()
+    expect(screen.getByTestId('wysiwyg-btn-upload')).toBeInTheDocument()
+
+    // Bottom live status bar reports real word count
+    expect(screen.getByTestId('wysiwyg-status-bar')).toHaveTextContent('7')
+
+    // Click Find & Replace button, verify match count and Replace All
+    fireEvent.click(screen.getByTestId('wysiwyg-btn-find-replace'))
+    expect(screen.getByTestId('wysiwyg-find-replace-bar')).toBeVisible()
+    fireEvent.change(screen.getByTestId('wysiwyg-find-input'), { target: { value: 'Kanri' } })
+    expect(screen.getByTestId('wysiwyg-find-count')).toHaveTextContent('1 / 2')
+    fireEvent.change(screen.getByTestId('wysiwyg-replace-input'), { target: { value: 'Wiki' } })
+    fireEvent.click(screen.getByTestId('wysiwyg-replace-all-btn'))
+    expect(onChange).toHaveBeenCalledWith(expect.stringContaining('Hello Wiki team'))
+    expect(onChange).toHaveBeenCalledWith(expect.stringContaining('Wiki makes docs easy.'))
+
+    // Pure mouse click inserts a real table into the document
+    fireEvent.click(screen.getByTestId('wysiwyg-btn-table'))
+    const lastSaved = onChange.mock.calls[onChange.mock.calls.length - 1]![0] as string
+    expect(lastSaved).toContain('| --- |')
   })
 })

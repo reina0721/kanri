@@ -56,6 +56,7 @@ export function BlockHandleOverlay({
   const [hoveredBlock, setHoveredBlock] = useState<ActiveBlockInfo | null>(null)
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null)
   const [dropIndicatorTop, setDropIndicatorTop] = useState<number | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
   const dropTargetIndexRef = useRef<number | null>(null)
 
   const measureBlockAtIndex = useCallback(
@@ -84,7 +85,7 @@ export function BlockHandleOverlay({
     const canvas = canvasRef.current
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (draggingIndex !== null) return
+      if (draggingIndex !== null || menuOpen) return
       const blocks = resolveTopLevelBlocks(editor)
       const canvasRect = canvas.getBoundingClientRect()
       const relY = e.clientY - canvasRect.top
@@ -107,6 +108,7 @@ export function BlockHandleOverlay({
     }
 
     const handleSelectionUpdate = () => {
+      if (menuOpen) return
       const { $from } = editor.state.selection
       if ($from.depth >= 1) {
         const idx = $from.index(0)
@@ -121,7 +123,7 @@ export function BlockHandleOverlay({
       canvas.removeEventListener('mousemove', handleMouseMove)
       editor.off('selectionUpdate', handleSelectionUpdate)
     }
-  }, [editor, canvasRef, draggingIndex, measureBlockAtIndex])
+  }, [editor, canvasRef, draggingIndex, menuOpen, measureBlockAtIndex])
 
   const moveBlock = useCallback(
     (fromIdx: number, toIdx: number) => {
@@ -208,11 +210,23 @@ export function BlockHandleOverlay({
     if (!hoveredBlock) return
     const insertAt = hoveredBlock.pos + hoveredBlock.nodeSize
     editor.chain().focus().insertContentAt(insertAt, { type: 'paragraph' }).setTextSelection(insertAt + 1).run()
+    let top = hoveredBlock.top + hoveredBlock.height + 8
+    let left = 44
+    try {
+      const coords = editor.view.coordsAtPos(insertAt + 1)
+      const canvasRect = canvasRef.current?.getBoundingClientRect()
+      if (canvasRect) {
+        top = coords.bottom - canvasRect.top + 6
+        left = Math.max(8, coords.left - canvasRect.left)
+      }
+    } catch {
+      // Fallback to block rect coordinates in jsdom / detached view
+    }
     onOpenSlashAtBlock({
       from: insertAt + 1,
       to: insertAt + 1,
-      top: hoveredBlock.top + hoveredBlock.height + 8,
-      left: 12,
+      top,
+      left,
     })
   }
 
@@ -248,11 +262,12 @@ export function BlockHandleOverlay({
       {hoveredBlock && (
         <div
           style={{ transform: `translate3d(0, ${Math.max(0, hoveredBlock.top + 2)}px, 0)` }}
-          className="wysiwyg-block-handle pointer-events-auto absolute -left-11 top-0 z-20 hidden items-center gap-0.5 sm:flex"
+          className="wysiwyg-block-handle pointer-events-auto absolute left-0.5 top-0 z-20 hidden items-center gap-0.5 sm:flex"
           data-testid="wysiwyg-block-handle"
         >
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleInsertBelow}
             title={t('blockHandle.insertBelow')}
             aria-label={t('blockHandle.insertBelow')}
@@ -262,7 +277,7 @@ export function BlockHandleOverlay({
             <Plus className="size-3.5" />
           </button>
 
-          <DropdownMenu>
+          <DropdownMenu modal={false} open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"

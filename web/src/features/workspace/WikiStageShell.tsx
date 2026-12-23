@@ -226,12 +226,12 @@ function InspectorSpecRow({ spec }: { spec: WikiInspectorSpec }) {
   }
 
   return (
-    <div className="flex items-start justify-between gap-2 text-[11px]">
+    <div className="flex w-full min-w-0 items-start justify-between gap-2 overflow-hidden text-[11px]">
       <span className="shrink-0 text-muted-foreground">{spec.label}</span>
-      <span className="flex min-w-0 items-center gap-1 text-right">
+      <span className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden text-right">
         <span
           className={cn(
-            'truncate text-foreground/90',
+            'min-w-0 truncate text-foreground/90',
             spec.mono && 'font-mono text-[10px]',
           )}
           title={spec.value}
@@ -341,7 +341,10 @@ export function WikiRightRailPortal({
 
               {hasInspector && (
                 <div
-                  className={cn('space-y-2', hasOutline && 'border-t border-border/60 pt-3')}
+                  className={cn(
+                    'min-w-0 space-y-2 overflow-x-hidden',
+                    hasOutline && 'border-t border-border/60 pt-3',
+                  )}
                   data-testid="wiki-file-inspector"
                 >
                   {hasOutline && (

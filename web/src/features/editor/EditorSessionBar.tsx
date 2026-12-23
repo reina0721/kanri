@@ -303,7 +303,7 @@ export function EditorSessionBar({
       )}
 
       {/* Right: Focused actions */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5">
         {showWidthToggle && (
           <WikiWidthToggle width={contentWidth} onChange={onContentWidthChange} />
         )}
@@ -322,7 +322,7 @@ export function EditorSessionBar({
             ) : (
               <Users className="size-3.5" />
             )}
-            <span className="hidden lg:inline">
+            <span className="hidden xl:inline">
               {collabMode ? t('collab.leaveLiveBtn') : t('collab.startLiveBtn')}
             </span>
           </Button>
@@ -344,7 +344,7 @@ export function EditorSessionBar({
                 ) : (
                   <Sparkles className="size-3.5 text-primary" />
                 )}
-                <span className="hidden lg:inline">{t('ai.editorAssistLabel')}</span>
+                <span className="hidden xl:inline">{t('ai.editorAssistLabel')}</span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -554,11 +554,11 @@ export function EditorSessionBar({
           size="sm"
           variant="outline"
           onClick={onRequestExit}
-          className="h-8 gap-1 px-2.5 text-xs"
+          className="h-8 shrink-0 gap-1 px-2.5 text-xs"
           data-testid="editor-exit-btn"
         >
-          <X className="size-3.5" />
-          <span>{t('viewer.exitEdit')}</span>
+          <X className="size-3.5 shrink-0" />
+          <span className="hidden sm:inline">{t('viewer.exitEdit')}</span>
         </Button>
       </div>
     </div>

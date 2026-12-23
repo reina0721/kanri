@@ -1533,6 +1533,8 @@
     "offlineBadge": "Offline",
     "installApp": "Install App",
     "offlineReadOnlyBanner": "You are viewing a read-only offline copy. Editing and downloads are disabled while offline.",
+    "serverErrorCacheBanner": "Unable to load the latest version from the server ({{reason}}). Showing your local read-only snapshot.",
+    "reloadLatestBtn": "Reload latest",
     "offlineCacheTitle": "Offline Read-Only Cache",
     "offlineCacheDesc": "Non-watermarked downloadable documents you open are stored locally for offline reading. Cleared automatically on sign-out.",
     "clearCacheBtn": "Clear Cache",

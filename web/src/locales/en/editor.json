@@ -423,5 +423,35 @@
     "dirOnlyHint": "Match directories only (trailing /)",
     "newRulePlaceholder": "e.g. *.log, dist/, .env.local",
     "addRule": "Add Rule"
+  },
+  "wysiwygToolbar": {
+    "ariaLabel": "Visual formatting and insert toolbar",
+    "insert": "Insert",
+    "groupCommon": "Common Blocks",
+    "groupRich": "Knowledge & Diagrams",
+    "textStyle": "Text style",
+    "h1Short": "H1",
+    "h2Short": "H2",
+    "h3Short": "H3",
+    "h4Short": "H4",
+    "h4Label": "Heading 4",
+    "clearFormatting": "Clear formatting",
+    "findReplace": "Find & Replace",
+    "findReplaceShort": "Find"
+  },
+  "wysiwygFind": {
+    "findPlaceholder": "Find in document…",
+    "matchCase": "Match case",
+    "noMatches": "0 / 0",
+    "prev": "Previous match",
+    "next": "Next match",
+    "replacePlaceholder": "Replace with…",
+    "replaceOne": "Replace",
+    "replaceAll": "Replace All"
+  },
+  "wysiwygStatus": {
+    "wordCount": "{{count}} words",
+    "readTime": "~{{minutes}} min read",
+    "shortcutHint": "Use the toolbar above or type / to insert blocks"
   }
 }

@@ -209,7 +209,40 @@ func (s *Store) activeCASCache(ctx context.Context) *blobs.CASReadCache {
 	return s.casCache
 }
 
-const smallObjectReadAttemptTimeout = 15 * time.Second
+const (
+	// Keep 2 attempts (2 * 10s = 20s) strictly below the main HTTP server's 25s WriteTimeout
+	// so stale keep-alive resets or brief S3/SeaweedFS stalls retry cleanly instead of triggering 502s.
+	smallObjectReadAttemptTimeout  = 10 * time.Second
+	smallObjectWriteAttemptTimeout = 10 * time.Second
+)
+
+func isTransientBlobWriteError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) ||
+		errors.Is(err, objectstore.ErrAccessDenied) ||
+		errors.Is(err, objectstore.ErrEntityTooLarge) ||
+		errors.Is(err, objectstore.ErrEntityTooSmall) ||
+		errors.Is(err, objectstore.ErrStorageFull) ||
+		errors.Is(err, objectstore.ErrInvalidKey) ||
+		errors.Is(err, api.ErrIngestionBlocked) ||
+		errors.Is(err, api.ErrQuarantined) {
+		return false
+	}
+	if errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, objectstore.ErrTimeout) ||
+		errors.Is(err, objectstore.ErrUnavailable) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "eof") ||
+		strings.Contains(lower, "timeout")
+}
 
 func isTransientBlobReadError(err error) bool {
 	if err == nil {
@@ -788,13 +821,50 @@ func (s *Store) PutBytes(ctx context.Context, data []byte, mimeType, actorID str
 			return api.BlobInfo{}, api.ErrQuarantined
 		}
 	}
-	if _, err := objects.PutObject(ctx, objectstore.PutInput{
-		Key:         key,
-		Body:        bytes.NewReader(data),
-		Size:        int64(len(data)),
-		ContentType: mimeType,
-	}); err != nil {
-		return api.BlobInfo{}, err
+	var putOut objectstore.ObjectInfo
+	var lastPutErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if ctx.Err() != nil {
+			return api.BlobInfo{}, ctx.Err()
+		}
+		attemptCtx := ctx
+		var cancel context.CancelFunc
+		if len(data) <= 8<<20 {
+			attemptCtx, cancel = context.WithTimeout(ctx, smallObjectWriteAttemptTimeout)
+		}
+		var pErr error
+		putOut, pErr = objects.PutObject(attemptCtx, objectstore.PutInput{
+			Key:         key,
+			Body:        bytes.NewReader(data),
+			Size:        int64(len(data)),
+			ContentType: mimeType,
+		})
+		if cancel != nil {
+			cancel()
+		}
+		if pErr == nil {
+			lastPutErr = nil
+			break
+		}
+		lastPutErr = pErr
+		if attempt == 0 && ctx.Err() == nil && isTransientBlobWriteError(pErr) {
+			continue
+		}
+		break
+	}
+	if lastPutErr != nil {
+		return api.BlobInfo{}, lastPutErr
+	}
+	// Warm the bounded CAS read cache on write-through for remote object stores so immediately
+	// re-opening or switching back to the freshly saved document serves from memory without an S3 RTT.
+	if objects.DriverName() != "local" && strings.HasPrefix(key, "blobs/") {
+		if cache := s.activeCASCache(ctx); cache != nil {
+			cache.Set(key, blobs.CachedObject{
+				Data:        bytes.Clone(data),
+				ContentType: mimeType,
+				ETag:        putOut.ETag,
+			})
+		}
 	}
 	return s.upsertReadyBlob(ctx, hash, key, int64(len(data)), mimeType, actorID, now)
 }

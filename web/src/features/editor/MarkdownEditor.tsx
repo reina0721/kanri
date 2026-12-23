@@ -498,7 +498,7 @@ const MarkdownEditor = (
     return (
       <div
         ref={setPreviewRef}
-        className="custom-scrollbar markdown-editor__preview box-content h-full w-full min-w-full overflow-auto"
+        className="custom-scrollbar markdown-editor__preview box-border h-full w-full min-w-0 overflow-auto"
         id="markdown-preview-container"
       >
         <div className="p-4">

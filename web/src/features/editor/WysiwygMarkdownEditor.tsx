@@ -34,10 +34,22 @@ import { createKanriMarkdownExtensions } from './markdown/markdownExtensionsFact
 import { SelectionBubbleMenu } from './markdown/SelectionBubbleMenu'
 import { SlashCommandMenu } from './markdown/SlashCommandMenu'
 import { TableContextControls } from './markdown/TableContextControls'
+import { WysiwygFindReplaceBar } from './markdown/WysiwygFindReplaceBar'
+import { WysiwygFormatToolbar } from './markdown/WysiwygFormatToolbar'
 import {
   findUploadPlaceholderPos,
   uploadPlaceholderPluginKey,
 } from './markdown/wysiwygUploadPlaceholder'
+
+function countDocumentWords(text: string): number {
+  const cjk = text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g)?.length ?? 0
+  const latin = text
+    .replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length
+  return cjk + latin
+}
 
 export interface WysiwygMarkdownEditorProps {
   initialValue?: string
@@ -86,6 +98,8 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
     } | null>(null)
     const [linkPickerOpen, setLinkPickerOpen] = useState(false)
     const [linkPickerInitial, setLinkPickerInitial] = useState<LinkPickerInitialState | null>(null)
+    const [findOpen, setFindOpen] = useState(false)
+    const [statusTick, setStatusTick] = useState(0)
 
     const globalFileLimit = useSiteConfigStore((s) => s.config.storage.globalMaxFileBytes)
     const maxAssetUploadSizeBytes = Math.min(
@@ -146,6 +160,13 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       },
     })
 
+    // Ensure initialization guard clears immediately once the editor instance is mounted
+    useEffect(() => {
+      if (editor) {
+        isInitializingRef.current = false
+      }
+    }, [editor])
+
     // Detect `[[` trigger to open integrated Space Document Link Picker
     useEffect(() => {
       if (!editor) return
@@ -169,7 +190,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       }
     }, [editor, linkPickerOpen])
 
-    // Ctrl/Cmd+K shortcut for Link & Wiki Picker
+    // Ctrl/Cmd+K shortcut for Link & Wiki Picker and Ctrl/Cmd+F for Find & Replace
     useEffect(() => {
       if (!editor) return
       const onKeyDown = (e: KeyboardEvent) => {
@@ -186,10 +207,25 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
             label: selectedText,
           })
           setLinkPickerOpen(true)
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+          e.preventDefault()
+          setFindOpen(true)
         }
       }
       window.addEventListener('keydown', onKeyDown)
       return () => window.removeEventListener('keydown', onKeyDown)
+    }, [editor])
+
+    // Sync bottom status bar (live word count & active block indicator)
+    useEffect(() => {
+      if (!editor) return
+      const sync = () => setStatusTick((n) => (n + 1) % 100_000)
+      editor.on('update', sync)
+      editor.on('selectionUpdate', sync)
+      return () => {
+        editor.off('update', sync)
+        editor.off('selectionUpdate', sync)
+      }
     }, [editor])
 
     // Handle Frontmatter property patch without touching untouched Markdown body
@@ -375,9 +411,43 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       [uploadFiles],
     )
 
+    const docStats = useMemo(() => {
+      void statusTick
+      if (!editor) {
+        return { words: 0, minutes: 1, blockLabel: t('wysiwygSlash.paragraph') }
+      }
+      const plainText = editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n', ' ')
+      const words = countDocumentWords(plainText)
+      const minutes = Math.max(1, Math.ceil(words / 280))
+      const blockLabel = editor.isActive('heading', { level: 1 })
+        ? t('slash.h1Label')
+        : editor.isActive('heading', { level: 2 })
+          ? t('slash.h2Label')
+          : editor.isActive('heading', { level: 3 })
+            ? t('slash.h3Label')
+            : editor.isActive('heading', { level: 4 })
+              ? t('wysiwygToolbar.h4Label')
+              : editor.isActive('table')
+                ? t('toolbar.tableTooltip')
+                : editor.isActive('codeBlock')
+                  ? t('toolbar.codeBlockTooltip')
+                  : editor.isActive('callout')
+                    ? t('wysiwygSlash.callout')
+                    : editor.isActive('blockquote')
+                      ? t('slash.quoteLabel')
+                      : editor.isActive('taskList')
+                        ? t('toolbar.taskListTooltip')
+                        : editor.isActive('bulletList')
+                          ? t('toolbar.bulletListTooltip')
+                          : editor.isActive('orderedList')
+                            ? t('toolbar.orderedListTooltip')
+                            : t('wysiwygSlash.paragraph')
+      return { words, minutes, blockLabel }
+    }, [editor, statusTick, t])
+
     return (
       <div
-        className="relative flex flex-col pb-24"
+        className="relative flex flex-col pb-12"
         onDragEnter={(e) => {
           if (e.dataTransfer.types.includes('Files')) setDragActive(true)
         }}
@@ -394,6 +464,21 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
         onPaste={handlePaste}
         data-testid="wysiwyg-editor"
       >
+        {/* Permanent sticky visual formatting & insert bar (portaled beneath EditorSessionBar) */}
+        <WysiwygFormatToolbar
+          editor={editor}
+          canUpload={canUpload}
+          onTriggerUpload={() => fileInputRef.current?.click()}
+          onOpenLinkPicker={openLinkPickerFromSelection}
+          findOpen={findOpen}
+          onToggleFind={() => setFindOpen((v) => !v)}
+        />
+        <WysiwygFindReplaceBar
+          editor={editor}
+          open={findOpen}
+          onClose={() => setFindOpen(false)}
+        />
+
         <input
           ref={fileInputRef}
           type="file"
@@ -420,67 +505,83 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           </div>
         )}
 
-        {/* Collapsible Visual Document Properties (Frontmatter) */}
-        <FrontmatterPropertiesCard
-          meta={editableFrontmatter}
-          onPatch={handleFrontmatterPatch}
-        />
+        {/* Grounded paper-like authoring sheet with calm border and breathing room */}
+        <div className="rounded-xl border border-border/55 bg-background px-4 py-5 shadow-2xs sm:px-7 sm:py-6">
+          {/* Collapsible Visual Document Properties (Frontmatter) */}
+          <FrontmatterPropertiesCard
+            meta={editableFrontmatter}
+            onPatch={handleFrontmatterPatch}
+          />
 
-        {/* Quiet paper-like authoring canvas with left gutter block handle and right gutter for table column strip */}
-        <div
-          ref={canvasRef}
-          data-wysiwyg-canvas="true"
-          className="relative pl-0 pr-0 sm:pl-10 sm:pr-7"
-        >
-          {editor && (
-            <>
-              <BlockHandleOverlay
-                editor={editor}
-                canvasRef={canvasRef}
-                onOpenSlashAtBlock={(info) => setForceSlashPos(info)}
-              />
-              <SelectionBubbleMenu
-                editor={editor}
-                onOpenLinkPicker={openLinkPickerFromSelection}
-              />
-              <TableContextControls editor={editor} canvasRef={canvasRef} />
-              <SlashCommandMenu
-                editor={editor}
-                canUpload={canUpload}
-                onTriggerUpload={() => fileInputRef.current?.click()}
-                onTriggerLinkPicker={openLinkPickerFromSelection}
-                forceOpenAtPos={forceSlashPos}
-                onCloseForceOpen={() => setForceSlashPos(null)}
-              />
-            </>
-          )}
+          {/* Quiet paper-like authoring canvas with left gutter block handle and right gutter for table column strip */}
+          <div
+            ref={canvasRef}
+            data-wysiwyg-canvas="true"
+            className="relative pl-0 pr-0 sm:pl-10 sm:pr-7"
+          >
+            {editor && (
+              <>
+                <BlockHandleOverlay
+                  editor={editor}
+                  canvasRef={canvasRef}
+                  onOpenSlashAtBlock={(info) => setForceSlashPos(info)}
+                />
+                <SelectionBubbleMenu
+                  editor={editor}
+                  onOpenLinkPicker={openLinkPickerFromSelection}
+                />
+                <TableContextControls editor={editor} canvasRef={canvasRef} />
+                <SlashCommandMenu
+                  editor={editor}
+                  canUpload={canUpload}
+                  onTriggerUpload={() => fileInputRef.current?.click()}
+                  onTriggerLinkPicker={openLinkPickerFromSelection}
+                  forceOpenAtPos={forceSlashPos}
+                  onCloseForceOpen={() => setForceSlashPos(null)}
+                />
+              </>
+            )}
 
-          <EditorContent editor={editor} />
+            <EditorContent editor={editor} />
 
-          {/* Touch / mobile ergonomic insert-block button */}
-          {editor && (
-            <div className="mt-4 flex items-center gap-2 sm:hidden">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5 text-xs text-muted-foreground"
-                onClick={() => {
-                  const endPos = editor.state.doc.content.size
-                  editor.chain().focus().insertContentAt(endPos, { type: 'paragraph' }).run()
-                  setForceSlashPos({
-                    from: editor.state.selection.from,
-                    to: editor.state.selection.to,
-                    top: 120,
-                    left: 12,
-                  })
-                }}
-              >
-                <Plus className="size-3.5" />
-                <span>{t('blockHandle.insertBelow')}</span>
-              </Button>
+            {/* Touch / mobile ergonomic insert-block button */}
+            {editor && (
+              <div className="mt-4 flex items-center gap-2 sm:hidden">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs text-muted-foreground"
+                  onClick={() => {
+                    const endPos = editor.state.doc.content.size
+                    editor.chain().focus().insertContentAt(endPos, { type: 'paragraph' }).run()
+                    setForceSlashPos({
+                      from: editor.state.selection.from,
+                      to: editor.state.selection.to,
+                      top: 120,
+                      left: 12,
+                    })
+                  }}
+                >
+                  <Plus className="size-3.5" />
+                  <span>{t('blockHandle.insertBelow')}</span>
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {/* Subtle WPS-style live document status bar */}
+          <div
+            className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3 text-[11px] text-muted-foreground"
+            data-testid="wysiwyg-status-bar"
+          >
+            <div className="flex flex-wrap items-center gap-3 tabular-nums">
+              <span className="font-medium text-foreground/80">{docStats.blockLabel}</span>
+              <span>{t('wysiwygStatus.wordCount', { count: docStats.words })}</span>
+              <span>{t('wysiwygStatus.readTime', { minutes: docStats.minutes })}</span>
             </div>
-          )}
+            <span className="hidden sm:inline">{t('wysiwygStatus.shortcutHint')}</span>
+          </div>
         </div>
 
         {/* Integrated Space Document + External URL + Attachment Picker (Zero window.prompt) */}

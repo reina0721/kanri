@@ -588,7 +588,7 @@ const TabularVisualEditor = forwardRef<VisualEditorHandle, TabularVisualEditorPr
                         >
                           {header || `Column ${colIdx + 1}`}
                         </button>
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
@@ -663,7 +663,7 @@ const TabularVisualEditor = forwardRef<VisualEditorHandle, TabularVisualEditorPr
                     className="group/row border-b border-border/50 last:border-b-0 hover:bg-muted/25"
                   >
                     <td className="w-12 border-r border-border/60 bg-muted/20 px-1 text-center font-mono text-[11px] tabular-nums text-muted-foreground select-none">
-                      <DropdownMenu>
+                      <DropdownMenu modal={false}>
                         <DropdownMenuTrigger asChild>
                           <button
                             type="button"

@@ -1532,7 +1532,9 @@
   "pwa": {
     "offlineBadge": "離線模式",
     "installApp": "安裝至桌面",
-    "offlineReadOnlyBanner": "目前為離線唯讀快取模式，離線期間無法編輯或下載。",
+    "offlineReadOnlyBanner": "目前網路已離線，正顯示本機唯讀快取（恢復連線後將自動重新載入）。",
+    "serverErrorCacheBanner": "暫時無法從伺服器取得最新內容（{{reason}}），已暫時顯示本機唯讀快取。",
+    "reloadLatestBtn": "重新載入最新內容",
     "offlineCacheTitle": "離線唯讀快取",
     "offlineCacheDesc": "僅快取無浮水印且允許下載的已瀏覽文件以供離線閱讀，登出時自動清除。",
     "clearCacheBtn": "清除快取",

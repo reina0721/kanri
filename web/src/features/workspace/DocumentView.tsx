@@ -77,7 +77,7 @@ import {
   parseWikiFrontmatter,
 } from '@/lib/wikiFrontmatter'
 import * as aiAPI from '@/lib/api/ai'
-import { resolveApiUrl } from '@/lib/api/client'
+import { KanriApiError, resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
 import {
   isApprovalRequiredError,
@@ -236,7 +236,12 @@ export function DocumentView({
   const [changeNote, setChangeNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [servedOffline, setServedOffline] = useState(false)
+  const [cacheFallback, setCacheFallback] = useState<
+    | null
+    | { reason: 'offline'; errorMessage?: string }
+    | { reason: 'server_error'; errorMessage: string }
+  >(null)
+  const servedOffline = cacheFallback !== null
   const [mobileTocDrawerOpen, setMobileTocDrawerOpen] = useState(false)
   const [aiAssisting, setAiAssisting] = useState(false)
 
@@ -450,7 +455,7 @@ export function DocumentView({
     async (signal?: AbortSignal) => {
       setLoading(true)
       setLoadError(null)
-      setServedOffline(false)
+      setCacheFallback(null)
       try {
         const data = await nodesAPI.readNodeTextContent(space.spaceId, node.nodeId, { signal })
         if (signal?.aborted) return
@@ -483,7 +488,23 @@ export function DocumentView({
         }
       } catch (err) {
         if (signal?.aborted) return
-        if (mobileOfflineCacheEnabled && !space.watermarkEnabled) {
+        const mapped = mapApiError(err, t('common.unknownError'))
+        const isApiErr = err instanceof KanriApiError
+        const isClient4xx = isApiErr && err.status >= 400 && err.status < 500
+        const isBrowserOffline =
+          typeof navigator !== 'undefined' && navigator.onLine === false
+        const isNetworkFailure =
+          isBrowserOffline || (!isApiErr && err instanceof TypeError)
+        const isServer5xx = isApiErr && err.status >= 500
+
+        // Only fall back to local read-only cache on real network offline or transient 5xx server outage.
+        // Never mask 4xx permission/not-found/size errors with stale cached content.
+        if (
+          mobileOfflineCacheEnabled &&
+          !space.watermarkEnabled &&
+          !isClient4xx &&
+          (isNetworkFailure || isServer5xx)
+        ) {
           const cached = await offlineCache.getOfflineDocument(space.spaceId, node.nodeId)
           if (cached && !signal?.aborted) {
             setDoc({
@@ -499,11 +520,15 @@ export function DocumentView({
               watermarkEnabled: false,
             })
             setDraft(cached.content)
-            setServedOffline(true)
+            setCacheFallback(
+              isNetworkFailure
+                ? { reason: 'offline' }
+                : { reason: 'server_error', errorMessage: mapped.message },
+            )
             return
           }
         }
-        setLoadError(mapApiError(err, t('common.unknownError')).message)
+        setLoadError(mapped.message)
       } finally {
         if (!signal?.aborted) {
           setLoading(false)
@@ -512,6 +537,21 @@ export function DocumentView({
     },
     [space.spaceId, space.watermarkEnabled, node.nodeId, node.name, mobileOfflineCacheEnabled, t],
   )
+
+  const handleRecoverFromCacheFallback = useCallback(() => {
+    void loadContent()
+    void queryClient.invalidateQueries({ queryKey: ['node-attachment'] })
+    void queryClient.invalidateQueries({ queryKey: ['wysiwyg-node-attachment'] })
+  }, [loadContent, queryClient])
+
+  useEffect(() => {
+    if (!cacheFallback) return
+    const onOnline = () => {
+      handleRecoverFromCacheFallback()
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [cacheFallback, handleRecoverFromCacheFallback])
 
   const handleEditorAiAssist = async (action: aiAPI.AiAssistAction) => {
     const content = collabProvider ? collabProvider.getText() : draft
@@ -611,6 +651,15 @@ export function DocumentView({
     setSearchParams({})
   }
 
+  const handleSaveRef = useRef<
+    | ((
+        forceOverwrite?: boolean,
+        overrideContent?: string,
+        options?: { stayEditing?: boolean },
+      ) => Promise<boolean>)
+    | null
+  >(null)
+
   const handleSave = useCallback(
     async (
       forceOverwrite = false,
@@ -682,7 +731,16 @@ export function DocumentView({
           }
           setConflictOpen(true)
         } else {
-          toast.error(mapApiError(err, t('common.unknownError')).message)
+          // Persist edits locally immediately on any save error so user work is never lost
+          void saveLocalDraft(space.spaceId, node.nodeId, doc.versionNo, contentToSave)
+          toast.error(mapApiError(err, t('common.unknownError')).message, {
+            action: {
+              label: t('upload.retry'),
+              onClick: () => {
+                void handleSaveRef.current?.(forceOverwrite, contentToSave, options)
+              },
+            },
+          })
         }
         return false
       } finally {
@@ -702,6 +760,10 @@ export function DocumentView({
       t,
     ],
   )
+
+  useEffect(() => {
+    handleSaveRef.current = handleSave
+  }, [handleSave])
 
   const handleCreateMissingPage = useCallback(
     async (rawTitle: string) => {
@@ -1179,14 +1241,30 @@ export function DocumentView({
 
     const statusBanners = (
       <>
-        {servedOffline && (
+        {servedOffline && cacheFallback && (
           <div
             role="status"
             data-testid="doc-offline-readonly-banner"
-            className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
           >
-            <WifiOff className="size-3.5 shrink-0" />
-            <span>{t('pwa.offlineReadOnlyBanner')}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <WifiOff className="size-3.5 shrink-0" />
+              <span>
+                {cacheFallback.reason === 'server_error'
+                  ? t('pwa.serverErrorCacheBanner', { reason: cacheFallback.errorMessage })
+                  : t('pwa.offlineReadOnlyBanner')}
+              </span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 shrink-0 px-2.5 text-xs"
+              onClick={handleRecoverFromCacheFallback}
+              data-testid="doc-offline-retry-btn"
+            >
+              {t('pwa.reloadLatestBtn')}
+            </Button>
           </div>
         )}
 
@@ -1546,7 +1624,7 @@ export function DocumentView({
                   </span>
                 </span>
               )}
-              {!canDownload && (
+              {!canDownload && !servedOffline && (
                 <span
                   className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200"
                   data-testid="preview-only-badge"
@@ -1797,14 +1875,30 @@ export function DocumentView({
         </div>
       </header>
 
-      {servedOffline && (
+      {servedOffline && cacheFallback && (
         <div
           role="status"
           data-testid="doc-offline-readonly-banner"
-          className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
         >
-          <WifiOff className="size-3.5 shrink-0" />
-          <span>{t('pwa.offlineReadOnlyBanner')}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <WifiOff className="size-3.5 shrink-0" />
+            <span>
+              {cacheFallback.reason === 'server_error'
+                ? t('pwa.serverErrorCacheBanner', { reason: cacheFallback.errorMessage })
+                : t('pwa.offlineReadOnlyBanner')}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="h-7 shrink-0 px-2.5 text-xs"
+            onClick={handleRecoverFromCacheFallback}
+            data-testid="doc-offline-retry-btn"
+          >
+            {t('pwa.reloadLatestBtn')}
+          </Button>
         </div>
       )}
 

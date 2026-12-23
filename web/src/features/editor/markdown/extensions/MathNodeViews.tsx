@@ -178,18 +178,17 @@ export function InlineMathNodeView({
   const latex = typeof node.attrs.latex === 'string' ? node.attrs.latex : ''
   const [editing, setEditing] = useState(() => !latex.trim())
   const [draft, setDraft] = useState(latex)
+  const [popoverAlign, setPopoverAlign] = useState<{ alignRight: boolean; openAbove: boolean }>({
+    alignRight: false,
+    openAbove: false,
+  })
   const inputRef = useRef<HTMLInputElement | null>(null)
   const mathHostRef = useRef<HTMLSpanElement | null>(null)
+  const wrapperRef = useRef<HTMLSpanElement | null>(null)
 
   useEffect(() => {
     setDraft(latex)
   }, [latex])
-
-  useEffect(() => {
-    if (editing) {
-      window.requestAnimationFrame(() => inputRef.current?.focus())
-    }
-  }, [editing])
 
   const activeLatex = editing ? draft : latex
   const error = useKatexRender(mathHostRef, activeLatex, false)
@@ -202,60 +201,83 @@ export function InlineMathNodeView({
     window.requestAnimationFrame(() => editor.commands.focus())
   }
 
+  useEffect(() => {
+    if (!editing) return
+    const rect = wrapperRef.current?.getBoundingClientRect()
+    if (rect && typeof window !== 'undefined') {
+      setPopoverAlign({
+        alignRight: window.innerWidth - rect.left < 240,
+        openAbove: window.innerHeight - rect.bottom < 80,
+      })
+    }
+    window.requestAnimationFrame(() => inputRef.current?.focus())
+    const onPointerDown = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        commit()
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing])
+
   return (
     <NodeViewWrapper as="span" className="relative inline-flex items-baseline align-baseline">
-      <button
-        type="button"
-        contentEditable={false}
-        onClick={() => setEditing(true)}
-        className={`mx-0.5 inline-flex items-center rounded px-1 py-0.5 transition-colors hover:bg-muted/70 ${
-          selected ? 'bg-primary/10 ring-1 ring-primary/40' : ''
-        }`}
-        data-testid="wysiwyg-inline-math-chip"
-        title={`$${latex}$`}
-      >
-        <span ref={mathHostRef} className={activeLatex.trim() && !error ? '' : 'hidden'} />
-        {(!activeLatex.trim() || error) && (
-          <span className="font-mono text-xs text-muted-foreground">
-            {latex || t('mathCard.inlinePlaceholder')}
-          </span>
-        )}
-      </button>
-
-      {editing && (
-        <span
+      <span ref={wrapperRef} className="relative inline-flex items-baseline">
+        <button
+          type="button"
           contentEditable={false}
-          className="absolute left-0 top-full z-40 mt-1 flex items-center gap-1.5 rounded-lg border border-border bg-popover p-1.5 shadow-lg"
-          data-testid="wysiwyg-inline-math-popover"
+          onClick={() => setEditing(true)}
+          className={`mx-0.5 inline-flex items-center rounded px-1 py-0.5 transition-colors hover:bg-muted/70 ${
+            selected ? 'bg-primary/10 ring-1 ring-primary/40' : ''
+          }`}
+          data-testid="wysiwyg-inline-math-chip"
+          title={`$${latex}$`}
         >
-          <input
-            ref={inputRef}
-            type="text"
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              updateAttributes({ latex: e.target.value })
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return
-              if (e.key === 'Enter' || e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation()
-                commit()
-              }
-            }}
-            onBlur={commit}
-            placeholder="x^2 + y^2"
-            className="h-7 w-44 rounded border border-border bg-background px-2 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-primary"
-            data-testid="wysiwyg-inline-math-input"
-          />
-          {error && (
-            <span className="max-w-[160px] truncate text-[10px] text-destructive" title={error}>
-              {error}
+          <span ref={mathHostRef} className={activeLatex.trim() && !error ? '' : 'hidden'} />
+          {(!activeLatex.trim() || error) && (
+            <span className="font-mono text-xs text-muted-foreground">
+              {latex || t('mathCard.inlinePlaceholder')}
             </span>
           )}
-        </span>
-      )}
+        </button>
+
+        {editing && (
+          <span
+            contentEditable={false}
+            className={`absolute z-40 flex items-center gap-1.5 rounded-lg border border-border bg-popover p-1.5 shadow-lg ${
+              popoverAlign.alignRight ? 'right-0' : 'left-0'
+            } ${popoverAlign.openAbove ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+            data-testid="wysiwyg-inline-math-popover"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                updateAttributes({ latex: e.target.value })
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  commit()
+                }
+              }}
+              placeholder="x^2 + y^2"
+              className="h-7 w-44 rounded border border-border bg-background px-2 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              data-testid="wysiwyg-inline-math-input"
+            />
+            {error && (
+              <span className="max-w-[160px] truncate text-[10px] text-destructive" title={error}>
+                {error}
+              </span>
+            )}
+          </span>
+        )}
+      </span>
     </NodeViewWrapper>
   )
 }

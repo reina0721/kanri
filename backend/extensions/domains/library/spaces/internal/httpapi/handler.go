@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/geoip"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
+	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
 	"github.com/reina0721/kanri/backend/contracts/transport"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/api"
@@ -119,6 +121,7 @@ type Handlers struct {
 	ProfileCards    ProfileCards
 	Teams           TeamsMembership
 	RuntimeCfg      runtimecfg.Reader
+	Logger          *slog.Logger
 }
 
 func (h Handlers) Register(routes transport.Routes) error {
@@ -304,6 +307,57 @@ func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, c
 	transport.WriteError(h.Responder, w, r, locales.Catalog(), status, code, params)
 }
 
+func storageErrorParams(err error) map[string]any {
+	var se *objectstore.StorageError
+	if !errors.As(err, &se) {
+		return nil
+	}
+	params := map[string]any{}
+	if se.UpstreamCode != "" {
+		params["upstreamCode"] = se.UpstreamCode
+	}
+	if se.UpstreamMessage != "" {
+		msg := se.UpstreamMessage
+		if len(msg) > 240 {
+			msg = msg[:240]
+		}
+		params["detail"] = msg
+	}
+	if len(params) == 0 {
+		return nil
+	}
+	return params
+}
+
+func (h Handlers) logFailure(r *http.Request, category string, err error) {
+	logger := h.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if logger == nil || err == nil {
+		return
+	}
+	attrs := []any{
+		"category", category,
+		"method", r.Method,
+		"path", r.URL.Path,
+		"spaceId", strings.TrimSpace(r.PathValue("spaceId")),
+		"nodeId", strings.TrimSpace(r.PathValue("nodeId")),
+		"err", err.Error(),
+	}
+	var se *objectstore.StorageError
+	if errors.As(err, &se) {
+		attrs = append(attrs,
+			"storageDriver", se.Driver,
+			"storageOp", se.Operation,
+			"upstreamStatus", se.HTTPStatus,
+			"upstreamCode", se.UpstreamCode,
+			"upstreamMessage", se.UpstreamMessage,
+		)
+	}
+	logger.WarnContext(r.Context(), "spaces request failed", attrs...)
+}
+
 func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ce api.ConflictError
 	if errors.As(err, &ce) {
@@ -383,8 +437,28 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.invalid_team", nil)
 	case errors.Is(err, api.ErrTargetAccountInactive):
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.target_account_inactive", nil)
+	case errors.Is(err, api.ErrIngestionBlocked):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.ingestion_blocked", nil)
+	case errors.Is(err, api.ErrQuarantined):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.quarantined", nil)
+	case errors.Is(err, objectstore.ErrEntityTooLarge):
+		h.logFailure(r, "storage.policy", err)
+		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "spaces.storage_policy_size_limit", storageErrorParams(err))
+	case errors.Is(err, objectstore.ErrAccessDenied):
+		h.logFailure(r, "storage.access", err)
+		h.writeErr(w, r, http.StatusForbidden, "spaces.storage_access_denied", storageErrorParams(err))
+	case errors.Is(err, objectstore.ErrStorageFull):
+		h.logFailure(r, "storage.capacity", err)
+		h.writeErr(w, r, http.StatusInsufficientStorage, "spaces.storage_full", storageErrorParams(err))
+	case errors.Is(err, objectstore.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		h.logFailure(r, "storage.timeout", err)
+		h.writeErr(w, r, http.StatusGatewayTimeout, "spaces.storage_timeout", storageErrorParams(err))
+	case errors.Is(err, objectstore.ErrThrottled):
+		h.logFailure(r, "storage.throttled", err)
+		h.writeErr(w, r, http.StatusTooManyRequests, "spaces.storage_throttled", storageErrorParams(err))
 	default:
-		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+		h.logFailure(r, "spaces.unavailable", err)
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", storageErrorParams(err))
 	}
 }
 

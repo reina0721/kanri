@@ -46,7 +46,11 @@ interface SlashMenuState {
   to: number
   top: number
   left: number
+  openAbove: boolean
 }
+
+const SLASH_MENU_WIDTH_PX = 288
+const SLASH_MENU_MAX_HEIGHT_PX = 336
 
 export function SlashCommandMenu({
   editor,
@@ -64,6 +68,7 @@ export function SlashCommandMenu({
     to: 0,
     top: 0,
     left: 0,
+    openAbove: false,
   })
   const [selectedIndex, setSelectedIndex] = useState(0)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -287,15 +292,23 @@ export function SlashCommandMenu({
   // Support programmatic open (e.g. from BlockHandle "+" button)
   useEffect(() => {
     if (!forceOpenAtPos) return
+    const canvasEl = editor?.view.dom.closest('[data-wysiwyg-canvas]') as HTMLElement | null
+    const canvasRect = canvasEl?.getBoundingClientRect()
+    const maxLeft = canvasRect ? Math.max(8, canvasRect.width - SLASH_MENU_WIDTH_PX - 8) : 640
+    const clampedLeft = Math.max(8, Math.min(forceOpenAtPos.left, maxLeft))
+    const approxViewportY = canvasRect ? canvasRect.top + forceOpenAtPos.top : forceOpenAtPos.top
+    const openAbove =
+      typeof window !== 'undefined' && window.innerHeight - approxViewportY < SLASH_MENU_MAX_HEIGHT_PX
     setMenu({
       open: true,
       query: '',
       from: forceOpenAtPos.from,
       to: forceOpenAtPos.to,
-      top: forceOpenAtPos.top,
-      left: forceOpenAtPos.left,
+      top: openAbove ? Math.max(8, forceOpenAtPos.top - 28) : forceOpenAtPos.top,
+      left: clampedLeft,
+      openAbove,
     })
-  }, [forceOpenAtPos])
+  }, [forceOpenAtPos, editor])
 
   const closeMenu = useCallback(() => {
     setMenu((prev) => (prev.open ? { ...prev, open: false, query: '' } : prev))
@@ -341,13 +354,26 @@ export function SlashCommandMenu({
       const to = $from.pos
       try {
         const coords = view.coordsAtPos($from.pos)
-        const parentRect = view.dom.closest('[data-wysiwyg-canvas]')?.getBoundingClientRect()
-        const top = parentRect ? coords.bottom - parentRect.top + 6 : coords.bottom + 6
-        const left = parentRect ? Math.max(0, coords.left - parentRect.left) : coords.left
-        setMenu({ open: true, query, from, to, top, left })
+        const canvasEl = view.dom.closest('[data-wysiwyg-canvas]') as HTMLElement | null
+        const parentRect = canvasEl?.getBoundingClientRect()
+        const openAbove =
+          typeof window !== 'undefined' &&
+          window.innerHeight - coords.bottom < SLASH_MENU_MAX_HEIGHT_PX &&
+          coords.top > SLASH_MENU_MAX_HEIGHT_PX * 0.6
+        const top = parentRect
+          ? openAbove
+            ? Math.max(8, coords.top - parentRect.top - 6)
+            : coords.bottom - parentRect.top + 6
+          : coords.bottom + 6
+        const rawLeft = parentRect ? coords.left - parentRect.left : coords.left
+        const maxLeft = parentRect
+          ? Math.max(8, parentRect.width - SLASH_MENU_WIDTH_PX - 8)
+          : Math.max(8, rawLeft)
+        const left = Math.max(8, Math.min(rawLeft, maxLeft))
+        setMenu({ open: true, query, from, to, top, left, openAbove })
       } catch {
         // jsdom / detached view fallback
-        setMenu({ open: true, query, from, to, top: 48, left: 16 })
+        setMenu({ open: true, query, from, to, top: 48, left: 16, openAbove: false })
       }
     }
 
@@ -414,7 +440,11 @@ export function SlashCommandMenu({
       ref={containerRef}
       role="listbox"
       aria-label={t('wysiwygSlash.menuAria')}
-      style={{ top: menu.top, left: Math.min(menu.left, 420) }}
+      style={{
+        top: menu.top,
+        left: menu.left,
+        transform: menu.openAbove ? 'translateY(-100%)' : undefined,
+      }}
       className="absolute z-40 max-h-80 w-72 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl custom-scrollbar"
       data-testid="wysiwyg-slash-menu"
     >

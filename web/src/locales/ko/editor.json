@@ -423,5 +423,35 @@
     "dirOnlyHint": "폴더만 일치 (뒤 /)",
     "newRulePlaceholder": "예: *.log, dist/, .env.local",
     "addRule": "규칙 추가"
+  },
+  "wysiwygToolbar": {
+    "ariaLabel": "시각적 서식 및 삽입 도구 모음",
+    "insert": "삽입",
+    "groupCommon": "기본 블록",
+    "groupRich": "지식 및 다이어그램",
+    "textStyle": "텍스트 스타일",
+    "h1Short": "제목 1",
+    "h2Short": "제목 2",
+    "h3Short": "제목 3",
+    "h4Short": "제목 4",
+    "h4Label": "제목 4",
+    "clearFormatting": "서식 지우기",
+    "findReplace": "찾기 및 바꾸기",
+    "findReplaceShort": "찾기"
+  },
+  "wysiwygFind": {
+    "findPlaceholder": "문서에서 찾기…",
+    "matchCase": "대소문자 구분",
+    "noMatches": "0 / 0",
+    "prev": "이전 항목",
+    "next": "다음 항목",
+    "replacePlaceholder": "바꿀 내용…",
+    "replaceOne": "바꾸기",
+    "replaceAll": "모두 바꾸기"
+  },
+  "wysiwygStatus": {
+    "wordCount": "{{count}}자",
+    "readTime": "약 {{minutes}}분",
+    "shortcutHint": "상단 도구 모음 또는 / 를 입력해 블록을 삽입하세요"
   }
 }

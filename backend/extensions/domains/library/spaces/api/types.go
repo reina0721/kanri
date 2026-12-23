@@ -40,6 +40,8 @@ var (
 	ErrUserSpaceQuotaExceeded          = errors.New("user has reached the maximum number of spaces allowed")
 	ErrInvalidTeam                     = errors.New("referenced team does not exist")
 	ErrTargetAccountInactive           = errors.New("target account is not active")
+	ErrIngestionBlocked                = errors.New("file content blocked by security or DLP policy")
+	ErrQuarantined                     = errors.New("file content quarantined by security scan")
 )
 
 const (

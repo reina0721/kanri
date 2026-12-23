@@ -423,5 +423,35 @@
     "dirOnlyHint": "フォルダのみ一致（末尾 /）",
     "newRulePlaceholder": "例: *.log, dist/, .env.local",
     "addRule": "ルールを追加"
+  },
+  "wysiwygToolbar": {
+    "ariaLabel": "ビジュアル書式・挿入ツールバー",
+    "insert": "挿入",
+    "groupCommon": "基本ブロック",
+    "groupRich": "知識・図表ブロック",
+    "textStyle": "テキストスタイル",
+    "h1Short": "見出し 1",
+    "h2Short": "見出し 2",
+    "h3Short": "見出し 3",
+    "h4Short": "見出し 4",
+    "h4Label": "見出し 4",
+    "clearFormatting": "書式をクリア",
+    "findReplace": "検索と置換",
+    "findReplaceShort": "検索"
+  },
+  "wysiwygFind": {
+    "findPlaceholder": "ドキュメント内を検索…",
+    "matchCase": "大文字・小文字を区別",
+    "noMatches": "0 件",
+    "prev": "前の一致",
+    "next": "次の一致",
+    "replacePlaceholder": "置換後の文字列…",
+    "replaceOne": "置換",
+    "replaceAll": "すべて置換"
+  },
+  "wysiwygStatus": {
+    "wordCount": "{{count}} 文字",
+    "readTime": "約 {{minutes}} 分",
+    "shortcutHint": "上のツールバーまたは / でブロックを挿入"
   }
 }

@@ -1532,7 +1532,9 @@
   "pwa": {
     "offlineBadge": "离线模式",
     "installApp": "安装到桌面",
-    "offlineReadOnlyBanner": "当前处于离线只读缓存模式，编辑与下载功能暂不可用。",
+    "offlineReadOnlyBanner": "当前网络已离线，正展示本地只读缓存（网络恢复后将自动重连）。",
+    "serverErrorCacheBanner": "暂无法从服务器获取最新内容（{{reason}}），已临时展示本地只读缓存。",
+    "reloadLatestBtn": "重新加载最新内容",
     "offlineCacheTitle": "离线只读缓存",
     "offlineCacheDesc": "仅缓存无水印且允许下载的已浏览文档以供离线查阅，退出登录时自动清空。",
     "clearCacheBtn": "清空缓存",
