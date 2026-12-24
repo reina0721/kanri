@@ -1,32 +1,32 @@
-# Kanri CLI
+# Kanri 命令行客户端（`cli/`）
 
-Command-line client for Kanri knowledge base automation, CI/CD document publishing, external archive imports, and operational maintenance.
+`kanri-cli` 是面向知识库自动化运维、CI/CD 文档持续发布、外部知识库归档导入与服务健康巡检的跨平台纯静态命令行工具。
 
-## Authentication
+## 认证配置
 
-Authenticate with a Personal Access Token (PAT) or an OAuth 2.0 Service Account (`client_credentials`):
+支持使用个人访问令牌（`kr_pat_...`）或 OAuth 2.0 服务账号（`client_credentials`）登录：
 
 ```sh
 kanri-cli auth login --server https://kb.example.com --token kr_pat_...
 kanri-cli auth login --server https://kb.example.com --client-id sa_... --client-secret kr_sec_...
 ```
 
-Environment variables (`KANRI_SERVER`, `KANRI_TOKEN`, `KANRI_CLIENT_ID`, `KANRI_CLIENT_SECRET`) override saved configuration for stateless CI/CD pipelines.
+在无状态 CI/CD 流水线中，可直接通过环境变量 `KANRI_SERVER`、`KANRI_TOKEN`、`KANRI_CLIENT_ID`、`KANRI_CLIENT_SECRET` 覆盖本地保存的凭据配置。
 
-## Commands
+## 常用命令
 
-| Command | Purpose |
+| 命令 | 用途 |
 | :--- | :--- |
-| `kanri-cli auth login \| status \| logout` | Store, inspect, or clear credentials |
-| `kanri-cli spaces list` | List accessible knowledge spaces |
-| `kanri-cli publish --space <id> --dir <dir> [--prefix <path>] [--dry-run]` | Publish local files using SHA-256 CAS deduplication and atomic sync commit |
-| `kanri-cli import --space <id> --format <notion\|confluence\|yuque\|obsidian\|markdown_zip> --file <zip>` | Upload and trigger an asynchronous knowledge base import |
-| `kanri-cli maintenance health \| ai-reindex` | Verify server health or trigger AI vector reindexing |
-| `kanri-cli version` | Print stamped binary version metadata |
+| `kanri-cli auth login \| status \| logout` | 保存、查看或清除本地认证凭据 |
+| `kanri-cli spaces list` | 列出当前身份有权限访问的知识空间 |
+| `kanri-cli publish --space <id> --dir <dir> [--prefix <path>] [--dry-run]` | 基于 SHA-256 内容寻址去重与原子同步事务将本地目录发布至目标空间 |
+| `kanri-cli import --space <id> --format <notion\|confluence\|yuque\|obsidian\|markdown_zip> --file <zip>` | 上传归档包并触发后台异步知识库导入作业 |
+| `kanri-cli maintenance health \| ai-reindex` | 检查服务端探针健康状态或触发语义向量重索引 |
+| `kanri-cli version` | 输出编译注入的版本与构建元数据 |
 
-Pass `--json` to any command for structured machine-readable output.
+任意子命令均可附加 `--json` 参数获取结构化机器可读输出。
 
-## Build and Test
+## 快速开始与构建测试
 
 ```sh
 cd cli

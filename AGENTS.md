@@ -1,4 +1,4 @@
-# AGENTS.md — Kanri Engineering Guide
+# AGENTS.md — Kanri 工程指南
 
 本文件是仓库根目录版本化跟踪并自动激活的全局工程边界与验证入口路标。Web 知识工作区细则见 [`web/AGENTS.md`](web/AGENTS.md)，管理控制台细则见 [`console/AGENTS.md`](console/AGENTS.md)，Windows 桌面同步端细则见 [`desktop-win/AGENTS.md`](desktop-win/AGENTS.md)。
 

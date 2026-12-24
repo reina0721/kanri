@@ -1,49 +1,58 @@
-# Kanri Backend
+# Kanri 后端服务（`backend/`）
 
-Pure-Go (`CGO_ENABLED=0`, Go 1.27.5) backend built on a static-assembly extension kernel (`kernel/` + `contracts/` + `extensions/` + `tools/extcatalog`) and a heterogeneous multi-store storage registry supporting SQLite, PostgreSQL, MongoDB, Memory/Redis cache, Local/S3 object storage, and Memory/Redis/NATS pub/sub.
+基于静态编译装配微内核（`kernel/` + `contracts/` + `extensions/` + `tools/extcatalog`）与异构多存储注册表构建的纯 Go（`CGO_ENABLED=0`，Go 1.27.5）后端，支持纯 Go SQLite、PostgreSQL、MongoDB、内存/Redis 缓存、本地/S3 对象存储以及内存/Redis/NATS 发布订阅。
 
-## Docker deployment
+## 容器部署
 
-[Install or upgrade the backend](../deploy/README.md#后端) with one command. Keep the data mount across upgrades. The setup wizard uses the address passed to `--console-url`. [Parameters and defaults](../deploy/README.md#参数) · [Release Dockerfile](../deploy/backend/Dockerfile) · [Deployment script](../deploy/backend/deploy.sh)
+使用单条命令即可[安装或升级后端容器](../deploy/README.md#后端)，升级期间保留持久化数据挂载目录，初始化向导地址由 `--console-url` 指定。[部署参数与默认值](../deploy/README.md#参数) · [生产 Dockerfile](../deploy/backend/Dockerfile) · [部署脚本](../deploy/backend/deploy.sh)
 
-## Executables (`cmd/`)
+## 可交付进程（`cmd/`）
 
-| Binary | Catalog Profile | Role |
+各进程入口详情见 [`cmd/README.md`](cmd/README.md)：
+
+| 二进制入口 | 静态选集 | 运行职责 |
 | --- | --- | --- |
-| `cmd/server` | `serverfull` | Primary HTTPS API server (452 OpenAPI 3.1 endpoints) |
-| `cmd/realtime-gateway` | `realtimegateway` | Stateless SSE/WS edge gateway (`space.updated`, `space.acl_changed`) |
-| `cmd/async-worker` | `asyncworker` | Background worker (two-phase CAS orphan blob GC and expired Trash permanent purge) |
-| `cmd/data-maintenance` | `datamaintain` | Schema index inspection, retention cleanup, and offline repair CLI |
-| `cmd/system-updater` | `systemupdater` | Isolated host release-generation supervisor |
+| `cmd/server` | `serverfull` | 主在线 HTTP/HTTPS API 服务、鉴权管线与预览/下载安全流闸口 |
+| `cmd/realtime-gateway` | `realtimegateway` | 无状态 SSE / WebSocket 实时边缘网关（推送 `space.updated`、`space.acl_changed` 等事件） |
+| `cmd/async-worker` | `asyncworker` | 后台异步作业进程（领域事件发件箱投递、两阶段孤儿 CAS 对象回收、过期回收站永久清理、导入与检索作业） |
+| `cmd/data-maintenance` | `datamaintain` | 索引健康检查、数据保留期清扫与离线修复命令行工具 |
+| `cmd/system-updater` | `systemupdater` | 宿主机独立发布代际守护进程，支持签名核验与就绪探针失败自动回滚 |
 
-## Storage Architecture
+## 存储拓扑与扩展架构
 
-Default zero-config startup writes `<dataDir>/topology.json` (Schema v2) isolating control-plane configuration (`config.db`), business data (`data.db`), and audit facts (`audit.db`) across three pure-Go WAL-mode SQLite databases plus `local-blobs`, `mem-cache`, and `mem-pubsub`. Global roles (`config`, `data`, `audit`, `jobs`, `cache`, `blob`, `pubsub`) and per-domain overrides (`bindings[ownerId]`) are managed through `system/storage` and `/api/v1/admin/storage/*`. See [Multi-Store Topology and Datastore Specification](docs/specs/storage-topology-and-datastore.md) and [Extension Architecture](extensions/README.md).
+零配置启动默认在 `<dataDir>/topology.json`（Schema v2）中建立三份物理隔离的纯 Go WAL SQLite 数据库（控制面 `config.db`、业务数据 `data.db`、审计账本 `audit.db`），以及本地内容寻址对象池、内存缓存与内存事件总线。全局角色（`config`、`data`、`audit`、`jobs`、`cache`、`blob`、`pubsub`）与单域覆盖绑定（`bindings[ownerId]`）由 `system/storage` 及 `/api/v1/admin/storage/*` 统一编排。详见[异构多存储拓扑与持久层规范](docs/specs/storage-topology-and-datastore.md)与[扩展分层架构](extensions/README.md)。
 
-## Domain Modules (`extensions/domains/`)
+## 领域扩展模块（`extensions/domains/`）
 
-- **`identity/*`**: `accounts` (`POST /api/v1/auth/bootstrap`, employee provisioning, sessions, Argon2id, elevated Bearer tokens), `pats` (`kr_pat_` scoped tokens), `rbac` (console role & permission assignments), `profiles`, `verification` (2FA/TOTP/email), `invitations`.
-- **`org/teams`**: Hierarchical departments and project groups with cycle detection, cascading `ancestorTeamIds`, cached membership lookup, and atomic `MembershipEpoch`.
-- **`storage/blobs`**: SHA-256 Content-Addressable Storage, batch dedup check, single & multipart uploads with SHA-256 verification, isolated `/storage/preview/{token}` vs `/storage/download/{token}` HMAC gates, and two-phase orphan GC.
-- **`access/acl`**: 12 atomic capabilities, 7 built-in customizable presets, Space/Folder/File rule engine, Explicit Deny Wins, Break Inheritance (`inheritParent: false`), Implicit Path Traverse (`traverseOnly: true`), Explain diagnostics, `SpaceACLEpoch` invalidation, and cross-space ACL audit/revoke.
-- **`library/spaces`**: Spaces, stable-ID node trees, Windows-safe naming and case-insensitive sibling collision guards, inline text editor with optimistic concurrency (`baseVersionNo`), immutable version history and Myers diffs, non-destructive restore, soft-delete Trash, share links, bookmarks, and search.
-- **`sync/desktop`**: Desktop sync client registry, remote device revoke, per-space cursors, ACL-filtered manifests (excluding preview-only files), incremental delta and `aclChanged` detection, dry-run `plan` with auto-minted CAS upload grants, atomic batch `commit` with 4 conflict policies, and one-click batch rollback.
-- **`preview/renderer` & `integrations/docconverter`**: Read-only multi-engine Office Suite preview (built-in pure-Go, Gotenberg v8/v9, local headless LibreOffice CLI), structured paginated spreadsheet & slide metadata APIs, version-aware rendering, sensitivity-driven secure watermarked PNG rasterization, and admin diagnostics/smoke tests.
-- **`site/*` & `realtime/gateway`**: Health/readiness probes, setup wizard (`site/setup`), multi-store topology admin API (`site/storageadmin`), dynamic runtime config, audit log queries, secret inspection, system update control plane, and realtime event push.
+- **`identity/*`**：`accounts`（系统初始化引导、员工生命周期、会话管理、Argon2id 密码哈希与二次提权 Bearer 令牌）、`pats`（`kr_pat_` 作用域个人访问令牌）、`rbac`（管理台与工作区角色授权）、`profiles`、`verification`（TOTP / 邮箱双因素与通行密钥）、`invitations`、`federation`（OIDC / SAML 2.0 / LDAP / SCIM 2.0）。
+- **`org/teams`**：带环路检测的层级部门与项目组树、级联 `ancestorTeamIds`、成员关系缓存与原子 `MembershipEpoch`。
+- **`storage/blobs`**：SHA-256 内容寻址存储、批量秒传探测、单次与分片断点续传校验、密码学隔离的 `/storage/preview/{token}` 与 `/storage/download/{token}` 双流闸口、多存储池放置账本与两阶段孤儿对象回收。
+- **`access/acl`**：空间/目录/单文件三级规则引擎、12 项原子权限、7 套内置可定制预设、显式拒绝优先、阻断父级继承、隐式路径穿越、Explain 诊断图与跨空间权限巡检。
+- **`library/*`**：知识空间、稳定节点 ID 目录树、跨平台文件名碰撞防护、带乐观并发控制（`baseVersionNo`）的在线编辑、不可变版本历史与差异比对、非破坏性回滚、回收站、外链分享、签出锁与可插拔外置 Office 在线编辑会话（`officeedit`）。
+- **`sync/desktop`**：桌面同步设备登记与吊销、按空间增量游标、剥离仅预览文件的 ACL 过滤清单、预分配上传授权的 `plan` 预检、支持 4 种冲突策略的原子批次 `commit` 及一键批次撤销。
+- **`preview/renderer` 与 `integrations/docconverter`**：多引擎只读文档渲染（内置纯 Go、Gotenberg、无头 LibreOffice）、分页电子表格与幻灯片元数据接口、密级驱动的防下载水印光栅化及管理台冒烟诊断。
+- **`site/*` 与 `realtime/gateway`**：存活与就绪探针、首次建站向导（`site/setup`）、多存储拓扑与在线迁移控制面（`site/storageadmin`）、动态运行时配置、审计哈希链查询验真、一致性加密备份、系统自更新与实时事件推送。
 
-## Common Commands
+## 常用命令
 
-Full verification uses a writable replica set (`KANRI_TEST_MONGODB_URI` and `KANRI_TEST_MONGO_URI`), PostgreSQL (`KANRI_TEST_POSTGRES_DSN`), and a local `mongod` on `PATH` or at `KANRI_TEST_MONGOD_EXE`. Use dedicated test databases.
+在 Linux / WSL 环境的 `backend/` 目录下执行（跨引擎全量验证需准备测试用 MongoDB 8.0 副本集 `KANRI_TEST_MONGODB_URI` / `KANRI_TEST_MONGO_URI`、本地 `mongod` 及 PostgreSQL `KANRI_TEST_POSTGRES_DSN`）：
 
 ```sh
-make prepare          # Sync workspace and regenerate/check all 6 static catalogs
-make test-l1          # Fast unit tests and static architecture guards
-make arch-static      # Full 53-test architecture guard suite
-make surface-check    # Verify HTTP routes, OpenAPI, config, storage slots, and persisted models
-make doccheck         # Verify Markdown governance, budgets, and links
-make vet              # go vet across all three Go modules
-make dev-db-up        # Start optional local MongoDB 8.0 replica set container (kanri-dev-mongo)
-make verify           # Full verification including compat and E2E suites
-make release-host     # Build all 5 static release binaries into backend/dist/
-make dev-db-down      # Stop and clean up local MongoDB 8.0 container
+make prepare          # 同步工作区并校验/刷新全部 6 套静态发行选集
+make test-l1          # 运行快速单元测试与静态架构守卫
+make arch-static      # 运行全套架构边界、薄入口与命令存活静态守卫
+make gate-auto        # 按 SPI 依赖图自动运行受影响扩展闭包测试
+make surface-check    # 核验 HTTP 路由、OpenAPI、配置键、存储槽位与持久化字段锁
+make doccheck         # 核验全仓 Markdown 目录规范、字符预算与链接锚点
+make vet              # 跨 kernel、contracts、backend 三模块执行 go vet
+make dev-db-up        # 启动本地可选的 MongoDB 8.0 测试副本集容器
+make verify           # 执行全量测试、跨存储兼容矩阵与恢复演练
+make release-host     # 编译当前宿主机架构的全部 5 个纯静态二进制至 backend/dist/
+make dev-db-down      # 停止并清理本地测试数据库容器
 ```
+
+## 文档
+
+- [后端与全仓文档索引](docs/README.md)
+- [开发与测试指南](docs/guides/development-and-testing.md)
+- [运行维护与发布指南](docs/guides/operations-and-release.md)

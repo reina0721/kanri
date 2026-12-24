@@ -206,7 +206,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 - **反向代理模板（`deploy/proxy/`）**：提供 `nginx.conf`、`Caddyfile` 与 `traefik.yml`，完整配置 WebSocket/SSE 透传、大文件上传超时、安全响应头与转发标头。
 - **多架构 OCI 镜像与签名发布**：[发布流程](../.github/workflows/release.yml) 在标签发布时执行 `localrelease -audit`（漏洞报告、CycloneDX SBOM、许可证清单）与 `-publish-feed`（Ed25519 签名 `Update Feed v1`），并向 GHCR 推送 `linux/amd64` 与 `linux/arm64` 多架构镜像。
 
-## Continuous WAL / PITR (SQLite Litestream v0.5 & PostgreSQL WAL-G / pgBackRest)
+## 连续日志归档与时间点恢复（SQLite Litestream v0.5 与 PostgreSQL WAL-G / pgBackRest）
 
 Kanri 内置的 `system.backup` 提供应用层多目标 3-2-1 加密（`KBAK1` AES-256-GCM）快照与定期校验演练。需要秒级 RPO / 时间点恢复（PITR）时，在数据库层配合连续 WAL 归档工具使用：
 
