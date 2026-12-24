@@ -1,6 +1,5 @@
 # Local workspace
 /.references/
-/AGENTS.md
 /.agents/worktrees/
 /.agents/scratch/
 .cache/

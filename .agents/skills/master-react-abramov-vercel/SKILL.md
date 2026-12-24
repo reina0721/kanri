@@ -36,13 +36,14 @@ description: >-
 
 ### 5. React 19.3+ 原生 `<ViewTransition>` 的空间语义与防闪烁边界
 - **直接包裹 DOM 节点，禁手工抢调底层 API**：`<ViewTransition>` 必须紧贴实际渲染的 DOM 元素放置（若外层先套了普通 `<div>` 再包 `<ViewTransition>`，其 `enter / exit` 触发器会静默失效）；在 React 托管的视图树内统一经 `startTransition`、`useDeferredValue` 或 `<Suspense>` 驱动 `<ViewTransition>`，不混用裸 `document.startViewTransition` 抢夺快照（全屏昼夜圆形裁切主题切换等根文档级非路由快照除外）。
-- **列表重排身份与跨路由共享元素双层分离**：当列表卡片封面需在点入详情页时执行共享元素平滑形变（Hero Morph）时，必须采用外层 `<ViewTransition key={item.id}>`（负责列表过滤/重排位移）嵌套内层封面 `<ViewTransition name={`media-cover-${item.id}`} share="morph" default="none">`；同一时刻全文档只允许挂载唯一同名实例（组件同时出现在弹窗预览与底层页面时须按可见主视图条件化 `name`）。
+- **列表重排身份、单屏规模上限与跨路由共享元素双层分离**：当列表卡片封面需在点入详情页时执行共享元素平滑形变（Hero Morph）时，必须采用外层 `<ViewTransition key={item.id}>`（负责列表过滤/重排位移）嵌套内层封面 `<ViewTransition name={`media-cover-${item.id}`} share="morph" default="none">`；集合容器应按可见条目数上限（如超出约 `24` 项时自动回退）避免超大列表全量截图掉帧；共享元素层须用运行期计数表守卫全文档同一时刻同名实例唯一（组件同时出现在弹窗预览与底层页面时按可见主视图条件化 `name`）。
 - **显式 `default="none"` 隔离静默重拉，按空间深度区分方向并旁路原生返回手势**：具名共享元素与页面级过渡显式声明 `default="none"`，防止后台查询静默刷新误触发全屏交叉淡入；仅在具有明确层级进退（列表 ↔ 详情）或有序序列（上一话/下一话）时通过 `addTransitionType('nav-forward' | 'nav-back')` 驱动方向滑移，平级页签切换保持原地交叉过渡；遇到浏览器 `popstate` 历史回退或移动端原生边缘侧滑返回手势时，自动瞬切跳过页面级方向过渡，避免系统手势动画结束后出现二次回弹重影。
 
 ## 关键权衡与编码防呆
 
 - **大列表行组件订阅细粒度布尔原语**：父组件计算 `isSelected={selectedId === row.id}` 传给列表行（配合 React Compiler 或 `memo`），切换选中项时仅重渲染新旧两行，不把高频变化的 `selectedId` 塞进宽泛 Context 拖着整表重跑。
 - **JSX 条件渲染严防数字 `0` 泄漏上屏**：数值条件渲染统一书写显式布尔三元式 `count > 0 ? <Badge count={count} /> : null`，禁止随手写 `count && <Badge />` 导致 `0` 被直接打印进 DOM。
+- **严禁在 `setState(prev => ...)` 更新器函数内触发路由导航或外部组件状态更新**：`setState` 的函数式更新器在 React 渲染/提交阶段必须是纯函数（StrictMode 下会执行两次），在更新器里直接调用路由 `navigate()`、外部 Store `setState` 或发副作用会直接触发 `Cannot update a component while rendering a different component` 警告与状态错乱；应先基于最新状态算出下一个快照，再于事件处理函数体内平级执行状态更新与路由同步。
 - **禁止在组件函数体内嵌套声明子组件函数**：`function Parent() { function Child() { ... } }` 会在父组件每次渲染时创建全新的 `Child` 组件类型引用，导致子树连同输入框焦点与本地状态在每次击键时被彻底卸载重建。
 
 ## 内在张力与切换条件

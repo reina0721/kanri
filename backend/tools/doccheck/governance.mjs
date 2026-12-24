@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-win|cli|dev-scaffold)\/README\.md|backend\/README\.md|backend\/(?:cmd|extensions)\/README\.md|backend\/(?:tools|tests)\/(?:[^/]+\/)*README\.md)$/;
-const backendDocRe = /^backend\/docs\/(?:README\.md|(?:architecture|specs|guides|plans|changelog)\/[a-z0-9][a-z0-9-]*\.md|changelog\/(?:adr|upgrades|postmortem)\/[a-z0-9][a-z0-9-]*\.md)$/;
-const agentAssetRe = /^\.agents\/(?:templates\/AGENTS\.md|skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md))$/;
+const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-win|cli|dev-scaffold)\/README\.md|(?:web|console|desktop-win|cli)\/AGENTS\.md|console\/(?:domains|platform|ui|sdk)\/[a-z0-9-]+\/README\.md|web\/(?:packages\/(?:[a-z0-9-]+|domains\/[a-z0-9-]+)|apps\/[a-z0-9-]+)\/README\.md|backend\/README\.md|backend\/(?:cmd|extensions)\/README\.md|backend\/extensions\/(?:(?:system|platform|integrations)\/[a-z0-9-]+|domains\/[a-z0-9-]+\/[a-z0-9-]+)\/README\.md|backend\/(?:tools|tests)\/(?:[^/]+\/)*README\.md)$/;
+const domainLeafReadmeRe = /^backend\/extensions\/domains\/[a-z0-9-]+\/[a-z0-9-]+\/README\.md$/;
+const workspaceDocRe = /^(?:backend|web|console|desktop-win)\/docs\/(?:README\.md|(?:architecture|specs|guides|plans|changelog)\/[a-z0-9][a-z0-9-]*\.md|changelog\/(?:adr|upgrades|postmortem)\/[a-z0-9][a-z0-9-]*\.md)$/;
+const projectPlanRe = /^project_plan\/(?:README\.md|[a-z0-9][a-z0-9-]*\/(?:README\.md|[a-z0-9][a-z0-9-]*\.md))$/;
+const agentAssetRe = /^\.agents\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md)$/;
 
 const entryFacadeRe = /^(?:README\.md|(?:backend|web|console|desktop-win|cli|dev-scaffold)\/README\.md)$/;
 const datedPlanRe = /^backend\/docs\/plans\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/;
@@ -25,7 +27,13 @@ export function loadBudgets(toolDir) {
 }
 
 export function isIgnoredAgentRuntimePath(relPath) {
-  return relPath.startsWith('.agents/worktrees/') || relPath.startsWith('.agents/scratch/');
+  if (relPath.startsWith('.agents/worktrees/') || relPath.startsWith('.agents/scratch/')) {
+    return true;
+  }
+  if (/(?:^|\/)(?:MEMO|tmp)\.md$/.test(relPath)) {
+    return true;
+  }
+  return false;
 }
 
 function parseFrontmatter(text, parseYaml) {
@@ -87,7 +95,8 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
   if (enforceModernPlacement) {
     const validPlacement =
       colocatedDocRe.test(relPath) ||
-      backendDocRe.test(relPath) ||
+      workspaceDocRe.test(relPath) ||
+      projectPlanRe.test(relPath) ||
       agentAssetRe.test(relPath);
     if (!validPlacement) {
       issues.push({ from: relPath, line: 1, reason: 'ungoverned-doc-location' });
@@ -194,6 +203,41 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
     }
   }
 
+  // 7b. HTTP/stream domain extension leaf usage manual skeleton check.
+  if (domainLeafReadmeRe.test(relPath)) {
+    const manifestPath = path.join(root, path.dirname(relPath), 'extension.json');
+    let hasExternalRoutes = false;
+    let hasHTTPRoutes = false;
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        for (const u of manifest.units || []) {
+          for (const c of u.contributes || []) {
+            if (c.slot === 'transport.http.routes' && Array.isArray(c.ids) && c.ids.length > 0) {
+              hasExternalRoutes = true;
+              hasHTTPRoutes = true;
+            }
+            if (c.slot === 'transport.stream.routes' && Array.isArray(c.ids) && c.ids.length > 0) {
+              hasExternalRoutes = true;
+            }
+          }
+        }
+      } catch {
+        issues.push({ from: relPath, line: 1, reason: 'invalid-leaf-manifest' });
+      }
+    }
+    if (hasExternalRoutes) {
+      for (const req of ['接口与鉴权', '能力详解与调用示例', '错误示范与排障']) {
+        if (!headings.includes(req)) {
+          issues.push({ from: relPath, line: 1, reason: 'missing-api-doc-section', fragment: req });
+        }
+      }
+      if (hasHTTPRoutes && !/\((?:\.\/)?openapi\.yaml(?:#[^)]+)?\)/.test(text)) {
+        issues.push({ from: relPath, line: 1, reason: 'missing-openapi-link', fragment: 'openapi.yaml' });
+      }
+    }
+  }
+
   // 8. Legacy script references across governed docs and templates (excluding historical retirement ledger).
   if (relPath !== 'backend/docs/changelog/legacy-retirement-ledger.md') {
     const lines = text.split('\n');
@@ -205,9 +249,15 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
     }
   }
 
-  // 9. Human-facing documentation prose, heading & facade craft checks (skip .agents/* and AGENTS.md).
-  const isAgentInternal = relPath === 'AGENTS.md' || relPath.startsWith('.agents/');
-  const isHistoricalDoc = relPath.startsWith('backend/docs/changelog/') || datedPlanRe.test(relPath);
+  // 9. Human-facing documentation prose, heading & facade craft checks (skip .agents/* and workspace AGENTS.md).
+  const isAgentInternal =
+    relPath === 'AGENTS.md' ||
+    /^(?:web|console|desktop-win|cli)\/AGENTS\.md$/.test(relPath) ||
+    relPath.startsWith('.agents/');
+  const isHistoricalOrPlanningDoc =
+    relPath.startsWith('backend/docs/changelog/') ||
+    datedPlanRe.test(relPath) ||
+    projectPlanRe.test(relPath);
   if (!isAgentInternal) {
     // 9a. Brand casing consistency (Kanri vs stray all-caps KANRI in prose outside code spans).
     for (const tok of options.tokens) {
@@ -221,7 +271,7 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
           fragment: 'KANRI',
         });
       }
-      if (!isHistoricalDoc) {
+      if (!isHistoricalOrPlanningDoc) {
         const metaMatch = metaOpeningRe.exec(prose);
         if (metaMatch) {
           issues.push({
@@ -235,7 +285,7 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
     }
 
     // 9b. Direct noun headings (no meta-commentary, stage directions, or bureaucratic slogans).
-    if (!featureInventoryRe.test(relPath) && !isHistoricalDoc) {
+    if (!featureInventoryRe.test(relPath) && !isHistoricalOrPlanningDoc) {
       for (const h of allHeadings) {
         const metaH = metaHeadingRe.exec(h.title);
         if (metaH) {

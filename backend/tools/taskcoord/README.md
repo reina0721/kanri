@@ -1,19 +1,16 @@
 # taskcoord — 多任务工作树隔离与 SPI 拓扑协调器
 
-`taskcoord` 管理跨对话并发任务的 Git Worktree 物理隔离、共享 `$GIT_COMMON_DIR/agent-tasks/board.json` CAS 任务板、检出本地 `AGENTS.md` 派生，以及基于微内核 SPI 能力依赖图的跨任务冲突预检。
+`taskcoord` 管理跨对话并发任务的 Git Worktree 物理隔离、共享 `$GIT_COMMON_DIR/agent-tasks/board.json` CAS 任务板，以及基于微内核 SPI 能力依赖图的跨任务冲突预检。
 
 ## 命令
 
 在 `backend/` 目录下运行：
 
 ```sh
-# 初始化当前检出的本地 AGENTS.md
-./tools/go --fast run ./tools/taskcoord init-agents
-
 # 预检拟启动任务与当前活跃任务的物理路径及 SPI 契约冲突
 ./tools/go --fast run ./tools/taskcoord check -id ext-danmaku -mode extension -write backend/extensions/domains/video/danmaku
 
-# 创建隔离 Worktree（启用 git rerere、派生本地 AGENTS.md 并登记任务板）
+# 创建隔离 Worktree（启用 git rerere、随分支自动检出根级与各工作区 AGENTS.md 并登记任务板）
 ./tools/go --fast run ./tools/taskcoord worktree create -id ext-danmaku -mode extension -write backend/extensions/domains/video/danmaku
 
 # 上游契约层提交就绪后，更新状态为 checkpoint 供下游堆叠分支（-depends）接入

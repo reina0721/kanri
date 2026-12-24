@@ -247,7 +247,7 @@ func TestWorktreeLifecycleAndSharedBoardIntegration(t *testing.T) {
 	}
 
 	runGit(repo, "init", "--quiet")
-	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("/AGENTS.md\n/.agents/worktrees/\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("/.agents/worktrees/\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(repo, "backend"), 0755); err != nil {
@@ -256,15 +256,11 @@ func TestWorktreeLifecycleAndSharedBoardIntegration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "backend", ".gitignore"), []byte("/.cache/\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	tmplDir := filepath.Join(repo, ".agents", "templates")
-	if err := os.MkdirAll(tmplDir, 0755); err != nil {
-		t.Fatal(err)
-	}
 	wantAgents := "# Test Constitution\n"
-	if err := os.WriteFile(filepath.Join(tmplDir, "AGENTS.md"), []byte(wantAgents), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte(wantAgents), 0644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(repo, "add", ".gitignore", "backend/.gitignore", ".agents/templates/AGENTS.md")
+	runGit(repo, "add", ".gitignore", "backend/.gitignore", "AGENTS.md")
 	runGit(repo, "-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "init")
 
 	var stdout, stderr bytes.Buffer
@@ -285,7 +281,7 @@ func TestWorktreeLifecycleAndSharedBoardIntegration(t *testing.T) {
 	}
 	wtPath := filepath.FromSlash(created.Path)
 
-	// Verify AGENTS.md is copied as a regular file and ignored by git status.
+	// Verify tracked root AGENTS.md is checked out directly as a regular file for root-level auto-activation.
 	info, err := os.Lstat(filepath.Join(wtPath, "AGENTS.md"))
 	if err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("expected regular AGENTS.md in worktree, got info=%v err=%v", info, err)

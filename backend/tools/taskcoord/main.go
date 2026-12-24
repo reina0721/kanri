@@ -1,6 +1,5 @@
 // Command taskcoord manages isolated Git worktrees, the shared $GIT_COMMON_DIR
-// CAS task board, checkout-local AGENTS.md materialization, and SPI-graph-aware
-// multi-task conflict preflight checks.
+// CAS task board, and SPI-graph-aware multi-task conflict preflight checks.
 package main
 
 import (
@@ -45,7 +44,7 @@ func resolveBackendRoot(checkoutRoot string) string {
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: taskcoord <check|claim|update|complete|release|list|init-agents|worktree> [flags]")
+		fmt.Fprintln(stderr, "usage: taskcoord <check|claim|update|complete|release|list|worktree> [flags]")
 		return 2
 	}
 	sub := args[0]
@@ -58,30 +57,6 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch sub {
-	case "init-agents":
-		fs := flag.NewFlagSet("taskcoord init-agents", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		repoDir := fs.String("repo", cwd, "target checkout directory")
-		force := fs.Bool("force", false, "overwrite existing regular AGENTS.md")
-		if err := fs.Parse(rest); err != nil {
-			return 2
-		}
-		layout, err := ResolveRepoLayout(*repoDir)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		src, err := MaterializeAgentsFile(layout.MainRoot, layout.CheckoutRoot, *force)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		_ = writeJSON(stdout, map[string]string{
-			"checkout": filepath.ToSlash(layout.CheckoutRoot),
-			"source":   filepath.ToSlash(src),
-		})
-		return 0
-
 	case "list":
 		fs := flag.NewFlagSet("taskcoord list", flag.ContinueOnError)
 		fs.SetOutput(stderr)

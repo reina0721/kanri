@@ -62,40 +62,26 @@ func ResolveRepoLayout(startDir string) (RepoLayout, error) {
 	}, nil
 }
 
-// MaterializeAgentsFile copies AGENTS.md as a regular file (never a symlink) into targetRoot.
-// Source precedence: mainRoot/AGENTS.md -> targetRoot/.agents/templates/AGENTS.md -> mainRoot/.agents/templates/AGENTS.md.
-func MaterializeAgentsFile(mainRoot, targetRoot string, force bool) (string, error) {
+// EnsureWorktreeAgentsFile verifies that targetRoot/AGENTS.md is a regular file (never a symlink).
+// Root AGENTS.md is tracked directly in Git for root-level auto-activation; if an older baseRef
+// predates tracked AGENTS.md, mainRoot/AGENTS.md is copied as a regular fallback file.
+func EnsureWorktreeAgentsFile(mainRoot, targetRoot string) (string, error) {
 	dest := filepath.Join(targetRoot, "AGENTS.md")
 	if info, err := os.Lstat(dest); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return "", codedf("AGENTS_SYMLINK_FORBIDDEN", "%s is a symlink; use a regular file to preserve doccheck containment and Windows portability", dest)
 		}
-		if !force {
-			return dest, nil
-		}
+		return dest, nil
 	}
 
-	candidates := []string{
-		filepath.Join(mainRoot, "AGENTS.md"),
-		filepath.Join(targetRoot, ".agents", "templates", "AGENTS.md"),
-		filepath.Join(mainRoot, ".agents", "templates", "AGENTS.md"),
+	srcPath := filepath.Join(mainRoot, "AGENTS.md")
+	info, err := os.Lstat(srcPath)
+	if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return "", codedf("AGENTS_ROOT_MISSING", "no root AGENTS.md found")
 	}
-	var srcPath string
-	var content []byte
-	for _, cand := range candidates {
-		info, err := os.Lstat(cand)
-		if err != nil || info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			continue
-		}
-		data, err := os.ReadFile(cand)
-		if err == nil && len(data) > 0 {
-			srcPath = cand
-			content = data
-			break
-		}
-	}
-	if srcPath == "" {
-		return "", codedf("AGENTS_TEMPLATE_MISSING", "no AGENTS.md or .agents/templates/AGENTS.md found")
+	content, err := os.ReadFile(srcPath)
+	if err != nil || len(content) == 0 {
+		return "", codedf("AGENTS_ROOT_MISSING", "no root AGENTS.md found")
 	}
 	content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
 	if err := os.WriteFile(dest, content, 0644); err != nil {
@@ -160,9 +146,8 @@ func CreateWorktree(layout RepoLayout, id, fromRef, branch string) (WorktreeResu
 		return WorktreeResult{}, codedf("WORKTREE_CONFIG_FAILED", "%v", err)
 	}
 
-	src, agentsErr := MaterializeAgentsFile(layout.MainRoot, wtPath, false)
+	src, agentsErr := EnsureWorktreeAgentsFile(layout.MainRoot, wtPath)
 	if agentsErr != nil {
-		// Non-fatal if repo does not yet ship .agents/templates/AGENTS.md on baseRef; surface empty source.
 		src = ""
 	}
 
@@ -214,10 +199,15 @@ func RemoveWorktree(layout RepoLayout, store *BoardStore, id string) error {
 		return codedf("WORKTREE_DIRTY", "worktree %q has uncommitted or untracked changes:\n%s", id, statusOut)
 	}
 
-	// Remove checkout-local ignored AGENTS.md if present so git worktree remove succeeds cleanly without --force.
+	// Remove untracked ignored AGENTS.md only when checkouts predate Git-tracked root AGENTS.md;
+	// never delete Git-tracked root AGENTS.md or git worktree remove would see a dirty working tree.
 	localAgents := filepath.Join(wtPath, "AGENTS.md")
 	if st, lerr := os.Lstat(localAgents); lerr == nil && st.Mode().IsRegular() {
-		_ = removeWithWindowsRetry(localAgents) // Safe: local copy is untracked and ignored by /AGENTS.md.
+		if _, ignErr := gitTrim(wtPath, "check-ignore", "-q", "AGENTS.md"); ignErr == nil {
+			if tracked, lsErr := gitTrim(wtPath, "ls-files", "--", "AGENTS.md"); lsErr == nil && tracked == "" {
+				_ = removeWithWindowsRetry(localAgents)
+			}
+		}
 	}
 
 	// Clear ignored Go module/build cache (backend/.cache) before git worktree remove;

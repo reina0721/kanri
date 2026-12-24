@@ -76,7 +76,6 @@ const names = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-st
   .split('\0')
   .filter(Boolean)
   .filter(p => !isIgnoredAgentRuntimePath(posix(p)));
-if (fs.existsSync(path.join(root, 'AGENTS.md'))) names.push('AGENTS.md');
 const files = [...new Set(names)].sort().map(p => path.join(root, p)).filter(p => fs.existsSync(p));
 const docBudgets = loadBudgets(toolDir);
 const treeHash = createHash('sha256');
@@ -178,11 +177,6 @@ for (const file of files) {
     const filename = local === '' ? file : local.startsWith('/') ? path.resolve(root, '.' + local) : path.resolve(path.dirname(file), local);
     const to = display(filename);
     if (to === '..' || to.startsWith('../') || path.isAbsolute(to)) { issues.push({ from, line, reason: 'outside-repository' }); continue; }
-    if (to === 'AGENTS.md') {
-      row.checkoutOnly++;
-      localCheckoutTargets.push({ from, line, to });
-      if (!fs.existsSync(filename) && !fragment) continue;
-    }
     const missing = fileStatus(filename);
     if (missing) { issues.push({ from, line, to, fragment, reason: missing }); continue; }
     const reason = fragmentIssue(filename, fragment, null);
@@ -196,7 +190,7 @@ fs.mkdirSync(evidence, { recursive: true });
 const report = {
   schema: 2,
   gitHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-  scope: 'Git-tracked and non-ignored repository Markdown under governed backend/docs partitions, .agents skills/templates, and colocated READMEs, plus optional local AGENTS.md.',
+  scope: 'Git-tracked and non-ignored repository Markdown under governed workspace docs partitions, root/workspace AGENTS.md, .agents/skills, project_plan, and colocated READMEs.',
   parser: 'markdown-it, github-slugger, and yaml from the checked-in lockfile; exact path component case, governance checks, and offline Git object permalinks.',
   scopeHash: 'SHA-256 over each sorted UTF-8 relative POSIX path, NUL, UTF-8 text normalized to LF, NUL.',
   scopeSha256: treeHash.digest('hex'),

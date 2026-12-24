@@ -18,7 +18,7 @@ function checkGov(root, relPath, rawSource, budgets = {}) {
   });
 }
 
-test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan skeletons, and budgets', t => {
+test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan skeletons, leaf manuals, workspace docs, project_plan, and budgets', t => {
   const cache = path.resolve(toolDir, '../../.cache');
   fs.mkdirSync(cache, { recursive: true });
   const root = fs.mkdtempSync(path.join(cache, 'docgov-'));
@@ -156,7 +156,7 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
   );
 
   assert.deepEqual(
-    checkGov(root, 'README.md', '# Kanri\n\n新一代沉浸式社区，包含反堆积守卫。\n\n## 一、简介\n\n| A | B |\n|---|---|\n| x | — |\n').map(i => i.reason),
+    checkGov(root, 'README.md', '# Kanri\n\n新一代沉浸式知识库，包含反堆积守卫。\n\n## 一、简介\n\n| A | B |\n|---|---|\n| x | — |\n').map(i => i.reason),
     [
       'meta-narration-heading',
       'facade-structure-incomplete',
@@ -169,13 +169,13 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
   const cleanRootReadme = [
     '# Kanri',
     '',
-    '支持自适应流媒体、弹幕互动与实时房间的视频社区系统。',
+    '支持细粒度权限、原子空间修订与异构多存储拓扑的知识与文档仓库。',
     '',
     '## 功能',
     '',
     '| 模块 | 说明 |',
     '|---|---|',
-    '| 视频 | 自适应转码与弹幕 |',
+    '| 空间 | 原子版本修订与内容寻址去重 |',
     '',
     '## 架构',
     '',
@@ -192,4 +192,88 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
     '',
   ].join('\n');
   assert.deepEqual(checkGov(root, 'README.md', cleanRootReadme), []);
+
+  // 8. Colocated HTTP domain leaf README positive & negative controls.
+  const leafDir = path.join(root, 'backend/extensions/domains/access/acl');
+  fs.mkdirSync(leafDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(leafDir, 'extension.json'),
+    JSON.stringify({
+      format: 2,
+      id: 'domains.acl',
+      units: [
+        {
+          id: 'domains.acl.http',
+          contributes: [{ slot: 'transport.http.routes', major: 1, ids: ['GET /api/v1/acl/presets'] }],
+        },
+      ],
+    })
+  );
+  assert.deepEqual(
+    checkGov(root, 'backend/extensions/domains/access/acl/NOTES.md', '# Notes\n').map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
+  const validLeafReadme = [
+    '# 访问控制（`domains.acl`）',
+    '',
+    '[OpenAPI 契约](openapi.yaml)',
+    '',
+    '管理空间、文件夹与单文件细粒度权限。',
+    '',
+    '## 接口与鉴权',
+    '',
+    '| 方法与路径 | 鉴权 |',
+    '|---|---|',
+    '| `GET /api/v1/acl/presets` | `RequireSession` |',
+    '',
+    '## 能力详解与调用示例',
+    '',
+    '查询预设权限集。',
+    '',
+    '## 错误示范与排障',
+    '',
+    '校验空间级继承屏障。',
+    '',
+  ].join('\n');
+  assert.deepEqual(checkGov(root, 'backend/extensions/domains/access/acl/README.md', validLeafReadme), []);
+  const brokenLeafReadme = [
+    '# 访问控制',
+    '',
+    '## 接口与鉴权',
+    '',
+    'x',
+    '',
+    '## 能力详解与调用示例',
+    '',
+    'x',
+    '',
+  ].join('\n');
+  assert.deepEqual(
+    checkGov(root, 'backend/extensions/domains/access/acl/README.md', brokenLeafReadme).map(i => i.reason),
+    ['missing-api-doc-section', 'missing-openapi-link']
+  );
+
+  // 9. Root & workspace AGENTS.md auto-activation (no .agents/templates/AGENTS.md), workspace docs, project_plan multi-doc epics, and MEMO/tmp scratch exemption.
+  assert.deepEqual(checkGov(root, 'AGENTS.md', '# AGENTS.md\n\n## 一、全局契约\n', { 'AGENTS.md': { maxChars: 8000 } }), []);
+  assert.deepEqual(
+    checkGov(root, 'AGENTS.md', 'a'.repeat(101), { 'AGENTS.md': { maxChars: 100 } }).map(i => i.reason),
+    ['doc-budget-exceeded']
+  );
+  assert.deepEqual(
+    checkGov(root, '.agents/templates/AGENTS.md', '# Legacy Template\n').map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
+  assert.deepEqual(checkGov(root, 'web/AGENTS.md', '# web/AGENTS.md\n\n## 一、内部约定\n'), []);
+  assert.deepEqual(checkGov(root, 'console/AGENTS.md', '# console/AGENTS.md\n\n## 一、内部约定\n'), []);
+  assert.deepEqual(checkGov(root, 'desktop-win/AGENTS.md', '# desktop-win/AGENTS.md\n\n## 一、内部约定\n'), []);
+  assert.deepEqual(checkGov(root, 'web/docs/architecture/interaction-details-and-invariants.md', '# 交互细节\n\n## 令牌\n\nx\n'), []);
+  assert.deepEqual(checkGov(root, 'console/docs/architecture/overview.md', '# 控制台架构\n\n## 分层\n\nx\n'), []);
+  assert.deepEqual(checkGov(root, 'project_plan/2026-12-24-overhaul/README.md', '# Kanri 重构总纲\n\n## 波次\n\nx\n'), []);
+  assert.deepEqual(checkGov(root, 'project_plan/2026-12-24-overhaul/01-audit.md', '# Kanri 现状审计\n\n## 证据\n\nx\n'), []);
+  assert.deepEqual(
+    checkGov(root, 'project_plan/2026-12-24-overhaul/deep/nested/stray.md', '# Stray\n').map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
+  assert.deepEqual(checkGov(root, 'deploy/tmp.md', '# 个人部署草稿\n'), []);
+  assert.deepEqual(checkGov(root, 'web/MEMO.md', '# 个人备忘\n'), []);
 });
