@@ -323,16 +323,25 @@ func seedBuiltinPresets(ctx context.Context, ds datastore.Store) error {
 	return datastore.EnsureSeeds(ctx, ds, colPresets, seeds)
 }
 
+type GuestScopeLookup interface {
+	ResolveGuestScope(ctx context.Context, accountID string) (isGuest bool, allowedSpaceIDs []string, err error)
+}
+
 type Store struct {
 	handle      datastore.Handle
 	teams       TeamsMembership
 	rbacRoles   RBACUserRoles
+	guestScope  GuestScopeLookup
 	runtimeCfg  runtimecfg.Reader
 	spaceLookup any
 	cache       hotcache.Namespace
 	realtime    realtime.Publisher
 	broker      realtime.Broker
 	clock       clock.Source
+}
+
+func (s *Store) SetGuestScope(gs GuestScopeLookup) {
+	s.guestScope = gs
 }
 
 func New(handle datastore.Handle, teams TeamsMembership, factory hotcache.Factory, rt realtime.Publisher, clk clock.Source) (*Store, error) {
@@ -729,8 +738,13 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 		return nil, err
 	}
 	principalClauses := []datastore.Filter{
-		datastore.Eq("principalKind", api.PrincipalAllUsers),
 		datastore.And(datastore.Eq("principalKind", api.PrincipalUser), datastore.Eq("principalId", accountID)),
+	}
+	if !princ.IsExternalGuest {
+		principalClauses = append(principalClauses, datastore.Eq("principalKind", api.PrincipalAllUsers))
+	}
+	if princ.IsExternalGuest && len(princ.AllowedSpaceIDs) == 0 {
+		return []string{}, nil
 	}
 	if len(princ.TeamIDs) > 0 {
 		tids := make([]string, 0, len(princ.TeamIDs))
@@ -778,6 +792,11 @@ func (s *Store) AccessibleSpaceIDs(ctx context.Context, accountID string) ([]str
 	seen := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
 		if row.SpaceID != "" && slices.Contains(row.Capabilities, api.CapBrowse) {
+			if princ.IsExternalGuest {
+				if _, ok := princ.AllowedSpaceIDs[row.SpaceID]; !ok {
+					continue
+				}
+			}
 			seen[row.SpaceID] = struct{}{}
 		}
 	}
@@ -2010,6 +2029,57 @@ func (s *Store) ListSpaceManagers(ctx context.Context, spaceID string) ([]string
 		}
 	}
 	return out, nil
+}
+
+// GrantUserAccess implements api.RuleGranter by atomically persisting one direct
+// user allow rule, bumping the space ACL epoch, and invalidating caches.
+func (s *Store) GrantUserAccess(ctx context.Context, in api.GrantUserAccessInput) (string, error) {
+	if s == nil {
+		return "", api.ErrInvalidInput
+	}
+	targetKind := strings.TrimSpace(in.TargetKind)
+	targetID := strings.TrimSpace(in.TargetID)
+	if targetKind == "" {
+		targetKind = api.TargetSpace
+	}
+	if targetKind == api.TargetSpace {
+		targetID = strings.TrimSpace(in.SpaceID)
+	}
+	if targetKind != api.TargetSpace && targetKind != api.TargetNode {
+		return "", api.ErrInvalidInput
+	}
+	if strings.TrimSpace(in.SpaceID) == "" || targetID == "" || strings.TrimSpace(in.UserAccountID) == "" {
+		return "", api.ErrInvalidInput
+	}
+	now := in.Now
+	if now <= 0 {
+		now = clock.Now(s.clock).UnixMilli()
+	}
+	rules, err := s.CreateRules(ctx, []api.CreateRuleInput{
+		{
+			SpaceID:           strings.TrimSpace(in.SpaceID),
+			TargetKind:        targetKind,
+			TargetID:          targetID,
+			TargetAncestorIDs: in.TargetAncestorIDs,
+			PrincipalKind:     api.PrincipalUser,
+			PrincipalID:       strings.TrimSpace(in.UserAccountID),
+			Effect:            api.EffectAllow,
+			Capabilities:      in.Capabilities,
+			PresetKey:         strings.TrimSpace(in.PresetKey),
+			InheritToChildren: in.InheritToChildren,
+			ExpiresAt:         in.ExpiresAt,
+			Note:              strings.TrimSpace(in.Note),
+			ActorID:           strings.TrimSpace(in.ActorAccountID),
+			Now:               now,
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(rules) == 0 {
+		return "", api.ErrInvalidInput
+	}
+	return rules[0].RuleID, nil
 }
 
 // FormatDebugSummary helps internal tests verify snapshot counts.

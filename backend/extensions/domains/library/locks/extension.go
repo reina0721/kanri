@@ -1,21 +1,18 @@
-// Package locks owns document checkout locks (exclusive & advisory) and
-// WebSocket Yjs CRDT real-time collaborative editing sessions with archival.
+// Package locks owns binary file checkout locks (exclusive & advisory).
+// Real-time CRDT collaboration lives in domains/collab/engine.
 package locks
 
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/admission"
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
-	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/domainevents"
 	"github.com/reina0721/kanri/backend/contracts/infra/hotcache"
-	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/realtime"
 	"github.com/reina0721/kanri/backend/contracts/infra/runtimecfg"
@@ -78,19 +75,15 @@ func BindChecker(in CheckerInputs) (out api.Checker, err error) {
 }
 
 type StoreInputs struct {
-	Router        datastore.Router
-	ACL           store.ACLEvaluator
-	PolicyEval    store.PolicyEvaluator
-	Metadata      store.MetadataReader
-	VersionWriter store.VersionWriter
-	Blobs         store.BlobStore
-	Broker        realtime.Broker
-	Realtime      realtime.Publisher
-	CacheRouter   cache.Router
-	Events        domainevents.Dispatcher
-	RuntimeCfg    runtimecfg.Reader
-	Clock         clock.Source
-	Checker       api.Checker
+	Router     datastore.Router
+	ACL        store.ACLEvaluator
+	Metadata   store.MetadataReader
+	Broker     realtime.Broker
+	Realtime   realtime.Publisher
+	Events     domainevents.Dispatcher
+	RuntimeCfg runtimecfg.Reader
+	Clock      clock.Source
+	Checker    api.Checker
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
@@ -98,19 +91,15 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		return nil, errors.New("domains.locks.store requires datastore router")
 	}
 	st := store.New(store.Deps{
-		Handle:        in.Router.For(store.OwnerID),
-		ACL:           in.ACL,
-		PolicyEval:    in.PolicyEval,
-		Metadata:      in.Metadata,
-		VersionWriter: in.VersionWriter,
-		Blobs:         in.Blobs,
-		Broker:        in.Broker,
-		Realtime:      in.Realtime,
-		CacheRouter:   in.CacheRouter,
-		Events:        in.Events,
-		RuntimeCfg:    in.RuntimeCfg,
-		Clock:         in.Clock,
-		Checker:       in.Checker,
+		Handle:     in.Router.For(store.OwnerID),
+		ACL:        in.ACL,
+		Metadata:   in.Metadata,
+		Broker:     in.Broker,
+		Realtime:   in.Realtime,
+		Events:     in.Events,
+		RuntimeCfg: in.RuntimeCfg,
+		Clock:      in.Clock,
+		Checker:    in.Checker,
 	})
 	return st, nil
 }
@@ -178,24 +167,9 @@ type HTTPInputs struct {
 	Audit     audit.Recorder
 	Admission admission.Policy
 	Clock     clock.Source
-	Drain     realtime.DrainSink
 }
 
 func RegisterHTTP(in HTTPInputs) error {
-	if in.Drain != nil {
-		if drainer, ok := in.Store.(interface {
-			Drain(context.Context, time.Duration) error
-		}); ok {
-			if err := in.Drain.AddDrainHook(realtime.DrainHook{
-				ID: "collab-locks",
-				Drain: func(ctx context.Context, grace time.Duration) error {
-					return drainer.Drain(ctx, grace)
-				},
-			}); err != nil {
-				return err
-			}
-		}
-	}
 	return httpapi.Handlers{
 		Store:     in.Store,
 		PermCheck: in.PermCheck,
@@ -205,48 +179,6 @@ func RegisterHTTP(in HTTPInputs) error {
 		Admission: in.Admission,
 		Clock:     in.Clock,
 	}.Register(in.Routes)
-}
-
-type WorkerInputs struct {
-	Store      api.Store
-	RuntimeCfg runtimecfg.Reader
-	Handlers   jobs.HandlerSink
-	Schedules  jobs.ScheduleSink
-}
-
-func RegisterWorker(in WorkerInputs) error {
-	if in.Store == nil || in.Handlers == nil || in.Schedules == nil {
-		return errors.New("domains.locks.worker requires locks store, handler sink, and schedule sink")
-	}
-	if err := in.Handlers.AddHandler(jobs.HandlerSpec{
-		ID:    "locks.collab-archive",
-		Queue: jobs.QueueGeneral,
-		Kind:  "locks.collab-archive",
-		Lease: 5 * time.Minute,
-		Handle: func(ctx context.Context, job jobs.JobContext) error {
-			archived, err := in.Store.ArchiveDirtyCollabDocs(ctx)
-			if err != nil {
-				return err
-			}
-			if job.SetResult != nil {
-				// Recording summary job metrics after commits is informational; archive versions are already committed.
-				_ = job.SetResult(ctx, map[string]any{"archivedDocs": archived})
-			}
-			return nil
-		},
-	}); err != nil {
-		return err
-	}
-	return in.Schedules.AddSchedule(jobs.ScheduleSpec{
-		ID:       "locks.collab-archive-schedule",
-		Queue:    jobs.QueueGeneral,
-		Kind:     "locks.collab-archive",
-		Interval: time.Duration(cfgpkg.Defaults().ArchiveIntervalSeconds) * time.Second,
-		IntervalProvider: func(ctx context.Context) time.Duration {
-			cfg := cfgpkg.Load(ctx, in.RuntimeCfg)
-			return time.Duration(cfg.ArchiveIntervalSeconds) * time.Second
-		},
-	})
 }
 
 type IndexInspectionInputs struct {

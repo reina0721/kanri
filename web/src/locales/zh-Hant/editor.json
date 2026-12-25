@@ -323,7 +323,21 @@
     "linkDocument": "插入空間文件 / 連結",
     "linkDocumentDesc": "搜尋空間文件樹或輸入外部網址",
     "uploadMedia": "上傳圖片 / 附件",
-    "uploadMediaDesc": "上傳檔案並於原地插入"
+    "uploadMediaDesc": "上傳檔案並於原地插入",
+    "columns": "分欄版面",
+    "columnsDesc": "並排多欄內容區塊",
+    "details": "摺疊區塊",
+    "detailsDesc": "可展開收合的詳細內容",
+    "mention": "智慧 @提及",
+    "mentionDesc": "提及成員、文件或日期",
+    "poll": "投票區塊",
+    "pollDesc": "於文件中發起團隊投票",
+    "synced": "同步區塊",
+    "syncedDesc": "跨文件重複使用並同步內容",
+    "bitableEmbed": "嵌入多維表格",
+    "bitableEmbedDesc": "於文件內嵌入即時多維表檢視",
+    "whiteboard": "輕白板",
+    "whiteboardDesc": "插入輕量繪圖畫板區塊"
   },
   "blockHandle": {
     "insertBelow": "於下方新增區塊",

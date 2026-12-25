@@ -1,0 +1,7 @@
+{
+  "interactions.not_found": "未找到对应的文档互动记录",
+  "interactions.forbidden": "无权操作该文档的互动内容",
+  "interactions.invalid_input": "文档互动参数无效",
+  "interactions.unavailable": "文档互动服务暂不可用",
+  "interactions.internal_error": "文档互动服务内部错误"
+}

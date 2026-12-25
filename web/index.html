@@ -3,9 +3,61 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#18181b" />
+    <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Kanri 资料空间</title>
+    <style data-kanri-critical="true">
+      html {
+        color-scheme: light;
+        background-color: #ffffff;
+        color: #1f2329;
+      }
+      html.dark {
+        color-scheme: dark;
+        background-color: #14161a;
+        color: #f0f2f5;
+      }
+      :where(svg:not([width]):not([height]):not([class]):not([style])) {
+        width: 1em;
+        height: 1em;
+      }
+    </style>
+    <script>
+      ;(function () {
+        try {
+          var root = document.documentElement
+          var storedMode =
+            localStorage.getItem('kanri-theme-mode') ||
+            localStorage.getItem('design-mode') ||
+            'system'
+          var isDark =
+            storedMode === 'dark' ||
+            (storedMode !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          if (isDark) {
+            root.classList.add('dark')
+            root.style.colorScheme = 'dark'
+          } else {
+            root.classList.remove('dark')
+            root.style.colorScheme = 'light'
+          }
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) {
+            meta.setAttribute('content', isDark ? '#14161a' : '#ffffff')
+          }
+          var accent = (localStorage.getItem('kanri-accent-color') || '').trim().toLowerCase()
+          if (accent && accent !== 'default' && accent !== 'blue') {
+            root.setAttribute('data-accent', accent)
+          }
+          if (localStorage.getItem('kanri-reduced-motion') === 'true') {
+            root.setAttribute('data-reduced-motion', 'true')
+          }
+        } catch (_e) {
+          // ignore storage errors before hydration
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

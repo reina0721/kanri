@@ -270,6 +270,7 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
   assert.deepEqual(checkGov(root, 'console/docs/architecture/overview.md', '# 控制台架构\n\n## 分层\n\nx\n'), []);
   assert.deepEqual(checkGov(root, 'project_plan/2026-12-24-overhaul/README.md', '# Kanri 重构总纲\n\n## 波次\n\nx\n'), []);
   assert.deepEqual(checkGov(root, 'project_plan/2026-12-24-overhaul/01-audit.md', '# Kanri 现状审计\n\n## 证据\n\nx\n'), []);
+  assert.deepEqual(checkGov(root, 'project_plans/2026-12-24-feishu/README.md', '# Kanri 飞书对齐计划\n\n## 目标\n\nx\n'), []);
   assert.deepEqual(
     checkGov(root, 'project_plan/2026-12-24-overhaul/deep/nested/stray.md', '# Stray\n').map(i => i.reason),
     ['ungoverned-doc-location']

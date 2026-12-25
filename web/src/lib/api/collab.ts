@@ -1,15 +1,45 @@
 import { apiRequest, resolveApiUrl } from './client'
 import type { CollabArchiveResult, CollabSessionPayload } from './types'
 
+export type CollabDocMode = 'page' | 'canvas' | 'sheet' | 'code'
+
+export interface CollabPresencePeer {
+  accountId: string
+  displayName?: string
+  avatarUrl?: string
+  readOnly?: boolean
+  connectedAt?: string
+}
+
+export interface CollabPresencePayload {
+  spaceId: string
+  nodeId: string
+  mode: CollabDocMode
+  active: boolean
+  participants: number
+  peers: CollabPresencePeer[]
+}
+
 export async function createCollabSession(
   spaceId: string,
   nodeId: string,
+  options?: { mode?: CollabDocMode },
 ): Promise<CollabSessionPayload> {
   return apiRequest<CollabSessionPayload>(
     `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/collab/session`,
     {
       method: 'POST',
+      body: options?.mode ? { mode: options.mode } : undefined,
     },
+  )
+}
+
+export async function getCollabPresence(
+  spaceId: string,
+  nodeId: string,
+): Promise<CollabPresencePayload> {
+  return apiRequest<CollabPresencePayload>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/collab/presence`,
   )
 }
 

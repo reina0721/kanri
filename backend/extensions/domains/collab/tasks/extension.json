@@ -1,0 +1,135 @@
+{
+  "format": 2,
+  "id": "domains.tasks",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.tasks.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.tasks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.tasks.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.NodeLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "tasks.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.tasks.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "tasks.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/me/tasks",
+            "POST /api/v1/tasks",
+            "PATCH /api/v1/tasks/{taskId}",
+            "DELETE /api/v1/tasks/{taskId}",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/doc-tasks/sync"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.tasks.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "tasks"
+          ]
+        }
+      ]
+    }
+  ]
+}

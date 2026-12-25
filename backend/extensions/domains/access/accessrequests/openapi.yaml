@@ -1,0 +1,354 @@
+paths:
+  /api/v1/access-requests/probe:
+    get:
+      operationId: probeAccessRequestTarget
+      summary: Probe an authenticated user's current capabilities and request eligibility for a space or node
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: spaceId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target probe summary and any active pending request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestProbe'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/access-requests:
+    post:
+      operationId: createAccessRequest
+      summary: Submit a self-service access request for a space or document node
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccessRequestInput'
+      responses:
+        "201":
+          description: Created pending access request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/access-requests/inbox:
+    get:
+      operationId: listAccessRequestInbox
+      summary: List access requests awaiting review by the caller or submitted by the caller
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [review, mine]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, rejected, cancelled]
+        - name: spaceId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Paginated access requests inbox
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestInboxPayload'
+        "401":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/access-requests/{requestId}/approve:
+    post:
+      operationId: approveAccessRequest
+      summary: Approve a pending access request and atomically grant the corresponding ACL rule
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveAccessRequestInput'
+      responses:
+        "200":
+          description: Approved access request with materialized rule ID
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "422":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/access-requests/{requestId}/reject:
+    post:
+      operationId: rejectAccessRequest
+      summary: Reject a pending access request with an optional review note
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectAccessRequestInput'
+      responses:
+        "200":
+          description: Rejected access request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+
+  /api/v1/access-requests/{requestId}/remind:
+    post:
+      operationId: remindAccessRequest
+      summary: Re-notify approvers for a pending access request submitted by the caller
+      tags: [access-requests]
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemindAccessRequestInput'
+      responses:
+        "200":
+          description: Updated access request with incremented reminder count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AccessRequestItem'
+        "401":
+          $ref: '#/components/responses/Error'
+        "403":
+          $ref: '#/components/responses/Error'
+        "404":
+          $ref: '#/components/responses/Error'
+        "409":
+          $ref: '#/components/responses/Error'
+        "429":
+          $ref: '#/components/responses/Error'
+
+components:
+  schemas:
+    AccessRequestActorSummary:
+      type: object
+      required: [accountId]
+      properties:
+        accountId: { type: string }
+        uid: { type: integer }
+        username: { type: string }
+        nickname: { type: string }
+        avatar: { type: string }
+        department: { type: string }
+
+    AccessRequestItem:
+      type: object
+      required:
+        - requestId
+        - spaceId
+        - targetKind
+        - targetId
+        - requesterAccountId
+        - requestedTier
+        - status
+        - approverAccountIds
+        - remindCount
+        - createdAt
+        - updatedAt
+      properties:
+        requestId: { type: string }
+        spaceId: { type: string }
+        spaceName: { type: string }
+        targetKind: { type: string, enum: [space, node] }
+        targetId: { type: string }
+        targetName: { type: string }
+        targetNodeKind: { type: string }
+        requesterAccountId: { type: string }
+        requester:
+          $ref: '#/components/schemas/AccessRequestActorSummary'
+        requestedTier: { type: string, enum: [viewer, commenter, download, editor, manager] }
+        reason: { type: string }
+        status: { type: string, enum: [pending, approved, rejected, cancelled] }
+        approverAccountIds:
+          type: array
+          items: { type: string }
+        grantedTier: { type: string }
+        grantedRuleId: { type: string }
+        grantedExpiresAt: { type: string, format: date-time }
+        reviewerAccountId: { type: string }
+        reviewer:
+          $ref: '#/components/schemas/AccessRequestActorSummary'
+        reviewNote: { type: string }
+        reviewedAt: { type: string, format: date-time }
+        remindCount: { type: integer }
+        lastRemindedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    AccessRequestProbe:
+      type: object
+      required:
+        - spaceId
+        - targetKind
+        - targetId
+        - currentCapabilities
+        - hasPreviewAccess
+        - hasEditAccess
+        - canRequest
+        - approverCount
+      properties:
+        spaceId: { type: string }
+        spaceName: { type: string }
+        targetKind: { type: string, enum: [space, node] }
+        targetId: { type: string }
+        targetName: { type: string }
+        targetNodeKind: { type: string }
+        currentCapabilities:
+          type: array
+          items: { type: string }
+        hasPreviewAccess: { type: boolean }
+        hasEditAccess: { type: boolean }
+        canRequest: { type: boolean }
+        approverCount: { type: integer }
+        pendingRequest:
+          $ref: '#/components/schemas/AccessRequestItem'
+
+    AccessRequestInboxPayload:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessRequestItem'
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+
+    CreateAccessRequestInput:
+      type: object
+      required: [spaceId, requestedTier]
+      properties:
+        spaceId: { type: string }
+        nodeId: { type: string }
+        requestedTier: { type: string, enum: [viewer, commenter, download, editor, manager] }
+        reason: { type: string, maxLength: 500 }
+
+    ApproveAccessRequestInput:
+      type: object
+      properties:
+        grantedTier: { type: string, enum: [viewer, commenter, download, editor, manager] }
+        expiresAt: { type: string, format: date-time }
+        inheritToChildren: { type: boolean }
+        reviewNote: { type: string, maxLength: 500 }
+
+    RejectAccessRequestInput:
+      type: object
+      properties:
+        reviewNote: { type: string, maxLength: 500 }
+
+    RemindAccessRequestInput:
+      type: object
+      properties:
+        note: { type: string, maxLength: 200 }

@@ -60,6 +60,8 @@
 | [ADR：三平面统一授权模型（Teams × RBAC × ACL）](changelog/adr/2026-12-16-three-plane-authorization-teams-rbac-acl.md) | 组织 SCP 权限上限、RBAC 角色与节点 12 项细粒度 ACL 合流求值。 |
 | [ADR：数据流转可靠性、身份存储安全加固与契约保真](changelog/adr/2026-12-21-mobility-reliability-security-and-contract-hardening.md) | 迁移切流写围栏加固与 OpenAPI 响应结构保真度收紧。 |
 | [ADR：PostgreSQL 性能恢复、零碰撞迁移、存储池组与 3-2-1 备份](changelog/adr/2026-12-21-pg-perf-mobility-datastore-groups-and-backups.md) | 批量建表建索引、`datastoreGroups` 读写路由与加密备份校验。 |
-| [ADR：客户端优先高保真 Office 预览与可插拔在线编辑器](changelog/adr/2026-12-22-office-client-preview-and-pluggable-editor.md) | `@silurus/ooxml` 1C1G 纯前端渲染、`doceditor.provider@1` 与外置 OnlyOffice 离线无感降级。 |
+| [ADR：客户端优先高保真 Office 预览与可插拔在线编辑器](changelog/adr/2026-12-22-office-client-preview-and-pluggable-editor.md) | 已被 2026-12-24 ADR 取代的历史方案记录。 |
+| [ADR：1C1G 单核浏览器 Office 预览与原生云文档协同收敛](changelog/adr/2026-12-24-feishu-native-preview-and-cloud-docs.md) | 移除外置 OnlyOffice 在线编辑，收敛至 `@silurus/ooxml` 单核沉浸预览与原生云文档/多维表协同。 |
+| [升级指南：移除外置 Office 在线编辑](changelog/upgrades/v0-2-0-retire-external-office-editor.md) | 下线 `officeedit` / `onlyoffice` 路由与配置键的迁移与回切兼容说明。 |
 | [升级指南：邮箱双因素认证登记](changelog/upgrades/v1-email-factor-enrollment.md) | 邮箱双因素因子迁移与回切兼容说明。 |
 | [升级指南：外链分享流权限与令牌](changelog/upgrades/v1-share-streams.md) | 分享流式票据升级与回切兼容说明。 |

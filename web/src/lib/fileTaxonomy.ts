@@ -19,6 +19,7 @@ import type { ContentWidth } from './contentWidth'
 
 export type FileCategory =
   | 'markdown'
+  | 'bitable'
   | 'code'
   | 'data_config'
   | 'spreadsheet'
@@ -146,10 +147,20 @@ export function classifyFileTaxonomy(
     }
   }
 
-  if (isCsvFile(name, mimeType) || isSpreadsheetFile(name, mimeType)) {
+  if (ext === 'kbase' || previewKind === 'bitable') {
+    return {
+      category: 'bitable',
+      badge: 'BASE',
+      defaultWidth: 'full',
+      iconClass: 'text-indigo-600 dark:text-indigo-400',
+      pillClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20',
+    }
+  }
+
+  if (ext === 'ksheet' || previewKind === 'sheet' || isCsvFile(name, mimeType) || isSpreadsheetFile(name, mimeType)) {
     return {
       category: 'spreadsheet',
-      badge: extUpper || 'SHEET',
+      badge: ext === 'ksheet' ? 'SHEET' : extUpper || 'SHEET',
       defaultWidth: 'full',
       iconClass: 'text-emerald-600 dark:text-emerald-400',
       pillClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20',

@@ -1528,6 +1528,119 @@ paths:
         "200": { description: Ownership transfer receipt }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/personal:
+    get:
+      operationId: getOrCreatePersonalSpace
+      tags: [library, spaces]
+      summary: Get or lazily initialize the authenticated user's private My Drive personal space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      responses:
+        "200": { description: Personal space metadata }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/shortcuts:
+    post:
+      operationId: createSpaceShortcut
+      tags: [library, spaces]
+      summary: Create a cross-space shortcut node referencing an existing document or folder while preserving source ACLs
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetSpaceId, targetNodeId]
+              properties:
+                parentId: { type: string }
+                name: { type: string }
+                targetSpaceId: { type: string }
+                targetNodeId: { type: string }
+      responses:
+        "201": { description: Created shortcut node }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/transfer:
+    post:
+      operationId: transferSpaceNode
+      tags: [library, spaces]
+      summary: Publish or transfer a file node from one space (such as personal My Drive) into a target team space
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetSpaceId]
+              properties:
+                targetSpaceId: { type: string }
+                targetParentId: { type: string }
+                newName: { type: string }
+      responses:
+        "201": { description: Created node in target space }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/reorder:
+    post:
+      operationId: reorderSpaceNode
+      tags: [library, spaces]
+      summary: Reorder a node within its parent or move it under a folder or wiki document parent with manual sortRank
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nodeId, sortRank]
+              properties:
+                nodeId: { type: string }
+                parentId: { type: string, nullable: true }
+                sortRank: { type: string }
+      responses:
+        "200": { description: Reordered node }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/pin:
+    put:
+      operationId: pinSpaceNode
+      tags: [library, spaces]
+      summary: Pin a node to the top of its parent listing and space overview
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+      responses:
+        "200": { description: Pinned node }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unpinSpaceNode
+      tags: [library, spaces]
+      summary: Unpin a node from the space overview
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Unpinned node }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/admin/users/{accountId}/transfer-assets:
     post:
       operationId: adminTransferUserSpaceAssets

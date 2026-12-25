@@ -4,7 +4,6 @@ import { render } from 'vitest-browser-react'
 import { userEvent } from 'vitest/browser'
 import type * as adminAPI from '@/lib/admin-api'
 import i18n from '@/lib/i18n'
-import { OfficeEditorPolicyCard } from './office-editor-policy-card'
 import { OfficePreviewDiagnosticsExtras } from './office-preview-diagnostics'
 import { OfficePreviewPolicyCard } from './office-preview-policy-card'
 
@@ -14,8 +13,6 @@ const mockRetry = vi.fn()
 const mockSmoke = vi.fn()
 const mockProbeLO = vi.fn()
 const mockProbeRaster = vi.fn()
-const mockEditorStatus = vi.fn()
-const mockEditorProbe = vi.fn()
 
 vi.mock('sonner', () => ({
   toast: {
@@ -35,8 +32,6 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     runAdminPreviewSmokeTest: (...args: unknown[]) => mockSmoke(...args),
     probeAdminPreviewLibreOffice: (...args: unknown[]) => mockProbeLO(...args),
     probeAdminPreviewRasterizer: (...args: unknown[]) => mockProbeRaster(...args),
-    getAdminOfficeEditorStatus: (...args: unknown[]) => mockEditorStatus(...args),
-    probeAdminOfficeEditor: (...args: unknown[]) => mockEditorProbe(...args),
   }
 })
 
@@ -174,61 +169,5 @@ describe('OfficePreviewDiagnosticsExtras', () => {
     const confirmBtn = screen.getByRole('button', { name: /continue|confirm/i })
     await userEvent.click(confirmBtn)
     await vi.waitFor(() => expect(mockPurge).toHaveBeenCalledWith('builtin_only'))
-  })
-})
-
-describe('OfficeEditorPolicyCard', () => {
-  beforeEach(async () => {
-    vi.clearAllMocks()
-    await i18n.changeLanguage('en')
-    mockEditorStatus.mockResolvedValue({
-      enabled: true,
-      provider: 'onlyoffice',
-      editableFormats: ['docx', 'xlsx', 'pptx'],
-      maxFileSizeMb: 50,
-      autoLockMode: 'exclusive',
-      conflictPolicy: 'save_conflict_copy',
-      activeSessions: 0,
-      health: {
-        providerId: 'onlyoffice',
-        configured: true,
-        healthy: true,
-        circuitState: 'closed',
-        latencyMs: 18,
-      },
-    })
-    mockEditorProbe.mockResolvedValue({
-      providerId: 'onlyoffice',
-      configured: true,
-      reachable: true,
-      circuitState: 'closed',
-      latencyMs: 24,
-      statusCode: 200,
-      message: 'ok',
-    })
-  })
-
-  it('displays live health badge and runs on-demand editor connectivity probe', async () => {
-    const onChange = vi.fn()
-    const screen = await renderWithQuery(
-      <OfficeEditorPolicyCard
-        values={{
-          enabled: true,
-          provider: 'onlyoffice',
-          serverUrl: 'http://onlyoffice:80',
-          publicUrl: 'https://office.example.com',
-          autoLockMode: 'exclusive',
-          conflictPolicy: 'save_conflict_copy',
-          maxFileSizeMb: 50,
-          circuitCooldownSeconds: 30,
-        }}
-        onChange={onChange}
-      />,
-    )
-
-    await expect.element(screen.getByTestId('office-editor-policy-card')).toBeVisible()
-    await userEvent.click(screen.getByTestId('office-editor-probe-btn'))
-    await expect.element(screen.getByTestId('office-editor-probe-result')).toBeVisible()
-    expect(mockEditorProbe).toHaveBeenCalledWith({ force: true })
   })
 })

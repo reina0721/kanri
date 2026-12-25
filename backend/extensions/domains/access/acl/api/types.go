@@ -176,6 +176,29 @@ type PolicyEvaluator interface {
 	ListProtectedNodePolicies(ctx context.Context, filter ProtectedNodePolicyFilter) ([]NodePolicy, int64, error)
 }
 
+// GrantUserAccessInput is an unnamed struct alias consumed across leaves by acl.rule-granter@1.
+type GrantUserAccessInput = struct {
+	SpaceID           string
+	TargetKind        string // "space" | "node"
+	TargetID          string // spaceID or nodeID
+	TargetAncestorIDs []string
+	UserAccountID     string
+	Capabilities      []string
+	PresetKey         string
+	InheritToChildren bool
+	ExpiresAt         *int64
+	Note              string
+	ActorAccountID    string
+	Now               int64
+}
+
+// RuleGranter is exposed as acl.rule-granter@1 for access/accessrequests to atomically
+// materialize approved access requests and look up space managers without cross-leaf imports.
+type RuleGranter interface {
+	GrantUserAccess(ctx context.Context, in GrantUserAccessInput) (ruleID string, err error)
+	ListSpaceManagers(ctx context.Context, spaceID string) ([]string, error)
+}
+
 type Rule struct {
 	RuleID            string
 	SpaceID           string

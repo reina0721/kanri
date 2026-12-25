@@ -165,13 +165,6 @@
           "optional": true,
           "fallback": "empty",
           "to": "in.AIInfo"
-        },
-        {
-          "name": "officeedit.public-info",
-          "range": "1.0",
-          "optional": true,
-          "fallback": "empty",
-          "to": "in.OfficeEditorInfo"
         }
       ],
       "accepts": [

@@ -28,7 +28,7 @@
 - **`org/teams`**：带环路检测的层级部门与项目组树、级联 `ancestorTeamIds`、成员关系缓存与原子 `MembershipEpoch`。
 - **`storage/blobs`**：SHA-256 内容寻址存储、批量秒传探测、单次与分片断点续传校验、密码学隔离的 `/storage/preview/{token}` 与 `/storage/download/{token}` 双流闸口、多存储池放置账本与两阶段孤儿对象回收。
 - **`access/acl`**：空间/目录/单文件三级规则引擎、12 项原子权限、7 套内置可定制预设、显式拒绝优先、阻断父级继承、隐式路径穿越、Explain 诊断图与跨空间权限巡检。
-- **`library/*`**：知识空间、稳定节点 ID 目录树、跨平台文件名碰撞防护、带乐观并发控制（`baseVersionNo`）的在线编辑、不可变版本历史与差异比对、非破坏性回滚、回收站、外链分享、签出锁与可插拔外置 Office 在线编辑会话（`officeedit`）。
+- **`library/*`**：知识空间、稳定节点 ID 目录树、跨平台文件名碰撞防护、带乐观并发控制（`baseVersionNo`）的在线编辑、不可变版本历史与差异比对、非破坏性回滚、回收站、外链分享与签出锁。
 - **`sync/desktop`**：桌面同步设备登记与吊销、按空间增量游标、剥离仅预览文件的 ACL 过滤清单、预分配上传授权的 `plan` 预检、支持 4 种冲突策略的原子批次 `commit` 及一键批次撤销。
 - **`preview/renderer` 与 `integrations/docconverter`**：多引擎只读文档渲染（内置纯 Go、Gotenberg、无头 LibreOffice）、分页电子表格与幻灯片元数据接口、密级驱动的防下载水印光栅化及管理台冒烟诊断。
 - **`site/*` 与 `realtime/gateway`**：存活与就绪探针、首次建站向导（`site/setup`）、多存储拓扑与在线迁移控制面（`site/storageadmin`）、动态运行时配置、审计哈希链查询验真、一致性加密备份、系统自更新与实时事件推送。

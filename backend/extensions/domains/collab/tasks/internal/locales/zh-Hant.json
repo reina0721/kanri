@@ -1,0 +1,7 @@
+{
+  "tasks.not_found": "找不到對應的協作任務",
+  "tasks.forbidden": "無權存取或修改此任務",
+  "tasks.invalid_input": "任務參數無效",
+  "tasks.unavailable": "任務服務暫時無法使用",
+  "tasks.internal_error": "任務服務內部錯誤"
+}

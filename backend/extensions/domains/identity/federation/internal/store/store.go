@@ -574,6 +574,40 @@ func (s *Store) GetGuest(ctx context.Context, guestID string) (api.GuestAccount,
 	return api.GuestAccount(rows[0]), nil
 }
 
+// ResolveGuestScope checks whether accountID belongs to an external guest account and returns
+// its active allowed space ceiling so access/acl blocks PrincipalAllUsers and enforces allowlisting.
+func (s *Store) ResolveGuestScope(ctx context.Context, accountID string) (bool, []string, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return false, nil, nil
+	}
+	st, err := s.ds(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	rows, err := datastore.FindAll[guestDoc](ctx, st.Collection(ColGuests), datastore.Eq("accountId", accountID), datastore.WithLimit(1))
+	if err != nil {
+		return false, nil, err
+	}
+	if len(rows) == 0 {
+		return false, nil, nil
+	}
+	g := rows[0]
+	if !strings.EqualFold(strings.TrimSpace(g.Status), "active") {
+		return true, nil, nil
+	}
+	if g.ExpiresAt > 0 && g.ExpiresAt <= time.Now().UTC().UnixMilli() {
+		return true, nil, nil
+	}
+	out := make([]string, 0, len(g.SpaceIDs))
+	for _, sid := range g.SpaceIDs {
+		if trimmed := strings.TrimSpace(sid); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return true, out, nil
+}
+
 func (s *Store) ListGuests(ctx context.Context) ([]api.GuestAccount, error) {
 	st, err := s.ds(ctx)
 	if err != nil {

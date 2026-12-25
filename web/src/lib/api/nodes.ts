@@ -349,3 +349,77 @@ export async function listMyDueReviews(
   )
   return unwrapList(data)
 }
+
+// --- Feishu Workspace Extensions: Shortcuts, Transfer, Reorder & Pin ---
+
+export async function createShortcut(
+  spaceId: string,
+  payload: {
+    parentId?: string
+    targetSpaceId: string
+    targetNodeId: string
+    name?: string
+  },
+): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId)
+  return apiRequest<SpaceNode>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/shortcuts`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export async function transferNodeToSpace(
+  spaceId: string,
+  nodeId: string,
+  payload: {
+    targetSpaceId: string
+    targetParentId?: string
+    mode?: 'copy' | 'move'
+  },
+): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, nodeId)
+  markLocalSpaceMutation(payload.targetSpaceId)
+  return apiRequest<SpaceNode>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/transfer`,
+    {
+      method: 'POST',
+      body: payload,
+    },
+  )
+}
+
+export async function reorderNode(
+  spaceId: string,
+  payload: {
+    nodeId: string
+    parentId?: string
+    sortRank: string
+  },
+): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, payload.nodeId)
+  return apiRequest<SpaceNode>(`/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/reorder`, {
+    method: 'POST',
+    body: payload,
+  })
+}
+
+export async function pinNode(spaceId: string, nodeId: string): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, nodeId)
+  return apiRequest<SpaceNode>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/pin`,
+    {
+      method: 'PUT',
+      body: {},
+    },
+  )
+}
+
+export async function unpinNode(spaceId: string, nodeId: string): Promise<SpaceNode> {
+  markLocalSpaceMutation(spaceId, nodeId)
+  return apiRequest<SpaceNode>(
+    `/api/v1/spaces/${encodeURIComponent(spaceId)}/nodes/${encodeURIComponent(nodeId)}/pin`,
+    {
+      method: 'DELETE',
+    },
+  )
+}

@@ -72,14 +72,17 @@ import {
   ArrowUp,
   ArrowUpDown,
   BookOpen,
+  ChevronDown,
   Copy,
   FileArchive,
   FilePlus2,
+  FileSpreadsheet,
   Folder,
   FolderPlus,
   FolderUp,
   History,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   Lock,
@@ -87,11 +90,15 @@ import {
   MoreHorizontal,
   Move,
   Pencil,
+  Pin,
+  Plus,
   Search,
+  Send,
   Settings,
   Share2,
   Shield,
   Sparkles,
+  Table2,
   Tag,
   Trash2,
   Upload,
@@ -99,10 +106,13 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { BatchTagsDialog, type BatchTagsSubmission } from './BatchTagsDialog'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
+import { CreateShortcutModal } from './CreateShortcutModal'
+import { SpaceOverviewPortal } from './SpaceOverviewPortal'
+import { TransferToSpaceModal } from './TransferToSpaceModal'
 import {
   UploadPreflightDialog,
   type UploadPreflightPayload,
@@ -196,7 +206,7 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [draggedNodeId, setDraggedNodeId] = useState<string | null>(null)
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null)
 
-  const [createKind, setCreateKind] = useState<'folder' | 'doc' | null>(null)
+  const [createKind, setCreateKind] = useState<'folder' | 'doc' | 'bitable' | 'sheet' | null>(null)
   const [createName, setCreateName] = useState('')
   const [creating, setCreating] = useState(false)
 
@@ -204,6 +214,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
   const [renameValue, setRenameValue] = useState('')
   const [moveTarget, setMoveTarget] = useState<SpaceNode | null>(null)
   const [copyTarget, setCopyTarget] = useState<SpaceNode | null>(null)
+  const [shortcutTarget, setShortcutTarget] = useState<SpaceNode | null>(null)
+  const [transferTarget, setTransferTarget] = useState<SpaceNode | null>(null)
 
   // Batch selection & dialogs
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
@@ -553,10 +565,14 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
   }, [canUpload, handleEnqueueUpload])
 
-  const createCandidate =
-    createKind === 'doc' && createName.trim() && !createName.trim().includes('.')
-      ? `${createName.trim()}.md`
-      : createName.trim()
+  const createCandidate = (() => {
+    const trimmed = createName.trim()
+    if (!trimmed) return ''
+    if (createKind === 'doc' && !trimmed.includes('.')) return `${trimmed}.md`
+    if (createKind === 'bitable' && !trimmed.toLowerCase().endsWith('.kbase')) return `${trimmed}.kbase`
+    if (createKind === 'sheet' && !trimmed.toLowerCase().endsWith('.ksheet')) return `${trimmed}.ksheet`
+    return trimmed
+  })()
   const createNameErr = createName.length > 0 ? validateWindowsFilename(createCandidate) : null
   const renameErr = renameValue.length > 0 ? validateWindowsFilename(renameValue.trim()) : null
 
@@ -574,6 +590,33 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         const created = await nodesAPI.createFolder(space.spaceId, {
           parentId: folder?.nodeId,
           name: createCandidate,
+        })
+        upsertNode(created)
+        setCreateKind(null)
+        setCreateName('')
+        navigate(`/s/${space.spaceId}/node/${created.nodeId}`)
+      } else if (createKind === 'bitable') {
+        const created = await nodesAPI.createFile(space.spaceId, {
+          parentId: folder?.nodeId,
+          name: createCandidate,
+          content: JSON.stringify({ format: 'kanri.bitable.v1', name: createCandidate.replace(/\.kbase$/i, '') }),
+          mimeType: 'application/vnd.kanri.bitable+json',
+          changeNote: 'Created Kanri Base',
+        })
+        upsertNode(created)
+        setCreateKind(null)
+        setCreateName('')
+        navigate(`/s/${space.spaceId}/node/${created.nodeId}`)
+      } else if (createKind === 'sheet') {
+        const created = await nodesAPI.createFile(space.spaceId, {
+          parentId: folder?.nodeId,
+          name: createCandidate,
+          content: JSON.stringify({
+            format: 'kanri.sheet.v1',
+            sheets: [{ id: 'sheet1', name: 'Sheet1', rows: [['', '', '', ''], ['', '', '', ''], ['', '', '', '']] }],
+          }),
+          mimeType: 'application/vnd.kanri.sheet+json',
+          changeNote: 'Created online spreadsheet',
         })
         upsertNode(created)
         setCreateKind(null)
@@ -891,15 +934,39 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
     }
   }
 
+  const handleTogglePin = async (item: SpaceNode) => {
+    try {
+      const updated = item.pinnedAt
+        ? await nodesAPI.unpinNode(space.spaceId, item.nodeId)
+        : await nodesAPI.pinNode(space.spaceId, item.nodeId)
+      upsertNode(updated)
+      toast.success(item.pinnedAt ? t('feishu.unpinnedToast') : t('feishu.pinnedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
   const renderItemActions = (item: SpaceNode) => {
     const ic = item.effectiveCapabilities
+    const isShortcut = item.kind === 'shortcut'
     const canRenameMove = !item.traverseOnly && hasCapability(ic, 'rename_move')
     const canCopy = item.kind === 'file' && !item.traverseOnly && hasCapability(ic, 'create')
     const canHistory = item.kind === 'file' && !item.traverseOnly && hasCapability(ic, 'history_view')
-    const canShare = !item.traverseOnly && hasCapability(ic, 'share')
-    const canAcl = !item.traverseOnly && hasCapability(ic, 'manage_acl')
+    const canShare = !isShortcut && !item.traverseOnly && hasCapability(ic, 'share')
+    const canAcl = !isShortcut && !item.traverseOnly && hasCapability(ic, 'manage_acl')
+    const canPin = !item.traverseOnly && hasCapability(ic, 'edit')
+    const canShortcutOrTransfer = !isShortcut && !item.traverseOnly
     const canDelete = !item.traverseOnly && hasCapability(ic, 'delete')
-    if (!canRenameMove && !canCopy && !canHistory && !canShare && !canAcl && !canDelete) {
+    if (
+      !canRenameMove &&
+      !canCopy &&
+      !canHistory &&
+      !canShare &&
+      !canAcl &&
+      !canPin &&
+      !canShortcutOrTransfer &&
+      !canDelete
+    ) {
       return null
     }
     return (
@@ -909,7 +976,8 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             type="button"
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            data-sub-action="true"
+            className="relative z-10 h-7 w-7"
             onClick={(e) => e.stopPropagation()}
             aria-label={t('common.actions')}
           >
@@ -945,6 +1013,33 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
             >
               <Copy className="size-3.5" />
               {t('tree.copyNode')}
+            </DropdownMenuItem>
+          )}
+          {canShortcutOrTransfer && (
+            <>
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                onClick={() => setShortcutTarget(item)}
+              >
+                <Link2 className="size-3.5" />
+                {t('feishu.createShortcutAction')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                onClick={() => setTransferTarget(item)}
+              >
+                <Send className="size-3.5" />
+                {t('feishu.publishToTeamAction')}
+              </DropdownMenuItem>
+            </>
+          )}
+          {canPin && (
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onClick={() => void handleTogglePin(item)}
+            >
+              <Pin className="size-3.5" />
+              {item.pinnedAt ? t('feishu.unpin') : t('feishu.pin')}
             </DropdownMenuItem>
           )}
           {canHistory && (
@@ -1107,62 +1202,113 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canUpload && (
+          {(canUpload || canCreateFolder) && (
             <>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setCreateName('')
-                  setCreateKind('doc')
-                }}
-                className="gap-1.5"
-                data-testid="folder-new-doc-btn"
-              >
-                <FilePlus2 className="size-4" />
-                <span>{t('tree.newDoc')}</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setTemplateCreateOpen(true)}
-                className="gap-1.5"
-                data-testid="folder-new-from-template-btn"
-              >
-                <Sparkles className="size-4" />
-                <span>{t('templates.newFromTemplateButton')}</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                className="gap-1.5"
-                data-testid="folder-upload-btn"
-              >
-                <Upload className="size-4" />
-                <span>{t('tree.uploadFiles')}</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => folderInputRef.current?.click()}
-                className="gap-1.5"
-                data-testid="folder-upload-dir-btn"
-              >
-                <FolderUp className="size-4" />
-                <span>{t('upload.uploadFolder')}</span>
-              </Button>
-              {importEnabled && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setImportWizardOpen(true)}
-                  className="gap-1.5"
-                  data-testid="folder-import-kb-btn"
-                >
-                  <FileArchive className="size-4" />
-                  <span>{t('imports.openWizardBtn')}</span>
-                </Button>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    size="sm"
+                    className="gap-1.5"
+                    data-testid="folder-new-menu-btn"
+                  >
+                    <Plus className="size-4" />
+                    <span>{t('feishu.newMenuLabel')}</span>
+                    <ChevronDown className="size-3.5 opacity-80" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  {canUpload && (
+                    <>
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => {
+                          setCreateName('')
+                          setCreateKind('doc')
+                        }}
+                        data-testid="folder-new-doc-btn"
+                      >
+                        <FilePlus2 className="size-4 text-primary" />
+                        <span>{t('tree.newDoc')}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => {
+                          setCreateName('')
+                          setCreateKind('bitable')
+                        }}
+                        data-testid="folder-new-bitable-btn"
+                      >
+                        <Table2 className="size-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>{t('feishu.newBitable')}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => {
+                          setCreateName('')
+                          setCreateKind('sheet')
+                        }}
+                        data-testid="folder-new-sheet-btn"
+                      >
+                        <FileSpreadsheet className="size-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>{t('feishu.newOnlineSheet')}</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {canCreateFolder && (
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => {
+                        setCreateName('')
+                        setCreateKind('folder')
+                      }}
+                      data-testid="folder-new-folder-btn"
+                    >
+                      <FolderPlus className="size-4 text-amber-500" />
+                      <span>{t('tree.newFolder')}</span>
+                    </DropdownMenuItem>
+                  )}
+                  {canUpload && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => setTemplateCreateOpen(true)}
+                        data-testid="folder-new-from-template-btn"
+                      >
+                        <Sparkles className="size-4 text-primary" />
+                        <span>{t('templates.newFromTemplateButton')}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => fileInputRef.current?.click()}
+                        data-testid="folder-upload-btn"
+                      >
+                        <Upload className="size-4" />
+                        <span>{t('tree.uploadFiles')}</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="cursor-pointer gap-2"
+                        onClick={() => folderInputRef.current?.click()}
+                        data-testid="folder-upload-dir-btn"
+                      >
+                        <FolderUp className="size-4" />
+                        <span>{t('upload.uploadFolder')}</span>
+                      </DropdownMenuItem>
+                      {importEnabled && (
+                        <DropdownMenuItem
+                          className="cursor-pointer gap-2"
+                          onClick={() => setImportWizardOpen(true)}
+                          data-testid="folder-import-kb-btn"
+                        >
+                          <FileArchive className="size-4" />
+                          <span>{t('imports.openWizardBtn')}</span>
+                        </DropdownMenuItem>
+                      )}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1196,21 +1342,6 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               />
             </>
           )}
-          {canCreateFolder && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setCreateName('')
-                setCreateKind('folder')
-              }}
-              className="gap-1.5"
-              data-testid="folder-new-folder-btn"
-            >
-              <FolderPlus className="size-4" />
-              <span>{t('tree.newFolder')}</span>
-            </Button>
-          )}
           {canShareFolder && folder && (
             <Button
               size="sm"
@@ -1223,48 +1354,56 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               <span>{t('tree.share')}</span>
             </Button>
           )}
-          {canManageAcl && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openAcl(space.spaceId, folder)}
-              className="gap-1.5"
-              data-testid="folder-acl-btn"
-            >
-              <Shield className="size-4" />
-              <span>{t('tree.permissions')}</span>
-            </Button>
-          )}
-          {canDeleteCurrentFolder && folder && (
-            <TooltipWrapper
-              label={retention.isDeleteProtected ? t('retention.deleteDisabledTip') : ''}
-            >
-              <span className="inline-flex">
+          {(canManageAcl || (canOpenSpaceSettings && !folder) || (canDeleteCurrentFolder && folder)) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={deletingCurrentFolder || retention.isDeleteProtected}
-                  onClick={() => setDeleteCurrentFolderOpen(true)}
-                  className="gap-1.5 text-destructive hover:text-destructive"
-                  data-testid="folder-delete-current-btn"
+                  className="h-8 w-8 p-0"
+                  aria-label={t('common.actions')}
+                  data-testid="folder-overflow-menu-btn"
                 >
-                  <Trash2 className="size-4" />
-                  <span>{t('folder.deleteCurrentFolder')}</span>
+                  <MoreHorizontal className="size-4" />
                 </Button>
-              </span>
-            </TooltipWrapper>
-          )}
-          {canOpenSpaceSettings && !folder && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => navigate(`/s/${space.spaceId}/settings`)}
-              className="gap-1.5"
-              data-testid="folder-space-settings-btn"
-            >
-              <Settings className="size-4" />
-              <span>{t('nav.spaceSettings')}</span>
-            </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {canManageAcl && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => openAcl(space.spaceId, folder)}
+                    data-testid="folder-acl-btn"
+                  >
+                    <Shield className="size-4" />
+                    <span>{t('tree.permissions')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canOpenSpaceSettings && !folder && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => navigate(`/s/${space.spaceId}/settings`)}
+                    data-testid="folder-space-settings-btn"
+                  >
+                    <Settings className="size-4" />
+                    <span>{t('nav.spaceSettings')}</span>
+                  </DropdownMenuItem>
+                )}
+                {canDeleteCurrentFolder && folder && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={deletingCurrentFolder || retention.isDeleteProtected}
+                      onClick={() => setDeleteCurrentFolderOpen(true)}
+                      className="cursor-pointer gap-2 text-destructive focus:text-destructive"
+                      data-testid="folder-delete-current-btn"
+                    >
+                      <Trash2 className="size-4" />
+                      <span>{t('folder.deleteCurrentFolder')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <div className="flex items-center rounded-md border bg-muted-surface/40 p-0.5">
             <Button
@@ -1292,6 +1431,14 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           </div>
         </div>
       </div>
+
+      {!folder && (
+        <SpaceOverviewPortal
+          space={space}
+          pinnedNodes={children.filter((c) => Boolean(c.pinnedAt))}
+          onUnpin={(n) => void handleTogglePin(n)}
+        />
+      )}
 
       {isTraverseOnly && (
         <div
@@ -1435,14 +1582,17 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleChildren.map((item) => {
                   const isSelected = selectedIds.has(item.nodeId)
+                  const isShortcut = item.kind === 'shortcut'
+                  const cardHref =
+                    isShortcut && !item.targetMissing && item.targetSpaceId && item.targetNodeId
+                      ? `/s/${item.targetSpaceId}/node/${item.targetNodeId}`
+                      : `/s/${space.spaceId}/node/${item.nodeId}`
                   const canDrag =
                     !item.traverseOnly && hasCapability(item.effectiveCapabilities, 'rename_move')
                   const isDropTarget = dragOverFolderId === item.nodeId
                   return (
-                    <div
+                    <article
                       key={item.nodeId}
-                      role="button"
-                      tabIndex={0}
                       draggable={canDrag}
                       onDragStart={(e) => {
                         if (!canDrag) return
@@ -1476,22 +1626,19 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                         e.stopPropagation()
                         void handleInternalNodeDrop(srcId, item.nodeId)
                       }}
-                      onClick={() => navigate(`/s/${space.spaceId}/node/${item.nodeId}`)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault()
-                          navigate(`/s/${space.spaceId}/node/${item.nodeId}`)
-                        }
-                      }}
-                      className={`group flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs cursor-pointer ${
+                      className={`group relative flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-all hover:border-primary/40 hover:shadow-xs [&:has([data-sub-action]:hover)]:border-border [&:has([data-sub-action]:hover)]:shadow-none ${
                         isSelected ? 'border-primary bg-primary/5' : ''
-                      } ${isDropTarget ? 'ring-2 ring-primary/60 bg-primary/5' : ''}`}
+                      } ${isDropTarget ? 'ring-2 ring-primary/60 bg-primary/5' : ''} ${
+                        item.targetMissing ? 'opacity-65' : ''
+                      }`}
                       data-testid={`folder-card-${item.name}`}
                     >
                       <GridCardThumbnail spaceId={space.spaceId} item={item} />
                       <div className="flex items-center gap-2">
                         {!item.traverseOnly && (
                           <div
+                            data-sub-action="true"
+                            className="relative z-10"
                             onClick={(e) => e.stopPropagation()}
                             onKeyDown={(e) => e.stopPropagation()}
                           >
@@ -1503,7 +1650,9 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                             />
                           </div>
                         )}
-                        {item.kind === 'folder' ? (
+                        {isShortcut ? (
+                          <Link2 className="size-5 shrink-0 text-primary" />
+                        ) : item.kind === 'folder' ? (
                           <Folder className="size-5 shrink-0 text-amber-500" />
                         ) : (
                           <FileTypeIcon
@@ -1513,7 +1662,13 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                             className="size-5"
                           />
                         )}
-                        <span className="truncate font-medium flex-1">{item.name}</span>
+                        <Link
+                          to={cardHref}
+                          className="truncate font-medium flex-1 text-foreground after:absolute after:inset-0 after:z-0 focus-visible:outline-none group-hover:text-primary"
+                        >
+                          {item.name}
+                        </Link>
+                        {item.pinnedAt && <Pin className="size-3.5 shrink-0 text-primary/70" />}
                         {item.kind === 'file' && (
                           <FileCategoryBadge
                             name={item.name}
@@ -1534,11 +1689,12 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                             <button
                               key={tag}
                               type="button"
+                              data-sub-action="true"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 navigate(`/tags?tag=${encodeURIComponent(tag)}`)
                               }}
-                              className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-primary/15 hover:text-primary transition-colors"
+                              className="relative z-10 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-primary/15 hover:text-primary transition-colors"
                             >
                               #{tag}
                             </button>
@@ -1547,13 +1703,17 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
                       )}
                       <div className="flex items-center justify-between text-xs text-muted-foreground mt-auto">
                         <span>
-                          {item.kind === 'file' && item.sizeBytes !== undefined
-                            ? formatBytes(item.sizeBytes)
-                            : ''}
+                          {isShortcut
+                            ? item.targetMissing
+                              ? t('feishu.shortcutTargetMissing')
+                              : t('feishu.shortcutLabel')
+                            : item.kind === 'file' && item.sizeBytes !== undefined
+                              ? formatBytes(item.sizeBytes)
+                              : ''}
                         </span>
                         <span>{formatRelativeTime(item.updatedAt, i18n.language)}</span>
                       </div>
-                    </div>
+                    </article>
                   )
                 })}
               </div>
@@ -1807,7 +1967,13 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {createKind === 'folder' ? t('tree.newFolder') : t('tree.newDoc')}
+              {createKind === 'folder'
+                ? t('tree.newFolder')
+                : createKind === 'bitable'
+                  ? t('feishu.newBitable')
+                  : createKind === 'sheet'
+                    ? t('feishu.newOnlineSheet')
+                    : t('tree.newDoc')}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
@@ -2187,6 +2353,19 @@ export function FolderView({ space, folder, breadcrumbs }: FolderViewProps) {
           onCompleted={() => void reloadAllLoaded(space.spaceId)}
         />
       )}
+      <CreateShortcutModal
+        open={shortcutTarget !== null}
+        onOpenChange={(o) => !o && setShortcutTarget(null)}
+        sourceSpaceId={space.spaceId}
+        node={shortcutTarget}
+      />
+      <TransferToSpaceModal
+        open={transferTarget !== null}
+        onOpenChange={(o) => !o && setTransferTarget(null)}
+        sourceSpaceId={space.spaceId}
+        node={transferTarget}
+        onTransferred={() => void reloadAllLoaded(space.spaceId)}
+      />
     </div>
   )
 }

@@ -1,0 +1,8 @@
+{
+  "bitable.conflict": "このレコードは他の共同編集者によって更新されました。再読み込みしてお試しください。",
+  "bitable.forbidden": "このベースを表示または編集する権限がありません。",
+  "bitable.internal_error": "ベース操作の処理に失敗しました。",
+  "bitable.invalid_input": "テーブル、フィールド、ビュー、またはセルの値が無効です。",
+  "bitable.not_found": "指定されたテーブル、フィールド、ビュー、またはレコードが見つかりません。",
+  "bitable.unavailable": "ベースサービスは現在利用できません。"
+}

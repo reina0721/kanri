@@ -533,13 +533,29 @@ export function AclDrawer({ open, spaceId, node, onClose }: AclDrawerProps) {
                 })()}
               </p>
               {space.governanceHealth && space.governanceHealth.status !== 'healthy' && (
-                <div className="flex items-center gap-1.5 text-destructive font-medium">
-                  <ShieldAlert className="size-3.5 shrink-0" />
-                  <span>
-                    {space.governanceHealth.status === 'orphan'
-                      ? t('space.health.orphanTitle')
-                      : t('space.health.warningTitle')}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-destructive font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <ShieldAlert className="size-3.5 shrink-0" />
+                    <span>
+                      {space.governanceHealth.status === 'orphan'
+                        ? t('space.health.orphanTitle')
+                        : t('space.health.warningTitle')}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs text-foreground"
+                    onClick={() => {
+                      setPrincipalKind('user')
+                      setRuleMode('preset')
+                      setPresetKey('manager')
+                    }}
+                    data-testid="acl-governance-quick-fix-btn"
+                  >
+                    {t('acl.presets.manager')}
+                  </Button>
                 </div>
               )}
             </div>

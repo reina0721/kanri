@@ -16,13 +16,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
 import { mapApiError } from '@/lib/api/errors'
@@ -579,20 +573,32 @@ export function CommentsDrawer({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent
-          className="fixed inset-y-0 right-0 left-auto top-0 flex h-full w-full max-w-md translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-l p-0 sm:max-w-lg sm:rounded-l-xl"
-          data-testid="comments-drawer"
-        >
-          <DialogHeader className="border-b px-5 py-4 pr-12 text-left">
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <MessageSquare className="size-4 text-primary" />
+      <DockedSidePanel
+        open={open}
+        onClose={onClose}
+        widthClassName="w-full sm:w-[430px] lg:w-[460px]"
+        aria-label={t('comments.drawerTitle')}
+        data-testid="comments-drawer"
+      >
+        <div className="flex items-start justify-between gap-2 border-b px-5 py-3.5">
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+              <MessageSquare className="size-4 shrink-0 text-primary" />
               <span>{t('comments.drawerTitle')}</span>
-            </DialogTitle>
-            <DialogDescription className="truncate text-xs">
-              {node.name}
-            </DialogDescription>
-          </DialogHeader>
+            </h2>
+            <p className="truncate text-xs text-muted-foreground">{node.name}</p>
+          </div>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 shrink-0"
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <X className="size-4" />
+          </Button>
+        </div>
 
           {/* Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/20 px-5 py-2.5">
@@ -826,8 +832,7 @@ export function CommentsDrawer({
               </div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
+      </DockedSidePanel>
 
       <AlertDialog
         open={deleteTarget !== null}

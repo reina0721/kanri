@@ -28,7 +28,10 @@ const (
 	streamGrantTTL = 15 * time.Minute
 )
 
-var mentionPattern = regexp.MustCompile(`(?:^|[\s(（\[【,;，；])@([A-Za-z0-9._-]{2,32})`)
+var (
+	mentionPattern           = regexp.MustCompile(`(?:^|[\s(（\[【,;，；])@([A-Za-z0-9._-]{2,32})`)
+	structuredMentionPattern = regexp.MustCompile(`@\[[^\]]+\]\(user:([A-Za-z0-9_-]{3,64})\)`)
+)
 
 // Structural cross-leaf ports (unnamed struct aliases, zero cross-leaf Go imports).
 
@@ -144,6 +147,8 @@ type commentDoc struct {
 	ParentCommentID string          `ds:"parentCommentId,omitempty"`
 	AnchorType      string          `ds:"anchorType,omitempty"`
 	AnchorRef       string          `ds:"anchorRef,omitempty"`
+	AnchorRelStart  string          `ds:"anchorRelStart,omitempty"`
+	AnchorRelEnd    string          `ds:"anchorRelEnd,omitempty"`
 	Body            string          `ds:"body"`
 	Attachments     []attachmentDoc `ds:"attachments,omitempty"`
 	Mentions        []string        `ds:"mentions,omitempty"`
@@ -291,43 +296,79 @@ func ExtractMentionUsernames(body string, max int) []string {
 	return out
 }
 
-// resolveAuthorizedMentions resolves @username handles into account IDs and strictly
-// gates EVERY target user through acl.evaluator@1 ("browse") so unauthorized users
-// never receive mention notifications or learn about document existence.
+// ExtractStructuredMentionAccountIDs parses @[DisplayName](user:<accountId>) chips (supporting CJK names).
+func ExtractStructuredMentionAccountIDs(body string, max int) []string {
+	matches := structuredMentionPattern.FindAllStringSubmatch(body, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		acc := strings.TrimSpace(m[1])
+		if acc == "" {
+			continue
+		}
+		if _, dup := seen[acc]; dup {
+			continue
+		}
+		seen[acc] = struct{}{}
+		out = append(out, acc)
+		if max > 0 && len(out) >= max {
+			break
+		}
+	}
+	return out
+}
+
+// resolveAuthorizedMentions resolves @username handles and structured @[Name](user:accountId) chips
+// into account IDs and strictly gates EVERY target user through acl.evaluator@1 ("browse") so
+// unauthorized users never receive mention notifications or learn about document existence.
 func (s *Store) resolveAuthorizedMentions(ctx context.Context, node NodeDetail, authorID, body string, maxMentions int) []string {
-	if s.usernames == nil || s.acl == nil {
+	if s.acl == nil {
 		return nil
 	}
+	candidateIDs := ExtractStructuredMentionAccountIDs(body, maxMentions)
 	handles := ExtractMentionUsernames(body, maxMentions)
-	if len(handles) == 0 {
+	if len(handles) > 0 && s.usernames != nil {
+		if resolved, err := s.usernames.BatchByUsernames(ctx, handles); err == nil {
+			for _, handle := range handles {
+				if m, ok := resolved[handle]; ok && m.AccountID != "" {
+					candidateIDs = append(candidateIDs, m.AccountID)
+				}
+			}
+		}
+	}
+	if len(candidateIDs) == 0 {
 		return nil
 	}
-	resolved, err := s.usernames.BatchByUsernames(ctx, handles)
-	if err != nil || len(resolved) == 0 {
-		return nil
-	}
-	seenAcc := make(map[string]struct{}, len(resolved))
-	authorized := make([]string, 0, len(resolved))
-	for _, handle := range handles {
-		m, ok := resolved[handle]
-		if !ok || m.AccountID == "" || m.AccountID == authorID {
+	seenAcc := make(map[string]struct{}, len(candidateIDs))
+	authorized := make([]string, 0, len(candidateIDs))
+	for _, accID := range candidateIDs {
+		if accID == "" || accID == authorID {
 			continue
 		}
-		if _, dup := seenAcc[m.AccountID]; dup {
+		if _, dup := seenAcc[accID]; dup {
 			continue
 		}
-		seenAcc[m.AccountID] = struct{}{}
+		seenAcc[accID] = struct{}{}
 		dec, aErr := s.acl.Evaluate(ctx, ACLEvaluateInput{
 			SpaceID:     node.SpaceID,
 			NodeID:      node.NodeID,
 			AncestorIDs: node.AncestorIDs,
-			AccountID:   m.AccountID,
+			AccountID:   accID,
 			SuperAdmin:  false,
 		})
 		if aErr != nil || !slices.Contains(dec.Capabilities, "browse") {
 			continue
 		}
-		authorized = append(authorized, m.AccountID)
+		authorized = append(authorized, accID)
+		if maxMentions > 0 && len(authorized) >= maxMentions {
+			break
+		}
 	}
 	return authorized
 }
@@ -442,6 +483,8 @@ func (s *Store) Create(ctx context.Context, in api.CreateInput) (api.Comment, er
 		ParentCommentID: parentID,
 		AnchorType:      strings.TrimSpace(in.AnchorType),
 		AnchorRef:       strings.TrimSpace(in.AnchorRef),
+		AnchorRelStart:  strings.TrimSpace(in.AnchorRelStart),
+		AnchorRelEnd:    strings.TrimSpace(in.AnchorRelEnd),
 		Body:            body,
 		Attachments:     attachments,
 		Mentions:        authorizedMentions,
@@ -904,6 +947,8 @@ func toComment(d commentDoc) api.Comment {
 		ParentCommentID: d.ParentCommentID,
 		AnchorType:      d.AnchorType,
 		AnchorRef:       d.AnchorRef,
+		AnchorRelStart:  d.AnchorRelStart,
+		AnchorRelEnd:    d.AnchorRelEnd,
 		Body:            d.Body,
 		Attachments:     toAttachmentRefs(d.Attachments),
 		Mentions:        m,

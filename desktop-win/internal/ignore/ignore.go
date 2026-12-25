@@ -14,6 +14,7 @@ import (
 var BuiltinPatterns = []string{
 	".kanri-tmp-*",
 	".kanri-state*",
+	"*.kanri.url",
 	"~$*",
 	"*.tmp",
 	"Thumbs.db",

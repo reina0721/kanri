@@ -1,0 +1,14 @@
+{
+  "collab.invalid_input": "Invalid real-time collaboration request.",
+  "collab.not_found": "Target document was not found.",
+  "collab.forbidden": "You do not have permission to collaborate on this document.",
+  "collab.lock_conflict": "This file is exclusively checked out by another user.",
+  "collab.retention_blocked": "This document is protected by a retention policy or legal hold.",
+  "collab.disabled": "Real-time collaborative editing is currently disabled.",
+  "collab.room_full": "This collaborative room has reached its maximum participant limit.",
+  "collab.invalid_ticket": "Collaboration session ticket is invalid or expired.",
+  "collab.approval_required": "This folder requires publish approval before editing.",
+  "collab.origin_denied": "WebSocket origin is not permitted for real-time collaboration.",
+  "collab.rate_limited": "Too many collaboration requests; please retry shortly.",
+  "collab.unavailable": "Real-time collaboration engine is temporarily unavailable."
+}

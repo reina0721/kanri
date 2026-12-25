@@ -125,8 +125,12 @@ export interface Space {
   spaceId: string
   slug: string
   name: string
+  spaceKind?: 'team' | 'personal'
   description?: string
   icon?: string
+  cover?: string
+  homeAnnouncement?: string
+  defaultSortMode?: 'name' | 'manual' | 'updated' | string
   headRevision: number
   aclEpoch: number
   trashRetentionDays: number
@@ -168,7 +172,18 @@ export interface SpaceNode {
   parentId?: string
   ancestorIds: string[]
   name: string
-  kind: 'folder' | 'file'
+  kind: 'folder' | 'file' | 'shortcut'
+  targetSpaceId?: string
+  targetNodeId?: string
+  targetMissing?: boolean
+  targetName?: string
+  targetKind?: string
+  targetPreviewKind?: string
+  sortRank?: string
+  pinnedAt?: string | null
+  icon?: string
+  cover?: string
+  hasChildren?: boolean
   currentVersionNo?: number
   blobHash?: string
   sizeBytes?: number

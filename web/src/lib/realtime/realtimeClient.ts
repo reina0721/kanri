@@ -36,8 +36,8 @@ function buildRealtimeEndpoint(kind: 'ws' | 'sse', ticket: string, baseOverride?
   const path = kind === 'ws' ? '/api/v1/realtime/ws' : '/api/v1/realtime/sse'
   const qs =
     kind === 'sse'
-      ? `ticket=${encodeURIComponent(ticket)}&envelope=message`
-      : `ticket=${encodeURIComponent(ticket)}`
+      ? `ticket=${encodeURIComponent(ticket)}&envelope=message&surface=web`
+      : `ticket=${encodeURIComponent(ticket)}&surface=web`
   const trimmed = baseOverride?.trim().replace(/\/+$/, '')
   if (trimmed) {
     if (kind === 'ws') {
@@ -79,9 +79,28 @@ export class RealtimeClient {
   private sseFallbackUntil = 0
   private subscribedSpaceId: string | null = null
   private spaceUnsub: (() => void) | null = null
+  private broadcastChannel: BroadcastChannel | null = null
+  private readonly tabId = Math.random().toString(36).slice(2, 10)
 
   start() {
     this.stopped = false
+    if (!this.broadcastChannel && typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel('kanri-realtime-sync')
+        bc.onmessage = (ev: MessageEvent) => {
+          const msg = ev.data as { tabId?: string; type?: string; spaceId?: string } | null
+          if (!msg || msg.tabId === this.tabId) return
+          if (msg.type === 'acl_refresh') {
+            this.scheduleWorkspaceRefresh(true)
+          } else if (msg.type === 'session_logout') {
+            void useSessionStore.getState().bootstrap()
+          }
+        }
+        this.broadcastChannel = bc
+      } catch {
+        // BroadcastChannel unavailable in restricted contexts
+      }
+    }
     if (!this.spaceUnsub) {
       let prevSpaceId = useSpacesStore.getState().activeSpaceId
       this.spaceUnsub = useSpacesStore.subscribe((state) => {
@@ -94,8 +113,24 @@ export class RealtimeClient {
     void this.connect()
   }
 
+  broadcastTabEvent(type: 'acl_refresh' | 'session_logout' | 'stepup_unlocked', spaceId?: string) {
+    try {
+      this.broadcastChannel?.postMessage({ tabId: this.tabId, type, spaceId })
+    } catch {
+      // ignore cross-tab broadcast failures
+    }
+  }
+
   stop() {
     this.stopped = true
+    if (this.broadcastChannel) {
+      try {
+        this.broadcastChannel.close()
+      } catch {
+        // ignore
+      }
+      this.broadcastChannel = null
+    }
     if (this.spaceUnsub) {
       this.spaceUnsub()
       this.spaceUnsub = null

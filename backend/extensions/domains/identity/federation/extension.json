@@ -92,6 +92,11 @@
           "from": "out.PublicInfo",
           "name": "federation.public-info",
           "version": "1.0.0"
+        },
+        {
+          "from": "out.GuestScope",
+          "name": "federation.guest-scope",
+          "version": "1.0.0"
         }
       ]
     },

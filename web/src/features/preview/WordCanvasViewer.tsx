@@ -639,7 +639,7 @@ export function WordCanvasViewer({
           </div>
         </div>
       ) : (
-        <div className="relative flex h-[74vh] min-h-[480px] overflow-hidden bg-neutral-200/75 dark:bg-neutral-900">
+        <div className="relative flex h-[calc(100dvh-11.5rem)] min-h-[520px] overflow-hidden bg-[#f2f3f5] dark:bg-[#111317]">
           {outlineOpen && headings.length > 0 && (
             <aside className="w-60 shrink-0 space-y-0.5 overflow-y-auto border-r bg-card/95 p-2 text-xs">
               <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">

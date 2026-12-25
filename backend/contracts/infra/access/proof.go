@@ -43,7 +43,30 @@ type Principal struct {
 	IsMinor        bool
 	YouthMode      bool
 	ScopeList      string // space-delimited scopes for Personal Access Tokens (keeps Principal comparable)
+	AllowedSpaces  string // optional space-delimited allowed space IDs for scoped PATs/MCP tokens (empty = all user-accessible spaces)
 	TokenID        string // PAT identifier when AuthMethod == AuthPAT
+}
+
+// AllowedSpaceIDs returns the parsed space allowlist for a scoped token principal.
+func (p Principal) AllowedSpaceIDs() []string {
+	if p.AllowedSpaces == "" {
+		return nil
+	}
+	return strings.Fields(p.AllowedSpaces)
+}
+
+// SpaceAllowed reports whether a scoped token is permitted to access spaceID.
+// Session principals or tokens with an empty allowlist return true (subject to normal ACLs).
+func (p Principal) SpaceAllowed(spaceID string) bool {
+	if spaceID == "" || !p.IsScopedToken() || p.AllowedSpaces == "" {
+		return true
+	}
+	for _, s := range strings.Fields(p.AllowedSpaces) {
+		if s == spaceID || s == "*" {
+			return true
+		}
+	}
+	return false
 }
 
 // Scopes returns the parsed scope list for a PAT principal.

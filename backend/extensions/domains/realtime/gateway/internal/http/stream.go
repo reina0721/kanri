@@ -259,13 +259,32 @@ func parseQueryChannels(r *http.Request) []string {
 	return out
 }
 
+func requestSurface(r *http.Request) string {
+	if s := strings.TrimSpace(r.URL.Query().Get("surface")); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(r.Header.Get("X-Kanri-Surface")); s != "" {
+		return s
+	}
+	return "web"
+}
+
+func (h StreamHandlers) openSession(ctx context.Context, accountID string, uid int64, superAdmin bool, channels []string, surface string) (api.Session, error) {
+	if opt, ok := h.Engine.(interface {
+		OpenSessionWithOptions(context.Context, string, int64, bool, []string, string) (api.Session, error)
+	}); ok {
+		return opt.OpenSessionWithOptions(ctx, accountID, uid, superAdmin, channels, surface)
+	}
+	return h.Engine.OpenSessionWithRole(ctx, accountID, uid, superAdmin, channels)
+}
+
 func (h StreamHandlers) handleWS(w http.ResponseWriter, r *http.Request) {
 	accountID, uid, superAdmin, channels, ok := h.authenticateAndCollectChannels(w, r)
 	if !ok {
 		return
 	}
 
-	sess, err := h.Engine.OpenSessionWithRole(r.Context(), accountID, uid, superAdmin, channels)
+	sess, err := h.openSession(r.Context(), accountID, uid, superAdmin, channels, requestSurface(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, hub.ErrDraining):
@@ -423,7 +442,7 @@ func (h StreamHandlers) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sess, err := h.Engine.OpenSessionWithRole(r.Context(), accountID, uid, superAdmin, channels)
+	sess, err := h.openSession(r.Context(), accountID, uid, superAdmin, channels, requestSurface(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, hub.ErrDraining):

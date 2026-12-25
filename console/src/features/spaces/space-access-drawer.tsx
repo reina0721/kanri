@@ -36,6 +36,14 @@ import { fetchAdminTeamOptions, fetchAdminUserOptions } from '@/lib/entity-picke
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -90,6 +98,62 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
 
   const [deleteTarget, setDeleteTarget] = useState<adminAPI.ACLRule | null>(null)
   const [deleting, setDeleting] = useState(false)
+
+  // Step-Up 2FA challenge support for high-sensitivity space ACL changes
+  const [stepUpOpen, setStepUpOpen] = useState(false)
+  const [stepUpMethod, setStepUpMethod] = useState<'totp' | 'email'>('totp')
+  const [stepUpCode, setStepUpCode] = useState('')
+  const [sendingStepUpEmail, setSendingStepUpEmail] = useState(false)
+  const [verifyingStepUp, setVerifyingStepUp] = useState(false)
+  const [pendingStepUpAction, setPendingStepUpAction] = useState<(() => void) | null>(null)
+
+  const handleAclMutationError = (err: unknown, retry?: () => void) => {
+    const parsed = parseAdminError(err)
+    if (parsed.code.includes('step_up') || parsed.code.includes('reauth')) {
+      if (retry) {
+        setPendingStepUpAction(() => retry)
+      }
+      setStepUpOpen(true)
+      return
+    }
+    toast.error(parsed.message)
+  }
+
+  const handleSendStepUpEmail = async () => {
+    setSendingStepUpEmail(true)
+    try {
+      await adminAPI.sendStepUpEmailCode()
+      toast.success(t('acl.stepUp.emailSent'))
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setSendingStepUpEmail(false)
+    }
+  }
+
+  const handleVerifyStepUp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!stepUpCode.trim()) return
+    setVerifyingStepUp(true)
+    try {
+      await adminAPI.verifyStepUpChallenge({
+        method: stepUpMethod,
+        code: stepUpCode.trim(),
+        scope: 'acl_change',
+        targetId: spaceId || undefined,
+      })
+      toast.success(t('acl.stepUp.verified'))
+      setStepUpCode('')
+      setStepUpOpen(false)
+      const retry = pendingStepUpAction
+      setPendingStepUpAction(null)
+      retry?.()
+    } catch (err) {
+      toast.error(parseAdminError(err).message)
+    } finally {
+      setVerifyingStepUp(false)
+    }
+  }
 
   // Quick inline 5-second Explain tester
   const [explainOpen, setExplainOpen] = useState(false)
@@ -175,7 +239,8 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
       void qc.invalidateQueries({ queryKey: ['admin-spaces'] })
       void qc.invalidateQueries({ queryKey: ['admin-space-governance-summary'] })
     },
-    onError: (err) => toast.error(parseAdminError(err).message),
+    onError: (err, nextPreset) =>
+      handleAclMutationError(err, () => quickPublicMut.mutate(nextPreset)),
   })
 
   const effectivePresetKey = useMemo(() => {
@@ -225,7 +290,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
       void qc.invalidateQueries({ queryKey: ['target-acl', spaceId, ''] })
       void qc.invalidateQueries({ queryKey: ['admin-user-acl-audit'] })
     },
-    onError: (err) => toast.error(parseAdminError(err).message),
+    onError: (err) => handleAclMutationError(err, () => addRuleMut.mutate()),
   })
 
   const handleConfirmDelete = async () => {
@@ -237,7 +302,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
       setDeleteTarget(null)
       void qc.invalidateQueries({ queryKey: ['target-acl', spaceId, ''] })
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      handleAclMutationError(err, () => void handleConfirmDelete())
     } finally {
       setDeleting(false)
     }
@@ -250,7 +315,7 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
       const res = await adminAPI.explainACL(spaceId, null, explainUserId || undefined)
       setExplainRes(res)
     } catch (err) {
-      toast.error(parseAdminError(err).message)
+      handleAclMutationError(err, () => void handleConfirmDelete())
     } finally {
       setExplaining(false)
     }
@@ -328,7 +393,56 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
                               })}
                             </div>
                           )}
-                        </>
+                          <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+        <DialogContent className='sm:max-w-md'>
+          <DialogHeader>
+            <DialogTitle>{t('acl.stepUp.title')}</DialogTitle>
+            <DialogDescription>{t('acl.stepUp.description')}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleVerifyStepUp(e)} className='space-y-3'>
+            <div className='flex gap-1.5'>
+              {(['totp', 'email'] as const).map((m) => (
+                <Button
+                  key={m}
+                  type='button'
+                  size='sm'
+                  variant={stepUpMethod === m ? 'default' : 'outline'}
+                  className='h-7 flex-1 text-xs'
+                  onClick={() => setStepUpMethod(m)}
+                >
+                  {t(`acl.stepUp.method.${m}`, { defaultValue: m })}
+                </Button>
+              ))}
+            </div>
+            {stepUpMethod === 'email' && (
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={sendingStepUpEmail}
+                onClick={() => void handleSendStepUpEmail()}
+              >
+                {t('acl.stepUp.sendEmail')}
+              </Button>
+            )}
+            <Input
+              value={stepUpCode}
+              onChange={(e) => setStepUpCode(e.target.value)}
+              placeholder={t('acl.stepUp.codePlaceholder')}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setStepUpOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type='submit' disabled={verifyingStepUp || !stepUpCode.trim()}>
+                {verifyingStepUp ? t('common.saving') : t('acl.stepUp.verifyBtn')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
                       ) : (
                         <span>{t('spaces.access.sharedCoGovernedHint')}</span>
                       )}
@@ -921,6 +1035,55 @@ export function SpaceAccessDrawer({ space, onClose }: SpaceAccessDrawerProps) {
           }
         }}
       />
+      <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+        <DialogContent className='sm:max-w-md'>
+          <DialogHeader>
+            <DialogTitle>{t('acl.stepUp.title')}</DialogTitle>
+            <DialogDescription>{t('acl.stepUp.description')}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(e) => void handleVerifyStepUp(e)} className='space-y-3'>
+            <div className='flex gap-1.5'>
+              {(['totp', 'email'] as const).map((m) => (
+                <Button
+                  key={m}
+                  type='button'
+                  size='sm'
+                  variant={stepUpMethod === m ? 'default' : 'outline'}
+                  className='h-7 flex-1 text-xs'
+                  onClick={() => setStepUpMethod(m)}
+                >
+                  {t(`acl.stepUp.method.${m}`, { defaultValue: m })}
+                </Button>
+              ))}
+            </div>
+            {stepUpMethod === 'email' && (
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={sendingStepUpEmail}
+                onClick={() => void handleSendStepUpEmail()}
+              >
+                {t('acl.stepUp.sendEmail')}
+              </Button>
+            )}
+            <Input
+              value={stepUpCode}
+              onChange={(e) => setStepUpCode(e.target.value)}
+              placeholder={t('acl.stepUp.codePlaceholder')}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button type='button' variant='outline' onClick={() => setStepUpOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type='submit' disabled={verifyingStepUp || !stepUpCode.trim()}>
+                {verifyingStepUp ? t('common.saving') : t('acl.stepUp.verifyBtn')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

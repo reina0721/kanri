@@ -10,12 +10,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
@@ -35,7 +30,7 @@ import { useRealtimeStore } from '@/stores/realtime'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
-import { Eye, GitCompare, History, Laptop, Loader2, RotateCcw } from 'lucide-react'
+import { Eye, GitCompare, History, Laptop, Loader2, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -209,20 +204,33 @@ export function HistoryDrawer({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent
-          className="fixed right-0 top-0 left-auto bottom-0 translate-x-0 translate-y-0 flex h-screen max-h-screen w-[min(96vw,780px)] max-w-none flex-col rounded-none sm:rounded-l-2xl overflow-hidden"
-          data-testid="history-drawer"
-        >
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 pr-8">
-              <History className="size-5 text-primary" />
-              <span className="truncate">
-                {t('history.title')}
-                {node ? ` · ${node.name}` : ''}
-              </span>
-            </DialogTitle>
-          </DialogHeader>
+      <DockedSidePanel
+        open={open}
+        onClose={onClose}
+        widthClassName="w-full sm:w-[min(94vw,680px)]"
+        className="p-5"
+        aria-label={t('history.title')}
+        data-testid="history-drawer"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold tracking-tight">
+            <History className="size-4 shrink-0 text-primary" />
+            <span className="truncate">
+              {t('history.title')}
+              {node ? ` · ${node.name}` : ''}
+            </span>
+          </h2>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-7 w-7 shrink-0"
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <X className="size-4" />
+          </Button>
+        </div>
 
           <Tabs
             value={tab}
@@ -534,8 +542,7 @@ export function HistoryDrawer({
               )}
             </TabsContent>
           </Tabs>
-        </DialogContent>
-      </Dialog>
+      </DockedSidePanel>
 
       {node && previewVersionNo !== null && (
         <VersionPreviewModal

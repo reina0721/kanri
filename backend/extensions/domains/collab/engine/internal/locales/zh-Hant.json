@@ -1,0 +1,14 @@
+{
+  "collab.invalid_input": "無效的即時協作請求。",
+  "collab.not_found": "找不到目標文件。",
+  "collab.forbidden": "您沒有權限協作存取或編輯此文件。",
+  "collab.lock_conflict": "此檔案目前已被其他成員獨佔簽出鎖定。",
+  "collab.retention_blocked": "此文件受合規保留原則或法務凍結保護，目前為唯讀狀態。",
+  "collab.disabled": "即時協作編輯功能目前已停用。",
+  "collab.room_full": "目前協作編輯房間已達最大同時在線人數上限。",
+  "collab.invalid_ticket": "協作編輯工作階段票證無效或已過期。",
+  "collab.approval_required": "目前目錄已啟用發布審核，不允許直接線上覆寫。",
+  "collab.origin_denied": "目前 WebSocket 請求來源未被允許連線至協作編輯。",
+  "collab.rate_limited": "協作請求過於頻繁，請稍後重試。",
+  "collab.unavailable": "即時協作引擎暫時無法使用，請稍後重試。"
+}

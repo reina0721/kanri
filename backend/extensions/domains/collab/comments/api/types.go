@@ -55,6 +55,8 @@ type Comment struct {
 	ParentCommentID string
 	AnchorType      string
 	AnchorRef       string
+	AnchorRelStart  string
+	AnchorRelEnd    string
 	Body            string
 	Attachments     []AttachmentRef
 	Mentions        []string
@@ -73,6 +75,8 @@ type CreateInput struct {
 	ParentCommentID string
 	AnchorType      string
 	AnchorRef       string
+	AnchorRelStart  string
+	AnchorRelEnd    string
 	Body            string
 	Attachments     []AttachmentInput
 	Actor           Actor

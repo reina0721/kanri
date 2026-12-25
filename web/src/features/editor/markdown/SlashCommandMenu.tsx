@@ -1,7 +1,10 @@
 import type { Editor } from '@tiptap/react'
 import {
+  AtSign,
   CheckSquare,
+  ChevronRight,
   Code2,
+  Columns2,
   Heading1,
   Heading2,
   Heading3,
@@ -11,10 +14,14 @@ import {
   ListOrdered,
   Minus,
   Paperclip,
+  PenTool,
   Quote,
+  RefreshCw,
   Sigma,
   Table as TableIcon,
+  Table2,
   Type,
+  Vote,
   Workflow,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -254,6 +261,120 @@ export function SlashCommandMenu({
         keywords: ['link', 'wiki', 'page', 'doc', '双链', '链接', '文档'],
         icon: Link2,
         run: () => onTriggerLinkPicker(),
+      },
+      {
+        id: 'columns',
+        group: 'blocks',
+        labelKey: 'wysiwygSlash.columns',
+        detailKey: 'wysiwygSlash.columnsDesc',
+        keywords: ['columns', 'layout', 'split', '分栏', '多栏'],
+        icon: Columns2,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent(':::columns\n\nColumn 1\n\n---\n\nColumn 2\n\n:::\n')
+            .run(),
+      },
+      {
+        id: 'details',
+        group: 'blocks',
+        labelKey: 'wysiwygSlash.details',
+        detailKey: 'wysiwygSlash.detailsDesc',
+        keywords: ['details', 'toggle', 'collapse', '折叠', '折叠块'],
+        icon: ChevronRight,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent({
+              type: 'toggleDetails',
+              attrs: { summary: 'Toggle details', open: true },
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Details content...' }] }],
+            })
+            .run(),
+      },
+      {
+        id: 'bookmark',
+        group: 'workspace',
+        labelKey: 'wysiwygSlash.linkDocument',
+        detailKey: 'wysiwygSlash.linkDocumentDesc',
+        keywords: ['bookmark', 'unfurl', 'url', 'card', '网页书签', '书签'],
+        icon: Link2,
+        run: (ed) => {
+          ed.chain()
+            .focus()
+            .insertContent({
+              type: 'bookmarkCard',
+              attrs: { url: 'https://example.com' },
+            })
+            .run()
+        },
+      },
+      {
+        id: 'mention',
+        group: 'workspace',
+        labelKey: 'wysiwygSlash.mention',
+        detailKey: 'wysiwygSlash.mentionDesc',
+        keywords: ['mention', '@', 'user', 'date', '提及', '成员'],
+        icon: AtSign,
+        run: (ed) => ed.chain().focus().insertContent('@[Name](user:accountId) ').run(),
+      },
+      {
+        id: 'poll',
+        group: 'workspace',
+        labelKey: 'wysiwygSlash.poll',
+        detailKey: 'wysiwygSlash.pollDesc',
+        keywords: ['poll', 'vote', '投票'],
+        icon: Vote,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent(':::poll{title="Team Poll"}\n- Option A\n- Option B\n:::\n')
+            .run(),
+      },
+      {
+        id: 'synced',
+        group: 'workspace',
+        labelKey: 'wysiwygSlash.synced',
+        detailKey: 'wysiwygSlash.syncedDesc',
+        keywords: ['synced', 'sync', 'reuse', '同步块'],
+        icon: RefreshCw,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent(':::synced{id="block-1"}\nShared synced content\n:::\n')
+            .run(),
+      },
+      {
+        id: 'bitable-embed',
+        group: 'workspace',
+        labelKey: 'wysiwygSlash.bitableEmbed',
+        detailKey: 'wysiwygSlash.bitableEmbedDesc',
+        keywords: ['bitable', 'base', 'embed', '多维表格', '嵌入'],
+        icon: Table2,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent(':::bitable-view{nodeId="base_node_id" view="grid"}\n:::\n')
+            .run(),
+      },
+      {
+        id: 'whiteboard',
+        group: 'blocks',
+        labelKey: 'wysiwygSlash.whiteboard',
+        detailKey: 'wysiwygSlash.whiteboardDesc',
+        keywords: ['board', 'whiteboard', 'draw', 'canvas', '画板', '白板'],
+        icon: PenTool,
+        run: (ed) =>
+          ed
+            .chain()
+            .focus()
+            .insertContent(':::board{title="Whiteboard"}\n[]\n:::\n')
+            .run(),
       },
     ]
 

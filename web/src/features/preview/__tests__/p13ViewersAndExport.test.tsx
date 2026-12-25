@@ -461,6 +461,8 @@ describe('P1-3 Multimedia & Document Viewers Enhancement', () => {
   it('FilePreviewView shows Office failure+Retry UI with AbortSignal and renews video preview token on error preserving currentTime', async () => {
     const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
     cfg.preview.enabled = true
+    cfg.preview.officeServerRenderEnabled = true
+    cfg.preview.officeClientPrefer = false
     useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
 
     const officeNode: SpaceNode = {

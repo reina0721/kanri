@@ -21,7 +21,24 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/platform/realtimehub/api"
 )
 
-const shardCount = 64
+const (
+	shardCount              = 64
+	defaultMaxAnonConns     = 1024
+	presenceBrokerChannel   = "realtime:presence:v1"
+	remotePresenceTTL       = 90 * time.Second
+	presencePublishInterval = 20 * time.Second
+)
+
+type remoteNodePresence struct {
+	updatedAt int64
+	accounts  map[string]api.OnlineAccountPresence
+}
+
+type presenceGossipPayload struct {
+	OriginNode string                      `json:"originNode"`
+	UpdatedAt  int64                       `json:"updatedAt"`
+	Accounts   []api.OnlineAccountPresence `json:"accounts"`
+}
 
 // Options configures a new Hub instance.
 type Options struct {
@@ -114,10 +131,14 @@ type Hub struct {
 
 	shards [shardCount]roomShard
 
-	connsMu  sync.RWMutex
-	conns    map[string]*session
-	accounts map[string]map[string]*session
-	emptyCh  chan struct{}
+	connsMu   sync.RWMutex
+	conns     map[string]*session
+	accounts  map[string]map[string]*session
+	anonConns int
+	emptyCh   chan struct{}
+
+	remoteMu    sync.RWMutex
+	remoteNodes map[string]remoteNodePresence
 
 	wg       sync.WaitGroup
 	draining atomic.Bool
@@ -149,6 +170,7 @@ func New(opts Options) *Hub {
 		logger:             opts.Logger,
 		conns:              make(map[string]*session),
 		accounts:           make(map[string]map[string]*session),
+		remoteNodes:        make(map[string]remoteNodePresence),
 		subCtx:             subCtx,
 		subCancel:          subCancel,
 		brokerSubs:         make(map[string]*brokerSub),
@@ -254,6 +276,13 @@ func (h *Hub) RegisterWithOptions(accountID string, maxConns int, meta api.Conne
 			h.accounts[accountID] = acctConns
 		}
 		acctConns[id] = s
+	} else {
+		if h.anonConns >= defaultMaxAnonConns {
+			h.connsMu.Unlock()
+			h.observe(context.Background(), "realtime.connections", "register", "anon_limit_exceeded")
+			return api.SessionHandle{}, api.ErrTooManyConnections
+		}
+		h.anonConns++
 	}
 	h.conns[id] = s
 	h.wg.Add(1)
@@ -267,6 +296,7 @@ func (h *Hub) RegisterWithOptions(accountID string, maxConns int, meta api.Conne
 		); err != nil && h.logger != nil {
 			h.logger.Warn("realtime broker user subscribe failed", slog.String("account_id", accountID), slog.String("error", err.Error()))
 		}
+		h.publishPresenceSnapshot(h.subCtx)
 	}
 
 	h.observe(context.Background(), "realtime.connections", "register", "ok")
@@ -306,12 +336,18 @@ func (h *Hub) Unregister(connID string) {
 				accountBecameEmpty = true
 			}
 		}
+	} else if h.anonConns > 0 {
+		h.anonConns--
 	}
 	if h.draining.Load() && len(h.conns) == 0 && h.emptyCh != nil {
 		close(h.emptyCh)
 		h.emptyCh = nil
 	}
 	h.connsMu.Unlock()
+
+	if s.accountID != "" && h.broker != nil {
+		h.publishPresenceSnapshot(h.subCtx)
+	}
 
 	s.signalClose(api.CloseReasonNormal)
 
@@ -541,8 +577,36 @@ func summarizeAccountPresence(accountID string, acctConns map[string]*session) a
 	return p
 }
 
-// OnlineAccounts returns live presence snapshots for all currently connected accounts.
-func (h *Hub) OnlineAccounts() []api.OnlineAccountPresence {
+// TouchSession refreshes a live session's lastActivityAt timestamp on heartbeats or inbound traffic.
+func (h *Hub) TouchSession(connID string) {
+	if connID == "" {
+		return
+	}
+	if s := h.lookupSession(connID); s != nil {
+		s.lastActivityAt.Store(h.now().UnixMilli())
+	}
+}
+
+func mergePresence(dst *api.OnlineAccountPresence, src api.OnlineAccountPresence) {
+	if dst.AccountID == "" {
+		dst.AccountID = src.AccountID
+	}
+	dst.Connections += src.Connections
+	for _, surf := range src.Surfaces {
+		if surf != "" && !slices.Contains(dst.Surfaces, surf) {
+			dst.Surfaces = append(dst.Surfaces, surf)
+		}
+	}
+	slices.Sort(dst.Surfaces)
+	if dst.ConnectedAt == 0 || (src.ConnectedAt > 0 && src.ConnectedAt < dst.ConnectedAt) {
+		dst.ConnectedAt = src.ConnectedAt
+	}
+	if src.LastActivityAt > dst.LastActivityAt {
+		dst.LastActivityAt = src.LastActivityAt
+	}
+}
+
+func (h *Hub) localPresenceSnapshot() []api.OnlineAccountPresence {
 	h.connsMu.RLock()
 	out := make([]api.OnlineAccountPresence, 0, len(h.accounts))
 	for accountID, acctConns := range h.accounts {
@@ -552,6 +616,126 @@ func (h *Hub) OnlineAccounts() []api.OnlineAccountPresence {
 		out = append(out, summarizeAccountPresence(accountID, acctConns))
 	}
 	h.connsMu.RUnlock()
+	return out
+}
+
+func (h *Hub) publishPresenceSnapshot(ctx context.Context) {
+	if h.broker == nil || h.draining.Load() {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	raw, err := json.Marshal(presenceGossipPayload{
+		OriginNode: h.nodeID,
+		UpdatedAt:  h.now().UnixMilli(),
+		Accounts:   h.localPresenceSnapshot(),
+	})
+	if err != nil {
+		return
+	}
+	_ = h.broker.Publish(ctx, presenceBrokerChannel, raw)
+}
+
+// SubscribePresence subscribes to cross-node presence gossip so multi-pod and split
+// realtime-gateway deployments expose accurate global OnlineAccounts and BatchAccountPresence.
+func (h *Hub) SubscribePresence(ctx context.Context) error {
+	if h.broker == nil || h.draining.Load() {
+		return nil
+	}
+	return h.syncBrokerSub(
+		presenceBrokerChannel,
+		func() bool { return !h.draining.Load() },
+		func(_ context.Context, raw []byte) {
+			var msg presenceGossipPayload
+			if err := json.Unmarshal(raw, &msg); err != nil || msg.OriginNode == "" || msg.OriginNode == h.nodeID {
+				return
+			}
+			nowMs := h.now().UnixMilli()
+			acctMap := make(map[string]api.OnlineAccountPresence, len(msg.Accounts))
+			for _, p := range msg.Accounts {
+				if p.AccountID != "" && p.Connections > 0 {
+					acctMap[p.AccountID] = p
+				}
+			}
+			h.remoteMu.Lock()
+			if len(acctMap) == 0 {
+				delete(h.remoteNodes, msg.OriginNode)
+			} else {
+				h.remoteNodes[msg.OriginNode] = remoteNodePresence{
+					updatedAt: nowMs,
+					accounts:  acctMap,
+				}
+			}
+			h.remoteMu.Unlock()
+		},
+	)
+}
+
+// RunPresenceGossip periodically broadcasts local online accounts and prunes stale peer nodes.
+func (h *Hub) RunPresenceGossip(ctx context.Context) error {
+	if h.broker == nil {
+		<-ctx.Done()
+		return nil
+	}
+	h.publishPresenceSnapshot(ctx)
+	ticker := time.NewTicker(presencePublishInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if h.draining.Load() {
+				return nil
+			}
+			h.publishPresenceSnapshot(ctx)
+			h.pruneStaleRemotePresence()
+		}
+	}
+}
+
+func (h *Hub) pruneStaleRemotePresence() {
+	cutoff := h.now().Add(-remotePresenceTTL).UnixMilli()
+	h.remoteMu.Lock()
+	for nodeID, snap := range h.remoteNodes {
+		if snap.updatedAt < cutoff {
+			delete(h.remoteNodes, nodeID)
+		}
+	}
+	h.remoteMu.Unlock()
+}
+
+// OnlineAccounts returns live presence snapshots for all currently connected accounts across the cluster.
+func (h *Hub) OnlineAccounts() []api.OnlineAccountPresence {
+	merged := make(map[string]api.OnlineAccountPresence)
+	h.connsMu.RLock()
+	for accountID, acctConns := range h.accounts {
+		if accountID == "" || len(acctConns) == 0 {
+			continue
+		}
+		merged[accountID] = summarizeAccountPresence(accountID, acctConns)
+	}
+	h.connsMu.RUnlock()
+
+	cutoff := h.now().Add(-remotePresenceTTL).UnixMilli()
+	h.remoteMu.RLock()
+	for _, snap := range h.remoteNodes {
+		if snap.updatedAt < cutoff {
+			continue
+		}
+		for accountID, p := range snap.accounts {
+			cur := merged[accountID]
+			mergePresence(&cur, p)
+			merged[accountID] = cur
+		}
+	}
+	h.remoteMu.RUnlock()
+
+	out := make([]api.OnlineAccountPresence, 0, len(merged))
+	for _, p := range merged {
+		out = append(out, p)
+	}
 	slices.SortFunc(out, func(a, b api.OnlineAccountPresence) int {
 		if a.LastActivityAt != b.LastActivityAt {
 			if a.LastActivityAt > b.LastActivityAt {
@@ -564,7 +748,7 @@ func (h *Hub) OnlineAccounts() []api.OnlineAccountPresence {
 	return out
 }
 
-// BatchAccountPresence returns live presence snapshots for the requested account IDs.
+// BatchAccountPresence returns live presence snapshots for the requested account IDs across the cluster.
 func (h *Hub) BatchAccountPresence(accountIDs []string) map[string]api.OnlineAccountPresence {
 	out := make(map[string]api.OnlineAccountPresence, len(accountIDs))
 	if len(accountIDs) == 0 {
@@ -577,6 +761,22 @@ func (h *Hub) BatchAccountPresence(accountIDs []string) map[string]api.OnlineAcc
 		}
 	}
 	h.connsMu.RUnlock()
+
+	cutoff := h.now().Add(-remotePresenceTTL).UnixMilli()
+	h.remoteMu.RLock()
+	for _, snap := range h.remoteNodes {
+		if snap.updatedAt < cutoff {
+			continue
+		}
+		for _, accountID := range accountIDs {
+			if p, ok := snap.accounts[accountID]; ok {
+				cur := out[accountID]
+				mergePresence(&cur, p)
+				out[accountID] = cur
+			}
+		}
+	}
+	h.remoteMu.RUnlock()
 	return out
 }
 

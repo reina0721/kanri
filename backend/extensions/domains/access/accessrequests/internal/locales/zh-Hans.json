@@ -1,0 +1,11 @@
+{
+  "accessrequests.already_has_access": "您已拥有该资源所申请的访问权限。",
+  "accessrequests.already_resolved": "该权限申请已被处理。",
+  "accessrequests.conflict": "该资源已有待审批的权限申请。",
+  "accessrequests.forbidden": "您没有权限审批该权限申请。",
+  "accessrequests.internal_error": "处理权限申请失败。",
+  "accessrequests.invalid_input": "权限申请参数无效。",
+  "accessrequests.not_found": "未找到对应的权限申请或目标资源。",
+  "accessrequests.rate_limited": "刚刚已发送过催办提醒，请稍后再试。",
+  "accessrequests.unavailable": "权限申请服务暂不可用。"
+}

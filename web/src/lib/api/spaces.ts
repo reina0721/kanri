@@ -5,15 +5,21 @@ export async function listSpaces(params?: {
   page?: number
   pageSize?: number
   includeArchived?: boolean
+  kind?: 'team' | 'personal' | 'all'
 }): Promise<{ items: Space[]; page?: PageMeta }> {
   const res = await apiRequestWithMeta<Space[] | { items?: Space[] }>('/api/v1/spaces', {
     query: {
       page: params?.page ?? 1,
       pageSize: params?.pageSize ?? 100,
       includeArchived: params?.includeArchived ? 'true' : undefined,
+      kind: params?.kind,
     },
   })
   return { items: unwrapList(res.data), page: res.page }
+}
+
+export async function getPersonalSpace(signal?: AbortSignal): Promise<Space> {
+  return apiRequest<Space>('/api/v1/spaces/personal', { signal })
 }
 
 export interface SpaceCreatePolicy {

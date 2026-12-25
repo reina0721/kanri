@@ -1,0 +1,7 @@
+{
+  "tasks.not_found": "작업을 찾을 수 없습니다",
+  "tasks.forbidden": "이 작업에 대한 권한이 없습니다",
+  "tasks.invalid_input": "작업 매개변수가 올바르지 않습니다",
+  "tasks.unavailable": "작업 서비스를 사용할 수 없습니다",
+  "tasks.internal_error": "작업 서비스 내부 오류"
+}

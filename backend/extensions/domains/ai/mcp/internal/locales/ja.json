@@ -1,0 +1,4 @@
+{
+  "mcp.forbidden": "MCP アクセスが拒否されました：mcp:tools スコープまたはスペース権限がありません",
+  "mcp.internal_error": "MCP サーバー内部エラー"
+}

@@ -323,7 +323,7 @@ export function getClientNativeOfficeEligibility(opts: {
   sizeBytes?: number
 }): { eligible: boolean; reason?: ClientNativeIneligibilityReason; maxBytes: number } {
   const maxBytes = Math.max(1, opts.maxFileMb ?? 25) * 1024 * 1024
-  const mode = opts.mode || 'download_allowed_only'
+  const mode = opts.mode || 'always_with_overlay'
   if (mode === 'disabled') {
     return { eligible: false, reason: 'disabled', maxBytes }
   }

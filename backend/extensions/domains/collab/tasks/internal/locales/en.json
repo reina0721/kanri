@@ -1,0 +1,7 @@
+{
+  "tasks.not_found": "Task not found",
+  "tasks.forbidden": "Permission denied for this task",
+  "tasks.invalid_input": "Invalid task parameters",
+  "tasks.unavailable": "Tasks service unavailable",
+  "tasks.internal_error": "Internal tasks service error"
+}

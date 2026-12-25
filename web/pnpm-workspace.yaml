@@ -5,3 +5,4 @@ allowBuilds:
   '@swc/core': false
   core-js: false
   es5-ext: false
+  protobufjs: false

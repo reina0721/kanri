@@ -51,9 +51,7 @@ export function CollabPresenceBar({
     if (archiving) return
     setArchiving(true)
     try {
-      provider.sendSnapshotNow()
       const res = await collabAPI.archiveCollab(spaceId, nodeId, {
-        content: provider.getText(),
         changeNote: changeNote?.trim() || undefined,
       })
       toast.success(t('collab.archivedToast', { version: res.versionNo }))
@@ -111,24 +109,43 @@ export function CollabPresenceBar({
         <div className="flex items-center gap-1.5" data-testid="collab-peers-list">
           <Users className="size-3.5 text-muted-foreground" />
           <div className="flex -space-x-1.5">
-            {peers.slice(0, 8).map((peer) => (
-              <TooltipWrapper key={peer.clientId} label={peer.name}>
-                <Avatar
-                  className="h-6 w-6 border-2 bg-background"
-                  style={{ borderColor: peer.color }}
+            {peers.slice(0, 8).map((peer) => {
+              const isSelf = peer.clientId === provider.doc.clientID
+              const isFollowing = statusSnap.followingClientId === peer.clientId
+              return (
+                <TooltipWrapper
+                  key={peer.clientId}
+                  label={isSelf ? peer.name : `${peer.name}${isFollowing ? ' ★' : ''}`}
                 >
-                  {peer.avatar && (
-                    <AvatarImage src={resolveApiUrl(peer.avatar)} alt={peer.name} />
-                  )}
-                  <AvatarFallback
-                    className="text-[10px] font-semibold text-white"
-                    style={{ backgroundColor: peer.color }}
+                  <button
+                    type="button"
+                    disabled={isSelf}
+                    onClick={() => provider.followPeer(isFollowing ? null : peer.clientId)}
+                    className={cn(
+                      'rounded-full transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      !isSelf && 'cursor-pointer hover:scale-110',
+                      isFollowing && 'ring-2 ring-primary ring-offset-1',
+                    )}
+                    data-testid={`collab-peer-${peer.clientId}`}
                   >
-                    {peer.name[0]?.toUpperCase() || '?'}
-                  </AvatarFallback>
-                </Avatar>
-              </TooltipWrapper>
-            ))}
+                    <Avatar
+                      className="h-6 w-6 border-2 bg-background"
+                      style={{ borderColor: peer.color }}
+                    >
+                      {peer.avatar && (
+                        <AvatarImage src={resolveApiUrl(peer.avatar)} alt={peer.name} />
+                      )}
+                      <AvatarFallback
+                        className="text-[10px] font-semibold text-white"
+                        style={{ backgroundColor: peer.color }}
+                      >
+                        {peer.name[0]?.toUpperCase() || '?'}
+                      </AvatarFallback>
+                    </Avatar>
+                  </button>
+                </TooltipWrapper>
+              )
+            })}
           </div>
           <span className="text-[11px] text-muted-foreground">
             {t('collab.onlineCount', { count: Math.max(1, peers.length) })}

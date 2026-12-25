@@ -138,6 +138,10 @@ type ServiceToken struct {
 
 // --- Exported structural SPI (unnamed struct alias) for site/runtimeconfig ---
 
+type GuestScopeLookup interface {
+	ResolveGuestScope(ctx context.Context, accountID string) (isGuest bool, allowedSpaceIDs []string, err error)
+}
+
 type PublicSSOProvider = struct {
 	ProviderID string
 	Kind       string

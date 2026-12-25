@@ -988,7 +988,7 @@ export function PdfCanvasViewer({
       )}
 
       {/* Body: optional outline sidebar + page canvas viewport */}
-      <div className="flex min-h-[420px] max-h-[75vh] overflow-hidden">
+      <div className="flex h-[calc(100dvh-11.5rem)] min-h-[520px] overflow-hidden bg-[#f2f3f5] dark:bg-[#111317]">
         {outlineOpen && hasAnyOutline && (
           <aside
             className="w-56 shrink-0 overflow-y-auto border-r bg-card/60 p-2 custom-scrollbar"

@@ -1039,18 +1039,6 @@ components:
               type: boolean
             editorAssistEnabled:
               type: boolean
-        officeEditor:
-          type: object
-          required: [enabled, editableFormats, maxFileSizeMb]
-          properties:
-            enabled:
-              type: boolean
-            editableFormats:
-              type: array
-              items:
-                type: string
-            maxFileSizeMb:
-              type: integer
         feedback:
           type: object
           properties:

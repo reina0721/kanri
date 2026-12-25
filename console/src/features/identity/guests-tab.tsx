@@ -49,7 +49,7 @@ export function GuestsTab({
   const [inviteOpen, setInviteOpen] = useState(false)
   const [email, setEmail] = useState('')
   const [nickname, setNickname] = useState('')
-  const [spaceIdsText, setSpaceIdsText] = useState('')
+  const [selectedSpaceIds, setSelectedSpaceIds] = useState<string[]>([])
   const [expiryDays, setExpiryDays] = useState(30)
   const [requireMfa, setRequireMfa] = useState(true)
   const [revokeTarget, setRevokeTarget] = useState<adminAPI.ExternalGuest | null>(null)
@@ -57,6 +57,12 @@ export function GuestsTab({
   const guestsQ = useQuery({
     queryKey: ['admin-identity-guests'],
     queryFn: () => adminAPI.listExternalGuests(),
+  })
+
+  const spacesQ = useQuery({
+    queryKey: ['admin-spaces-for-guests'],
+    queryFn: () => adminAPI.adminListSpaces(false),
+    enabled: inviteOpen,
   })
 
   const effectiveCfg = useMemo(
@@ -98,10 +104,7 @@ export function GuestsTab({
       adminAPI.createExternalGuest({
         email: email.trim(),
         nickname: nickname.trim() || undefined,
-        spaceIds: spaceIdsText
-          .split(/[\s,]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+        spaceIds: selectedSpaceIds,
         expiryDays,
         requireMfa,
       }),
@@ -110,7 +113,7 @@ export function GuestsTab({
       setInviteOpen(false)
       setEmail('')
       setNickname('')
-      setSpaceIdsText('')
+      setSelectedSpaceIds([])
       void qc.invalidateQueries({ queryKey: ['admin-identity-guests'] })
     },
     onError: (err) => toast.error(parseAdminError(err).message),
@@ -374,14 +377,41 @@ export function GuestsTab({
                 placeholder='External Auditor'
               />
             </div>
-            <div className='space-y-1'>
+            <div className='space-y-1.5'>
               <Label className='text-xs'>{t('identity.guestSpacesInput')}</Label>
-              <Input
-                value={spaceIdsText}
-                onChange={(e) => setSpaceIdsText(e.target.value)}
-                placeholder='space-1, space-2'
-                className='font-mono text-xs'
-              />
+              <div className='max-h-40 space-y-1 overflow-y-auto rounded-md border p-2'>
+                {(spacesQ.data ?? []).length === 0 ? (
+                  <p className='text-xs text-muted-foreground'>{t('common.noData')}</p>
+                ) : (
+                  (spacesQ.data ?? []).map((sp) => {
+                    const checked = selectedSpaceIds.includes(sp.spaceId)
+                    return (
+                      <label
+                        key={sp.spaceId}
+                        className='flex cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-xs hover:bg-muted/60'
+                      >
+                        <span className='flex items-center gap-2 truncate'>
+                          <input
+                            type='checkbox'
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedSpaceIds((prev) =>
+                                checked
+                                  ? prev.filter((id) => id !== sp.spaceId)
+                                  : [...prev, sp.spaceId],
+                              )
+                            }
+                          />
+                          <span className='truncate font-medium'>{sp.name}</span>
+                        </span>
+                        <span className='shrink-0 font-mono text-[10px] text-muted-foreground'>
+                          {sp.slug}
+                        </span>
+                      </label>
+                    )
+                  })
+                )}
+              </div>
             </div>
             <div className='grid grid-cols-2 gap-3'>
               <div className='space-y-1'>

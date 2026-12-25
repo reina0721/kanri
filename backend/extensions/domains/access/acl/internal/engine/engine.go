@@ -218,6 +218,8 @@ type Principals struct {
 	OrgCeilings             []OrgCeiling        // active org SCP ceilings along the account's org chain
 	EnableRolePrincipals         bool
 	EnableOrgCeilings            bool
+	IsExternalGuest              bool
+	AllowedSpaceIDs              map[string]struct{}
 	OwnerTeamImplicitManage      bool // true when account is steward of space's owning/co-owning team (or ancestor)
 	OwnerTeamImplicitFullManager bool // true when implicit steward continuity grants full manager capabilities
 }
@@ -253,7 +255,7 @@ func mapsCloneOrEmpty(in map[string]string) map[string]string {
 func (p Principals) Matches(rule api.Rule) bool {
 	switch NormalizePrincipalKind(rule.PrincipalKind) {
 	case api.PrincipalAllUsers:
-		return p.AccountID != ""
+		return p.AccountID != "" && !p.IsExternalGuest
 	case api.PrincipalUser:
 		return p.AccountID != "" && rule.PrincipalID == p.AccountID
 	case api.PrincipalRole:
@@ -400,6 +402,12 @@ func EvaluateNode(snap SpaceSnapshot, p Principals, nodeID string, ancestorIDs [
 		res.Effective = api.AllCapabilities()
 		res.SuperAdminOverride = true
 		return res
+	}
+	// External guests are strictly isolated to their explicitly authorized space allowlist.
+	if p.IsExternalGuest {
+		if _, ok := p.AllowedSpaceIDs[snap.SpaceID]; !ok {
+			return res
+		}
 	}
 
 	chain := make([]scopeEntry, 0, len(ancestorIDs)+2)

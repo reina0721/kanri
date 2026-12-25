@@ -41,12 +41,15 @@ import {
   FolderOpen,
   FolderPlus,
   History,
+  Link2,
   Loader2,
   Lock,
   LockKeyhole,
   MoreHorizontal,
   Move,
   Pencil,
+  Pin,
+  Plus,
   RefreshCw,
   Share2,
   Shield,
@@ -167,6 +170,29 @@ export function TreePanel() {
     }
   }
 
+  const canHostWikiChildren = (node: SpaceNode): boolean => {
+    if (node.kind === 'folder') return true
+    if (node.kind !== 'file') return false
+    return (
+      node.previewKind === 'markdown' ||
+      node.previewKind === 'bitable' ||
+      node.previewKind === 'sheet' ||
+      /\.(md|markdown|mdx|kbase|ksheet)$/i.test(node.name)
+    )
+  }
+
+  const handleTogglePin = async (node: SpaceNode) => {
+    try {
+      const updated = node.pinnedAt
+        ? await nodesAPI.unpinNode(activeSpaceId, node.nodeId)
+        : await nodesAPI.pinNode(activeSpaceId, node.nodeId)
+      upsertNode(updated)
+      toast.success(node.pinnedAt ? t('feishu.unpinnedToast') : t('feishu.pinnedToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }
+
   const canDropInto = (sourceNodeId: string | null, destFolder: SpaceNode | null): boolean => {
     if (!sourceNodeId) return false
     const src = nodesById[sourceNodeId]
@@ -175,7 +201,7 @@ export function TreePanel() {
       // Root drop zone
       return Boolean(src.parentId) && canCreateFolderAtRoot
     }
-    if (destFolder.kind !== 'folder' || destFolder.traverseOnly) return false
+    if (!canHostWikiChildren(destFolder) || destFolder.traverseOnly) return false
     if (destFolder.nodeId === sourceNodeId) return false
     if (destFolder.ancestorIds?.includes(sourceNodeId)) return false
     if (src.parentId === destFolder.nodeId) return false
@@ -255,6 +281,9 @@ export function TreePanel() {
 
   const renderNode = (node: SpaceNode, depth: number) => {
     const isFolder = node.kind === 'folder'
+    const isShortcut = node.kind === 'shortcut'
+    const hostable = canHostWikiChildren(node)
+    const showExpandChevron = isFolder || Boolean(node.hasChildren) || (childrenByParent[node.nodeId]?.length ?? 0) > 0
     const isExpanded = expandedIds.includes(node.nodeId)
     const isActive = activeNodeId === node.nodeId
     const isLoadingChild = Boolean(loadingParents[node.nodeId])
@@ -262,13 +291,14 @@ export function TreePanel() {
 
     const caps = node.effectiveCapabilities
     const canCreateChildFolder = isFolder && !node.traverseOnly && hasCapability(caps, 'create')
-    const canCreateChildFile = isFolder && !node.traverseOnly && hasCapability(caps, 'create')
+    const canCreateChildFile = hostable && !node.traverseOnly && hasCapability(caps, 'create')
     const canRenameMove = !node.traverseOnly && hasCapability(caps, 'rename_move')
-    const canCopy = !isFolder && !node.traverseOnly && hasCapability(caps, 'create')
+    const canCopy = node.kind === 'file' && !node.traverseOnly && hasCapability(caps, 'create')
     const canDelete = !node.traverseOnly && hasCapability(caps, 'delete')
-    const canHistory = !isFolder && !node.traverseOnly && hasCapability(caps, 'history_view')
-    const canShare = !node.traverseOnly && hasCapability(caps, 'share')
-    const canManageAcl = !node.traverseOnly && hasCapability(caps, 'manage_acl')
+    const canHistory = node.kind === 'file' && !node.traverseOnly && hasCapability(caps, 'history_view')
+    const canShare = !isShortcut && !node.traverseOnly && hasCapability(caps, 'share')
+    const canManageAcl = !isShortcut && !node.traverseOnly && hasCapability(caps, 'manage_acl')
+    const canPin = !node.traverseOnly && hasCapability(caps, 'edit')
 
     const hasAnyMenuAction =
       canCreateChildFolder ||
@@ -340,7 +370,7 @@ export function TreePanel() {
           style={{ paddingLeft: `${depth * 14 + 6}px` }}
           data-testid={`tree-node-${node.name}`}
         >
-          {isFolder ? (
+          {showExpandChevron ? (
             <button
               type="button"
               onClick={(e) => {
@@ -365,6 +395,10 @@ export function TreePanel() {
           <button
             type="button"
             onClick={() => {
+              if (isShortcut && !node.targetMissing && node.targetSpaceId && node.targetNodeId) {
+                navigate(`/s/${node.targetSpaceId}/node/${node.targetNodeId}`)
+                return
+              }
               if (isFolder && node.traverseOnly && !isExpanded) {
                 void toggleExpand(activeSpaceId, node.nodeId)
               }
@@ -372,7 +406,9 @@ export function TreePanel() {
             }}
             className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
           >
-            {isFolder ? (
+            {isShortcut ? (
+              <Link2 className={cn('size-4 shrink-0', node.targetMissing ? 'text-muted-foreground/50' : 'text-primary')} />
+            ) : isFolder ? (
               isExpanded ? (
                 <FolderOpen className="size-4 shrink-0 text-amber-500" />
               ) : (
@@ -386,7 +422,10 @@ export function TreePanel() {
                 className="size-4"
               />
             )}
-            <span className="truncate">{node.name}</span>
+            <span className={cn('truncate', node.targetMissing && 'line-through opacity-60')}>{node.name}</span>
+            {node.pinnedAt && (
+              <Pin className="size-3 shrink-0 text-primary/70" />
+            )}
             {activeLock && (
               <TooltipWrapper label={lockTooltip}>
                 <span
@@ -412,6 +451,21 @@ export function TreePanel() {
             )}
           </button>
 
+          {canCreateChildFile && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                openCreateModal('create-doc', node.nodeId)
+              }}
+              title={t('feishu.newChildPage')}
+              aria-label={t('feishu.newChildPage')}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted-surface group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+              data-testid={`tree-node-add-child-${node.name}`}
+            >
+              <Plus className="size-3.5 text-muted-foreground" />
+            </button>
+          )}
           {hasAnyMenuAction && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -511,6 +565,15 @@ export function TreePanel() {
                     <span>{t('tree.permissions')}</span>
                   </DropdownMenuItem>
                 )}
+                {canPin && (
+                  <DropdownMenuItem
+                    className="cursor-pointer gap-2"
+                    onClick={() => void handleTogglePin(node)}
+                  >
+                    <Pin className="size-3.5" />
+                    <span>{node.pinnedAt ? t('feishu.unpin') : t('feishu.pin')}</span>
+                  </DropdownMenuItem>
+                )}
                 {canDelete && (
                   <>
                     <DropdownMenuSeparator />
@@ -528,7 +591,7 @@ export function TreePanel() {
           )}
         </div>
 
-        {isFolder && isExpanded && (
+        {(isFolder || showExpandChevron) && isExpanded && (
           <div>
             {children.length === 0 && !isLoadingChild ? (
               <div

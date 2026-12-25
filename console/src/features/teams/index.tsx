@@ -940,8 +940,16 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                           />
                           <Button
                             size='sm'
-                            disabled={saveLeadMut.isPending}
-                            onClick={() => saveLeadMut.mutate(reportingLeadId)}
+                            disabled={
+                              saveLeadMut.isPending ||
+                              !(reportingLeadId || selectedTeam.leadAccountId) ||
+                              (reportingLeadId || selectedTeam.leadAccountId || '') ===
+                                (selectedTeam.leadAccountId || '')
+                            }
+                            onClick={() => {
+                              const nextLead = reportingLeadId || selectedTeam.leadAccountId || ''
+                              if (nextLead) saveLeadMut.mutate(nextLead)
+                            }}
                             data-testid='team-save-lead-btn'
                           >
                             {t('teams.setLeadBtn')}

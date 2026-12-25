@@ -1,0 +1,11 @@
+{
+  "accessrequests.already_has_access": "You already have the requested access level for this resource.",
+  "accessrequests.already_resolved": "This access request has already been processed.",
+  "accessrequests.conflict": "An open access request already exists for this resource.",
+  "accessrequests.forbidden": "You do not have permission to review this access request.",
+  "accessrequests.internal_error": "Failed to process access request.",
+  "accessrequests.invalid_input": "Invalid access request parameters.",
+  "accessrequests.not_found": "Access request or target resource not found.",
+  "accessrequests.rate_limited": "A reminder was already sent recently. Please wait before reminding again.",
+  "accessrequests.unavailable": "Access request service is temporarily unavailable."
+}

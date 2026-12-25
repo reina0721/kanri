@@ -323,7 +323,21 @@
     "linkDocument": "ドキュメント / リンクを挿入",
     "linkDocumentDesc": "スペース内を検索または外部 URL を指定",
     "uploadMedia": "画像 / ファイルをアップロード",
-    "uploadMediaDesc": "アップロードしてその場に埋め込む"
+    "uploadMediaDesc": "アップロードしてその場に埋め込む",
+    "columns": "カラムレイアウト",
+    "columnsDesc": "横並びのマルチカラム構成",
+    "details": "折りたたみブロック",
+    "detailsDesc": "開閉可能な詳細セクション",
+    "mention": "スマート @メンション",
+    "mentionDesc": "メンバー・文書・日付をメンション",
+    "poll": "投票ブロック",
+    "pollDesc": "文書内でクイック投票を実施",
+    "synced": "同期ブロック",
+    "syncedDesc": "複数文書で共通ブロックを同期",
+    "bitableEmbed": "Kanri Base 埋め込み",
+    "bitableEmbedDesc": "多次元テーブルビューを埋め込む",
+    "whiteboard": "ホワイトボード",
+    "whiteboardDesc": "軽量な図解キャンバスを挿入"
   },
   "blockHandle": {
     "insertBelow": "下にブロックを追加",

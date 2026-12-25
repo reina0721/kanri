@@ -1,0 +1,127 @@
+paths:
+  /api/v1/me/tasks:
+    get:
+      tags: [Tasks]
+      summary: List tasks assigned to or created by the current user
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [assigned, created, all] } }
+        - { name: status, in: query, schema: { type: string, enum: [open, done, all] } }
+      responses:
+        "200":
+          description: Task list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CollabTask" }
+  /api/v1/tasks:
+    post:
+      tags: [Tasks]
+      summary: Create a collaborative task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                priority: { type: string, enum: [p0, p1, p2, normal] }
+                assigneeIds: { type: array, items: { type: string } }
+                dueAt: { type: string }
+                sourceSpaceId: { type: string }
+                sourceNodeId: { type: string }
+                sourceBlockRef: { type: string }
+      responses:
+        "201":
+          description: Created task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollabTask" }
+  /api/v1/tasks/{taskId}:
+    patch:
+      tags: [Tasks]
+      summary: Update task fields or completion status
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: { type: string }
+                description: { type: string }
+                status: { type: string, enum: [open, done] }
+                priority: { type: string, enum: [p0, p1, p2, normal] }
+                assigneeIds: { type: array, items: { type: string } }
+                dueAt: { type: string }
+      responses:
+        "200":
+          description: Updated task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollabTask" }
+    delete:
+      tags: [Tasks]
+      summary: Delete a task
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/doc-tasks/sync:
+    post:
+      tags: [Tasks]
+      summary: Synchronize Cloud Doc checkbox items with the Tasks Center
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [blockRef, title, checked]
+                    properties:
+                      blockRef: { type: string }
+                      title: { type: string }
+                      checked: { type: boolean }
+                      assigneeIds: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Synchronized tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CollabTask" }
+components:
+  schemas:
+    CollabTask:
+      type: object
+      required: [taskId, title, status, priority, creatorAccountId, assigneeIds, createdAt, updatedAt]
+      properties:
+        taskId: { type: string }
+        title: { type: string }
+        description: { type: string }
+        status: { type: string }
+        priority: { type: string }
+        creatorAccountId: { type: string }
+        assigneeIds: { type: array, items: { type: string } }
+        dueAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+        sourceSpaceId: { type: string }
+        sourceNodeId: { type: string }
+        sourceBlockRef: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }

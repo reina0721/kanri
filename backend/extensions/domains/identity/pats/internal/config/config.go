@@ -17,7 +17,7 @@ const (
 	DefaultMaxTokensPerUser     = 20
 	DefaultMaxExpiryDays        = 365
 	DefaultLastUsedFlushSeconds = 60
-	DefaultAllowedScopes        = "profile:read,spaces:read,files:preview,files:download,files:write,files:delete,history:restore,sync:pull,sync:push,acl:manage"
+	DefaultAllowedScopes        = "profile:read,spaces:read,files:preview,files:download,files:write,files:delete,history:restore,sync:pull,sync:push,acl:manage,bitable:read,bitable:write,tasks:read,tasks:write,comments:read,comments:write,ai:query,mcp:tools"
 
 	MinMaxTokensPerUser     = 1
 	MaxTokensPerUserCap     = 200

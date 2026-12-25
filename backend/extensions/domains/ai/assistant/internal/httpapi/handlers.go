@@ -107,6 +107,21 @@ type citationDTO struct {
 	Score   float64 `json:"score"`
 }
 
+func (h Handlers) enforcePAT(w http.ResponseWriter, r *http.Request, p access.Principal, spaceID string) bool {
+	if !p.IsScopedToken() {
+		return true
+	}
+	if !p.HasScope("ai:query") && !p.HasScope("mcp:tools") {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusForbidden, "assistant.disabled", nil)
+		return false
+	}
+	if spaceID != "" && !p.SpaceAllowed(spaceID) {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusForbidden, "assistant.disabled", nil)
+		return false
+	}
+	return true
+}
+
 func (h Handlers) search(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	var req struct {
 		Query   string `json:"query"`
@@ -114,6 +129,9 @@ func (h Handlers) search(w http.ResponseWriter, r *http.Request, p access.Princi
 		Limit   int    `json:"limit"`
 	}
 	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	if !h.enforcePAT(w, r, p, req.SpaceID) {
 		return
 	}
 	hits, err := h.Service.HybridSearch(r.Context(), p.AccountID, h.isSuperAdmin(r.Context(), p), req.Query, req.SpaceID, req.Limit)
@@ -136,6 +154,9 @@ func (h Handlers) ask(w http.ResponseWriter, r *http.Request, p access.Principal
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	if !h.enforcePAT(w, r, p, req.SpaceID) {
+		return
+	}
 	res, err := h.Service.AskRAG(r.Context(), p.AccountID, h.isSuperAdmin(r.Context(), p), req.Question, req.SpaceID)
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -155,6 +176,9 @@ func (h Handlers) ask(w http.ResponseWriter, r *http.Request, p access.Principal
 }
 
 func (h Handlers) assist(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	if !h.enforcePAT(w, r, p, "") {
+		return
+	}
 	var req struct {
 		Action  string `json:"action"`
 		Content string `json:"content"`

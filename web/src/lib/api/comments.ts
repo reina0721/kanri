@@ -45,6 +45,8 @@ export async function createNodeComment(
     parentCommentId?: string
     anchorType?: string
     anchorRef?: string
+    anchorRelStart?: string
+    anchorRelEnd?: string
   },
 ): Promise<NodeComment> {
   return apiRequest<NodeComment>(

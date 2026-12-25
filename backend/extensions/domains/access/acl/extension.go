@@ -42,6 +42,7 @@ type StoreInputs struct {
 	Router      datastore.Router
 	Teams       store.TeamsMembership
 	RBACRoles   store.RBACUserRoles
+	GuestScope  store.GuestScopeLookup
 	RuntimeCfg  runtimecfg.Reader
 	SpaceLookup any
 	Cache       hotcache.Factory
@@ -55,6 +56,7 @@ type StoreOutputs struct {
 	Evaluator       api.Evaluator
 	Lifecycle       api.SpaceLifecycle
 	PolicyEvaluator api.PolicyEvaluator
+	RuleGranter     api.RuleGranter
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -66,13 +68,16 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	if err != nil {
 		return StoreOutputs{}, err
 	}
+	if in.GuestScope != nil {
+		st.SetGuestScope(in.GuestScope)
+	}
 	handle.OnSwitch(st.PurgeCaches)
 	if in.Units != nil {
 		if err := in.Units.Add(st.Unit("domains.acl.store")); err != nil {
 			return StoreOutputs{}, err
 		}
 	}
-	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st, PolicyEvaluator: st}, nil
+	return StoreOutputs{Store: st, Evaluator: st, Lifecycle: st, PolicyEvaluator: st, RuleGranter: st}, nil
 }
 
 type HTTPInputs struct {

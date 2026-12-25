@@ -300,6 +300,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       useRealtimeStore.getState().reset()
       useUploadQueueStore.getState().clearAll()
       void clearOfflineCache()
+      void import('@/features/collab/yjsProvider').then((m) => m.clearAllCollabOfflineCaches())
+      if (typeof BroadcastChannel !== 'undefined') {
+        try {
+          const bc = new BroadcastChannel('kanri-realtime-sync')
+          bc.postMessage({ type: 'session_logout' })
+          bc.close()
+        } catch {
+          // ignore
+        }
+      }
       queryClient.clear()
       set({ profile: null, settings: null, ...EMPTY_PERMS, initialized: true, isLoading: false })
     }
@@ -325,6 +335,8 @@ registerSessionInvalidatedHandler((err) => {
     useUserDirectoryStore.getState().reset()
     useRealtimeStore.getState().reset()
     useUploadQueueStore.getState().clearAll()
+    void clearOfflineCache()
+    void import('@/features/collab/yjsProvider').then((m) => m.clearAllCollabOfflineCaches())
     queryClient.clear()
     useSessionStore.setState({
       profile: null,

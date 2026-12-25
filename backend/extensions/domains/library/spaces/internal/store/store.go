@@ -156,6 +156,10 @@ type spaceDoc struct {
 	Name                string `ds:"name"`
 	Description         string `ds:"description,omitempty"`
 	Icon                string `ds:"icon,omitempty"`
+	SpaceKind           string `ds:"spaceKind,omitempty"`
+	Cover               string `ds:"cover,omitempty"`
+	HomeAnnouncement    string `ds:"homeAnnouncement,omitempty"`
+	DefaultSortMode     string `ds:"defaultSortMode,omitempty"`
 	HeadRevision        int64  `ds:"headRevision"`
 	TrashRetentionDays  int    `ds:"trashRetentionDays"`
 	MaxFileSizeBytes    int64  `ds:"maxFileSizeBytes,omitempty"`
@@ -218,6 +222,12 @@ type nodeDoc struct {
 	DeleteBatchID         string   `ds:"deleteBatchId,omitempty"`
 	OriginalParentID      string   `ds:"originalParentId,omitempty"`
 	OriginalPath          string   `ds:"originalPath,omitempty"`
+	TargetSpaceID         string   `ds:"targetSpaceId,omitempty"`
+	TargetNodeID          string   `ds:"targetNodeId,omitempty"`
+	SortRank              string   `ds:"sortRank,omitempty"`
+	PinnedAt              *int64   `ds:"pinnedAt,omitempty"`
+	Icon                  string   `ds:"icon,omitempty"`
+	Cover                 string   `ds:"cover,omitempty"`
 }
 
 type versionDoc struct {
@@ -869,12 +879,24 @@ func toSpace(d spaceDoc, epoch int64, caps []string) api.Space {
 	if warnPct <= 0 {
 		warnPct = 80
 	}
+	spaceKind := d.SpaceKind
+	if spaceKind == "" {
+		spaceKind = api.SpaceKindTeam
+	}
+	sortMode := d.DefaultSortMode
+	if sortMode == "" {
+		sortMode = api.SortModeManual
+	}
 	return api.Space{
 		SpaceID:             d.SpaceID,
 		Slug:                d.Slug,
 		Name:                d.Name,
 		Description:         d.Description,
 		Icon:                d.Icon,
+		SpaceKind:           spaceKind,
+		Cover:               d.Cover,
+		HomeAnnouncement:    d.HomeAnnouncement,
+		DefaultSortMode:     sortMode,
 		HeadRevision:        d.HeadRevision,
 		ACLEpoch:            epoch,
 		TrashRetentionDays:  d.TrashRetentionDays,
@@ -949,6 +971,12 @@ func toNode(d nodeDoc, dec ACLDecision) api.Node {
 		OriginalPath:     d.OriginalPath,
 		TraverseOnly:     dec.TraverseOnly,
 		EffectiveCaps:    caps,
+		TargetSpaceID:    d.TargetSpaceID,
+		TargetNodeID:     d.TargetNodeID,
+		SortRank:         d.SortRank,
+		PinnedAt:         d.PinnedAt,
+		Icon:             d.Icon,
+		Cover:            d.Cover,
 	}
 }
 
@@ -997,6 +1025,9 @@ func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisio
 	}
 	payload, _ := json.Marshal(msg)
 	_ = realtime.PublishRoom(ctx, s.realtime, "space:"+spaceID, "space.updated", payload)
+	if s.broker != nil && nodeID != "" && source != "collab_auto" && source != "collab_milestone" {
+		_ = s.broker.Publish(ctx, "collab:external-version:v1", payload)
+	}
 }
 
 func (s *Store) loadActiveSpace(ctx context.Context, spaceID string) (spaceDoc, error) {
@@ -1204,6 +1235,11 @@ func (s *Store) ListSpaces(ctx context.Context, actor api.Actor, includeArchived
 	if !includeArchived {
 		filters = append(filters, datastore.Exists("archivedAt", false))
 	}
+	// Never leak other users' personal Drive spaces in ListSpaces (even for SuperAdmin).
+	filters = append(filters, datastore.Or(
+		datastore.Ne("spaceKind", api.SpaceKindPersonal),
+		datastore.Eq("ownerAccountId", actor.AccountID),
+	))
 	if !actor.SuperAdmin {
 		ids, err := s.accessibleSpaceIDs(ctx, actor.AccountID)
 		if err != nil {
@@ -1519,6 +1555,19 @@ func (s *Store) UpdateSpace(ctx context.Context, in api.UpdateSpaceInput) (api.S
 	if in.Icon != nil {
 		upd = upd.Set("icon", strings.TrimSpace(*in.Icon))
 	}
+	if in.Cover != nil {
+		upd = upd.Set("cover", strings.TrimSpace(*in.Cover))
+	}
+	if in.HomeAnnouncement != nil {
+		upd = upd.Set("homeAnnouncement", strings.TrimSpace(*in.HomeAnnouncement))
+	}
+	if in.DefaultSortMode != nil {
+		mode := strings.TrimSpace(*in.DefaultSortMode)
+		if mode != api.SortModeManual && mode != api.SortModeName && mode != api.SortModeUpdated {
+			return api.Space{}, api.ErrInvalidInput
+		}
+		upd = upd.Set("defaultSortMode", mode)
+	}
 	if in.TrashRetentionDays != nil {
 		if *in.TrashRetentionDays < 1 || *in.TrashRetentionDays > 3650 {
 			return api.Space{}, api.ErrInvalidInput
@@ -1798,7 +1847,7 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		if !found {
 			return nil, 0, api.ErrNotFound
 		}
-		if foundNode.Kind != api.NodeKindFolder {
+		if !canHostChildNodes(foundNode) {
 			return nil, 0, api.ErrNotAFolder
 		}
 		targetParentID = foundNode.NodeID
@@ -1809,7 +1858,7 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		if err != nil {
 			return nil, 0, err
 		}
-		if parent.Kind != api.NodeKindFolder {
+		if !canHostChildNodes(parent) {
 			return nil, 0, api.ErrNotAFolder
 		}
 		pDec, err := s.evalNode(ctx, spaceID, parent.NodeID, parent.AncestorIDs, actor)
@@ -1857,13 +1906,17 @@ func (s *Store) ListTree(ctx context.Context, spaceID, parentID, relPath string,
 		}
 		visible = append(visible, toNode(d, dec))
 	}
+	sortTreeNodes(visible)
 	total := int64(len(visible))
 	start := (page - 1) * pageSize
 	if start >= len(visible) {
 		return []api.Node{}, total, nil
 	}
 	end := min(start+pageSize, len(visible))
-	return visible[start:end], total, nil
+	pageNodes := visible[start:end]
+	s.hydrateShortcuts(ctx, st, actor, pageNodes)
+	s.hydrateHasChildren(ctx, st, spaceID, pageNodes)
+	return pageNodes, total, nil
 }
 
 func (s *Store) GetNode(ctx context.Context, spaceID, nodeID string, actor api.Actor) (api.Node, error) {
@@ -1881,7 +1934,14 @@ func (s *Store) GetNode(ctx context.Context, spaceID, nodeID string, actor api.A
 	if !hasCap(dec, capBrowse) && !dec.TraverseOnly {
 		return api.Node{}, api.ErrNotFound
 	}
-	return toNode(doc, dec), nil
+	out := toNode(doc, dec)
+	if st, stErr := s.store(); stErr == nil {
+		slice := []api.Node{out}
+		s.hydrateShortcuts(ctx, st, actor, slice)
+		s.hydrateHasChildren(ctx, st, spaceID, slice)
+		out = slice[0]
+	}
+	return out, nil
 }
 
 func (s *Store) GetBreadcrumbs(ctx context.Context, spaceID, nodeID string, actor api.Actor) ([]api.Breadcrumb, error) {
@@ -1979,7 +2039,7 @@ func (s *Store) officeClientPreviewPolicy(ctx context.Context) (viewerMode, wate
 		OfficeClientViewerMode string `json:"officeClientViewerMode"`
 		WatermarkDeliveryMode  string `json:"watermarkDeliveryMode"`
 	}{
-		OfficeClientViewerMode: docpreview.ClientViewerDownloadAllowedOnly,
+		OfficeClientViewerMode: docpreview.ClientViewerAlwaysWithOverlay,
 		WatermarkDeliveryMode:  docpreview.WatermarkDeliveryTiered,
 	}
 	if s == nil || s.runtimeCfg == nil {
@@ -1993,7 +2053,7 @@ func (s *Store) officeClientPreviewPolicy(ctx context.Context) (viewerMode, wate
 	switch mode {
 	case docpreview.ClientViewerDisabled, docpreview.ClientViewerDownloadAllowedOnly, docpreview.ClientViewerAlwaysWithOverlay:
 	default:
-		mode = docpreview.ClientViewerDownloadAllowedOnly
+		mode = docpreview.ClientViewerAlwaysWithOverlay
 	}
 	wmMode := strings.ToLower(strings.TrimSpace(cfg.WatermarkDeliveryMode))
 	switch wmMode {

@@ -599,7 +599,7 @@ export function ExcelCanvasViewer({
         </div>
       ) : (
         <div
-          className={`relative h-[64vh] min-h-[420px] w-full overflow-hidden bg-white dark:bg-neutral-950 ${
+          className={`relative h-[calc(100dvh-14.5rem)] min-h-[500px] w-full overflow-hidden bg-white dark:bg-[#14161a] ${
             effectiveCanDownload ? '' : 'select-none'
           }`}
         >

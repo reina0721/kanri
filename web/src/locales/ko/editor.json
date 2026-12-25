@@ -323,7 +323,21 @@
     "linkDocument": "문서 / 링크 삽입",
     "linkDocumentDesc": "스페이스 문서 검색 또는 외부 주소 입력",
     "uploadMedia": "이미지 / 파일 업로드",
-    "uploadMediaDesc": "파일을 업로드하고 현재 위치에 삽입"
+    "uploadMediaDesc": "파일을 업로드하고 현재 위치에 삽입",
+    "columns": "다단 레이아웃",
+    "columnsDesc": "나란히 배치되는 다단 영역",
+    "details": "접기 블록",
+    "detailsDesc": "펼치고 접을 수 있는 상세 영역",
+    "mention": "스마트 @멘션",
+    "mentionDesc": "팀원, 문서 또는 날짜 멘션",
+    "poll": "투표 블록",
+    "pollDesc": "문서 안에서 빠른 투표 진행",
+    "synced": "동기화 블록",
+    "syncedDesc": "여러 문서에서 공통 콘텐츠 동기화",
+    "bitableEmbed": "Kanri Base 임베드",
+    "bitableEmbedDesc": "실시간 다차원 표 뷰 삽입",
+    "whiteboard": "화이트보드 캔버스",
+    "whiteboardDesc": "경량 다이어그램 캔버스 삽입"
   },
   "blockHandle": {
     "insertBelow": "아래에 블록 추가",

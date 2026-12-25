@@ -1,0 +1,7 @@
+{
+  "interactions.not_found": "找不到對應的文件互動紀錄",
+  "interactions.forbidden": "無權操作該文件的互動內容",
+  "interactions.invalid_input": "文件互動參數無效",
+  "interactions.unavailable": "文件互動服務暫時無法使用",
+  "interactions.internal_error": "文件互動服務內部錯誤"
+}

@@ -1,6 +1,7 @@
 # ADR: Client-First High-Fidelity Office Preview and Pluggable Online Editor
 
 Status: implemented
+Superseded-by: [2026-12-24-feishu-native-preview-and-cloud-docs.md](2026-12-24-feishu-native-preview-and-cloud-docs.md)
 Partially supersedes: [2026-12-12-office-suite-readonly-preview-architecture.md](2026-12-12-office-suite-readonly-preview-architecture.md)
 
 ## Problem

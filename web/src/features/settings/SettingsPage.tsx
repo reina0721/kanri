@@ -772,8 +772,9 @@ export function SettingsPage() {
                 {ACCENT_COLOR_PRESETS.map((preset) => {
                   const active = (accentColor || 'default') === preset
                   const swatchClasses: Record<string, string> = {
-                    default: 'bg-emerald-600',
-                    blue: 'bg-blue-600',
+                    default: 'bg-[#3370ff]',
+                    emerald: 'bg-emerald-600',
+                    blue: 'bg-[#3370ff]',
                     violet: 'bg-violet-600',
                     rose: 'bg-rose-600',
                     amber: 'bg-amber-600',

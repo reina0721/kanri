@@ -1,0 +1,4 @@
+{
+  "mcp.forbidden": "MCP 접근이 거부되었습니다: mcp:tools 권한 또는 스페이스 권한이 없습니다",
+  "mcp.internal_error": "MCP 서비스 내부 오류"
+}

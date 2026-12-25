@@ -1,0 +1,4 @@
+{
+  "mcp.forbidden": "MCP 存取被拒絕：缺少 mcp:tools 權限或空間授權",
+  "mcp.internal_error": "MCP 服務內部錯誤"
+}

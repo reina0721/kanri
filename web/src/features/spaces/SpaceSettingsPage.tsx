@@ -42,6 +42,7 @@ import * as webhooksAPI from '@/lib/api/webhooks'
 import { hasCapability } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'
+import { useDrawersStore } from '@/stores/drawers'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useSpacesStore } from '@/stores/spaces'
 import {
@@ -872,6 +873,18 @@ export function SpaceSettingsPage() {
                       </li>
                     ))}
                   </ul>
+                  <div className="pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 px-2.5 text-xs text-foreground"
+                      onClick={() => useDrawersStore.getState().openAcl(space.spaceId, null)}
+                      data-testid="space-health-open-acl-btn"
+                    >
+                      {t('tree.permissions')}
+                    </Button>
+                  </div>
                 </div>
               )}
 

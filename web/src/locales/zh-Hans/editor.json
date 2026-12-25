@@ -323,7 +323,21 @@
     "linkDocument": "插入空间文档 / 链接",
     "linkDocumentDesc": "检索空间文档树或输入外部网址",
     "uploadMedia": "上传图片 / 附件",
-    "uploadMediaDesc": "上传文件并在原位插入"
+    "uploadMediaDesc": "上传文件并在原位插入",
+    "columns": "分栏布局",
+    "columnsDesc": "并排双栏或多栏内容区",
+    "details": "折叠块",
+    "detailsDesc": "可展开收起的详情面板",
+    "mention": "智能 @提及",
+    "mentionDesc": "提及成员、文档或日期",
+    "poll": "投票组件",
+    "pollDesc": "在文档中快速发起团队投票",
+    "synced": "同步块",
+    "syncedDesc": "跨文档复用并同步内容块",
+    "bitableEmbed": "嵌入多维表格",
+    "bitableEmbedDesc": "在文档内嵌入实时多维表视图",
+    "whiteboard": "轻画板",
+    "whiteboardDesc": "插入矢量白板草图块"
   },
   "blockHandle": {
     "insertBelow": "在下方插入块",

@@ -33,12 +33,14 @@ import { MediaStudioPlayer, type MediaMetadataSnapshot } from '@/features/previe
 import type { PdfOutlineEntry } from '@/features/preview/PdfCanvasViewer'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
+import { uploadAsset } from '@/lib/api/assets'
 import { resolveApiUrl } from '@/lib/api/client'
+import { convertDocxArrayBufferToMarkdown } from '@/lib/office/docxConverter'
+import * as bitableAPI from '@/lib/api/bitable'
 import * as commentsAPI from '@/lib/api/comments'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
-import * as officeEditAPI from '@/lib/api/officeEdit'
 import * as previewAPI from '@/lib/api/preview'
 import * as recentAPI from '@/lib/api/recent'
 import type {
@@ -51,7 +53,6 @@ import type {
   SpaceNode,
 } from '@/lib/api/types'
 import {
-  getFileExtension,
   hasCapability,
   isAudioFile,
   isEbookFile,
@@ -71,24 +72,25 @@ import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { useDrawersStore } from '@/stores/drawers'
 import { useFavoritesStore } from '@/stores/favorites'
 import { isLockActive, useLocksStore } from '@/stores/locks'
+import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useStepUpStore } from '@/stores/stepUp'
 import { ROOT_KEY, useTreeStore } from '@/stores/tree'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle,
   Download,
   History,
   Info,
   Loader2,
   MessageSquare,
   MoreHorizontal,
-  Pencil,
-  RefreshCw,
+  Plus,
   Share2,
   Shield,
+  Sparkles,
   Star,
+  Table2,
   Tag,
   Trash2,
   X,
@@ -97,6 +99,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
+import { RequestAccessInlineButton } from '@/features/access/RequestAccessInlinePopover'
 import { BreadcrumbsBar } from './BreadcrumbsBar'
 import { DocumentMetadataBar } from './DocumentMetadataBar'
 import {
@@ -130,11 +133,6 @@ const EmailArchiveViewer = lazy(() =>
 const EpubBookViewer = lazy(() =>
   import('@/features/preview/EpubBookViewer').then((m) => ({ default: m.EpubBookViewer })),
 )
-const ExternalOfficeEditorFrame = lazy(() =>
-  import('@/features/preview/ExternalOfficeEditorFrame').then((m) => ({
-    default: m.ExternalOfficeEditorFrame,
-  })),
-)
 
 const EMPTY_SIBLINGS: SpaceNode[] = []
 const EMPTY_LINKS: NodeLink[] = []
@@ -152,18 +150,18 @@ export function FilePreviewView({
   breadcrumbs,
   onNodeUpdated,
 }: FilePreviewViewProps) {
-  const { t, i18n } = useTranslation('kanri')
+  const { t } = useTranslation('kanri')
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const openAcl = useDrawersStore((s) => s.openAcl)
   const openHistory = useDrawersStore((s) => s.openHistory)
   const openShare = useDrawersStore((s) => s.openShare)
   const openComments = useDrawersStore((s) => s.openComments)
+  const authenticated = useSessionStore((s) => Boolean(s.profile?.accountId))
   const isBookmarked = useFavoritesStore((s) => s.isBookmarked(space.spaceId, node.nodeId))
   const toggleBookmark = useFavoritesStore((s) => s.toggleBookmark)
   const previewCfg = useSiteConfigStore((s) => s.config.preview)
-  const officeEditorCfg = useSiteConfigStore((s) => s.config.officeEditor)
   const commentsEnabled = useSiteConfigStore((s) => s.config.features.commentsEnabled)
   const locksEnabled = useSiteConfigStore((s) => s.config.features.locksEnabled)
   const promptStepUp = useStepUpStore((s) => s.promptStepUp)
@@ -185,16 +183,8 @@ export function FilePreviewView({
   const [error, setError] = useState<string | null>(null)
   const [officeArtifact, setOfficeArtifact] = useState<PreviewArtifactStatus | null>(null)
   const [exportingPdf, setExportingPdf] = useState(false)
-  const [officeEditLoading, setOfficeEditLoading] = useState(false)
-  const [officeEditSession, setOfficeEditSession] =
-    useState<officeEditAPI.OfficeEditSessionPayload | null>(null)
-  const [officeEditFallback, setOfficeEditFallback] = useState<{
-    reason: officeEditAPI.OfficeEditFallbackReason
-    retryable: boolean
-    detail?: string
-  } | null>(null)
-  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0)
-  const autoEditLinkKeyRef = useRef<string | null>(null)
+  const [tagInputOpen, setTagInputOpen] = useState(false)
+  const [convertingToNative, setConvertingToNative] = useState(false)
 
   // Dynamic outline & live telemetry reported by embedded rich viewers for the right rail
   const [pdfOutline, setPdfOutline] = useState<PdfOutlineEntry[]>([])
@@ -280,8 +270,6 @@ export function FilePreviewView({
     setLoading(true)
     setError(null)
     setOfficeArtifact(null)
-    setOfficeEditSession(null)
-    setOfficeEditFallback(null)
     setDocMeta(null)
     setPdfOutline([])
     setPdfPageCount(0)
@@ -305,7 +293,7 @@ export function FilePreviewView({
         }
       })
     return () => controller.abort()
-  }, [space.spaceId, node.nodeId, node.currentVersionNo, previewRefreshNonce, t])
+  }, [space.spaceId, node.nodeId, node.currentVersionNo, t])
 
   const handleDeleteNode = async () => {
     setDeleteOpen(false)
@@ -430,7 +418,92 @@ export function FilePreviewView({
 
   const canDownload = session?.canDownload ?? false
   const streamUrl = session ? resolveApiUrl(session.streamUrl) : ''
+  const rawStreamUrl = session?.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : ''
   const effectiveMime = session?.mimeType || node.mimeType || 'application/octet-stream'
+
+  const canCreateSibling = hasCapability(space.effectiveCapabilities, 'create')
+  const isDocxUpgradeable = /\.docx$/i.test(node.name) && canCreateSibling && Boolean(streamUrl)
+  const isSheetUpgradeable = /\.(xlsx|csv)$/i.test(node.name) && canCreateSibling
+
+  const handleConvertDocxToCloudDoc = async () => {
+    const fetchUrl = rawStreamUrl || streamUrl
+    if (!fetchUrl) return
+    setConvertingToNative(true)
+    try {
+      const resp = await fetch(fetchUrl, { credentials: 'include' })
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+      const buf = await resp.arrayBuffer()
+      const markdown = await convertDocxArrayBufferToMarkdown(buf, {
+        uploadImage: async (imgFile) => {
+          const uploaded = await uploadAsset(
+            { spaceId: space.spaceId, parentId: node.parentId },
+            imgFile,
+          )
+          return uploaded.file || null
+        },
+      })
+      const baseName = node.name.replace(/\.docx$/i, '')
+      const created = await nodesAPI.createFile(space.spaceId, {
+        parentId: node.parentId,
+        name: `${baseName}.md`,
+        content: markdown,
+        mimeType: 'text/markdown',
+        changeNote: `Converted from ${node.name}`,
+      })
+      toast.success(t('feishuDoc.convertedToCloudDocToast'))
+      navigate(`/s/${space.spaceId}/node/${created.nodeId}?mode=edit`)
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setConvertingToNative(false)
+    }
+  }
+
+  const handleConvertSheetToBitable = async () => {
+    setConvertingToNative(true)
+    try {
+      const baseName = node.name.replace(/\.(xlsx|csv)$/i, '')
+      const created = await nodesAPI.createFile(space.spaceId, {
+        parentId: node.parentId,
+        name: `${baseName}.kbase`,
+        content: JSON.stringify({ format: 'kanri.bitable.v1', sourceNodeId: node.nodeId }),
+        mimeType: 'application/vnd.kanri.bitable+json',
+        changeNote: `Created Kanri Base from ${node.name}`,
+      })
+      const fetchUrl = rawStreamUrl || streamUrl
+      if (fetchUrl) {
+        const resp = await fetch(fetchUrl, { credentials: 'include' })
+        if (resp.ok) {
+          if (/\.xlsx$/i.test(node.name)) {
+            const buf = await resp.arrayBuffer()
+            const bytes = new Uint8Array(buf)
+            let binary = ''
+            const chunk = 0x8000
+            for (let i = 0; i < bytes.length; i += chunk) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+            }
+            await bitableAPI.importBitableSpreadsheet(space.spaceId, created.nodeId, {
+              tableName: baseName,
+              fileName: node.name,
+              contentBase64: btoa(binary),
+            })
+          } else {
+            await bitableAPI.importBitableSpreadsheet(space.spaceId, created.nodeId, {
+              tableName: baseName,
+              fileName: node.name,
+              csvText: await resp.text(),
+            })
+          }
+        }
+      }
+      toast.success(t('feishuDoc.convertedToBitableToast'))
+      navigate(`/s/${space.spaceId}/node/${created.nodeId}`)
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setConvertingToNative(false)
+    }
+  }
 
   const fileTaxonomy = useMemo(
     () => classifyFileTaxonomy(node.name, effectiveMime, session?.previewKind ?? node.previewKind),
@@ -501,105 +574,10 @@ export function FilePreviewView({
   const isOffice = Boolean(
     session && isOfficeFile(node.name, session.mimeType, session.previewKind),
   )
-  const officeExt = getFileExtension(node.name)
-  const officeFormatEditable = useMemo(() => {
-    const allowed = officeEditorCfg?.editableFormats ?? ['docx', 'xlsx', 'pptx']
-    return allowed.map((x) => x.trim().toLowerCase().replace(/^\./, '')).includes(officeExt)
-  }, [officeEditorCfg?.editableFormats, officeExt])
-  const canOnlineEditOffice = Boolean(
-    isOffice &&
-      canEdit &&
-      officeEditorCfg?.enabled &&
-      officeFormatEditable &&
-      !retention.isImmutableEditProtected,
+  const isPdf = Boolean(
+    session && isPdfFile(node.name, session.mimeType, session.previewKind),
   )
-
-  const openOfficeEditor = useCallback(async () => {
-    setOfficeEditLoading(true)
-    setOfficeEditFallback(null)
-    try {
-      const res = await officeEditAPI.createOfficeEditSession(space.spaceId, node.nodeId, {
-        locale: i18n.language,
-      })
-      if (res.mode === 'edit' && res.scriptUrl && res.editorConfig && res.providerId) {
-        setOfficeEditSession(res)
-        setOfficeEditFallback(null)
-      } else {
-        setOfficeEditSession(null)
-        setOfficeEditFallback({
-          reason: res.fallbackReason || 'provider_offline',
-          retryable: Boolean(res.retryable),
-          detail: res.fallbackMessage,
-        })
-      }
-    } catch {
-      setOfficeEditSession(null)
-      setOfficeEditFallback({
-        reason: 'provider_offline',
-        retryable: true,
-      })
-    } finally {
-      setOfficeEditLoading(false)
-    }
-  }, [space.spaceId, node.nodeId, i18n.language])
-
-  const exitOfficeEditor = useCallback(() => {
-    setOfficeEditSession(null)
-    setPreviewRefreshNonce((n) => n + 1)
-    if (searchParams.get('mode') === 'edit') {
-      const next = new URLSearchParams(searchParams)
-      next.delete('mode')
-      setSearchParams(next, { replace: true })
-    }
-  }, [searchParams, setSearchParams])
-
-  const handleEditorRuntimeFallback = useCallback(
-    (reason: officeEditAPI.OfficeEditFallbackReason, detail?: string) => {
-      setOfficeEditSession(null)
-      setOfficeEditFallback({
-        reason,
-        retryable: true,
-        detail,
-      })
-    },
-    [],
-  )
-
-  useEffect(() => {
-    if (!isOffice || searchParams.get('mode') !== 'edit') return
-    const key = `${space.spaceId}:${node.nodeId}`
-    if (autoEditLinkKeyRef.current === key) return
-    autoEditLinkKeyRef.current = key
-    void openOfficeEditor()
-  }, [isOffice, searchParams, space.spaceId, node.nodeId, openOfficeEditor])
-
-  const fallbackBannerText = useMemo(() => {
-    if (!officeEditFallback) return ''
-    switch (officeEditFallback.reason) {
-      case 'circuit_open':
-        return t('viewer.officeEditFallbackCircuitOpen')
-      case 'locked_by_other':
-        return t('viewer.officeEditFallbackLocked')
-      case 'permission_denied':
-        return t('viewer.officeEditFallbackPermission')
-      case 'approval_required':
-        return t('viewer.officeEditFallbackApproval')
-      case 'retention_protected':
-        return t('viewer.officeEditFallbackRetention')
-      case 'dlp_restricted':
-        return t('viewer.officeEditFallbackDlp')
-      case 'unsupported_format':
-        return t('viewer.officeEditFallbackFormat')
-      case 'file_too_large':
-        return t('viewer.officeEditFallbackTooLarge')
-      case 'disabled':
-      case 'unconfigured':
-      case 'provider_mismatch':
-        return t('viewer.officeEditFallbackDisabled')
-      default:
-        return t('viewer.officeEditFallbackOffline')
-    }
-  }, [officeEditFallback, t])
+  const isImmersiveStage = isOffice || isPdf
   const isEmail = Boolean(
     session && isEmailFile(node.name, session.mimeType, session.previewKind),
   )
@@ -765,21 +743,37 @@ export function FilePreviewView({
 
       <BreadcrumbsBar space={space} breadcrumbs={breadcrumbs} />
 
-      {/* Unified Calm Editorial Header */}
-      <header className="space-y-3 border-b border-border/60 pb-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-2">
+      {/* Unified Calm Editorial Header — sleek compact bar for immersive Office/PDF stages */}
+      <header
+        className={
+          isImmersiveStage
+            ? 'space-y-2 border-b border-border/60 pb-3'
+            : 'space-y-3 border-b border-border/60 pb-5'
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40">
+              <span
+                className={
+                  isImmersiveStage
+                    ? 'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface'
+                    : 'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40'
+                }
+              >
                 <FileTypeIcon
                   name={node.name}
                   mimeType={effectiveMime}
                   previewKind={session?.previewKind ?? node.previewKind}
-                  className="size-5"
+                  className={isImmersiveStage ? 'size-4' : 'size-5'}
                 />
               </span>
               <h1
-                className="break-all text-2xl font-bold tracking-tight text-foreground sm:text-[30px]"
+                className={
+                  isImmersiveStage
+                    ? 'break-words text-lg font-semibold tracking-tight text-foreground sm:text-xl'
+                    : 'break-words text-2xl font-bold tracking-tight text-foreground sm:text-[30px]'
+                }
                 title={node.name}
               >
                 {node.name}
@@ -809,7 +803,7 @@ export function FilePreviewView({
               <RetentionBadges status={retention.status} />
             </div>
 
-            {(tags.length > 0 || canEdit) && (
+            {!isImmersiveStage && (tags.length > 0 || canEdit) && (
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <Tag className="size-3.5 text-muted-foreground" />
                 {tags.map((tag) => (
@@ -837,16 +831,36 @@ export function FilePreviewView({
                     )}
                   </span>
                 ))}
-                {canEdit && (
-                  <Input
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={handleAddTag}
-                    placeholder={t('viewer.addTagPlaceholder')}
-                    disabled={savingTags}
-                    className="h-6 w-36 px-2 text-xs"
-                  />
-                )}
+                {canEdit &&
+                  (tagInputOpen ? (
+                    <Input
+                      value={tagDraft}
+                      onChange={(e) => setTagDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setTagInputOpen(false)
+                          return
+                        }
+                        handleAddTag(e)
+                      }}
+                      onBlur={() => {
+                        if (!tagDraft.trim()) setTagInputOpen(false)
+                      }}
+                      placeholder={t('viewer.addTagPlaceholder')}
+                      disabled={savingTags}
+                      autoFocus
+                      className="h-6 w-36 px-2 text-xs"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setTagInputOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-border/80 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                    >
+                      <Plus className="size-3" />
+                      <span>{t('viewer.addTagPlaceholder')}</span>
+                    </button>
+                  ))}
               </div>
             )}
           </div>
@@ -858,7 +872,14 @@ export function FilePreviewView({
               variant="ghost"
               title={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
               aria-label={isBookmarked ? t('viewer.unstar') : t('viewer.star')}
-              onClick={() => void toggleBookmark(space.spaceId, node.nodeId, node.name, node.kind)}
+              onClick={() =>
+                void toggleBookmark(
+                  space.spaceId,
+                  node.nodeId,
+                  node.name,
+                  node.kind === 'folder' ? 'folder' : 'file',
+                )
+              }
               data-testid="file-star-btn"
             >
               <Star
@@ -869,21 +890,38 @@ export function FilePreviewView({
               width={effectiveWidth}
               onChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
             />
-            {canOnlineEditOffice && !officeEditSession && (
+            {isDocxUpgradeable && (
               <Button
                 size="sm"
                 variant="outline"
-                disabled={officeEditLoading}
-                onClick={() => void openOfficeEditor()}
-                className="gap-1.5"
-                data-testid="office-edit-online-btn"
+                disabled={convertingToNative}
+                onClick={() => void handleConvertDocxToCloudDoc()}
+                className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                data-testid="convert-docx-to-cloud-doc-btn"
               >
-                {officeEditLoading ? (
+                {convertingToNative ? (
                   <Loader2 className="size-3.5 animate-spin" />
                 ) : (
-                  <Pencil className="size-3.5" />
+                  <Sparkles className="size-3.5" />
                 )}
-                <span>{t('viewer.editDoc')}</span>
+                <span>{t('feishuDoc.convertToCloudDoc')}</span>
+              </Button>
+            )}
+            {isSheetUpgradeable && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={convertingToNative}
+                onClick={() => void handleConvertSheetToBitable()}
+                className="gap-1.5 border-indigo-500/40 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
+                data-testid="convert-sheet-to-bitable-btn"
+              >
+                {convertingToNative ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Table2 className="size-3.5" />
+                )}
+                <span>{t('feishuDoc.convertToBitable')}</span>
               </Button>
             )}
             {canDownload && (
@@ -926,6 +964,15 @@ export function FilePreviewView({
                   </span>
                 ) : null}
               </Button>
+            )}
+            {!canDownload && authenticated && (
+              <RequestAccessInlineButton
+                spaceId={space.spaceId}
+                nodeId={node.nodeId}
+                targetName={node.name}
+                defaultTier="download"
+                testId="file-request-download-btn"
+              />
             )}
             {canShare && (
               <Button
@@ -1009,21 +1056,23 @@ export function FilePreviewView({
         />
       )}
 
-      {/* Collapsible Context & Governance Bar */}
-      <WikiContextBar
-        space={space}
-        node={node}
-        siblings={siblingNodes}
-        specs={inspectorSpecs}
-        metadataContent={
-          <DocumentMetadataBar
-            spaceId={space.spaceId}
-            node={node}
-            canEdit={canEdit}
-            onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
-          />
-        }
-      />
+      {/* Collapsible Context & Governance Bar (omitted above immersive Office/PDF stages to eliminate chrome stacking) */}
+      {!isImmersiveStage && (
+        <WikiContextBar
+          space={space}
+          node={node}
+          siblings={siblingNodes}
+          specs={inspectorSpecs}
+          metadataContent={
+            <DocumentMetadataBar
+              spaceId={space.spaceId}
+              node={node}
+              canEdit={canEdit}
+              onNodeUpdated={(updated) => onNodeUpdated?.(updated)}
+            />
+          }
+        />
+      )}
 
       {/* Primary Content Stage — zero redundant double-card wrapper */}
       {loading ? (
@@ -1074,109 +1123,39 @@ export function FilePreviewView({
                 />
               </Suspense>
             ) : isOffice ? (
-              <div className="space-y-3">
-                {officeEditFallback && !officeEditSession && (
-                  <div
-                    role="status"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-100"
-                    data-testid="office-edit-fallback-banner"
-                  >
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <div className="space-y-0.5">
-                        <p className="font-medium">{t('viewer.officeEditFallbackTitle')}</p>
-                        <p className="text-[11px] opacity-90">{fallbackBannerText}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {officeEditFallback.retryable && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={officeEditLoading}
-                          onClick={() => void openOfficeEditor()}
-                          className="h-7 gap-1 px-2.5 text-xs"
-                          data-testid="office-edit-retry-btn"
-                        >
-                          <RefreshCw
-                            className={`size-3 ${officeEditLoading ? 'animate-spin' : ''}`}
-                          />
-                          <span>{t('viewer.officeEditFallbackRetry')}</span>
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7"
-                        onClick={() => setOfficeEditFallback(null)}
-                        aria-label={t('common.close')}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </div>
+              <Suspense
+                fallback={
+                  <div className="flex min-h-[42vh] items-center justify-center">
+                    <Loader2 className="size-5 animate-spin text-muted-foreground" />
                   </div>
-                )}
-
-                {officeEditSession?.mode === 'edit' &&
-                officeEditSession.scriptUrl &&
-                officeEditSession.editorConfig &&
-                officeEditSession.providerId ? (
-                  <Suspense
-                    fallback={
-                      <div className="flex min-h-[42vh] items-center justify-center">
-                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                      </div>
-                    }
-                  >
-                    <ExternalOfficeEditorFrame
-                      filename={node.name}
-                      providerId={officeEditSession.providerId}
-                      scriptUrl={officeEditSession.scriptUrl}
-                      editorConfig={officeEditSession.editorConfig}
-                      lockAcquired={officeEditSession.lockAcquired}
-                      lockKind={officeEditSession.lockKind}
-                      onExit={exitOfficeEditor}
-                      onFallbackToReadOnly={handleEditorRuntimeFallback}
-                    />
-                  </Suspense>
-                ) : (
-                  <Suspense
-                    fallback={
-                      <div className="flex min-h-[42vh] items-center justify-center">
-                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                      </div>
-                    }
-                  >
-                    <OfficeDocumentViewer
-                      filename={node.name}
-                      mimeType={session.mimeType}
-                      sizeBytes={node.sizeBytes ?? session.sizeBytes}
-                      canDownload={session.canDownload}
-                      watermarkEnabled={session.watermarkEnabled}
-                      watermarkText={session.watermarkText}
-                      rawStreamUrl={
-                        session.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : undefined
-                      }
-                      initialSearchQuery={initialSearchQuery}
-                      getStatus={getOfficeStatus}
-                      triggerRender={triggerOfficeRender}
-                      getDocumentUrl={getOfficeDocumentUrl}
-                      getPageUrl={getOfficePageUrl}
-                      loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
-                      loadSpreadsheetRows={loadOfficeSpreadsheetRows}
-                      loadSlidesMeta={loadOfficeSlidesMeta}
-                      onDownload={() => void handleDownload()}
-                      onExportPdf={() => void handleExportPdf()}
-                      exportingPdf={exportingPdf}
-                      onOpenDocInfo={() => void handleOpenDocInfo()}
-                      onArtifactChange={setOfficeArtifact}
-                      onOutlineChange={handlePdfOutlineChange}
-                    />
-                  </Suspense>
-                )}
-              </div>
+                }
+              >
+                <OfficeDocumentViewer
+                  filename={node.name}
+                  mimeType={session.mimeType}
+                  sizeBytes={node.sizeBytes ?? session.sizeBytes}
+                  canDownload={session.canDownload}
+                  watermarkEnabled={session.watermarkEnabled}
+                  watermarkText={session.watermarkText}
+                  rawStreamUrl={
+                    session.rawStreamUrl ? resolveApiUrl(session.rawStreamUrl) : undefined
+                  }
+                  initialSearchQuery={initialSearchQuery}
+                  getStatus={getOfficeStatus}
+                  triggerRender={triggerOfficeRender}
+                  getDocumentUrl={getOfficeDocumentUrl}
+                  getPageUrl={getOfficePageUrl}
+                  loadSpreadsheetMeta={loadOfficeSpreadsheetMeta}
+                  loadSpreadsheetRows={loadOfficeSpreadsheetRows}
+                  loadSlidesMeta={loadOfficeSlidesMeta}
+                  onDownload={() => void handleDownload()}
+                  onExportPdf={() => void handleExportPdf()}
+                  exportingPdf={exportingPdf}
+                  onOpenDocInfo={() => void handleOpenDocInfo()}
+                  onArtifactChange={setOfficeArtifact}
+                  onOutlineChange={handlePdfOutlineChange}
+                />
+              </Suspense>
             ) : isEmail ? (
               !formatAllowed ? (
                 <BinaryFilePassport

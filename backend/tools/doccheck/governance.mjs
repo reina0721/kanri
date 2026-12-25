@@ -4,7 +4,7 @@ import path from 'node:path';
 const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-win|cli|dev-scaffold)\/README\.md|(?:web|console|desktop-win|cli)\/AGENTS\.md|console\/(?:domains|platform|ui|sdk)\/[a-z0-9-]+\/README\.md|web\/(?:packages\/(?:[a-z0-9-]+|domains\/[a-z0-9-]+)|apps\/[a-z0-9-]+)\/README\.md|backend\/README\.md|backend\/(?:cmd|extensions)\/README\.md|backend\/extensions\/(?:(?:system|platform|integrations)\/[a-z0-9-]+|domains\/[a-z0-9-]+\/[a-z0-9-]+)\/README\.md|backend\/(?:tools|tests)\/(?:[^/]+\/)*README\.md)$/;
 const domainLeafReadmeRe = /^backend\/extensions\/domains\/[a-z0-9-]+\/[a-z0-9-]+\/README\.md$/;
 const workspaceDocRe = /^(?:backend|web|console|desktop-win)\/docs\/(?:README\.md|(?:architecture|specs|guides|plans|changelog)\/[a-z0-9][a-z0-9-]*\.md|changelog\/(?:adr|upgrades|postmortem)\/[a-z0-9][a-z0-9-]*\.md)$/;
-const projectPlanRe = /^project_plan\/(?:README\.md|[a-z0-9][a-z0-9-]*\/(?:README\.md|[a-z0-9][a-z0-9-]*\.md))$/;
+const projectPlanRe = /^project_plans?\/(?:README\.md|[a-z0-9][a-z0-9-]*\/(?:README\.md|[a-z0-9][a-z0-9-]*\.md))$/;
 const agentAssetRe = /^\.agents\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md)$/;
 
 const entryFacadeRe = /^(?:README\.md|(?:backend|web|console|desktop-win|cli|dev-scaffold)\/README\.md)$/;

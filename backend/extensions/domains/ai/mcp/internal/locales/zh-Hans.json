@@ -1,0 +1,4 @@
+{
+  "mcp.forbidden": "MCP 访问被拒绝：缺少 mcp:tools 权限或空间授权",
+  "mcp.internal_error": "MCP 服务内部错误"
+}

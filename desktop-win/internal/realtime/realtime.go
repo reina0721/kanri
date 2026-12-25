@@ -88,8 +88,8 @@ func (s *Subscriber) Close() {
 }
 
 func (s *Subscriber) run(ctx context.Context, channels []string) {
-	// Chunk channels conservatively (max 24 per connection by default) to respect backend MaxChannelsPerSession.
-	const maxPerConn = 24
+	// Chunk channels conservatively (max 14 per connection) to stay strictly under backend MaxChannelsPerSession (16, including user:<id>).
+	const maxPerConn = 14
 	var wg sync.WaitGroup
 	for i := 0; i < len(channels); i += maxPerConn {
 		end := min(i+maxPerConn, len(channels))

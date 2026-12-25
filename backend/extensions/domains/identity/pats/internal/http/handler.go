@@ -226,16 +226,25 @@ func (h Handlers) createMyToken(w http.ResponseWriter, r *http.Request, p access
 		return
 	}
 
+	var allowedSpaceIDs []string
+	for _, sid := range req.AllowedSpaceIDs {
+		sid = strings.TrimSpace(sid)
+		if sid != "" && !slices.Contains(allowedSpaceIDs, sid) {
+			allowedSpaceIDs = append(allowedSpaceIDs, sid)
+		}
+	}
+
 	rec, err := h.Store.CreateToken(r.Context(), api.CreateTokenInput{
-		AccountID:   p.AccountID,
-		UID:         p.UID,
-		Name:        name,
-		TokenPrefix: prefix,
-		TokenHash:   hash,
-		Scopes:      normalizedScopes,
-		ExpiresAt:   expiresAt,
-		MaxActive:   cfg.MaxTokensPerUser,
-		Now:         now,
+		AccountID:       p.AccountID,
+		UID:             p.UID,
+		Name:            name,
+		TokenPrefix:     prefix,
+		TokenHash:       hash,
+		Scopes:          normalizedScopes,
+		AllowedSpaceIDs: allowedSpaceIDs,
+		ExpiresAt:       expiresAt,
+		MaxActive:       cfg.MaxTokensPerUser,
+		Now:             now,
 	})
 	if err != nil {
 		if errors.Is(err, api.ErrLimitReached) {

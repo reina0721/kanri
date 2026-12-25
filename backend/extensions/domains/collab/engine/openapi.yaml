@@ -1,0 +1,173 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session:
+    post:
+      operationId: createCollabSession
+      tags: [collab]
+      summary: Mint a single-use multimodal Yjs CRDT collaboration ticket
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollabSessionRequest"
+      responses:
+        "201":
+          description: Collaboration session ticket and modality contract
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CollabSessionPayload"
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive:
+    post:
+      operationId: archiveCollabMilestone
+      tags: [collab]
+      summary: Materialize the authoritative server CRDT state into an immutable spaces NodeVersion
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollabArchiveRequest"
+      responses:
+        "200":
+          description: Committed immutable version metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CollabArchivePayload"
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/presence:
+    get:
+      operationId: listCollabRoomPresence
+      tags: [collab]
+      summary: List active participants currently connected to a collaborative room
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active room participant list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      participants:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CollabPeerPresence"
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws:
+    get:
+      operationId: streamCollabWS
+      tags: [collab]
+      summary: Upgrade to the authoritative multimodal Yjs CRDT WebSocket room
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ticket
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "101":
+          description: Switching Protocols to Yjs binary CRDT WebSocket stream
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+components:
+  schemas:
+    CollabSessionRequest:
+      type: object
+      properties:
+        modality:
+          type: string
+          enum: [page, canvas, sheet, code]
+    CollabSessionPayload:
+      type: object
+      required: [spaceId, nodeId, modality, docField, ticket, expiresAt, participants, readOnly, offlineCacheAllow, baseVersionNo, wsPath]
+      properties:
+        spaceId: { type: string }
+        nodeId: { type: string }
+        modality:
+          type: string
+          enum: [page, canvas, sheet, code]
+        docField: { type: string }
+        ticket: { type: string }
+        expiresAt: { type: string, format: date-time }
+        participants: { type: integer }
+        readOnly: { type: boolean }
+        offlineCacheAllow: { type: boolean }
+        baseVersionNo: { type: integer, format: int64 }
+        wsPath: { type: string }
+    CollabArchiveRequest:
+      type: object
+      properties:
+        changeNote: { type: string }
+    CollabArchivePayload:
+      type: object
+      required: [spaceId, nodeId, versionNo, revisionNo, blobHash, sizeBytes, modality]
+      properties:
+        spaceId: { type: string }
+        nodeId: { type: string }
+        versionNo: { type: integer, format: int64 }
+        revisionNo: { type: integer, format: int64 }
+        blobHash: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        modality: { type: string }
+    CollabPeerPresence:
+      type: object
+      required: [accountId, readOnly, connectedAt, lastSeenAt]
+      properties:
+        accountId: { type: string }
+        readOnly: { type: boolean }
+        connectedAt: { type: integer, format: int64 }
+        lastSeenAt: { type: integer, format: int64 }

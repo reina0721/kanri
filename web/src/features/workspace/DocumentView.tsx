@@ -27,6 +27,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
+import { RequestAccessInlineButton } from '@/features/access/RequestAccessInlinePopover'
+import { MarginCommentRail } from '@/features/comments/MarginCommentRail'
 import { CollabPresenceBar } from '@/features/collab/CollabPresenceBar'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
 import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
@@ -47,6 +49,11 @@ import type { VisualEditorHandle } from '@/features/editor/visualEditorTypes'
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { extractTocEntries, type TocEntry } from '@/features/preview/extractTocEntries'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
+import { DocumentReactionsBar } from '@/features/interactions/DocumentReactionsBar'
+import { TrackChangesSuggestionsPanel } from '@/features/interactions/TrackChangesSuggestionsPanel'
+import { MindNotesView } from '@/features/preview/MindNotesView'
+import { syncDocTasks } from '@/lib/api/tasks'
+import { exportMarkdownToDocxBlob } from '@/lib/office/docxConverter'
 import { StructuredTextPreview, type StructuredTextPreviewHandle } from '@/features/preview/StructuredTextPreview'
 import { extractStructuredOutline } from '@/features/preview/extractStructuredOutline'
 import { TocSidePanel } from '@/features/preview/TocSidePanel'
@@ -124,6 +131,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   MoreHorizontal,
+  Plus,
   Printer,
   Share2,
   Shield,
@@ -243,6 +251,52 @@ export function DocumentView({
   >(null)
   const servedOffline = cacheFallback !== null
   const [mobileTocDrawerOpen, setMobileTocDrawerOpen] = useState(false)
+  const [mindNotesMode, setMindNotesMode] = useState(false)
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false)
+  const [suggestionQuote, setSuggestionQuote] = useState('')
+
+  const handleSyncDocCheckboxesToTasks = useCallback(async () => {
+    if (!doc) return
+    const lines = doc.content.replace(/\r\n/g, '\n').split('\n')
+    const items: Array<{ blockRef: string; title: string; checked: boolean }> = []
+    lines.forEach((line, idx) => {
+      const m = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/.exec(line)
+      if (m) {
+        items.push({
+          blockRef: `line:${idx + 1}`,
+          title: m[2]!.trim(),
+          checked: m[1]!.toLowerCase() === 'x',
+        })
+      }
+    })
+    if (items.length === 0) {
+      toast.info(t('feishuTasks.noCheckboxesFound'))
+      return
+    }
+    try {
+      const synced = await syncDocTasks(space.spaceId, node.nodeId, items)
+      toast.success(t('feishuTasks.syncedCheckboxesToast', { count: synced.length }))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }, [doc, space.spaceId, node.nodeId, t])
+
+  const handleExportDocx = useCallback(async () => {
+    if (!doc) return
+    try {
+      const docTitle = node.name.replace(/\.(md|markdown|mdx)$/i, '')
+      const blob = await exportMarkdownToDocxBlob(doc.content, docTitle)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${docTitle}.docx`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success(t('feishuDoc.exportedDocxToast'))
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    }
+  }, [doc, node.name, t])
   const [aiAssisting, setAiAssisting] = useState(false)
 
   // Approval submission state (triggered manually or by spaces.approval_required)
@@ -263,6 +317,7 @@ export function DocumentView({
   // Inline tags
   const [tags, setTags] = useState<string[]>(node.tags ?? [])
   const [tagDraft, setTagDraft] = useState('')
+  const [tagInputOpen, setTagInputOpen] = useState(false)
   const [savingTags, setSavingTags] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -392,13 +447,23 @@ export function DocumentView({
       import('y-codemirror.next'),
     ]).then(([{ KanriYjsProvider: ProviderCtor }, { yCollab: yCollabFn }]) => {
       if (cancelled) return
+      const isRichMarkdownPage = isMarkdownFile(node.name, node.mimeType) && activeEditView === 'wysiwyg'
       const provider = new ProviderCtor({
         spaceId: space.spaceId,
         nodeId: node.nodeId,
+        mode: isRichMarkdownPage ? 'page' : 'code',
+        allowOfflineCache: hasCapability(node.effectiveCapabilities, 'download'),
         user: {
           accountId: profile?.accountId,
           name: profile?.nickname?.trim() || profile?.username || 'Editor',
           avatar: profile?.avatar,
+        },
+        onViewportFollow: (vp) => {
+          if (typeof vp.scrollTopRatio === 'number') {
+            const docEl = document.documentElement
+            const maxScroll = Math.max(0, docEl.scrollHeight - docEl.clientHeight)
+            window.scrollTo({ top: Math.round(vp.scrollTopRatio * maxScroll), behavior: 'smooth' })
+          }
         },
       })
       activeProvider = provider
@@ -406,7 +471,7 @@ export function DocumentView({
       unsub = provider.subscribeStatus((snap) => {
         if (cancelled) return
         setCollabSynced(snap.synced)
-        if (snap.synced) {
+        if (snap.synced && provider.mode === 'code') {
           setDraft(provider.getText())
           setCollabExtension(
             yCollabFn(provider.ytext, provider.awareness, {
@@ -432,6 +497,10 @@ export function DocumentView({
     isExclusivelyLockedByOther,
     space.spaceId,
     node.nodeId,
+    node.name,
+    node.mimeType,
+    node.effectiveCapabilities,
+    activeEditView,
     profile?.accountId,
     profile?.nickname,
     profile?.username,
@@ -887,7 +956,12 @@ export function DocumentView({
 
   const handleToggleStar = async () => {
     try {
-      await toggleBookmark(space.spaceId, node.nodeId, node.name, node.kind)
+      await toggleBookmark(
+        space.spaceId,
+        node.nodeId,
+        node.name,
+        node.kind === 'folder' ? 'folder' : 'file',
+      )
     } catch (err) {
       toast.error(mapApiError(err, t('common.unknownError')).message)
     }
@@ -1057,9 +1131,9 @@ export function DocumentView({
   const isVisualStageEdit = Boolean(
     isEditing &&
       canEdit &&
-      !collabMode &&
       visualFamily !== 'none' &&
-      activeEditView === 'wysiwyg',
+      activeEditView === 'wysiwyg' &&
+      (!collabMode || visualFamily === 'markdown'),
   )
 
   useEffect(() => {
@@ -1077,11 +1151,11 @@ export function DocumentView({
 
   const enterCollabRoom = useCallback(() => {
     preCollabEditViewRef.current = activeEditView
-    if (activeEditView === 'wysiwyg') {
+    if (activeEditView === 'wysiwyg' && visualFamily !== 'markdown') {
       setActiveEditView(canSplitPreview ? 'split' : 'markdown')
     }
     setCollabMode(true)
-  }, [activeEditView, canSplitPreview])
+  }, [activeEditView, canSplitPreview, visualFamily])
 
   const handleRequestToggleCollab = useCallback(() => {
     if (collabMode) {
@@ -1435,6 +1509,8 @@ export function DocumentView({
               onCreateMissingPage={onCreateMissingPage}
             />
             {statusBanners}
+            <div className="flex items-start gap-5">
+              <div className="min-w-0 flex-1">
             <Suspense
               fallback={
                 <div className="flex min-h-[320px] items-center justify-center text-muted-foreground">
@@ -1445,14 +1521,15 @@ export function DocumentView({
               {visualFamily === 'markdown' ? (
                 <WysiwygMarkdownEditor
                   ref={visualEditorRef}
-                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}`}
-                  initialValue={draft}
-                  onChange={setDraft}
+                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
+                  initialValue={collabMode && collabProvider ? collabProvider.getText() || draft : draft}
+                  onChange={collabMode ? ignoreCollabDraftChange : setDraft}
                   spaceId={space.spaceId}
                   nodeId={node.nodeId}
                   parentId={node.parentId}
                   spaceFileLimit={space.maxFileSizeBytes}
                   canUpload={canCreateSibling}
+                  collabProvider={collabMode ? collabProvider : null}
                 />
               ) : visualFamily === 'tabular' ? (
                 <TabularVisualEditor
@@ -1483,6 +1560,20 @@ export function DocumentView({
                 />
               ) : null}
             </Suspense>
+              </div>
+              {commentsEnabled && (
+                <MarginCommentRail
+                  spaceId={space.spaceId}
+                  nodeId={node.nodeId}
+                  onOpenFullDrawer={(commentId) =>
+                    openComments(space.spaceId, node, {
+                      highlightCommentId: commentId,
+                      initialVersionNo: doc.versionNo,
+                    })
+                  }
+                />
+              )}
+            </div>
             {editModals}
           </WikiStageContainer>
         </>
@@ -1593,7 +1684,7 @@ export function DocumentView({
                 </span>
               ) : null}
               <h1
-                className="text-2xl font-bold tracking-tight text-foreground sm:text-[32px] break-all"
+                className="text-2xl font-bold tracking-tight text-foreground sm:text-[32px] break-words"
                 data-testid="doc-title"
                 title={node.name}
               >
@@ -1662,16 +1753,37 @@ export function DocumentView({
                     )}
                   </span>
                 ))}
-                {canEdit && (
-                  <Input
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={handleAddTag}
-                    placeholder={t('viewer.addTagPlaceholder')}
-                    disabled={savingTags}
-                    className="h-6 w-36 px-2 text-xs"
-                  />
-                )}
+                {canEdit &&
+                  (tagInputOpen ? (
+                    <Input
+                      autoFocus
+                      value={tagDraft}
+                      onChange={(e) => setTagDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setTagDraft('')
+                          setTagInputOpen(false)
+                          return
+                        }
+                        handleAddTag(e)
+                      }}
+                      onBlur={() => {
+                        if (!tagDraft.trim()) setTagInputOpen(false)
+                      }}
+                      placeholder={t('viewer.addTagPlaceholder')}
+                      disabled={savingTags}
+                      className="h-6 w-36 px-2 text-xs"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setTagInputOpen(true)}
+                      className="inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-border/80 px-2 text-xs text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+                    >
+                      <Plus className="size-3" />
+                      <span>{t('viewer.addTagPlaceholder')}</span>
+                    </button>
+                  ))}
               </div>
             )}
           </div>
@@ -1694,7 +1806,21 @@ export function DocumentView({
               width={effectiveContentWidth}
               onChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
             />
-            {canEdit && (
+            {isMd && (
+              <Button
+                size="sm"
+                variant={mindNotesMode ? 'secondary' : 'outline'}
+                onClick={() => setMindNotesMode((v) => !v)}
+                className="gap-1.5"
+                data-testid="doc-mindnotes-toggle-btn"
+              >
+                <ListTree className="size-3.5" />
+                <span className="hidden sm:inline">
+                  {mindNotesMode ? t('feishuDoc.backToDocView') : t('feishuDoc.mindNotesView')}
+                </span>
+              </Button>
+            )}
+            {canEdit ? (
               <Button
                 size="sm"
                 onClick={enterEdit}
@@ -1710,6 +1836,16 @@ export function DocumentView({
                 <Edit3 className="size-3.5" />
                 <span>{t('viewer.editDoc')}</span>
               </Button>
+            ) : (
+              authenticated && (
+                <RequestAccessInlineButton
+                  spaceId={space.spaceId}
+                  nodeId={node.nodeId}
+                  targetName={node.name}
+                  defaultTier="editor"
+                  testId="doc-request-edit-btn"
+                />
+              )
             )}
             {locksEnabled && !activeLock && (
               <LockBadgeBar
@@ -1767,6 +1903,34 @@ export function DocumentView({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
+                {isMd && (
+                  <>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => void handleExportDocx()}
+                      data-testid="doc-export-docx-btn"
+                    >
+                      <Download className="size-3.5" />
+                      <span>{t('feishuDoc.exportDocx')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => setSuggestionsOpen(true)}
+                      data-testid="doc-suggestions-btn"
+                    >
+                      <MessageSquarePlus className="size-3.5" />
+                      <span>{t('feishuCollab.suggestionsTitle')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="cursor-pointer gap-2"
+                      onClick={() => void handleSyncDocCheckboxesToTasks()}
+                      data-testid="doc-sync-tasks-btn"
+                    >
+                      <ListTree className="size-3.5" />
+                      <span>{t('feishuTasks.syncCheckboxesAction')}</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
                 {canHistory && (
                   <DropdownMenuItem
                     className="cursor-pointer gap-2"
@@ -1941,7 +2105,7 @@ export function DocumentView({
         >
           {selectionQuote && commentsEnabled && (
             <div
-              className="absolute z-20"
+              className="absolute z-20 flex items-center gap-1"
               style={{ top: selectionQuote.top, left: selectionQuote.left }}
               onMouseDown={(e) => e.stopPropagation()}
             >
@@ -1963,19 +2127,40 @@ export function DocumentView({
                 <MessageSquarePlus className="size-3.5" />
                 <span>{t('comments.annotateSelection')}</span>
               </Button>
+              {isMd && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 rounded-full px-2.5 text-xs shadow-md"
+                  onClick={() => {
+                    const quote = selectionQuote.text
+                    setSelectionQuote(null)
+                    window.getSelection()?.removeAllRanges()
+                    setSuggestionQuote(quote)
+                    setSuggestionsOpen(true)
+                  }}
+                >
+                  {t('feishuCollab.suggestEditShort')}
+                </Button>
+              )}
             </div>
           )}
           {isMd ? (
-            <article className="page-viewer__content min-h-[300px] py-2">
-              <MarkdownPreview
-                content={doc.content}
-                path={`s/${space.spaceId}/node/${node.nodeId}`}
-                showToc={false}
-                enableHeadlineLinks={true}
-                outgoingLinks={outgoingLinks}
-                onCreateMissingPage={onCreateMissingPage}
-              />
-            </article>
+            mindNotesMode ? (
+              <MindNotesView markdown={doc.content} title={displayTitle} />
+            ) : (
+              <article className="page-viewer__content min-h-[300px] py-2">
+                <MarkdownPreview
+                  content={doc.content}
+                  path={`s/${space.spaceId}/node/${node.nodeId}`}
+                  showToc={false}
+                  enableHeadlineLinks={true}
+                  outgoingLinks={outgoingLinks}
+                  onCreateMissingPage={onCreateMissingPage}
+                />
+              </article>
+            )
           ) : (
             <StructuredTextPreview
               ref={structuredPreviewRef}
@@ -1986,6 +2171,32 @@ export function DocumentView({
           )}
         </div>
       </WatermarkShield>
+
+      {isMd && <DocumentReactionsBar spaceId={space.spaceId} nodeId={node.nodeId} />}
+
+      {isMd && (
+        <TrackChangesSuggestionsPanel
+          open={suggestionsOpen}
+          onOpenChange={setSuggestionsOpen}
+          spaceId={space.spaceId}
+          nodeId={node.nodeId}
+          canEdit={canEdit}
+          initialQuote={suggestionQuote}
+          onAcceptReplace={(quote, proposed) => {
+            if (!doc || !quote || !doc.content.includes(quote)) return
+            const nextContent = doc.content.replace(quote, proposed)
+            void nodesAPI
+              .updateFileContent(space.spaceId, node.nodeId, {
+                baseVersionNo: doc.versionNo,
+                content: nextContent,
+                mimeType: doc.mimeType,
+                changeNote: 'Accepted track changes suggestion',
+              })
+              .then(() => void loadContent())
+              .catch(() => {})
+          }}
+        />
+      )}
 
       <WikiSiblingFooter
         spaceId={space.spaceId}

@@ -1,0 +1,175 @@
+{
+  "format": 2,
+  "id": "domains.bitable",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.bitable.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.bitable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.bitable.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.NodeLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Realtime",
+          "name": "realtime.publish",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "bitable.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.bitable.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "bitable.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/fields",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/fields/{fieldId}",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/fields/{fieldId}",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/views",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments",
+            "GET /api/v1/bitable/forms/{formToken}",
+            "POST /api/v1/bitable/forms/{formToken}/submit",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/automations",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/automations",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}/runs",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/import",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/export.xlsx",
+            "GET /api/v1/calendar/events"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.bitable.blob-uses",
+      "register": "RegisterBlobUses",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "bitable.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "bitable"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.bitable.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "bitable"
+          ]
+        }
+      ]
+    }
+  ]
+}

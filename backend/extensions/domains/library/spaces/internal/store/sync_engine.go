@@ -48,8 +48,12 @@ func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID s
 		chunkSize = 500
 	}
 
-	// Cache resolved ancestor folder names across chunks within this single request.
-	ancestorNames := make(map[string]string, 64)
+	// Cache resolved ancestor folder/page metadata across chunks within this single request.
+	type syncAncestorInfo struct {
+		name string
+		kind string
+	}
+	ancestorInfo := make(map[string]syncAncestorInfo, 64)
 	filtered := make([]api.SyncManifestItem, 0, limit+1)
 
 	for len(filtered) <= limit {
@@ -85,10 +89,10 @@ func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID s
 		targets := make([]ACLNodeTarget, 0, len(chunk))
 		missingAncestors := make(map[string]struct{})
 		for _, d := range chunk {
-			ancestorNames[d.NodeID] = d.Name
+			ancestorInfo[d.NodeID] = syncAncestorInfo{name: d.Name, kind: d.Kind}
 			targets = append(targets, ACLNodeTarget{NodeID: d.NodeID, AncestorIDs: d.AncestorIDs})
 			for _, anc := range d.AncestorIDs {
-				if _, known := ancestorNames[anc]; !known && anc != "" {
+				if _, known := ancestorInfo[anc]; !known && anc != "" {
 					missingAncestors[anc] = struct{}{}
 				}
 			}
@@ -102,14 +106,14 @@ func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID s
 				ctx,
 				st.Collection(colNodes),
 				datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", ids...)),
-				datastore.WithProjection("nodeId", "name"),
+				datastore.WithProjection("nodeId", "name", "kind"),
 				datastore.WithPrimaryRead(),
 			)
 			if aErr != nil {
 				return api.SyncManifestPage{}, aErr
 			}
 			for _, ad := range ancDocs {
-				ancestorNames[ad.NodeID] = ad.Name
+				ancestorInfo[ad.NodeID] = syncAncestorInfo{name: ad.Name, kind: ad.Kind}
 			}
 		}
 
@@ -120,7 +124,12 @@ func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID s
 
 		for _, d := range chunk {
 			dec := decisions[d.NodeID]
-			if d.Kind == api.NodeKindFile {
+			cloudPointer := isCloudNativeSyncNode(d.Kind, d.Name)
+			if d.Kind == api.NodeKindShortcut {
+				if !hasCap(dec, capBrowse) {
+					continue
+				}
+			} else if d.Kind == api.NodeKindFile {
 				// Must have BOTH browse AND download to pull file bytes to local disk!
 				if !hasCap(dec, capBrowse) || !hasCap(dec, capDownload) {
 					continue
@@ -132,19 +141,29 @@ func (s *Store) GetSyncManifestSubtree(ctx context.Context, spaceID, accountID s
 			}
 			parts := make([]string, 0, len(d.AncestorIDs)+1)
 			for _, anc := range d.AncestorIDs {
-				if name := ancestorNames[anc]; name != "" {
-					parts = append(parts, name)
+				if info := ancestorInfo[anc]; info.name != "" {
+					parts = append(parts, syncAncestorSegment(info.name, info.kind))
 				}
 			}
 			parts = append(parts, d.Name)
+			mimeType := d.MIMEType
+			blobHash := d.BlobHash
+			sizeBytes := d.SizeBytes
+			if cloudPointer {
+				// Cloud-native nodes (.kbase, .ksheet, .kboard, shortcut) map to read-only desktop cloud pointers
+				// so desktop clients never download/push opaque JSON blobs or crash on shortcut nodes.
+				mimeType = cloudPointerMIME
+				blobHash = ""
+				sizeBytes = 0
+			}
 			filtered = append(filtered, api.SyncManifestItem{
 				NodeID:    d.NodeID,
 				Path:      strings.Join(parts, "/"),
 				Kind:      d.Kind,
 				VersionNo: d.CurrentVersionNo,
-				BlobHash:  d.BlobHash,
-				SizeBytes: d.SizeBytes,
-				MIMEType:  d.MIMEType,
+				BlobHash:  blobHash,
+				SizeBytes: sizeBytes,
+				MIMEType:  mimeType,
 				UpdatedAt: d.UpdatedAt,
 			})
 			if len(filtered) > limit {
@@ -258,7 +277,11 @@ func (s *Store) GetSyncChanges(ctx context.Context, spaceID, accountID string, s
 			if c.Op != "delete" {
 				if n, ok := activeByID[c.NodeID]; ok {
 					dec := decisions[n.NodeID]
-					if n.Kind == api.NodeKindFile && (!hasCap(dec, capBrowse) || !hasCap(dec, capDownload)) {
+					if n.Kind == api.NodeKindShortcut {
+						if !hasCap(dec, capBrowse) {
+							continue
+						}
+					} else if n.Kind == api.NodeKindFile && (!hasCap(dec, capBrowse) || !hasCap(dec, capDownload)) {
 						continue
 					}
 					if n.Kind == api.NodeKindFolder && !hasCap(dec, capBrowse) && !dec.TraverseOnly {
@@ -325,13 +348,35 @@ func (s *Store) buildSpaceTreeIndex(ctx context.Context, spaceID string) (treeIn
 		parts := make([]string, 0, len(d.AncestorIDs)+1)
 		for _, anc := range d.AncestorIDs {
 			if a, ok := idx.byID[anc]; ok {
-				parts = append(parts, a.NormalizedName)
+				parts = append(parts, strings.ToLower(syncAncestorSegment(a.Name, a.Kind)))
 			}
 		}
 		parts = append(parts, d.NormalizedName)
 		idx.byNormPath[strings.Join(parts, "/")] = d
 	}
 	return idx, nil
+}
+
+const cloudPointerMIME = "application/vnd.kanri.cloud-pointer"
+
+func isCloudNativeSyncNode(kind, name string) bool {
+	if kind == api.NodeKindShortcut {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasSuffix(lower, ".kbase") ||
+		strings.HasSuffix(lower, ".ksheet") ||
+		strings.HasSuffix(lower, ".kboard")
+}
+
+// syncAncestorSegment rewrites non-folder Page-under-Page ancestor segments to "<name>.pages"
+// so a parent markdown page ("Roadmap.md") and its child subtree ("Roadmap.md.pages/Spec.md")
+// never collide as file vs directory on NTFS or POSIX filesystems.
+func syncAncestorSegment(name, kind string) string {
+	if kind == api.NodeKindFolder || name == "" {
+		return name
+	}
+	return name + ".pages"
 }
 
 func normRelPath(segs []string) string {

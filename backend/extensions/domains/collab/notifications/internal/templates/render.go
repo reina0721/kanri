@@ -108,6 +108,10 @@ func buildRelativePath(spaceID, nodeID, kind, resourceID string) string {
 
 	var pathPart string
 	switch {
+	case strings.HasPrefix(k, "access_request."):
+		return "/inbox"
+	case strings.HasPrefix(k, "task."):
+		return "/tasks"
 	case sp != "" && nd != "":
 		pathPart = "/s/" + url.PathEscape(sp) + "/node/" + url.PathEscape(nd)
 	case sp != "":
@@ -202,11 +206,11 @@ func ctaLabelKey(kind string) string {
 // IMAccentColor returns a semantic IM card accent color ("blue", "green", "orange", "red") for kind.
 func IMAccentColor(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "approval.approved":
+	case "approval.approved", "access_request.approved":
 		return "green"
-	case "approval.rejected", "approval.expired", "approval.escalated", "lock.force_unlocked":
+	case "approval.rejected", "approval.expired", "approval.escalated", "lock.force_unlocked", "access_request.rejected":
 		return "red"
-	case "document.review_due", "approval.reminded", "approval.delegated":
+	case "document.review_due", "approval.reminded", "approval.delegated", "access_request.reminded":
 		return "orange"
 	default:
 		return "blue"

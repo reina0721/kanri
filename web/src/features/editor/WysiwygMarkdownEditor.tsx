@@ -17,6 +17,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
+import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
 import type { VisualEditorHandle } from './visualEditorTypes'
 import { BlockHandleOverlay } from './markdown/BlockHandleOverlay'
 import { FrontmatterPropertiesCard } from './markdown/FrontmatterPropertiesCard'
@@ -59,6 +60,7 @@ export interface WysiwygMarkdownEditorProps {
   parentId?: string
   spaceFileLimit?: number
   canUpload?: boolean
+  collabProvider?: KanriYjsProvider | null
 }
 
 const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEditorProps>(
@@ -70,6 +72,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       parentId,
       spaceFileLimit,
       canUpload = true,
+      collabProvider = null,
     },
     ref,
   ) {
@@ -86,6 +89,11 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
     useEffect(() => {
       onChangeRef.current = onChange
     }, [onChange])
+    const applyingRemoteCollabRef = useRef(false)
+    const collabProviderRef = useRef(collabProvider)
+    useEffect(() => {
+      collabProviderRef.current = collabProvider
+    }, [collabProvider])
 
     const canvasRef = useRef<HTMLDivElement | null>(null)
     const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -133,32 +141,79 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           placeholder: t('wysiwyg.placeholder'),
           onClickWikiLink: openWikiLinkEditor,
           includeUiPlugins: true,
+          collab:
+            collabProvider && collabProvider.mode === 'page'
+              ? {
+                  document: collabProvider.doc,
+                  field: 'blocks',
+                  awareness: collabProvider.awareness,
+                  user: collabProvider.user,
+                }
+              : null,
         }),
-      [t, openWikiLinkEditor],
+      [t, openWikiLinkEditor, collabProvider],
     )
 
-    const editor = useEditor({
-      extensions,
-      content: initialSplit.body,
-      contentType: 'markdown',
-      editorProps: {
-        attributes: {
-          class:
-            'tiptap-wiki-editor prose prose-sm sm:prose-base dark:prose-invert max-w-none wysiwyg-prose-canvas min-h-[58vh] focus:outline-none',
-          'data-testid': 'wysiwyg-editor-content',
+    const editor = useEditor(
+      {
+        extensions,
+        content: collabProvider && collabProvider.mode === 'page' ? undefined : initialSplit.body,
+        contentType: 'markdown',
+        editorProps: {
+          attributes: {
+            class:
+              'tiptap-wiki-editor prose prose-sm sm:prose-base dark:prose-invert max-w-none wysiwyg-prose-canvas min-h-[58vh] focus:outline-none',
+            'data-testid': 'wysiwyg-editor-content',
+          },
+        },
+        onCreate: () => {
+          isInitializingRef.current = false
+        },
+        onUpdate: ({ editor: ed, transaction }) => {
+          // Pristine zero-false-dirty guarantee: ignore initialization or non-doc transactions
+          if (isInitializingRef.current || applyingRemoteCollabRef.current || !transaction.docChanged)
+            return
+          bodyDirtyRef.current = true
+          const md = ed.getMarkdown()
+          const fullMd = frontmatterHeadRef.current + md
+          onChangeRef.current(fullMd)
         },
       },
-      onCreate: () => {
-        isInitializingRef.current = false
-      },
-      onUpdate: ({ editor: ed, transaction }) => {
-        // Pristine zero-false-dirty guarantee: ignore initialization or non-doc transactions
-        if (isInitializingRef.current || !transaction.docChanged) return
-        bodyDirtyRef.current = true
-        const md = ed.getMarkdown()
-        onChangeRef.current(frontmatterHeadRef.current + md)
-      },
-    })
+      [extensions],
+    )
+
+    // Sync live read-only status (e.g. mid-session SpaceACLEpoch downgrade) and Y.Map("pageMeta") frontmatter
+    useEffect(() => {
+      if (!collabProvider || !editor) return
+      const unsubStatus = collabProvider.subscribeStatus((snap) => {
+        editor.setEditable(!snap.readOnly && !snap.revoked)
+      })
+      const syncPageMeta = () => {
+        const rawFm = collabProvider.pageMeta.get('frontmatterRaw')
+        if (typeof rawFm === 'string' && rawFm !== frontmatterHeadRef.current) {
+          frontmatterHeadRef.current = rawFm
+          setFrontmatterHead(rawFm)
+        }
+      }
+      syncPageMeta()
+      collabProvider.pageMeta.observe(syncPageMeta)
+
+      // Publish scroll viewport ratio so peers clicking Spotlight Follow land on the exact section
+      const onScroll = () => {
+        const docEl = document.documentElement
+        const maxScroll = Math.max(1, docEl.scrollHeight - docEl.clientHeight)
+        collabProvider.setViewport({
+          scrollTopRatio: Math.min(1, Math.max(0, window.scrollY / maxScroll)),
+        })
+      }
+      window.addEventListener('scroll', onScroll, { passive: true })
+
+      return () => {
+        unsubStatus()
+        collabProvider.pageMeta.unobserve(syncPageMeta)
+        window.removeEventListener('scroll', onScroll)
+      }
+    }, [collabProvider, editor])
 
     // Ensure initialization guard clears immediately once the editor instance is mounted
     useEffect(() => {

@@ -1,0 +1,7 @@
+{
+  "interactions.not_found": "Document interaction not found",
+  "interactions.forbidden": "Permission denied for this document",
+  "interactions.invalid_input": "Invalid interaction parameters",
+  "interactions.unavailable": "Document interactions service unavailable",
+  "interactions.internal_error": "Internal document interactions error"
+}

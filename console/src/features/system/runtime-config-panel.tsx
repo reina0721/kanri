@@ -38,7 +38,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import type { DiagnosticsSection } from './diagnostics-panel'
-import { OfficeEditorPolicyCard } from './office-editor-policy-card'
 import { OfficePreviewPolicyCard } from './office-preview-policy-card'
 
 const OFFICE_PREVIEW_CARD_FIELDS = new Set([
@@ -70,18 +69,6 @@ const OFFICE_PREVIEW_CARD_FIELDS = new Set([
   'hideFormulasOnPreviewOnly',
 ])
 
-const OFFICE_EDITOR_CARD_FIELDS = new Set([
-  'enabled',
-  'provider',
-  'serverUrl',
-  'publicUrl',
-  'kanriCallbackBaseUrl',
-  'autoLockMode',
-  'conflictPolicy',
-  'maxFileSizeMb',
-  'circuitCooldownSeconds',
-])
-
 const NS_GROUP_ORDER = [
   'site',
   'security',
@@ -108,7 +95,6 @@ function namespaceGroupKey(ns: string): string {
   if (prefix === 'pats' || prefix === 'access') return 'security'
   if (prefix === 'accounts' || prefix === 'invitations' || prefix === 'org') return 'identity'
   if (prefix === 'auditquery') return 'audit'
-  if (prefix === 'office') return 'preview'
   if ((NS_GROUP_ORDER as readonly string[]).includes(prefix)) return prefix
   return 'other'
 }
@@ -869,20 +855,12 @@ export function RuntimeConfigPanel({
                         onChange={updateFieldValue}
                       />
                     )}
-                    {selectedNs === 'office.editor' && (
-                      <OfficeEditorPolicyCard
-                        values={effectiveValues}
-                        onChange={updateFieldValue}
-                      />
-                    )}
                     <div className='space-y-3'>
                       {activeSchema.fields
                         .filter(
                           (field) =>
-                            (selectedNs !== 'preview.renderer' ||
-                              !OFFICE_PREVIEW_CARD_FIELDS.has(field.key)) &&
-                            (selectedNs !== 'office.editor' ||
-                              !OFFICE_EDITOR_CARD_FIELDS.has(field.key)),
+                            selectedNs !== 'preview.renderer' ||
+                            !OFFICE_PREVIEW_CARD_FIELDS.has(field.key),
                         )
                         .map((field) => (
                           <div key={field.key}>{renderFieldControl(field)}</div>

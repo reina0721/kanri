@@ -726,6 +726,24 @@ func (s *Store) UpsertMember(ctx context.Context, teamID, accountID, role, actor
 			return api.ErrNotFound
 		}
 		memberFilter := datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", accountID))
+		var existingMember memberDoc
+		hadMember, fErr := membersCol.FindOne(txCtx, memberFilter, &existingMember, datastore.WithOnePrimaryRead())
+		if fErr != nil {
+			return fErr
+		}
+		if hadMember && existingMember.Role == api.RoleOwner && role != api.RoleOwner {
+			ownerCount, cErr := membersCol.Count(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("role", api.RoleOwner)))
+			if cErr != nil {
+				return cErr
+			}
+			totalCount, tErr := membersCol.Count(txCtx, datastore.Eq("teamId", teamID))
+			if tErr != nil {
+				return tErr
+			}
+			if ownerCount <= 1 && totalCount > 1 {
+				return api.ErrLastOwnerProtected
+			}
+		}
 		matched, err := membersCol.UpdateOne(
 			txCtx,
 			memberFilter,
@@ -733,6 +751,14 @@ func (s *Store) UpsertMember(ctx context.Context, teamID, accountID, role, actor
 		)
 		if err != nil {
 			return err
+		}
+		if matched > 0 && role == api.RoleMember && existingTeam.LeadAccountID == accountID {
+			// Clear stale leadAccountId when the team lead is demoted to a regular member.
+			_, _ = teamsCol.UpdateOne(
+				txCtx,
+				datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("leadAccountId", accountID)),
+				datastore.NewUpdate().Set("leadAccountId", "").Set("updatedAt", now),
+			)
 		}
 		if matched == 0 {
 			if err := membersCol.Insert(txCtx, memberDoc{
@@ -777,9 +803,31 @@ func (s *Store) RemoveMember(ctx context.Context, teamID, accountID string, now 
 		return err
 	}
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
+		memberFilter := datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", accountID))
+		var existingMember memberDoc
+		hadMember, fErr := st.Collection(colTeamMembers).FindOne(txCtx, memberFilter, &existingMember, datastore.WithOnePrimaryRead())
+		if fErr != nil {
+			return fErr
+		}
+		if !hadMember {
+			return api.ErrMemberNotFound
+		}
+		if existingMember.Role == api.RoleOwner {
+			ownerCount, cErr := st.Collection(colTeamMembers).Count(txCtx, datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("role", api.RoleOwner)))
+			if cErr != nil {
+				return cErr
+			}
+			totalCount, tErr := st.Collection(colTeamMembers).Count(txCtx, datastore.Eq("teamId", teamID))
+			if tErr != nil {
+				return tErr
+			}
+			if ownerCount <= 1 && totalCount > 1 {
+				return api.ErrLastOwnerProtected
+			}
+		}
 		deleted, err := st.Collection(colTeamMembers).DeleteOne(
 			txCtx,
-			datastore.And(datastore.Eq("teamId", teamID), datastore.Eq("accountId", accountID)),
+			memberFilter,
 		)
 		if err != nil {
 			return err

@@ -1,0 +1,11 @@
+{
+  "accessrequests.already_has_access": "このリソースに対して申請されたアクセス権限をすでに保有しています。",
+  "accessrequests.already_resolved": "このアクセス申請はすでに処理済みです。",
+  "accessrequests.conflict": "このリソースには未処理のアクセス申請がすでに存在します。",
+  "accessrequests.forbidden": "このアクセス申請を承認する権限がありません。",
+  "accessrequests.internal_error": "アクセス申請の処理に失敗しました。",
+  "accessrequests.invalid_input": "アクセス申請のパラメータが無効です。",
+  "accessrequests.not_found": "アクセス申請または対象リソースが見つかりません。",
+  "accessrequests.rate_limited": "リマインダーを送信したばかりです。しばらくしてから再度お試しください。",
+  "accessrequests.unavailable": "アクセス申請サービスは現在利用できません。"
+}

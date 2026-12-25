@@ -15,6 +15,7 @@ import {
   Mail,
   Presentation,
   ShieldCheck,
+  Table2,
 } from 'lucide-react'
 
 interface FileTypeIconProps {
@@ -28,6 +29,8 @@ function renderIconForCategory(category: FileCategory, className: string) {
   switch (category) {
     case 'markdown':
       return <FileText className={className} />
+    case 'bitable':
+      return <Table2 className={className} />
     case 'code':
       return <FileCode2 className={className} />
     case 'data_config':

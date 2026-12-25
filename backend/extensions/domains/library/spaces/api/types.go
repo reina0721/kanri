@@ -45,8 +45,16 @@ var (
 )
 
 const (
-	NodeKindFolder = "folder"
-	NodeKindFile   = "file"
+	NodeKindFolder   = "folder"
+	NodeKindFile     = "file"
+	NodeKindShortcut = "shortcut"
+
+	SpaceKindTeam     = "team"
+	SpaceKindPersonal = "personal"
+
+	SortModeManual  = "manual"
+	SortModeName    = "name"
+	SortModeUpdated = "updated"
 
 	SourceWebUpload   = "web_upload"
 	SourceWebEdit     = "web_edit"
@@ -265,6 +273,10 @@ type Space struct {
 	Name                      string
 	Description               string
 	Icon                      string
+	SpaceKind                 string
+	Cover                     string
+	HomeAnnouncement          string
+	DefaultSortMode           string
 	HeadRevision              int64
 	ACLEpoch                  int64
 	TrashRetentionDays        int
@@ -333,6 +345,17 @@ type Node struct {
 	Score            float64
 	TraverseOnly     bool
 	EffectiveCaps    []string
+	TargetSpaceID    string
+	TargetNodeID     string
+	TargetMissing    bool
+	TargetName       string
+	TargetKind       string
+	TargetPreviewKind string
+	SortRank         string
+	PinnedAt         *int64
+	Icon             string
+	Cover            string
+	HasChildren      bool
 }
 
 type SearchFilters struct {
@@ -588,6 +611,9 @@ type UpdateSpaceInput struct {
 	Name                      *string
 	Description               *string
 	Icon                      *string
+	Cover                     *string
+	HomeAnnouncement          *string
+	DefaultSortMode           *string
 	TrashRetentionDays        *int
 	MaxFileSizeBytes          *int64
 	WatermarkEnabled          *bool
@@ -657,6 +683,9 @@ type UpdateNodeInput struct {
 	MoveToRoot          bool
 	Tags                []string
 	HasTags             bool
+	Icon                *string
+	Cover               *string
+	SortRank            *string
 	SensitivityLabelID  *string
 	OwnerAccountID      *string
 	LifecycleStatus     *string
@@ -843,6 +872,36 @@ type DashboardStorageSummary = struct {
 	UsagePercent        float64
 	WarningPercent      int
 	WarningTriggered    bool
+}
+
+type CreateShortcutInput struct {
+	SpaceID       string
+	ParentID      string
+	Name          string
+	TargetSpaceID string
+	TargetNodeID  string
+	Actor         Actor
+	Now           int64
+}
+
+type TransferNodeInput struct {
+	SourceSpaceID  string
+	SourceNodeID   string
+	TargetSpaceID  string
+	TargetParentID string
+	NewName        string
+	Actor          Actor
+	Now            int64
+}
+
+type ReorderNodeInput struct {
+	SpaceID        string
+	NodeID         string
+	TargetParentID *string
+	MoveToRoot     bool
+	SortRank       string
+	Actor          Actor
+	Now            int64
 }
 
 type Store interface {

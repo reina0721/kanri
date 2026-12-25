@@ -455,6 +455,11 @@ describe('Office Suite Read-Only Viewers', () => {
   })
 
   it('OfficeDocumentViewer uses Range document streaming when deliveryMode is pdf_range', async () => {
+    const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    cfg.preview.officeServerRenderEnabled = true
+    cfg.preview.officeClientPrefer = false
+    useSiteConfigStore.setState({ config: cfg, loaded: true, loading: false })
+
     const fakePage = {
       getViewport: () => ({ width: 600, height: 800 }),
       render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
@@ -607,6 +612,11 @@ describe('Office Suite Read-Only Viewers', () => {
   })
 
   it('OfficeDocumentViewer supports WPS .et spreadsheets in grid mode and falls back to DocxNativeViewer when server preview is disabled', async () => {
+    const serverCfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    serverCfg.preview.officeServerRenderEnabled = true
+    serverCfg.preview.officeClientPrefer = false
+    useSiteConfigStore.setState({ config: serverCfg, loaded: true, loading: false })
+
     const loadMeta = vi.fn().mockResolvedValue({
       format: 'et',
       totalSheets: 1,

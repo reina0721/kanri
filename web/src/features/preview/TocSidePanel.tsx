@@ -75,6 +75,42 @@ export function TocSidePanel({
           </button>
         )}
       </div>
+      {collapsed && (
+        <div
+          className="mt-3 flex flex-col items-end gap-2 px-1.5"
+          aria-hidden="false"
+          data-testid="toc-mini-ticks"
+        >
+          {visiblePanelSections(sections)
+            .flatMap((section) => section.items)
+            .slice(0, 20)
+            .map((item) => {
+              const lvl = item.kind === 'anchor' ? (item.level ?? 1) : 1
+              const isActive = item.kind === 'anchor' ? Boolean(item.active) : false
+              const widthClass = lvl <= 1 ? 'w-5' : lvl === 2 ? 'w-3.5' : 'w-2.5'
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  onClick={() => {
+                    if (item.kind === 'anchor' && item.onSelect) {
+                      item.onSelect()
+                    } else {
+                      setCollapsed(false)
+                    }
+                  }}
+                  className={cn(
+                    'h-[2.5px] rounded-full transition-all hover:bg-primary',
+                    widthClass,
+                    isActive ? 'bg-primary' : 'bg-muted-foreground/35',
+                  )}
+                />
+              )
+            })}
+        </div>
+      )}
       <ul
         className={cn(
           'page-viewer__toc-panel-list',

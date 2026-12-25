@@ -1,0 +1,694 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable:
+    get:
+      tags: [Bitable]
+      summary: Get base snapshot (tables, fields, views)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Base snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaceId, nodeId, tables, fields, views]
+                properties:
+                  spaceId: { type: string }
+                  nodeId: { type: string }
+                  tables: { type: array, items: { $ref: "#/components/schemas/BitableTable" } }
+                  fields: { type: array, items: { $ref: "#/components/schemas/BitableField" } }
+                  views: { type: array, items: { $ref: "#/components/schemas/BitableView" } }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables:
+    post:
+      tags: [Bitable]
+      summary: Create table in base
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                description: { type: string }
+                icon: { type: string }
+      responses:
+        "201":
+          description: Created table
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableTable" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}:
+    delete:
+      tags: [Bitable]
+      summary: Delete table in base
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/fields:
+    post:
+      tags: [Bitable]
+      summary: Create field in table
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type: { type: string }
+                width: { type: integer }
+                orderIndex: { type: integer }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created field
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableField" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/fields/{fieldId}:
+    patch:
+      tags: [Bitable]
+      summary: Update field metadata
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: fieldId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                width: { type: integer }
+                orderIndex: { type: integer }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Updated field
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableField" }
+    delete:
+      tags: [Bitable]
+      summary: Delete non-primary field
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: fieldId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/views:
+    post:
+      tags: [Bitable]
+      summary: Create table view (grid, kanban, form, dashboard)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type: { type: string, enum: [grid, kanban, form, dashboard] }
+                formPublic: { type: boolean }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableView" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}:
+    patch:
+      tags: [Bitable]
+      summary: Update table view configuration
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: viewId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                formPublic: { type: boolean }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Updated view
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableView" }
+    delete:
+      tags: [Bitable]
+      summary: Delete table view
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: viewId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records:
+    get:
+      tags: [Bitable]
+      summary: List paginated records for a table
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer }
+        - name: pageSize
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Record page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/BitableRecord" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+    post:
+      tags: [Bitable]
+      summary: Create record row in table
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cells: { type: object, additionalProperties: true }
+                sortRank: { type: string }
+      responses:
+        "201":
+          description: Created record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableRecord" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}:
+    patch:
+      tags: [Bitable]
+      summary: Patch individual cells on a record with optional optimistic concurrency check
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cells: { type: object, additionalProperties: true }
+                sortRank: { type: string }
+                expectedVersion: { type: integer }
+      responses:
+        "200":
+          description: Updated record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableRecord" }
+    delete:
+      tags: [Bitable]
+      summary: Delete record row
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments:
+    get:
+      tags: [Bitable]
+      summary: List record comments
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Record comments
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BitableRecordComment" }
+    post:
+      tags: [Bitable]
+      summary: Add comment to a record
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string }
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableRecordComment" }
+  /api/v1/bitable/forms/{formToken}:
+    get:
+      tags: [Bitable]
+      summary: Fetch shareable form schema without exposing existing table records
+      parameters:
+        - name: formToken
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Form schema
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [formToken, viewId, tableId, title, fields]
+                properties:
+                  formToken: { type: string }
+                  viewId: { type: string }
+                  tableId: { type: string }
+                  title: { type: string }
+                  description: { type: string }
+                  fields: { type: array, items: { $ref: "#/components/schemas/BitableField" } }
+                  config: { type: object, additionalProperties: true }
+  /api/v1/bitable/forms/{formToken}/submit:
+    post:
+      tags: [Bitable]
+      summary: Submit a new record through a shareable collection form
+      parameters:
+        - name: formToken
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cells]
+              properties:
+                cells: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Submitted record receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recordId, createdAt]
+                properties:
+                  recordId: { type: string }
+                  createdAt: { type: string, format: date-time }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/automations:
+    get:
+      tags: [Bitable]
+      summary: List table automation rules
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: tableId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Automation rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+    post:
+      tags: [Bitable]
+      summary: Create table automation rule
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: tableId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, triggerType, actionType]
+              properties:
+                name: { type: string }
+                enabled: { type: boolean }
+                triggerType: { type: string }
+                triggerConfig: { type: object, additionalProperties: true }
+                actionType: { type: string }
+                actionConfig: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: Created automation rule
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}:
+    delete:
+      tags: [Bitable]
+      summary: Delete automation rule
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: ruleId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Deleted }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}/runs:
+    get:
+      tags: [Bitable]
+      summary: List automation execution logs
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: ruleId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Run logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/import:
+    post:
+      tags: [Bitable]
+      summary: Import CSV or XLSX file into a new typed Bitable table
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tableName: { type: string }
+                fileName: { type: string }
+                contentBase64: { type: string }
+                csvText: { type: string }
+      responses:
+        "201":
+          description: Imported table summary
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/export.xlsx:
+    get:
+      tags: [Bitable]
+      summary: Export Bitable table to XLSX workbook
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: tableId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: XLSX binary stream
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+  /api/v1/calendar/events:
+    get:
+      tags: [Calendar]
+      summary: Aggregate date-bearing workspace events across accessible spaces
+      parameters:
+        - { name: spaceIds, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Calendar events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { type: object, additionalProperties: true } }
+components:
+  schemas:
+    BitableTable:
+      type: object
+      required: [tableId, spaceId, nodeId, name, orderIndex, createdAt, updatedAt]
+      properties:
+        tableId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        orderIndex: { type: integer }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BitableField:
+      type: object
+      required: [fieldId, tableId, name, type, width, orderIndex, config, createdAt, updatedAt]
+      properties:
+        fieldId: { type: string }
+        tableId: { type: string }
+        name: { type: string }
+        type: { type: string }
+        primary: { type: boolean }
+        width: { type: integer }
+        orderIndex: { type: integer }
+        config: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BitableView:
+      type: object
+      required: [viewId, tableId, name, type, orderIndex, config, createdAt, updatedAt]
+      properties:
+        viewId: { type: string }
+        tableId: { type: string }
+        name: { type: string }
+        type: { type: string }
+        orderIndex: { type: integer }
+        formToken: { type: string }
+        formPublic: { type: boolean }
+        config: { type: object, additionalProperties: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BitableRecord:
+      type: object
+      required: [recordId, tableId, cells, version, createdAt, updatedAt]
+      properties:
+        recordId: { type: string }
+        tableId: { type: string }
+        pageNodeId: { type: string }
+        cells: { type: object, additionalProperties: true }
+        computed: { type: object, additionalProperties: true }
+        sortRank: { type: string }
+        version: { type: integer }
+        submittedByFormId: { type: string }
+        createdBy: { type: string }
+        updatedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BitableRecordComment:
+      type: object
+      required: [commentId, recordId, authorAccountId, body, createdAt]
+      properties:
+        commentId: { type: string }
+        recordId: { type: string }
+        authorAccountId: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }

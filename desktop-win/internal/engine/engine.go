@@ -1641,6 +1641,7 @@ func (e *Engine) reconcileManifestLocked(ctx context.Context, sp state.MountedSp
 	remoteSet := make(map[string]api.ManifestItem, len(allItems))
 	folders := make([]api.ManifestItem, 0)
 	files := make([]api.ManifestItem, 0)
+	cloudPointers := make([]api.ManifestItem, 0)
 	for _, it := range allItems {
 		rel, ok := stripSubtreePrefix(it.Path, sp.Prefix)
 		if !ok || rel == "" {
@@ -1650,6 +1651,16 @@ func (e *Engine) reconcileManifestLocked(ctx context.Context, sp state.MountedSp
 			continue
 		}
 		it.Path = rel
+		if isCloudPointerManifestItem(it) {
+			pointerPath := rel
+			if !strings.HasSuffix(strings.ToLower(pointerPath), ".kanri.url") {
+				pointerPath += ".kanri.url"
+			}
+			it.Path = pointerPath
+			remoteSet[pointerPath] = it
+			cloudPointers = append(cloudPointers, it)
+			continue
+		}
 		remoteSet[rel] = it
 		if it.Kind == "folder" {
 			folders = append(folders, it)
@@ -1760,6 +1771,30 @@ func (e *Engine) reconcileManifestLocked(ctx context.Context, sp state.MountedSp
 		}
 		_ = e.db.UpdateSpaceCursor(ctx, sp.SpaceID, sp.HeadRevision, sp.ACLEpoch, err.Error())
 		return PullResult{}, err
+	}
+
+	// 2b. Materialize read-only .kanri.url cloud pointers for shortcuts and cloud-native docs (.kbase/.ksheet/.kboard)
+	serverBase := strings.TrimRight(strings.TrimSpace(e.publicBaseURL), "/")
+	if serverBase == "" {
+		serverBase = strings.TrimRight(strings.TrimSpace(e.apiClient.BaseURL()), "/")
+	}
+	for _, ptr := range cloudPointers {
+		osPath, pErr := winpath.ToOSPath(sp.LocalPath, ptr.Path)
+		if pErr != nil {
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(osPath), 0o755)
+		e.suppressor.Suppress(sp.SpaceID, ptr.Path, 4*time.Second)
+		targetURL := fmt.Sprintf("%s/spaces/%s/node/%s", serverBase, sp.SpaceID, ptr.NodeID)
+		content := fmt.Sprintf("[InternetShortcut]\r\nURL=%s\r\n", targetURL)
+		_ = os.WriteFile(osPath, []byte(content), 0o444)
+		newNodes = append(newNodes, state.SyncedNode{
+			SpaceID:   sp.SpaceID,
+			NodeID:    ptr.NodeID,
+			RelPath:   ptr.Path,
+			Kind:      "cloud_pointer",
+			VersionNo: ptr.VersionNo,
+		})
 	}
 
 	// 3. Remove previously synced files/folders that vanished from remote manifest (deleted or ACL revoked / preview-only!)
@@ -2572,6 +2607,16 @@ func normalizeWirePushOp(op string) string {
 	default:
 		return strings.TrimSpace(op)
 	}
+}
+
+func isCloudPointerManifestItem(it api.ManifestItem) bool {
+	if strings.EqualFold(it.Kind, "shortcut") || strings.EqualFold(it.MIMEType, "application/vnd.kanri.cloud-pointer") {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(it.Path))
+	return strings.HasSuffix(lower, ".kbase") ||
+		strings.HasSuffix(lower, ".ksheet") ||
+		strings.HasSuffix(lower, ".kboard")
 }
 
 func toWirePushOps(ops []api.PushOp, prefix string) []api.PushOp {

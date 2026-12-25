@@ -20,7 +20,6 @@ var (
 	auditLockAcquire      = audit.Define("locks.acquire")
 	auditLockRelease      = audit.Define("locks.release")
 	auditAdminForceUnlock = audit.Define("locks.admin.force_unlock")
-	auditCollabArchive    = audit.Define("collab.archive")
 )
 
 type Guard interface {
@@ -52,9 +51,6 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/lock", Handle: h.Guard.RequireActiveSession(h.releaseLock)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/locks", Permission: "admin.spaces.read", Handle: h.Guard.RequirePermission("admin.spaces.read", h.adminListLocks)},
 		{Method: http.MethodDelete, Path: "/api/v1/admin/locks/{spaceId}/{nodeId}", Permission: "admin.spaces.write", Handle: h.Guard.RequirePermission("admin.spaces.write", h.adminForceUnlock)},
-		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/session", Handle: h.Guard.RequireActiveSession(h.createCollabSession)},
-		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/archive", Handle: h.Guard.RequireActiveSession(h.archiveCollab)},
-		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/ws", Streaming: true, Handle: http.HandlerFunc(h.serveCollabWS)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "locks"
@@ -123,11 +119,6 @@ type renewLockRequest struct {
 
 type forceUnlockRequest struct {
 	Reason string `json:"reason,omitempty"`
-}
-
-type archiveRequest struct {
-	Content    string `json:"content,omitempty"`
-	ChangeNote string `json:"changeNote,omitempty"`
 }
 
 func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, status int, code string) {
@@ -347,58 +338,4 @@ func (h Handlers) adminForceUnlock(w http.ResponseWriter, r *http.Request, p acc
 		Outcome: audit.Succeeded,
 	})
 	h.Responder.NoContent(w, r)
-}
-
-func (h Handlers) createCollabSession(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	release, ok := h.admit(w, r, p.AccountID)
-	if !ok {
-		return
-	}
-	defer release()
-	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
-	sess, err := h.Store.CreateCollabSession(r.Context(), spaceID, nodeID, h.actorFor(r.Context(), p))
-	if err != nil {
-		h.mapErr(w, r, err)
-		return
-	}
-	h.Responder.Created(w, r, map[string]any{
-		"spaceId":      sess.SpaceID,
-		"nodeId":       sess.NodeID,
-		"ticket":       sess.Ticket,
-		"expiresAt":    fmtTime(sess.ExpiresAt),
-		"participants": sess.Participants,
-		"readOnly":     sess.ReadOnly,
-		"wsPath":       "/api/v1/spaces/" + sess.SpaceID + "/nodes/" + sess.NodeID + "/collab/ws?ticket=" + sess.Ticket,
-	})
-}
-
-func (h Handlers) archiveCollab(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
-	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
-	var req archiveRequest
-	if r.Body != nil && r.ContentLength != 0 {
-		if !h.Responder.Decode(w, r, &req) {
-			return
-		}
-	}
-	res, err := h.Store.ArchiveCollabSnapshot(r.Context(), spaceID, nodeID, req.Content, req.ChangeNote, h.actorFor(r.Context(), p))
-	if err != nil {
-		h.mapErr(w, r, err)
-		return
-	}
-	_ = audit.Emit(r.Context(), h.Audit, audit.Event{
-		Action:  auditCollabArchive,
-		Actor:   audit.UUID(p.AccountID),
-		Object:  audit.Ref("node", nodeID),
-		Outcome: audit.Succeeded,
-	})
-	h.Responder.OK(w, r, map[string]any{
-		"spaceId":    res.SpaceID,
-		"nodeId":     res.NodeID,
-		"versionNo":  res.VersionNo,
-		"revisionNo": res.RevisionNo,
-		"blobHash":   res.BlobHash,
-		"sizeBytes":  res.SizeBytes,
-	})
 }

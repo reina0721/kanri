@@ -701,8 +701,8 @@ export function SlideCanvasViewer({
             <div className="flex min-h-[440px] flex-1 overflow-hidden">
               {showFilmstrip && presentation && (
                 <div
-                  className="hidden w-48 shrink-0 space-y-2 overflow-y-auto border-r bg-muted/20 p-2 md:block"
-                  style={{ maxHeight: isFullscreen ? 'calc(100vh - 52px)' : '66vh' }}
+                  className="hidden w-48 shrink-0 space-y-2 overflow-y-auto border-r bg-surface/60 p-2 md:block"
+                  style={{ maxHeight: isFullscreen ? 'calc(100vh - 52px)' : 'calc(100dvh - 12rem)' }}
                 >
                   {slideNumbers.map((num) => (
                     <button
@@ -734,9 +734,9 @@ export function SlideCanvasViewer({
               <div className="flex min-w-0 flex-1 flex-col">
                 <div
                   className={`relative flex flex-1 items-center justify-center overflow-auto p-4 ${
-                    isFullscreen ? 'bg-black' : 'bg-neutral-900/5 dark:bg-neutral-950/70'
+                    isFullscreen ? 'bg-black' : 'bg-[#f2f3f5] dark:bg-[#111317]'
                   } ${effectiveCanDownload ? '' : 'select-none'}`}
-                  style={{ maxHeight: isFullscreen ? 'calc(100vh - 110px)' : '66vh' }}
+                  style={{ maxHeight: isFullscreen ? 'calc(100vh - 110px)' : 'calc(100dvh - 12rem)' }}
                 >
                   {loading && (
                     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/60 text-xs text-muted-foreground">

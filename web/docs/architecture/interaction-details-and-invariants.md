@@ -21,11 +21,11 @@
 - **同位光学交接与输入法保护**：可视化与源码/预览视图切换、复制链接回执、保存状态变更采用短促微缩放与瞬态微模糊（`150ms ~ 190ms`）同位过渡；所有编辑器快捷键、`Ctrl+K` 命令面板、斜杠菜单（`/`）与双链补全（`[[`）均校验 `!event.isComposing`、`keyCode !== 229` 及组词结束尾窗，保护中日韩输入法回车选词。
 - **脏草稿双路径退出与本地崩溃恢复**：编辑区存在未提交草稿（同时写入 IndexedDB `draftStorage`）时，误点弹窗遮罩或按 `Esc` 触发物理微震防误丢；用户显式点击退出编辑或右上角关闭按钮时，顺畅唤起“保留本地草稿 / 放弃更改”明确出口，不将用户反锁在编辑态中。
 
-### 4. 1C1G 客户端优先 Office 预览与外置编辑无感降级
+### 4. 1C1G 单核纯前端全视口 Office 预览与高密安全防线
 
-- **纯前端零服务端算力默认路径**：在 `client_only` 或 `officeClientPrefer` 策略下，Word、Excel、PowerPoint 与开放文档格式由按需懒加载的 `@silurus/ooxml` WASM + Canvas 2D 管线在浏览器本地完成分页、公式栏与幻灯片胶片渲染，配合 `fetchBoundedArrayBuffer` 有界流式读取、本地 CJK 字族回退与组件卸载时的确定性 `destroy()` 内存释放。
-- **外置 OnlyOffice 离线/熔断原位降级**：当调用 `POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/office-edit/session` 返回 `mode: "readonly_fallback"`（外置节点离线、未配置、熔断器开启、签出锁占用或策略受限）时，页面零报错崩溃、零空白跳转，直接在原位平滑展示浏览器只读高保真预览，并在顶栏浮现可关闭的状态原因提示与一键重试入口。
-- **安全水印与预览/下载双闸口**：开启强制水印或防下载策略（`WatermarkShield` / 服务端光栅化）时，预览流（`inline` + `no-store`）与下载流保持密码学隔离，客户端水印蒙版不阻断正文滚动、页内搜索与缩放手势。
+- **纯前端零服务端算力默认路径**：默认 `client_only`、`officeClientPrefer: true` 与 `officeClientViewerMode: "always_with_overlay"` 下，Word、Excel、PowerPoint 与开放文档格式由按需懒加载的 `@silurus/ooxml` WASM + Canvas 2D 管线在全视口沉浸舞台中完成分页、公式栏与幻灯片胶片渲染，配合 `fetchBoundedArrayBuffer` 有界流式读取、本地 CJK 字族回退与卸载确定性 `destroy()` 内存释放。
+- **在线协同收敛至原生云文档与多维表格**：不再依赖外置 OnlyOffice 容器；业务团队通过预览顶栏一键将 `.docx` 转为原生云文档协同，或将 `.xlsx/.csv` 转为多维表格 / 纯前端在线电子表格协同。
+- **安全水印与高密光栅化双闸口**：常规水印与只读预览由 `<WatermarkShield>` + 禁用下载流守卫；开启 DLP `ForceRaster` 密级标签或 `server_always` 时，Fail-Closed 走服务端光栅化页流，绝不暴露原始 Office 二进制。
 
 ### 5. 异步防频闪、SWR 保活重排与双轨减弱动效
 
@@ -39,5 +39,5 @@
 | 主题、色板与字族令牌 | `index.html` 首帧引导、`src/useApplyDesignMode.tsx`、浅/深双态对比度、五语种 `:lang()` 字族与 CodeMirror / Tiptap / Mermaid 明暗同步 |
 | 目录列表、网格缩略图与多选工具栏 | 键盘焦点顺序、主链接 `::after` 热区与子操作焦点礼让、排序/视图切换连续性、空状态五类语义 |
 | 双模编辑器与协同会话栏 | 可视化 ↔ 源码无损往返测试（`markdownRoundtrip` / `tabularAndConfigCodecs`）、签出锁与 Yjs 状态栏、粘贴/拖拽 CAS 占位上传、409 冲突合并弹窗 |
-| 多格式预览器与 Office 在线编辑 | `@silurus/ooxml` 动态分包与 `destroy()` 释放、`readonly_fallback` 降级横幅、`WatermarkShield` 策略对齐及打印/导出边界 |
+| 多格式预览器与沉浸舞台 | `@silurus/ooxml` 动态分包与 `destroy()` 释放、全视口单顶栏、`WatermarkShield` 策略对齐及高密光栅化边界 |
 | 弹窗、抽屉（ACL / 评论 / 历史 / 反馈）与 Step-Up 提权 | 退场首帧 `pointer-events: none`、多层 `Esc` 焦点栈逐层归还、Step-Up 二次验证完成后原动作无缝续接 |

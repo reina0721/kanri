@@ -1,0 +1,4 @@
+{
+  "mcp.forbidden": "MCP access denied: missing mcp:tools scope or space permission",
+  "mcp.internal_error": "MCP service error"
+}

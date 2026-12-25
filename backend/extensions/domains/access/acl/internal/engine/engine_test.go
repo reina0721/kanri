@@ -138,3 +138,71 @@ func TestEvaluateExplicitDenyBreakInheritanceAndTraverse(t *testing.T) {
 		t.Fatalf("expected explain to report break inheritance barrier, got %+v", aliceDoc)
 	}
 }
+
+func TestExternalGuestIsolationBlocksAllUsersAndClampsSpaces(t *testing.T) {
+	now := int64(2000)
+	snapAllowed := SpaceSnapshot{
+		SpaceID: "sp-partner",
+		Rules: []api.Rule{
+			{
+				RuleID:            "r-all",
+				TargetKind:        api.TargetSpace,
+				TargetID:          "sp-partner",
+				PrincipalKind:     api.PrincipalAllUsers,
+				Effect:            api.EffectAllow,
+				Capabilities:      []string{api.CapBrowse, api.CapPreview, api.CapDownload},
+				InheritToChildren: true,
+			},
+			{
+				RuleID:            "r-guest-user",
+				TargetKind:        api.TargetSpace,
+				TargetID:          "sp-partner",
+				PrincipalKind:     api.PrincipalUser,
+				PrincipalID:       "acct-guest-1",
+				Effect:            api.EffectAllow,
+				Capabilities:      []string{api.CapBrowse, api.CapPreview},
+				InheritToChildren: true,
+			},
+		},
+	}
+	snapInternal := SpaceSnapshot{
+		SpaceID: "sp-internal",
+		Rules: []api.Rule{
+			{
+				RuleID:            "r-all-internal",
+				TargetKind:        api.TargetSpace,
+				TargetID:          "sp-internal",
+				PrincipalKind:     api.PrincipalAllUsers,
+				Effect:            api.EffectAllow,
+				Capabilities:      []string{api.CapBrowse, api.CapPreview, api.CapEdit},
+				InheritToChildren: true,
+			},
+			{
+				RuleID:            "r-guest-stale",
+				TargetKind:        api.TargetSpace,
+				TargetID:          "sp-internal",
+				PrincipalKind:     api.PrincipalUser,
+				PrincipalID:       "acct-guest-1",
+				Effect:            api.EffectAllow,
+				Capabilities:      []string{api.CapBrowse, api.CapPreview},
+				InheritToChildren: true,
+			},
+		},
+	}
+
+	guest := NewPrincipals("acct-guest-1", nil)
+	guest.IsExternalGuest = true
+	guest.AllowedSpaceIDs = map[string]struct{}{"sp-partner": {}}
+
+	// In allowed space: matches explicit user rule [browse preview], NEVER inherits all_users [download]!
+	evPartner := EvaluateNode(snapAllowed, guest, "", nil, now, false)
+	if !slices.Equal(evPartner.Effective, []string{api.CapBrowse, api.CapPreview}) {
+		t.Fatalf("guest in allowed space must only get explicit user grant [browse preview], got %v", evPartner.Effective)
+	}
+
+	// In disallowed internal space: receives ZERO capabilities even if a stale user rule or all_users rule exists!
+	evInternal := EvaluateNode(snapInternal, guest, "", nil, now, false)
+	if len(evInternal.Effective) != 0 {
+		t.Fatalf("guest outside AllowedSpaceIDs must receive zero capabilities, got %v", evInternal.Effective)
+	}
+}

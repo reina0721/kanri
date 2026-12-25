@@ -4,6 +4,108 @@
  */
 
 export interface paths {
+    "/api/v1/access-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a self-service access request for a space or document node */
+        post: operations["createAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List access requests awaiting review by the caller or submitted by the caller */
+        get: operations["listAccessRequestInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probe an authenticated user's current capabilities and request eligibility for a space or node */
+        get: operations["probeAccessRequestTarget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{requestId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending access request and atomically grant the corresponding ACL rule */
+        post: operations["approveAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{requestId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending access request with an optional review note */
+        post: operations["rejectAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-requests/{requestId}/remind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-notify approvers for a pending access request submitted by the caller */
+        post: operations["remindAccessRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/availability": {
         parameters: {
             query?: never;
@@ -1662,40 +1764,6 @@ export interface paths {
         put?: never;
         /** Generate a new Web Push VAPID keypair and optionally apply it to runtime configuration */
         post: operations["generateVAPIDKeys"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/office-editor/probe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run a live connectivity probe against the configured external Office editor server */
-        post: operations["adminProbeOfficeEditor"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/office-editor/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Office online editor runtime status, circuit breaker state, and active session count */
-        get: operations["adminGetOfficeEditorStatus"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4607,6 +4675,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bitable/forms/{formToken}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch shareable form schema without exposing existing table records */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    formToken: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Form schema */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            formToken: string;
+                            viewId: string;
+                            tableId: string;
+                            title: string;
+                            description?: string;
+                            fields: components["schemas"]["BitableField"][];
+                            config?: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/bitable/forms/{formToken}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a new record through a shareable collection form */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    formToken: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        cells: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Submitted record receipt */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            recordId: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bootstrap": {
         parameters: {
             query?: never;
@@ -5490,6 +5656,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tasks assigned to or created by the current user */
+        get: {
+            parameters: {
+                query?: {
+                    scope?: "assigned" | "created" | "all";
+                    status?: "open" | "done" | "all";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Task list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollabTask"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/teams": {
         parameters: {
             query?: never;
@@ -5570,23 +5775,6 @@ export interface paths {
         put?: never;
         /** Issue OAuth 2.0 access token via client_credentials grant */
         post: operations["oauthIssueToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/office-editor/callback/{providerId}/{sessionToken}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Receive a JWT-signed save or lifecycle webhook callback from an external Office editor */
-        post: operations["officeEditorCallback"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6148,6 +6336,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/personal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get or lazily initialize the authenticated user's private My Drive personal space */
+        get: operations["getOrCreatePersonalSpace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}": {
         parameters: {
             query?: never;
@@ -6595,6 +6800,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder a node within its parent or move it under a folder or wiki document parent with manual sortRank */
+        post: operations["reorderSpaceNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}": {
         parameters: {
             query?: never;
@@ -6717,6 +6939,612 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get base snapshot (tables, fields, views) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Base snapshot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            spaceId: string;
+                            nodeId: string;
+                            tables: components["schemas"]["BitableTable"][];
+                            fields: components["schemas"]["BitableField"][];
+                            views: components["schemas"]["BitableView"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/fields/{fieldId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete non-primary field */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    fieldId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Update field metadata */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    fieldId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name?: string;
+                        width?: number;
+                        orderIndex?: number;
+                        config?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated field */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableField"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create table in base */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        description?: string;
+                        icon?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created table */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableTable"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete table in base */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create field in table */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        type: string;
+                        width?: number;
+                        orderIndex?: number;
+                        config?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Created field */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableField"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List paginated records for a table */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    pageSize?: number;
+                };
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Record page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["BitableRecord"][];
+                            total: number;
+                            page: number;
+                            pageSize: number;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create record row in table */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        cells?: {
+                            [key: string]: unknown;
+                        };
+                        sortRank?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created record */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecord"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete record row */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Patch individual cells on a record with optional optimistic concurrency check */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        cells?: {
+                            [key: string]: unknown;
+                        };
+                        sortRank?: string;
+                        expectedVersion?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated record */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecord"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List record comments */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Record comments */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecordComment"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Add comment to a record */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        body: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created comment */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecordComment"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create table view (grid, kanban, form, dashboard) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name: string;
+                        /** @enum {string} */
+                        type: "grid" | "kanban" | "form" | "dashboard";
+                        formPublic?: boolean;
+                        config?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Created view */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableView"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete table view */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    viewId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Update table view configuration */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    viewId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        name?: string;
+                        formPublic?: boolean;
+                        config?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated view */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableView"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs": {
         parameters: {
             query?: never;
@@ -6743,8 +7571,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Archive collaborative document snapshot into official version history */
-        post: operations["archiveCollabSnapshot"];
+        /** Materialize the authoritative server CRDT state into an immutable spaces NodeVersion */
+        post: operations["archiveCollabMilestone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/collab/presence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active participants currently connected to a collaborative room */
+        get: operations["listCollabRoomPresence"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6760,7 +7605,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create a short-lived single-use Yjs collaboration WebSocket ticket */
+        /** Mint a single-use multimodal Yjs CRDT collaboration ticket */
         post: operations["createCollabSession"];
         delete?: never;
         options?: never;
@@ -6775,7 +7620,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Upgrade to Yjs binary CRDT real-time collaboration WebSocket room */
+        /** Upgrade to the authoritative multimodal Yjs CRDT WebSocket room */
         get: operations["streamCollabWS"];
         put?: never;
         post?: never;
@@ -6924,6 +7769,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/doc-tasks/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synchronize Cloud Doc checkbox items with the Tasks Center */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        items: {
+                            blockRef: string;
+                            title: string;
+                            checked: boolean;
+                            assigneeIds?: string[];
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Synchronized tasks */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollabTask"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/download-session": {
         parameters: {
             query?: never;
@@ -6995,7 +7890,65 @@ export interface paths {
         patch: operations["renewNodeLock"];
         trace?: never;
     };
-    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/office-edit/session": {
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pin a node to the top of its parent listing and space overview */
+        put: operations["pinSpaceNode"];
+        post?: never;
+        /** Unpin a node from the space overview */
+        delete: operations["unpinSpaceNode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/polls/{pollId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get poll tally summary */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    pollId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Poll summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocPollSummary"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/polls/{pollId}/vote": {
         parameters: {
             query?: never;
             header?: never;
@@ -7004,8 +7957,37 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create an external online Office editing session or return a structured read-only fallback descriptor */
-        post: operations["createOfficeEditSession"];
+        /** Cast or change a vote on an inline document poll */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    pollId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        optionKey: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated poll summary */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocPollSummary"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -7165,6 +8147,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List grouped emoji reactions for a document */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Reaction groups */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocReactionGroup"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/reactions/toggle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Toggle an emoji reaction on a document */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        emoji: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated reaction groups */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocReactionGroup"][];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/review": {
         parameters: {
             query?: never;
@@ -7199,6 +8265,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Track Changes suggestions for a document */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Suggestion list */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocSuggestion"][];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Propose an inline edit suggestion */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        quote?: string;
+                        proposedText?: string;
+                        anchorJson?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created suggestion */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocSuggestion"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a Track Changes suggestion */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    suggestionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Accepted suggestion */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocSuggestion"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a Track Changes suggestion */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    suggestionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Rejected suggestion */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocSuggestion"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/thumbnail": {
         parameters: {
             query?: never;
@@ -7210,6 +8434,23 @@ export interface paths {
         get: operations["getNodeThumbnail"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish or transfer a file node from one space (such as personal My Drive) into a target team space */
+        post: operations["transferSpaceNode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7365,6 +8606,23 @@ export interface paths {
         /** Replace the selected attachments for this share at an expected revision */
         put: operations["updateShareAttachments"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/shortcuts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a cross-space shortcut node referencing an existing document or folder while preserving source ACLs */
+        post: operations["createSpaceShortcut"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8312,6 +9570,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a collaborative task */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        description?: string;
+                        /** @enum {string} */
+                        priority?: "p0" | "p1" | "p2" | "normal";
+                        assigneeIds?: string[];
+                        dueAt?: string;
+                        sourceSpaceId?: string;
+                        sourceNodeId?: string;
+                        sourceBlockRef?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Created task */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollabTask"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a task */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Update task fields or completion status */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title?: string;
+                        description?: string;
+                        /** @enum {string} */
+                        status?: "open" | "done";
+                        /** @enum {string} */
+                        priority?: "p0" | "p1" | "p2" | "normal";
+                        assigneeIds?: string[];
+                        dueAt?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated task */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CollabTask"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/v1/teams": {
         parameters: {
             query?: never;
@@ -8540,6 +9919,69 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessRequestActorSummary: {
+            accountId: string;
+            uid?: number;
+            username?: string;
+            nickname?: string;
+            avatar?: string;
+            department?: string;
+        };
+        AccessRequestInboxPayload: {
+            items: components["schemas"]["AccessRequestItem"][];
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        AccessRequestItem: {
+            requestId: string;
+            spaceId: string;
+            spaceName?: string;
+            /** @enum {string} */
+            targetKind: "space" | "node";
+            targetId: string;
+            targetName?: string;
+            targetNodeKind?: string;
+            requesterAccountId: string;
+            requester?: components["schemas"]["AccessRequestActorSummary"];
+            /** @enum {string} */
+            requestedTier: "viewer" | "commenter" | "download" | "editor" | "manager";
+            reason?: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "cancelled";
+            approverAccountIds: string[];
+            grantedTier?: string;
+            grantedRuleId?: string;
+            /** Format: date-time */
+            grantedExpiresAt?: string;
+            reviewerAccountId?: string;
+            reviewer?: components["schemas"]["AccessRequestActorSummary"];
+            reviewNote?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            remindCount: number;
+            /** Format: date-time */
+            lastRemindedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AccessRequestProbe: {
+            spaceId: string;
+            spaceName?: string;
+            /** @enum {string} */
+            targetKind: "space" | "node";
+            targetId: string;
+            targetName?: string;
+            targetNodeKind?: string;
+            currentCapabilities: string[];
+            hasPreviewAccess: boolean;
+            hasEditAccess: boolean;
+            canRequest: boolean;
+            approverCount: number;
+            pendingRequest?: components["schemas"]["AccessRequestItem"];
+        };
         AddFeedbackReplyRequest: {
             body?: string;
             isInternal?: boolean;
@@ -8564,6 +10006,14 @@ export interface components {
             assigneeAccountId?: string;
             tags?: string[];
             resolutionNote?: string;
+        };
+        ApproveAccessRequestInput: {
+            /** @enum {string} */
+            grantedTier?: "viewer" | "commenter" | "download" | "editor" | "manager";
+            /** Format: date-time */
+            expiresAt?: string;
+            inheritToChildren?: boolean;
+            reviewNote?: string;
         };
         AuditFactRecord: {
             id: string;
@@ -8622,6 +10072,76 @@ export interface components {
                 [key: string]: components["schemas"]["DomainBinding"];
             };
         };
+        BitableField: {
+            fieldId: string;
+            tableId: string;
+            name: string;
+            type: string;
+            primary?: boolean;
+            width: number;
+            orderIndex: number;
+            config: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BitableRecord: {
+            recordId: string;
+            tableId: string;
+            cells: {
+                [key: string]: unknown;
+            };
+            sortRank?: string;
+            version: number;
+            submittedByFormId?: string;
+            createdBy?: string;
+            updatedBy?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BitableRecordComment: {
+            commentId: string;
+            recordId: string;
+            authorAccountId: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BitableTable: {
+            tableId: string;
+            spaceId: string;
+            nodeId: string;
+            name: string;
+            description?: string;
+            icon?: string;
+            orderIndex: number;
+            createdBy?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        BitableView: {
+            viewId: string;
+            tableId: string;
+            name: string;
+            type: string;
+            orderIndex: number;
+            formToken?: string;
+            formPublic?: boolean;
+            config: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         BlobGroupSpec: {
             /** @enum {string} */
             mode: "single_active" | "active_standby" | "read_fallback";
@@ -8632,6 +10152,69 @@ export interface components {
             /** @enum {string} */
             replicationMode?: "async" | "sync";
             writeFenceTimeoutMs?: number;
+        };
+        CollabArchivePayload: {
+            spaceId: string;
+            nodeId: string;
+            /** Format: int64 */
+            versionNo: number;
+            /** Format: int64 */
+            revisionNo: number;
+            blobHash: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            modality: string;
+        };
+        CollabArchiveRequest: {
+            changeNote?: string;
+        };
+        CollabPeerPresence: {
+            accountId: string;
+            readOnly: boolean;
+            /** Format: int64 */
+            connectedAt: number;
+            /** Format: int64 */
+            lastSeenAt: number;
+        };
+        CollabSessionPayload: {
+            spaceId: string;
+            nodeId: string;
+            /** @enum {string} */
+            modality: "page" | "canvas" | "sheet" | "code";
+            docField: string;
+            ticket: string;
+            /** Format: date-time */
+            expiresAt: string;
+            participants: number;
+            readOnly: boolean;
+            offlineCacheAllow: boolean;
+            /** Format: int64 */
+            baseVersionNo: number;
+            wsPath: string;
+        };
+        CollabSessionRequest: {
+            /** @enum {string} */
+            modality?: "page" | "canvas" | "sheet" | "code";
+        };
+        CollabTask: {
+            taskId: string;
+            title: string;
+            description?: string;
+            status: string;
+            priority: string;
+            creatorAccountId: string;
+            assigneeIds: string[];
+            /** Format: date-time */
+            dueAt?: string;
+            /** Format: date-time */
+            completedAt?: string;
+            sourceSpaceId?: string;
+            sourceNodeId?: string;
+            sourceBlockRef?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         CommentAttachmentInput: {
             blobHash: string;
@@ -8652,6 +10235,13 @@ export interface components {
             };
             /** Format: date-time */
             expiresAt: string;
+        };
+        CreateAccessRequestInput: {
+            spaceId: string;
+            nodeId?: string;
+            /** @enum {string} */
+            requestedTier: "viewer" | "commenter" | "download" | "editor" | "manager";
+            reason?: string;
         };
         CreateFeatureFlagRequest: {
             key: string;
@@ -8757,6 +10347,39 @@ export interface components {
             baseLevel: string;
             /** Format: date-time */
             overrideExpiresAt?: string | null;
+        };
+        DocPollSummary: {
+            pollId: string;
+            spaceId: string;
+            nodeId: string;
+            counts: {
+                [key: string]: number;
+            };
+            totalVotes: number;
+            myOption?: string;
+        };
+        DocReactionGroup: {
+            emoji: string;
+            count: number;
+            accountIds: string[];
+            meReacted: boolean;
+        };
+        DocSuggestion: {
+            suggestionId: string;
+            spaceId: string;
+            nodeId: string;
+            authorAccountId: string;
+            quote: string;
+            proposedText: string;
+            anchorJson?: string;
+            status: string;
+            reviewedBy?: string;
+            /** Format: date-time */
+            reviewedAt?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         DomainBinding: {
             datastore?: string;
@@ -9059,63 +10682,6 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
-        OfficeEditSessionResult: {
-            /** @enum {string} */
-            mode: "edit" | "readonly_fallback";
-            fallbackReason?: string;
-            fallbackMessage?: string;
-            retryable?: boolean;
-            sessionId?: string;
-            providerId?: string;
-            scriptUrl?: string;
-            documentKey?: string;
-            editorConfig?: {
-                [key: string]: unknown;
-            };
-            lockAcquired?: boolean;
-            lockKind?: string;
-            lockedBy?: string;
-            /** Format: int64 */
-            baseVersionNo?: number;
-            /** Format: int64 */
-            expiresAt?: number;
-        };
-        OfficeEditorAdminStatus: {
-            enabled: boolean;
-            provider: string;
-            editableFormats: string[];
-            maxFileSizeMb: number;
-            /** @enum {string} */
-            autoLockMode: "exclusive" | "advisory" | "none";
-            /** @enum {string} */
-            conflictPolicy: "save_conflict_copy" | "reject";
-            /** Format: int64 */
-            activeSessions: number;
-            health: components["schemas"]["OfficeEditorHealthSnapshot"];
-        };
-        OfficeEditorHealthSnapshot: {
-            providerId: string;
-            configured: boolean;
-            healthy: boolean;
-            /** @enum {string} */
-            circuitState: "closed" | "half_open" | "open";
-            /** Format: int64 */
-            latencyMs?: number;
-            lastError?: string;
-            /** Format: int64 */
-            checkedAtUnix?: number;
-        };
-        OfficeEditorProbeResult: {
-            providerId: string;
-            configured: boolean;
-            reachable: boolean;
-            /** @enum {string} */
-            circuitState: "closed" | "half_open" | "open";
-            /** Format: int64 */
-            latencyMs: number;
-            statusCode?: number;
-            message?: string;
-        };
         PageMeta: {
             page?: number;
             pageSize?: number;
@@ -9211,6 +10777,12 @@ export interface components {
             rootPathHint?: string;
             fsCapabilities?: string[];
             spaceIds?: string[];
+        };
+        RejectAccessRequestInput: {
+            reviewNote?: string;
+        };
+        RemindAccessRequestInput: {
+            note?: string;
         };
         RoleBindings: {
             config: string;
@@ -9468,11 +11040,6 @@ export interface components {
                 semanticSearchEnabled: boolean;
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
-            };
-            officeEditor?: {
-                enabled: boolean;
-                editableFormats: string[];
-                maxFileSizeMb: number;
             };
             feedback?: {
                 enabled?: boolean;
@@ -9757,6 +11324,190 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    createAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Created pending access request */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listAccessRequestInbox: {
+        parameters: {
+            query?: {
+                scope?: "review" | "mine";
+                status?: "pending" | "approved" | "rejected" | "cancelled";
+                spaceId?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated access requests inbox */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestInboxPayload"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    probeAccessRequestTarget: {
+        parameters: {
+            query: {
+                spaceId: string;
+                nodeId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Target probe summary and any active pending request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestProbe"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    approveAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveAccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Approved access request with materialized rule ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    rejectAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectAccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Rejected access request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    remindAccessRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemindAccessRequestInput"];
+            };
+        };
+        responses: {
+            /** @description Updated access request with incremented reminder count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AccessRequestItem"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
     checkEmailAvailability: {
         parameters: {
             query: {
@@ -12528,56 +14279,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    adminProbeOfficeEditor: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    force?: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description Live probe result */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OfficeEditorProbeResult"];
-                    };
-                };
-            };
-        };
-    };
-    adminGetOfficeEditorStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Office online editor status */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OfficeEditorAdminStatus"];
-                    };
-                };
             };
         };
     };
@@ -19763,37 +21464,6 @@ export interface operations {
             };
         };
     };
-    officeEditorCallback: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                providerId: string;
-                sessionToken: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        responses: {
-            /** @description Provider acknowledgment payload */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error?: number;
-                    };
-                };
-            };
-        };
-    };
     listPersonalAccessTokenScopes: {
         parameters: {
             query?: never;
@@ -20801,6 +22471,25 @@ export interface operations {
             };
         };
     };
+    getOrCreatePersonalSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Personal space metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+        };
+    };
     getSpace: {
         parameters: {
             query?: never;
@@ -21539,6 +23228,36 @@ export interface operations {
             };
         };
     };
+    reorderSpaceNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    nodeId: string;
+                    parentId?: string | null;
+                    sortRank: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Reordered node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     getSpaceNode: {
         parameters: {
             query?: never;
@@ -21789,7 +23508,39 @@ export interface operations {
             };
         };
     };
-    archiveCollabSnapshot: {
+    archiveCollabMilestone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CollabArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description Committed immutable version metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["CollabArchivePayload"];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listCollabRoomPresence: {
         parameters: {
             query?: never;
             header?: never;
@@ -21801,13 +23552,21 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Archived file version metadata */
+            /** @description Active room participant list */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data?: {
+                            participants?: components["schemas"]["CollabPeerPresence"][];
+                        };
+                    };
+                };
             };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     createCollabSession: {
@@ -21820,20 +23579,34 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CollabSessionRequest"];
+            };
+        };
         responses: {
-            /** @description Collaboration session ticket */
+            /** @description Collaboration session ticket and modality contract */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data?: components["schemas"]["CollabSessionPayload"];
+                    };
+                };
             };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     streamCollabWS: {
         parameters: {
-            query?: never;
+            query: {
+                ticket: string;
+            };
             header?: never;
             path: {
                 spaceId: string;
@@ -21843,13 +23616,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Switching Protocols to WebSocket */
+            /** @description Switching Protocols to Yjs binary CRDT WebSocket stream */
             101: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     listNodeComments: {
@@ -22346,7 +24121,7 @@ export interface operations {
             };
         };
     };
-    createOfficeEditSession: {
+    pinSpaceNode: {
         parameters: {
             query?: never;
             header?: never;
@@ -22358,37 +24133,42 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": {
-                    locale?: string;
-                };
+                "application/json": Record<string, never>;
             };
         };
         responses: {
-            /** @description Active edit session descriptor or automatic read-only fallback reason */
+            /** @description Pinned node */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OfficeEditSessionResult"];
-                    };
-                };
+                content?: never;
             };
-            /** @description Permission denied */
-            403: {
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    unpinSpaceNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unpinned node */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description File node not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     createNodePreviewSession: {
@@ -22723,6 +24503,37 @@ export interface operations {
             };
         };
     };
+    transferSpaceNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    targetSpaceId: string;
+                    targetParentId?: string;
+                    newName?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created node in target space */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     listNodeVersions: {
         parameters: {
             query?: never;
@@ -22990,6 +24801,38 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    createSpaceShortcut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    parentId?: string;
+                    name?: string;
+                    targetSpaceId: string;
+                    targetNodeId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created shortcut node */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     syncListBatches: {

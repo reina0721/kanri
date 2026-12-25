@@ -19,7 +19,7 @@ export type EditorMode = 'split' | 'markdown' | 'wysiwyg'
 
 export const ACCENT_COLOR_PRESETS = [
   'default',
-  'blue',
+  'emerald',
   'violet',
   'rose',
   'amber',
@@ -112,7 +112,7 @@ function normalizeEditorMode(raw?: string): EditorMode {
 
 function normalizeAccentColor(raw?: string): string {
   const trimmed = (raw ?? '').trim().toLowerCase()
-  if (!trimmed || trimmed === 'default' || trimmed === 'emerald') return ''
+  if (!trimmed || trimmed === 'default' || trimmed === 'blue') return ''
   return trimmed
 }
 

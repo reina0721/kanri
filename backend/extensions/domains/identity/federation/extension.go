@@ -89,6 +89,7 @@ type StoreInputs struct {
 type StoreOutputs struct {
 	Store      api.Store
 	PublicInfo api.PublicInfoReader
+	GuestScope api.GuestScopeLookup
 }
 
 func BindStore(in StoreInputs) (out StoreOutputs, err error) {
@@ -100,6 +101,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 	return StoreOutputs{
 		Store:      st,
 		PublicInfo: h,
+		GuestScope: st,
 	}, nil
 }
 

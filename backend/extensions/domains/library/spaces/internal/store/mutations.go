@@ -83,7 +83,7 @@ func (s *Store) resolveParentForCreate(ctx context.Context, spaceID, parentID st
 	if err != nil {
 		return "", nil, "", err
 	}
-	if parent.Kind != api.NodeKindFolder {
+	if !canHostChildNodes(parent) {
 		return "", nil, "", api.ErrNotAFolder
 	}
 	if _, err := s.requireVisibleAndCap(ctx, spaceID, parent.NodeID, parent.AncestorIDs, actor, capCreate); err != nil {
@@ -594,7 +594,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 	if in.ReviewCycleDays != nil && (*in.ReviewCycleDays < 0 || *in.ReviewCycleDays > 3650) {
 		return api.Node{}, api.ErrInvalidInput
 	}
-	metaChanged := in.HasTags || in.SensitivityLabelID != nil || in.OwnerAccountID != nil || in.LifecycleStatus != nil || in.EffectiveAt != nil || in.ClearEffectiveAt || in.ReviewCycleDays != nil || in.HasCustomProperties
+	metaChanged := in.HasTags || in.Icon != nil || in.Cover != nil || in.SortRank != nil || in.SensitivityLabelID != nil || in.OwnerAccountID != nil || in.LifecycleStatus != nil || in.EffectiveAt != nil || in.ClearEffectiveAt || in.ReviewCycleDays != nil || in.HasCustomProperties
 
 	newName := doc.Name
 	newNorm := doc.NormalizedName
@@ -707,6 +707,30 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		if in.HasCustomProperties {
 			upd = upd.Set("customProperties", in.CustomProperties)
 		}
+		if in.Icon != nil {
+			ic := strings.TrimSpace(*in.Icon)
+			if ic == "" {
+				upd = upd.Unset("icon")
+			} else {
+				upd = upd.Set("icon", ic)
+			}
+		}
+		if in.Cover != nil {
+			cv := strings.TrimSpace(*in.Cover)
+			if cv == "" {
+				upd = upd.Unset("cover")
+			} else {
+				upd = upd.Set("cover", cv)
+			}
+		}
+		if in.SortRank != nil {
+			sr := strings.TrimSpace(*in.SortRank)
+			if sr == "" {
+				upd = upd.Unset("sortRank")
+			} else {
+				upd = upd.Set("sortRank", sr)
+			}
+		}
 		found, err := nodesCol.FindOneAndUpdate(
 			txCtx,
 			datastore.And(
@@ -734,7 +758,7 @@ func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Nod
 		}
 		if moving {
 			movedAncestors[updated.NodeID] = slices.Clone(newAncestors)
-			if doc.Kind == api.NodeKindFolder {
+			if canHostChildNodes(doc) {
 				descendants, err := datastore.FindAll[nodeDoc](
 					txCtx,
 					nodesCol,
@@ -862,7 +886,7 @@ func (s *Store) CopyNode(ctx context.Context, in api.CopyNodeInput) (api.Node, e
 }
 
 func (s *Store) validateFolderDescendantsForDelete(ctx context.Context, st datastore.Store, spaceID string, root nodeDoc, actor api.Actor, isPurge bool) error {
-	if root.Kind != api.NodeKindFolder {
+	if !canHostChildNodes(root) {
 		return nil
 	}
 	descendants, err := datastore.FindAll[nodeDoc](
@@ -979,7 +1003,7 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		if doc.Kind == api.NodeKindFile {
 			deletedBytes += max(doc.SizeBytes, 0)
 		}
-		if doc.Kind == api.NodeKindFolder {
+		if canHostChildNodes(doc) {
 			descendants, dErr := datastore.FindAll[nodeDoc](
 				txCtx,
 				nodesCol,
@@ -1491,7 +1515,7 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 				restoredBytes += max(restored.SizeBytes, 0)
 			}
 			movedAncestors = map[string][]string{restored.NodeID: slices.Clone(newAnc)}
-			if doc.Kind == api.NodeKindFolder && doc.DeleteBatchID != "" {
+			if canHostChildNodes(doc) && doc.DeleteBatchID != "" {
 				children, err := datastore.FindAll[nodeDoc](
 					txCtx,
 					nodesCol,
@@ -1534,7 +1558,7 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 			if err := s.adjustSpaceUsageTx(txCtx, txStore, spaceID, restoredBytes, -restoredBytes, 0); err != nil {
 				return err
 			}
-			if restored.Kind == api.NodeKindFolder {
+			if canHostChildNodes(restored) {
 				restoredID := restored.NodeID
 				datastore.AfterCommit(txCtx, func() {
 					s.invalidateNodeName(spaceID, restoredID)
@@ -1618,7 +1642,7 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 			if doc.Kind == api.NodeKindFile {
 				purgedTrashBytes += max(doc.SizeBytes, 0)
 			}
-			if doc.Kind == api.NodeKindFolder {
+			if canHostChildNodes(doc) {
 				rows, err := datastore.FindAll[nodeDoc](
 					txCtx,
 					nodesCol,

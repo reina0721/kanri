@@ -468,6 +468,7 @@ func (r *Resolver) Resolve(ctx context.Context, rawToken string) (access.Princip
 		BannedUntil:    rec.BannedUntil,
 		LifecycleState: rec.LifecycleState,
 		ScopeList:      strings.Join(effectiveScopes, " "),
+		AllowedSpaces:  strings.Join(rec.AllowedSpaceIDs, " "),
 		TokenID:        rec.TokenID,
 	}, true, nil
 }

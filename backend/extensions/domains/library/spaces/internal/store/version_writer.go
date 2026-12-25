@@ -486,7 +486,7 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 			if err != nil {
 				return api.CommitFileResult{}, err
 			}
-			if parent.Kind != api.NodeKindFolder {
+			if !canHostChildNodes(parent) {
 				return api.CommitFileResult{}, api.ErrNotAFolder
 			}
 			ancestors = append(slices.Clone(parent.AncestorIDs), parent.NodeID)

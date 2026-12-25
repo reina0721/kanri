@@ -59,6 +59,12 @@ export function AiConsolePage() {
     queryFn: () => adminAPI.getAdminAIStatus(),
   })
 
+  const spacesQ = useQuery({
+    queryKey: ['admin-spaces-picker-ai'],
+    queryFn: () => adminAPI.adminListSpaces(false),
+    enabled: canWrite,
+  })
+
   const effective = useMemo(
     () => ({ ...(aiCfgQ.data?.values ?? {}), ...(draft ?? {}) }),
     [aiCfgQ.data?.values, draft],
@@ -592,12 +598,19 @@ export function AiConsolePage() {
 
               {canWrite && (
                 <div className='flex flex-wrap items-center gap-2'>
-                  <Input
+                  <select
                     value={reindexSpaceId}
                     onChange={(e) => setReindexSpaceId(e.target.value)}
-                    placeholder={t('ai.reindexSpacePlaceholder')}
-                    className='w-56 font-mono text-xs'
-                  />
+                    aria-label={t('ai.reindexSpacePlaceholder')}
+                    className='h-9 w-56 rounded-md border border-input bg-background px-2.5 text-xs'
+                  >
+                    <option value=''>All Spaces</option>
+                    {(spacesQ.data ?? []).map((sp) => (
+                      <option key={sp.spaceId} value={sp.spaceId}>
+                        {sp.name} ({sp.slug})
+                      </option>
+                    ))}
+                  </select>
                   <Button
                     type='button'
                     disabled={reindexMut.isPending}

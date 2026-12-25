@@ -1,0 +1,53 @@
+paths:
+  /api/v1/mcp:
+    post:
+      tags: [MCP]
+      summary: Model Context Protocol Streamable HTTP JSON-RPC endpoint
+      description: Accepts MCP JSON-RPC 2.0 requests (initialize, tools/list, tools/call) authenticated by session cookie or PAT with mcp:tools scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: JSON-RPC 2.0 response payload
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/mcp/logs:
+    get:
+      tags: [MCP]
+      summary: List recent MCP tool invocation logs for the signed-in account
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: Recent MCP call logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MCPCallLog" }
+components:
+  schemas:
+    MCPCallLog:
+      type: object
+      required: [logId, accountId, toolName, status, durationMs, createdAt]
+      properties:
+        logId: { type: string }
+        accountId: { type: string }
+        tokenId: { type: string }
+        toolName: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        status: { type: string }
+        durationMs: { type: integer }
+        summary: { type: string }
+        createdAt: { type: string, format: date-time }

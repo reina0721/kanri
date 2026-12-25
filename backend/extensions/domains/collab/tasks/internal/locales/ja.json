@@ -1,0 +1,7 @@
+{
+  "tasks.not_found": "タスクが見つかりません",
+  "tasks.forbidden": "このタスクを操作する権限がありません",
+  "tasks.invalid_input": "タスクの入力値が無効です",
+  "tasks.unavailable": "タスクサービスが利用できません",
+  "tasks.internal_error": "タスクサービスの内部エラー"
+}

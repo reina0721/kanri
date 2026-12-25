@@ -2,7 +2,6 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import RequireAuth from '@/features/auth/RequireAuth'
 import { SystemUnconfiguredView } from '@/features/setup/SystemUnconfiguredView'
-import { NodeWorkspaceView, SpaceHomeView } from '@/features/workspace/NodeWorkspaceView'
 import AppLayout from '@/layout/AppLayout'
 import { BASE_PATH } from '@/lib/config'
 import '@/lib/i18n'
@@ -13,10 +12,20 @@ import { useUserSettingsStore } from '@/stores/userSettings'
 import useApplyDesignMode from '@/useApplyDesignMode'
 import { Loader2 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router'
+import { createBrowserRouter, RouterProvider, useLocation } from 'react-router'
 import { Toaster } from 'sonner'
 import './App.css'
 
+const SpaceHomeView = lazy(() =>
+  import('@/features/workspace/NodeWorkspaceView').then((m) => ({
+    default: m.SpaceHomeView,
+  })),
+)
+const NodeWorkspaceView = lazy(() =>
+  import('@/features/workspace/NodeWorkspaceView').then((m) => ({
+    default: m.NodeWorkspaceView,
+  })),
+)
 const LoginForm = lazy(() => import('@/features/auth/LoginForm'))
 const RegisterPage = lazy(() => import('@/features/auth/RegisterPage'))
 const ForgotPasswordPage = lazy(() => import('@/features/auth/ForgotPasswordPage'))
@@ -40,6 +49,37 @@ const RecentFilesView = lazy(() =>
 )
 const MySharesView = lazy(() =>
   import('@/features/workspace/MySharesView').then((m) => ({ default: m.MySharesView })),
+)
+const ActionableInboxView = lazy(() =>
+  import('@/features/inbox/ActionableInboxView').then((m) => ({ default: m.ActionableInboxView })),
+)
+const MyDriveView = lazy(() =>
+  import('@/features/workspace/MyDriveView').then((m) => ({ default: m.MyDriveView })),
+)
+const NotFoundView = lazy(() =>
+  import('@/features/workspace/NotFoundView').then((m) => ({ default: m.NotFoundView })),
+)
+const BasesDirectoryView = lazy(() =>
+  import('@/features/bitable/BasesDirectoryView').then((m) => ({ default: m.BasesDirectoryView })),
+)
+const CalendarView = lazy(() =>
+  import('@/features/calendar/CalendarView').then((m) => ({ default: m.CalendarView })),
+)
+const PublicBitableFormPage = lazy(() =>
+  import('@/features/bitable/BitableFormView').then((m) => ({ default: m.PublicBitableFormPage })),
+)
+const TasksCenterView = lazy(() =>
+  import('@/features/tasks/TasksCenterView').then((m) => ({ default: m.TasksCenterView })),
+)
+const TemplateCenterView = lazy(() =>
+  import('@/features/templates/TemplateCenterView').then((m) => ({
+    default: m.TemplateCenterView,
+  })),
+)
+const WorkspaceAgentView = lazy(() =>
+  import('@/features/ai/WorkspaceAgentView').then((m) => ({
+    default: m.WorkspaceAgentView,
+  })),
 )
 
 function RouteFallback() {
@@ -118,11 +158,84 @@ export default function App() {
             ),
           },
           { path: '/share/:token', element: <LazyRoute><ShareLandingPage /></LazyRoute> },
+          { path: '/form/:token', element: <LazyRoute><PublicBitableFormPage /></LazyRoute> },
           {
             path: '/',
             element: (
               <ProtectedShell>
-                <SpaceHomeView />
+                <LazyRoute>
+                  <SpaceHomeView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/inbox',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <ActionableInboxView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/drive',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <MyDriveView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/bases',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <BasesDirectoryView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/calendar',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <CalendarView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/tasks',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <TasksCenterView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/templates',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <TemplateCenterView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
+          {
+            path: '/ai',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <WorkspaceAgentView />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },
@@ -160,7 +273,9 @@ export default function App() {
             path: '/s/:spaceId',
             element: (
               <ProtectedShell>
-                <SpaceHomeView />
+                <LazyRoute>
+                  <SpaceHomeView />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },
@@ -178,7 +293,9 @@ export default function App() {
             path: '/s/:spaceId/node/:nodeId',
             element: (
               <ProtectedShell>
-                <NodeWorkspaceView />
+                <LazyRoute>
+                  <NodeWorkspaceView />
+                </LazyRoute>
               </ProtectedShell>
             ),
           },
@@ -202,7 +319,16 @@ export default function App() {
               </ProtectedShell>
             ),
           },
-          { path: '*', element: <Navigate to="/" replace /> },
+          {
+            path: '*',
+            element: (
+              <ProtectedShell>
+                <LazyRoute>
+                  <NotFoundView />
+                </LazyRoute>
+              </ProtectedShell>
+            ),
+          },
         ],
         { basename: BASE_PATH || undefined },
       ),

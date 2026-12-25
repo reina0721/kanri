@@ -13,7 +13,7 @@ function toPageNode(node: SpaceNode): PageNode {
     title: node.name,
     slug: node.name,
     path: `s/${node.spaceId}/node/${node.nodeId}`,
-    kind: node.kind,
+    kind: node.kind === 'folder' ? 'folder' : 'file',
   }
 }
 
@@ -35,8 +35,17 @@ function buildFlatPages(nodesById: Record<string, SpaceNode>): FlatPageSearchIte
 
 function sortNodes(items: SpaceNode[]): SpaceNode[] {
   return [...items].sort((a, b) => {
+    const aPinned = Boolean(a.pinnedAt)
+    const bPinned = Boolean(b.pinnedAt)
+    if (aPinned !== bPinned) {
+      return aPinned ? -1 : 1
+    }
+    if (a.sortRank && b.sortRank && a.sortRank !== b.sortRank) {
+      return a.sortRank.localeCompare(b.sortRank)
+    }
     if (a.kind !== b.kind) {
-      return a.kind === 'folder' ? -1 : 1
+      if (a.kind === 'folder') return -1
+      if (b.kind === 'folder') return 1
     }
     return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
   })

@@ -155,6 +155,12 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 	switch ext {
 	case ".md", ".markdown", ".mdx":
 		return "markdown"
+	case ".kbase":
+		return "bitable"
+	case ".ksheet":
+		return "sheet"
+	case ".kboard":
+		return "whiteboard"
 	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text"
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".java", ".kt", ".swift", ".rb", ".php",
@@ -219,6 +225,12 @@ func DefaultMIMEForName(filename string) string {
 	switch ext {
 	case ".md", ".markdown", ".mdx":
 		return "text/markdown; charset=utf-8"
+	case ".kbase":
+		return "application/vnd.kanri.bitable+json; charset=utf-8"
+	case ".ksheet":
+		return "application/vnd.kanri.sheet+json; charset=utf-8"
+	case ".kboard":
+		return "application/vnd.kanri.whiteboard+json; charset=utf-8"
 	case ".txt", ".log", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text/plain; charset=utf-8"
 	case ".json", ".jsonl", ".ndjson":

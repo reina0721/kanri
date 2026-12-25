@@ -1,0 +1,8 @@
+{
+  "bitable.conflict": "This record was modified by another collaborator. Reload and try again.",
+  "bitable.forbidden": "You do not have permission to access or modify this base.",
+  "bitable.internal_error": "Failed to process base operation.",
+  "bitable.invalid_input": "Invalid base table, field, view, or cell value.",
+  "bitable.not_found": "Base table, field, view, or record not found.",
+  "bitable.unavailable": "Base service is temporarily unavailable."
+}

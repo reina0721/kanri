@@ -1,0 +1,256 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/reactions:
+    get:
+      tags: [Interactions]
+      summary: List grouped emoji reactions for a document
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Reaction groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DocReactionGroup" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/reactions/toggle:
+    post:
+      tags: [Interactions]
+      summary: Toggle an emoji reaction on a document
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [emoji]
+              properties:
+                emoji: { type: string }
+      responses:
+        "200":
+          description: Updated reaction groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DocReactionGroup" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions:
+    get:
+      tags: [Interactions]
+      summary: List Track Changes suggestions for a document
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Suggestion list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DocSuggestion" }
+    post:
+      tags: [Interactions]
+      summary: Propose an inline edit suggestion
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quote: { type: string }
+                proposedText: { type: string }
+                anchorJson: { type: string }
+      responses:
+        "201":
+          description: Created suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocSuggestion" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/accept:
+    post:
+      tags: [Interactions]
+      summary: Accept a Track Changes suggestion
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: suggestionId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: {} }
+      responses:
+        "200":
+          description: Accepted suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocSuggestion" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/reject:
+    post:
+      tags: [Interactions]
+      summary: Reject a Track Changes suggestion
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: suggestionId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: {} }
+      responses:
+        "200":
+          description: Rejected suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocSuggestion" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/withdraw:
+    post:
+      tags: [Interactions]
+      summary: Withdraw an open Track Changes suggestion by its author
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: suggestionId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Withdrawn suggestion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocSuggestion" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/polls/{pollId}:
+    get:
+      tags: [Interactions]
+      summary: Get poll tally summary
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: pollId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Poll summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocPollSummary" }
+    put:
+      tags: [Interactions]
+      summary: Create or update an inline poll definition
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: pollId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, options]
+              properties:
+                title: { type: string }
+                options: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Updated poll summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocPollSummary" }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/polls/{pollId}/vote:
+    post:
+      tags: [Interactions]
+      summary: Cast or change a vote on an inline document poll
+      parameters:
+        - { name: spaceId, in: path, required: true, schema: { type: string } }
+        - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: pollId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [optionKey]
+              properties:
+                optionKey: { type: string }
+      responses:
+        "200":
+          description: Updated poll summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DocPollSummary" }
+  /api/v1/unfurl:
+    post:
+      tags: [Interactions]
+      summary: Fetch SSRF-safe OpenGraph bookmark preview for a public URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string }
+      responses:
+        "200":
+          description: Unfurled URL metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UnfurlPreview" }
+components:
+  schemas:
+    DocReactionGroup:
+      type: object
+      required: [emoji, count, accountIds, meReacted]
+      properties:
+        emoji: { type: string }
+        count: { type: integer }
+        accountIds: { type: array, items: { type: string } }
+        meReacted: { type: boolean }
+    DocSuggestion:
+      type: object
+      required: [suggestionId, spaceId, nodeId, authorAccountId, quote, proposedText, status, createdAt, updatedAt]
+      properties:
+        suggestionId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        authorAccountId: { type: string }
+        quote: { type: string }
+        proposedText: { type: string }
+        anchorJson: { type: string }
+        status: { type: string }
+        reviewedBy: { type: string }
+        reviewedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DocPollSummary:
+      type: object
+      required: [pollId, spaceId, nodeId, counts, totalVotes]
+      properties:
+        pollId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        title: { type: string }
+        options: { type: array, items: { type: string } }
+        counts: { type: object, additionalProperties: { type: integer } }
+        totalVotes: { type: integer }
+        myOption: { type: string }
+    UnfurlPreview:
+      type: object
+      required: [url, title, description]
+      properties:
+        url: { type: string }
+        title: { type: string }
+        description: { type: string }
+        siteName: { type: string }
+        favicon: { type: string }
+        image: { type: string }

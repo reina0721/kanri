@@ -260,6 +260,7 @@ type Engine struct {
 	mu               sync.Mutex
 	sessions         map[string]*session
 	accountCounts    map[string]int
+	anonCount        int
 	rooms            map[string]map[string]*session
 	brokerSubs       map[string]*brokerSub
 	presenceLastSent map[string]time.Time
@@ -476,6 +477,10 @@ func (e *Engine) OpenSession(ctx context.Context, accountID string, uid int64, i
 }
 
 func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid int64, superAdmin bool, initialChannels []string) (api.Session, error) {
+	return e.OpenSessionWithOptions(ctx, accountID, uid, superAdmin, initialChannels, "")
+}
+
+func (e *Engine) OpenSessionWithOptions(ctx context.Context, accountID string, uid int64, superAdmin bool, initialChannels []string, surface string) (api.Session, error) {
 	if e.IsDraining() {
 		return nil, ErrDraining
 	}
@@ -510,7 +515,17 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 			h   HubSessionHandle
 			err error
 		)
-		if limiter, ok := e.hub.(interface {
+		if optReg, ok := e.hub.(interface {
+			RegisterWithOptions(string, int, struct {
+				Surface  string
+				MaskedIP string
+			}) (HubSessionHandle, error)
+		}); ok {
+			h, err = optReg.RegisterWithOptions(accountID, cfg.maxConnsPerAccount, struct {
+				Surface  string
+				MaskedIP string
+			}{Surface: surface})
+		} else if limiter, ok := e.hub.(interface {
 			RegisterWithLimit(string, int) (HubSessionHandle, error)
 		}); ok {
 			h, err = limiter.RegisterWithLimit(accountID, cfg.maxConnsPerAccount)
@@ -546,6 +561,7 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 		hasHub:     hasHub,
 	}
 
+	const maxAnonConns = 64
 	e.mu.Lock()
 	if e.draining.Load() {
 		e.mu.Unlock()
@@ -561,8 +577,17 @@ func (e *Engine) OpenSessionWithRole(ctx context.Context, accountID string, uid 
 		}
 		return nil, ErrTooManyConnections
 	}
+	if accountID == "" && e.anonCount >= maxAnonConns {
+		e.mu.Unlock()
+		if hasHub && hubHandle.Close != nil {
+			hubHandle.Close()
+		}
+		return nil, ErrTooManyConnections
+	}
 	if accountID != "" {
 		e.accountCounts[accountID]++
+	} else {
+		e.anonCount++
 	}
 	e.activeWG.Add(1)
 	e.sessions[id] = sess
@@ -832,6 +857,8 @@ func (e *Engine) closeSession(s *session) {
 		} else {
 			delete(e.accountCounts, s.accountID)
 		}
+	} else if e.anonCount > 0 {
+		e.anonCount--
 	}
 	channels := make([]string, 0, len(s.channels))
 	for ch := range s.channels {

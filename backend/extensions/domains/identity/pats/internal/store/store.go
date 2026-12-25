@@ -132,9 +132,10 @@ func (s *PATStore) CreateToken(ctx context.Context, in api.CreateTokenInput) (ap
 		UID:         in.UID,
 		Name:        in.Name,
 		TokenPrefix: in.TokenPrefix,
-		TokenHash:   in.TokenHash,
-		Scopes:      slices.Clone(in.Scopes),
-		ExpiresAt:   in.ExpiresAt,
+		TokenHash:       in.TokenHash,
+		Scopes:          slices.Clone(in.Scopes),
+		AllowedSpaceIDs: slices.Clone(in.AllowedSpaceIDs),
+		ExpiresAt:       in.ExpiresAt,
 		CreatedAt:   in.Now,
 	}
 	if err := col.Insert(ctx, doc); err != nil {

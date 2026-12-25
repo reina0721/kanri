@@ -1,0 +1,14 @@
+{
+  "collab.invalid_input": "无效的实时协同请求。",
+  "collab.not_found": "未找到目标文档。",
+  "collab.forbidden": "您没有权限协同访问或编辑此文档。",
+  "collab.lock_conflict": "此文件当前已被其他成员独占签出锁定。",
+  "collab.retention_blocked": "此文档受合规保留策略或法务冻结保护，当前只读。",
+  "collab.disabled": "实时协同编辑功能当前已禁用。",
+  "collab.room_full": "当前协同编辑房间已达到最大同时在线人数上限。",
+  "collab.invalid_ticket": "协同编辑会话票据无效或已过期。",
+  "collab.approval_required": "当前目录已启用发布审批，不允许直接在线覆写。",
+  "collab.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。",
+  "collab.rate_limited": "协同请求过于频繁，请稍后重试。",
+  "collab.unavailable": "实时协同引擎暂不可用，请稍后重试。"
+}

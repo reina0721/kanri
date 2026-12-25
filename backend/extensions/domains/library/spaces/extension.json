@@ -107,6 +107,13 @@
           "to": "in.ACL",
           "name": "acl.evaluator",
           "range": "1.0"
+        },
+        {
+          "to": "in.Metadata",
+          "name": "spaces.metadata-reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [
@@ -115,7 +122,8 @@
           "slot": "realtime.channel-authorizers",
           "major": 1,
           "ids": [
-            "space"
+            "space",
+            "doc"
           ]
         }
       ]
@@ -438,12 +446,18 @@
           "major": 1,
           "ids": [
             "GET /api/v1/spaces",
+            "GET /api/v1/spaces/personal",
             "GET /api/v1/spaces/create-policy",
             "POST /api/v1/spaces",
             "GET /api/v1/spaces/{spaceId}",
             "PATCH /api/v1/spaces/{spaceId}",
             "DELETE /api/v1/spaces/{spaceId}",
             "POST /api/v1/spaces/{spaceId}/unarchive",
+            "POST /api/v1/spaces/{spaceId}/shortcuts",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/transfer",
+            "POST /api/v1/spaces/{spaceId}/nodes/reorder",
+            "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/pin",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/pin",
             "GET /api/v1/admin/spaces",
             "GET /api/v1/admin/spaces/governance-summary",
             "POST /api/v1/admin/spaces",

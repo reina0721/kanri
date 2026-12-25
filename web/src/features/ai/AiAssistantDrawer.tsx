@@ -1,11 +1,5 @@
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -13,7 +7,7 @@ import * as aiAPI from '@/lib/api/ai'
 import type { AiAskResponse, AiMyUsage, AiSearchHit } from '@/lib/api/ai'
 import { mapApiError } from '@/lib/api/errors'
 import { useSiteConfigStore } from '@/stores/siteConfig'
-import { FileText, Loader2, Search, Send, Sparkles } from 'lucide-react'
+import { FileText, Loader2, Search, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -99,18 +93,33 @@ export function AiAssistantDrawer({ open, spaceId, onClose }: AiAssistantDrawerP
       : 0
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent
-        className="flex max-h-[85vh] flex-col overflow-hidden sm:max-w-2xl"
-        data-testid="ai-assistant-drawer"
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" />
+    <DockedSidePanel
+      open={open}
+      onClose={onClose}
+      widthClassName="w-full sm:w-[460px] lg:w-[500px]"
+      className="gap-3 p-5"
+      aria-label={t('ai.drawerTitle')}
+      data-testid="ai-assistant-drawer"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
+          <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <Sparkles className="size-4 shrink-0 text-primary" />
             <span>{t('ai.drawerTitle')}</span>
-          </DialogTitle>
-          <DialogDescription>{t('ai.drawerDesc')}</DialogDescription>
-        </DialogHeader>
+          </h2>
+          <p className="text-xs text-muted-foreground">{t('ai.drawerDesc')}</p>
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-7 w-7 shrink-0"
+          onClick={onClose}
+          aria-label={t('common.close')}
+        >
+          <X className="size-4" />
+        </Button>
+      </div>
 
         {spaceId && (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
@@ -272,7 +281,6 @@ export function AiAssistantDrawer({ open, spaceId, onClose }: AiAssistantDrawerP
             <Progress value={quotaPct} className="h-1.5" />
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+    </DockedSidePanel>
   )
 }

@@ -111,3 +111,5 @@
   - `/audit-logs` 支持 URL 参数直达（`actor`/`category`/`action`/`ip`/`correlationId`），新增分类、客户端 IP 与关联 ID 过滤及人类可读对象/摘要展示。
   - `/sync-clients` 新增「桌面端版本与更新分发」卡片，支持查看当前更新源策略、同步的 GitHub Releases 列表并一键手动触发刷新；同步补齐 `system.diagnostics`、`audit.policy`、`site.branding` 公告与 `sync.clients` 更新源全量 5 语种配置翻译。
   - 修复 `/teams` 折叠组织树子节点展开为根节点并排的缺陷并新增多层级浏览器回归测试；补齐 `/system`、`/teams`、`/acl`、`/users` 权限/状态/确认门禁，并完成 401/404/500/503 错误页 5 语种本地化。
+- [x] **退役 OnlyOffice 策略卡片与 1C1G 客户端优先预览治理对齐（`/system`）**：
+  - 移除 `OfficeEditorPolicyCard` 与 OnlyOffice 配置单元，在 `OfficePreviewPolicyCard` 中对齐 `client_only` 客户端优先策略默认配置与可选服务端 DLP 栅格治理，并同步更新 OpenAPI 强类型定义与 5 语种翻译。

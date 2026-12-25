@@ -70,9 +70,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         const target = e.target as HTMLElement | null
-        if (target?.closest('.cm-editor')) {
+        if (target?.closest('.cm-editor, .tiptap-wiki-editor, .ProseMirror')) {
           return
         }
         e.preventDefault()

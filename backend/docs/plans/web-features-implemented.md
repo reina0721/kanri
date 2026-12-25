@@ -134,3 +134,9 @@ Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 
 - [x] **类 `.gitignore` 多层级文件夹上传忽略规则、预检工作台与规则学习中心（`ignoreRules.ts`, `UploadPreflightDialog`, `IgnoreRulesEditor`, `UploadRulesSettingsTab`）**：
   - 实现线性时间零 ReDoS `.gitignore` 语义匹配引擎，支持否定放行（`!`）、仅匹配目录（`/`）、根锚定、`/**/` 等全部通配模式，内置 5 套预设规则（敏感密钥、系统垃圾、版本控制与构建产物、IDE 元数据、媒体临时文件）与 4 层叠加栈（内置预设 → 个人全局 → 空间个人/共享规则 → 目录内 `.kanriignore`/`.gitignore`，`.kanriignore` 优先），并在拖拽扫描阶段执行早期目录剪枝（`extractDroppedEntriesWithPrune`）。
   - 文件夹上传前唤起虚拟滚动预检工作台（`UploadPreflightDialog`）：展示剪枝目录、密钥泄漏风险告警、逐文件命中层级溯源徽标、空间强制规则锁保护及快捷反向加规（单次/存入空间/存入个人全局）；提供内嵌 6 卡片 `.gitignore` 交互速查手册与实时路径测试器（`IgnoreRulesEditor`），并在个人设置「上传规则」与空间设置支持规则同步至空间根 `.kanriignore`。
+- [x] **飞书级视觉体系、1C1G 全视口单核预览、云文档 2.0、多维表格与任务协作全栈升级**：
+  - 默认主色调切换为飞书青蓝（`#3370ff`）与纯白画布、`#f5f6f7` 冷静侧栏（保留翡翠绿等多主题切换），新增 Zero-FOUC 首屏脚本、CJK 五语种字体栈与双轨减动效；侧边抽屉升级为非遮罩停靠面板（`DockedSidePanel`），修复 `Ctrl+K` IME/ProseMirror 快捷键冲突，升级四类 Office/PDF 客户端单核全视口阅读器。
+  - 新增飞书式 60px 全局左侧导轨（`GlobalAppRail`）、统一消息与待办中心（`/inbox` `ActionableInboxView`，内联权限审批/文档审批/@提及）、个人云盘（`/drive` `MyDriveView`）、跨空间快捷方式与一键发布团队空间弹窗、空间概览置顶门户（`SpaceOverviewPortal`）、折叠式 `+ 新建` 下拉与 `<article>` 拉伸链接卡片、Wiki 文档嵌套子页树与右侧迷你刻度大纲条。
+  - 交付自助权限申请闭环（`AccessRequestGateView` 实时自动解锁、`RequestAccessInlinePopover`、`UnifiedShareAndAccessModal` 与治理告警一键修复）。
+  - 升级云文档 2.0：支持在 WYSIWYG 模式下直接实时 Yjs 协同编辑、新增 7 类飞书 `/` 富媒体块、思维导图双视图（`MindNotesView`）、纯前端 `.docx` ↔ 云文档无损互转（`docxConverter.ts`）以及 Office 预览页一键转为云文档/多维表格 CTA。
+  - 交付 `Kanri Base` 多维表格全视图（Grid/Kanban/Form/Dashboard + 公开收集表单 `/form/:token` + `/bases` 目录）、1C1G 纯前端公式在线表格（`OnlineSpreadsheetView`）、文档底部表情表态（`DocumentReactionsBar`）、修订建议面板（`TrackChangesSuggestionsPanel`）、任务中心（`/tasks` `TasksCenterView` + 文档复选框同步）、员工资料悬浮卡（`EmployeeProfileCard`）与 7 套内置模板中心（`/templates` `TemplateCenterView`）。

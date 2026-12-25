@@ -1,3 +1,4 @@
+import { AccessRequestGateView } from '@/features/access/AccessRequestGateView'
 import { Button } from '@/components/ui/button'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -9,14 +10,30 @@ import { useRealtimeStore } from '@/stores/realtime'
 import { useSessionStore } from '@/stores/session'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTreeStore } from '@/stores/tree'
-import { FolderKanban, Loader2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { FolderKanban, Link2, Loader2 } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams, useSearchParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { DocumentView } from './DocumentView'
 import { FilePreviewView } from './FilePreviewView'
 import { FolderView } from './FolderView'
 import { WorkbenchHomeView } from './WorkbenchHomeView'
+
+const BitableWorkspaceView = lazy(() =>
+  import('@/features/bitable/BitableWorkspaceView').then((m) => ({
+    default: m.BitableWorkspaceView,
+  })),
+)
+const OnlineSpreadsheetView = lazy(() =>
+  import('@/features/sheets/OnlineSpreadsheetView').then((m) => ({
+    default: m.OnlineSpreadsheetView,
+  })),
+)
+const ExcalidrawBoardView = lazy(() =>
+  import('@/features/whiteboard/ExcalidrawBoardView').then((m) => ({
+    default: m.ExcalidrawBoardView,
+  })),
+)
 
 export function SpaceHomeView() {
   const { t } = useTranslation('kanri')
@@ -29,6 +46,8 @@ export function SpaceHomeView() {
 
   const [fetchedSpace, setFetchedSpace] = useState<Space | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [accessDenied, setAccessDenied] = useState(false)
+  const [reloadNonce, setReloadNonce] = useState(0)
 
   const spaceFromStore = spaceId
     ? (spaces.find((s) => s.spaceId === spaceId) ?? null)
@@ -38,6 +57,8 @@ export function SpaceHomeView() {
   useEffect(() => {
     if (!spaceId) return
     setActiveSpaceId(spaceId)
+    setError(null)
+    setAccessDenied(false)
     if (!spaceFromStore) {
       spacesAPI
         .getSpace(spaceId)
@@ -45,9 +66,15 @@ export function SpaceHomeView() {
           setFetchedSpace(sp)
           upsertSpace(sp)
         })
-        .catch((err) => setError(mapApiError(err, t('common.unknownError')).message))
+        .catch((err) => {
+          const mapped = mapApiError(err, t('common.unknownError'))
+          if (mapped.status === 401 || mapped.status === 403) {
+            setAccessDenied(true)
+          }
+          setError(mapped.message)
+        })
     }
-  }, [spaceId, spaceFromStore, setActiveSpaceId, upsertSpace, t])
+  }, [spaceId, spaceFromStore, reloadNonce, setActiveSpaceId, upsertSpace, t])
 
   // Root "/" renders the Personal Workbench!
   if (!spaceId) {
@@ -59,6 +86,16 @@ export function SpaceHomeView() {
       <div className="flex items-center justify-center py-20 text-muted-foreground">
         <Loader2 className="size-6 animate-spin" />
       </div>
+    )
+  }
+
+  if (accessDenied && spaceId) {
+    return (
+      <AccessRequestGateView
+        spaceId={spaceId}
+        errorMessage={error}
+        onAccessGranted={() => setReloadNonce((n) => n + 1)}
+      />
     )
   }
 
@@ -83,6 +120,7 @@ export function SpaceHomeView() {
 
 export function NodeWorkspaceView() {
   const { t } = useTranslation('kanri')
+  const navigate = useNavigate()
   const { spaceId, nodeId } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const openHistory = useDrawersStore((s) => s.openHistory)
@@ -96,6 +134,8 @@ export function NodeWorkspaceView() {
   const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [accessDenied, setAccessDenied] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
   const loadedKeyRef = useRef<string>('')
 
   useEffect(() => {
@@ -108,6 +148,7 @@ export function NodeWorkspaceView() {
       setLoading(true)
     }
     setError(null)
+    setAccessDenied(false)
 
     const existingSpace =
       useSpacesStore.getState().spaces.find((s) => s.spaceId === spaceId) ?? null
@@ -131,7 +172,11 @@ export function NodeWorkspaceView() {
       .catch((err) => {
         if (controller.signal.aborted) return
         if (!isSameNodeBackgroundRefresh) {
-          setError(mapApiError(err, t('common.unknownError')).message)
+          const mapped = mapApiError(err, t('common.unknownError'))
+          if (mapped.status === 401 || mapped.status === 403) {
+            setAccessDenied(true)
+          }
+          setError(mapped.message)
         }
         setLoading(false)
       })
@@ -139,7 +184,7 @@ export function NodeWorkspaceView() {
     return () => {
       controller.abort()
     }
-  }, [spaceId, nodeId, refreshNonce, setActiveSpaceId, upsertSpace, ensureExpanded, t])
+  }, [spaceId, nodeId, refreshNonce, retryNonce, setActiveSpaceId, upsertSpace, ensureExpanded, t])
 
   useEffect(() => {
     if (loading || !space || !node) return
@@ -155,6 +200,17 @@ export function NodeWorkspaceView() {
       <div className="flex items-center justify-center py-20 text-muted-foreground">
         <Loader2 className="size-6 animate-spin" />
       </div>
+    )
+  }
+
+  if (accessDenied && spaceId && nodeId) {
+    return (
+      <AccessRequestGateView
+        spaceId={spaceId}
+        nodeId={nodeId}
+        errorMessage={error}
+        onAccessGranted={() => setRetryNonce((n) => n + 1)}
+      />
     )
   }
 
@@ -174,9 +230,103 @@ export function NodeWorkspaceView() {
     )
   }
 
+  // Handle shortcut nodes: jump directly to live target or render missing/ACL prompt
+  if (node.kind === 'shortcut') {
+    if (!node.targetMissing && node.targetSpaceId && node.targetNodeId) {
+      return (
+        <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 py-20 text-center" data-testid="shortcut-redirect-view">
+          <Link2 className="size-8 text-primary" />
+          <h2 className="text-base font-semibold">{node.name}</h2>
+          <Button
+            type="button"
+            onClick={() => navigate(`/s/${node.targetSpaceId}/node/${node.targetNodeId}`, { replace: true })}
+          >
+            {t('common.open')}
+          </Button>
+        </div>
+      )
+    }
+    if (node.targetSpaceId && node.targetNodeId) {
+      return (
+        <AccessRequestGateView
+          spaceId={node.targetSpaceId}
+          nodeId={node.targetNodeId}
+          errorMessage={t('feishu.shortcutTargetMissing')}
+          onAccessGranted={() => navigate(`/s/${node.targetSpaceId}/node/${node.targetNodeId}`)}
+        />
+      )
+    }
+    return (
+      <div className="mx-auto flex max-w-md flex-col items-center justify-center gap-3 px-6 py-20 text-center">
+        <Link2 className="size-8 text-muted-foreground/50" />
+        <p className="text-sm text-muted-foreground">{t('feishu.shortcutTargetMissing')}</p>
+      </div>
+    )
+  }
+
   // Smooth traverse-only guidance: show accessible children directly in FolderView
   if (node.kind === 'folder') {
     return <FolderView key={node.nodeId} space={space} folder={node} breadcrumbs={breadcrumbs} />
+  }
+
+  const lowerName = node.name.toLowerCase()
+  if (lowerName.endsWith('.kbase') || node.previewKind === 'bitable') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-[45vh] items-center justify-center text-muted-foreground">
+            <Loader2 className="size-6 animate-spin" />
+          </div>
+        }
+      >
+        <BitableWorkspaceView
+          key={node.nodeId}
+          space={space}
+          node={node}
+          breadcrumbs={breadcrumbs}
+        />
+      </Suspense>
+    )
+  }
+
+  if (lowerName.endsWith('.ksheet') || node.previewKind === 'sheet') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-[45vh] items-center justify-center text-muted-foreground">
+            <Loader2 className="size-6 animate-spin" />
+          </div>
+        }
+      >
+        <OnlineSpreadsheetView
+          key={node.nodeId}
+          space={space}
+          node={node}
+          breadcrumbs={breadcrumbs}
+          onNodeUpdated={(updated) => setNode(updated)}
+        />
+      </Suspense>
+    )
+  }
+
+  if (lowerName.endsWith('.kboard') || node.previewKind === 'whiteboard') {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-[45vh] items-center justify-center text-muted-foreground">
+            <Loader2 className="size-6 animate-spin" />
+          </div>
+        }
+      >
+        <ExcalidrawBoardView
+          key={node.nodeId}
+          space={space}
+          node={node}
+          breadcrumbs={breadcrumbs}
+          onNodeUpdated={(updated) => setNode(updated)}
+        />
+      </Suspense>
+    )
   }
 
   if (isEditableTextFile(node.name, node.mimeType, node.previewKind)) {

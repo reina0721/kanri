@@ -17,15 +17,22 @@ function applyDesignMode(mode: 'light' | 'dark' | 'system') {
 
   if (appliedMode === 'dark') {
     root.classList.add('dark')
+    root.style.colorScheme = 'dark'
   } else {
     root.classList.remove('dark')
+    root.style.colorScheme = 'light'
+  }
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]')
+  if (themeMeta) {
+    themeMeta.setAttribute('content', appliedMode === 'dark' ? '#14161a' : '#ffffff')
   }
 }
 
 function applyAppearancePreferences(accentColor: string, reducedMotion: boolean) {
   const root = document.documentElement
   const cleanAccent = accentColor.trim().toLowerCase()
-  if (cleanAccent && cleanAccent !== 'default' && cleanAccent !== 'emerald') {
+  if (cleanAccent && cleanAccent !== 'default' && cleanAccent !== 'blue') {
     root.setAttribute('data-accent', cleanAccent)
   } else {
     root.removeAttribute('data-accent')

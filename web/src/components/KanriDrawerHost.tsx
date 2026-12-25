@@ -22,12 +22,15 @@ const NotificationsDrawer = lazy(() =>
     default: m.NotificationsDrawer,
   })),
 )
-const ShareModal = lazy(() =>
-  import('@/features/shares/ShareModal').then((m) => ({ default: m.ShareModal })),
+const UnifiedShareAndAccessModal = lazy(() =>
+  import('@/features/shares/UnifiedShareAndAccessModal').then((m) => ({
+    default: m.UnifiedShareAndAccessModal,
+  })),
 )
 
 export function KanriDrawerHost() {
   const active = useDrawersStore((s) => s.active)
+  const openAcl = useDrawersStore((s) => s.openAcl)
   const close = useDrawersStore((s) => s.close)
 
   if (active.type === null) return null
@@ -47,12 +50,13 @@ export function KanriDrawerHost() {
         />
       )}
       {active.type === 'share' && (
-        <ShareModal
+        <UnifiedShareAndAccessModal
           key={`${active.spaceId}/${active.node.nodeId}`}
           open
           spaceId={active.spaceId}
           node={active.node}
           onClose={close}
+          onOpenAdvancedAcl={() => openAcl(active.spaceId, active.node)}
         />
       )}
       {active.type === 'approvals' && (

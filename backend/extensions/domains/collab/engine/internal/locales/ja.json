@@ -1,0 +1,14 @@
+{
+  "collab.invalid_input": "無効なリアルタイム共同編集リクエストです。",
+  "collab.not_found": "対象のドキュメントが見つかりません。",
+  "collab.forbidden": "このドキュメントを共同編集する権限がありません。",
+  "collab.lock_conflict": "このファイルは別のユーザーによって排他チェックアウトされています。",
+  "collab.retention_blocked": "このドキュメントは保持ポリシーまたはリーガルホールドにより保護されています。",
+  "collab.disabled": "リアルタイム共同編集機能は現在無効になっています。",
+  "collab.room_full": "この共同編集ルームは最大同時参加者数に達しました。",
+  "collab.invalid_ticket": "共同編集セッションチケットが無効または期限切れです。",
+  "collab.approval_required": "このフォルダーでは編集前に公開承認が必要です。",
+  "collab.origin_denied": "この WebSocket オリジンは共同編集に接続できません。",
+  "collab.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
+  "collab.unavailable": "リアルタイム共同編集エンジンは現在利用できません。"
+}

@@ -21,8 +21,57 @@ function manualChunks(id: string): string | undefined {
     return 'tiptap'
   }
 
+  if (
+    normalizedId.includes('/node_modules/yjs/') ||
+    normalizedId.includes('/node_modules/y-protocols/') ||
+    normalizedId.includes('/node_modules/y-prosemirror/') ||
+    normalizedId.includes('/node_modules/y-indexeddb/') ||
+    normalizedId.includes('/node_modules/lib0/')
+  ) {
+    return 'yjs-collab'
+  }
+
   if (normalizedId.includes('/node_modules/pdfjs-dist/')) {
     return 'pdfjs'
+  }
+
+  if (normalizedId.includes('/node_modules/mermaid/')) {
+    return 'mermaid'
+  }
+
+  if (
+    normalizedId.includes('/node_modules/@silurus/ooxml') ||
+    normalizedId.includes('/node_modules/docx-preview/') ||
+    normalizedId.includes('/node_modules/epubjs/') ||
+    normalizedId.includes('/node_modules/rtf.js/') ||
+    normalizedId.includes('/node_modules/mammoth/') ||
+    normalizedId.includes('/node_modules/docx/')
+  ) {
+    return 'office-preview'
+  }
+
+  if (
+    normalizedId.includes('/node_modules/@glideapps/glide-data-grid') ||
+    normalizedId.includes('/node_modules/@tanstack/react-table') ||
+    normalizedId.includes('/node_modules/@dnd-kit/')
+  ) {
+    return 'bitable-grid'
+  }
+
+  if (normalizedId.includes('/node_modules/@univerjs/')) {
+    return 'univer-sheets'
+  }
+
+  if (
+    normalizedId.includes('/node_modules/@excalidraw/') ||
+    normalizedId.includes('/node_modules/@xyflow/') ||
+    normalizedId.includes('/node_modules/markmap-')
+  ) {
+    return 'canvas-whiteboard'
+  }
+
+  if (normalizedId.includes('/node_modules/recharts/')) {
+    return 'charts'
   }
 
   return undefined
@@ -103,6 +152,11 @@ export default defineConfig(({ mode }) => {
             '**/render-worker-*.js',
             '**/mathjax-stix2*.js',
             '**/silurus-*.js',
+            '**/office-preview-*.js',
+            '**/mermaid-*.js',
+            '**/univer-sheets-*.js',
+            '**/canvas-whiteboard-*.js',
+            '**/bitable-grid-*.js',
           ],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         },

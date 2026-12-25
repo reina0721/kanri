@@ -184,11 +184,6 @@ export interface components {
                 ragEnabled: boolean;
                 editorAssistEnabled: boolean;
             };
-            officeEditor?: {
-                enabled: boolean;
-                editableFormats: string[];
-                maxFileSizeMb: number;
-            };
             feedback?: {
                 enabled?: boolean;
                 allowAttachments?: boolean;

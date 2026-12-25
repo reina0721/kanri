@@ -1,0 +1,11 @@
+{
+  "accessrequests.already_has_access": "您已擁有該資源所申請的存取權限。",
+  "accessrequests.already_resolved": "該權限申請已被處理。",
+  "accessrequests.conflict": "該資源已有待審核的權限申請。",
+  "accessrequests.forbidden": "您沒有權限審核該權限申請。",
+  "accessrequests.internal_error": "處理權限申請失敗。",
+  "accessrequests.invalid_input": "權限申請參數無效。",
+  "accessrequests.not_found": "找不到對應的權限申請或目標資源。",
+  "accessrequests.rate_limited": "剛剛已發送過催辦提醒，請稍後再試。",
+  "accessrequests.unavailable": "權限申請服務暫不可用。"
+}

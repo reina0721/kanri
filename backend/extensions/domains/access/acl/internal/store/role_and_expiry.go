@@ -51,6 +51,23 @@ func (s *Store) resolvePrincipalsForSpace(ctx context.Context, accountID, spaceI
 		return p, nil
 	}
 
+	// 0. Check external guest isolation ceiling before resolving team/all-users grants.
+	if s.guestScope != nil {
+		isGuest, allowedSpaces, gErr := s.guestScope.ResolveGuestScope(ctx, accountID)
+		if gErr != nil {
+			return engine.Principals{}, gErr
+		}
+		if isGuest {
+			p.IsExternalGuest = true
+			p.AllowedSpaceIDs = make(map[string]struct{}, len(allowedSpaces))
+			for _, sid := range allowedSpaces {
+				if sid != "" {
+					p.AllowedSpaceIDs[sid] = struct{}{}
+				}
+			}
+		}
+	}
+
 	// 1. Resolve org memberships, direct vs ancestor team roles, and Org SCP Ceilings.
 	if s.teams != nil {
 		if orgReader, ok := s.teams.(teamsOrgContextReader); ok {

@@ -1,0 +1,7 @@
+{
+  "interactions.not_found": "ドキュメントのインタラクションが見つかりません",
+  "interactions.forbidden": "このドキュメントに対する操作権限がありません",
+  "interactions.invalid_input": "インタラクションの入力値が無効です",
+  "interactions.unavailable": "ドキュメントインタラクションサービスが利用できません",
+  "interactions.internal_error": "ドキュメントインタラクションの内部エラー"
+}

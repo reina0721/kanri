@@ -580,11 +580,22 @@ export function OfficeDocumentViewer({
   const diag = mapOfficeErrorMessage(artifact?.errorCode, timedOut, renderError, t)
   const activeClientCanvas =
     viewMode === 'client_word' || viewMode === 'client_excel' || viewMode === 'client_slides'
+  const showProvenanceBar =
+    showModeTabs ||
+    Boolean(artifact?.rasterEnforced && !activeClientCanvas) ||
+    Boolean(needsServerPdfArtifact && serverRenderAvailable) ||
+    Boolean(canDownload && onExportPdf && serverRenderAvailable)
 
   return (
-    <div className="space-y-3" data-testid="office-document-viewer">
-      {/* Unified Read-Only Mode & Provenance Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/25 px-3 py-2 text-xs">
+    <div className="space-y-2" data-testid="office-document-viewer">
+      {!showProvenanceBar && activeClientCanvas && engineLabel && (
+        <span className="sr-only" data-testid="office-engine-badge">
+          {engineLabel}
+        </span>
+      )}
+      {/* Compact Read-Only Mode & Provenance Bar (hidden in single-kernel 1C1G canvas mode to eliminate double toolbars) */}
+      {showProvenanceBar && (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface/70 px-3 py-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-1.5">
           {showModeTabs && (
             <div className="flex rounded-md border bg-background p-0.5" role="tablist">
@@ -731,6 +742,7 @@ export function OfficeDocumentViewer({
           )}
         </div>
       </div>
+      )}
 
       {/* Active Viewer Surface */}
       {viewMode === 'client_word' && allowClientWord && rawStreamUrl ? (

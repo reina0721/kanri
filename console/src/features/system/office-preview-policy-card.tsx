@@ -106,8 +106,8 @@ export function OfficePreviewPolicyCard({
     onChange(key, clamped)
   }
 
-  const strategy = asStr(values.conversionStrategy, 'external_preferred')
-  const clientMode = asStr(values.officeClientViewerMode, 'download_allowed_only')
+  const strategy = asStr(values.conversionStrategy, 'client_only')
+  const clientMode = asStr(values.officeClientViewerMode, 'always_with_overlay')
   const watermarkDeliveryMode = asStr(values.watermarkDeliveryMode, 'tiered')
   const rasterDriver = asStr(values.rasterizerDriver, 'disabled')
   const secureRasterMode = asStr(values.secureRasterMode, 'off')

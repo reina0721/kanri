@@ -15,7 +15,7 @@ Kanri 后端编译为五个零 CGO 纯静态可执行文件（`server`、`realti
 ## 存储热切换、跨引擎迁移与一致性备份
 
 - **零重启拓扑编排**：通过控制台 `/storage`（或 `/api/v1/admin/storage/*` `RequireBearerOnly` 接口）对新增 PostgreSQL、MongoDB、Redis、S3/SeaweedFS 或 NATS 节点执行连通性探测与影响预检，再发起带写围栏与进度检查点的在线数据迁移作业，切换完成后自动触发 `OnSwitch` L1 缓存失效与集群广播。
-- **1C1G 轻量 Office 运行策略**：小内存主机默认启用 `client_only` / `officeClientPrefer` 将 Word、Excel、PowerPoint 预览卸载至浏览器端 WASM 渲染；需要在线协同编辑时按需挂载独立 OnlyOffice 计算节点（`office.editor`），外置节点离线或熔断期间自动退守浏览器只读预览。
+- **1C1G 轻量 Office 运行策略**：小内存主机默认启用 `client_only`、`officeClientPrefer: true` 与 `officeClientViewerMode: "always_with_overlay"` 将 Word、Excel、PowerPoint 预览卸载至浏览器端 `@silurus/ooxml` WASM 渲染并叠加防下载水印罩；高密 DLP `ForceRaster` 密级可按需启用 `--profile office-render` 走服务端光栅化，在线协同编辑统一收敛至原生云文档与多维表格。
 - **一致性备份与审计验真**：支持按需或定时触发跨数据库与 CAS 清单的 AES-256-GCM 分块加密备份及 SHA-256 校验，持久审计日志支持通过 `/api/v1/admin/audit-logs/verify` 在线核验哈希链完整性。
 
 ## 静态发布构建与安全审计

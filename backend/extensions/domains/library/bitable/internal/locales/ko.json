@@ -1,0 +1,8 @@
+{
+  "bitable.conflict": "다른 협업자가 이 레코드를 수정했습니다. 새로고침 후 다시 시도하세요.",
+  "bitable.forbidden": "이 베이스를 열람하거나 수정할 권한이 없습니다.",
+  "bitable.internal_error": "베이스 작업을 처리하지 못했습니다.",
+  "bitable.invalid_input": "테이블, 필드, 뷰 또는 셀 값이 올바르지 않습니다.",
+  "bitable.not_found": "테이블, 필드, 뷰 또는 레코드를 찾을 수 없습니다.",
+  "bitable.unavailable": "베이스 서비스를 일시적으로 사용할 수 없습니다."
+}

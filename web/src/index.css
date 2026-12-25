@@ -104,171 +104,214 @@
 
   :root {
     --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
-    --card: 210 40% 98%;
-    --card-foreground: 222 47% 11%;
+    --foreground: 216 14% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 216 14% 14%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 142 72% 29%;
+    --popover-foreground: 216 14% 14%;
+    --primary: 222 89% 54%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
-    --accent: 210 40% 96%;
-    --accent-foreground: 222 47% 11%;
-    --destructive: 0 84% 63%;
+    --secondary: 214 16% 96%;
+    --secondary-foreground: 216 14% 14%;
+    --accent: 214 20% 95%;
+    --accent-foreground: 216 14% 14%;
+    --destructive: 0 80% 58%;
     --destructive-foreground: 0 0% 98%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 142 72% 29%;
-    --chart-1: 142 70% 40%;
+    --border: 216 14% 91%;
+    --input: 216 14% 89%;
+    --ring: 222 89% 54%;
+    --chart-1: 222 89% 54%;
     --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-3: 262 72% 58%;
+    --chart-4: 38 92% 52%;
+    --chart-5: 347 77% 54%;
 
-    /* ---- GLOBAL RADIUS ---- */
-    --radius: 0.75rem;
+    /* ---- GLOBAL RADIUS & ELEVATION ---- */
+    --radius: 0.625rem;
+    --shadow-hairline: 0 1px 2px rgb(31 35 41 / 0.04);
+    --shadow-card: 0 1px 3px rgb(31 35 41 / 0.05), 0 4px 12px -2px rgb(31 35 41 / 0.04);
+    --shadow-popover: 0 4px 16px -2px rgb(31 35 41 / 0.1), 0 1px 3px rgb(31 35 41 / 0.06);
+    --shadow-paper: 0 1px 4px rgb(31 35 41 / 0.06), 0 8px 24px -4px rgb(31 35 41 / 0.05);
 
     /* --- PAGE Surface **/
     --page-surface: 0 0% 100%;
 
-    --brand: 142 72% 29%;
-    --brand-dark: 143 64% 24%;
-    --brand-light: 142 77% 73%;
+    --brand: 222 89% 54%;
+    --brand-dark: 223 82% 45%;
+    --brand-light: 218 96% 74%;
 
-    --border: 214 32% 91%;
-    --tooltip: 142 40% 96%;
-    --tooltip-border: 142 35% 80%;
+    --tooltip: 220 45% 97%;
+    --tooltip-border: 220 35% 86%;
 
-    --surface: 210 40% 98%;
-    --surface-alt: 210 40% 96%;
+    --surface: 210 17% 97%;
+    --surface-alt: 214 16% 95%;
 
-    --interface-text: 215 25% 27%;
-    --surface-border: 214 32% 91%;
+    --interface-text: 216 14% 24%;
+    --surface-border: 216 14% 91%;
     --error: 0 72% 51%;
-    --success: 142 76% 36%;
+    --success: 152 68% 36%;
     --success-foreground: 0 0% 100%;
-    --warning: 45 93% 47%;
+    --warning: 38 92% 48%;
 
-    --markdown-toolbar: 210 40% 96%;
-    --markdown-toolbar-border: 214 32% 91%;
-    --markdown-toolbar-text: 215 25% 27%;
+    --markdown-toolbar: 210 17% 98%;
+    --markdown-toolbar-border: 216 14% 91%;
+    --markdown-toolbar-text: 216 14% 24%;
 
-    --muted: 210 40% 96%;
+    --muted: 210 17% 96%;
     --muted-surface: var(--muted);
-    --muted-foreground: 215 16% 44%;
+    --muted-foreground: 215 12% 38%;
 
-    --headline-anchor-icon: 215 20% 65%;
-    --headline-anchor-icon-hover: 217 33% 17%;
+    --headline-anchor-icon: 215 16% 62%;
+    --headline-anchor-icon-hover: 216 14% 18%;
 
-    --avatar-bg: 214 20% 89%;
-    --avatar-foreground: 215 25% 27%;
+    --avatar-bg: 216 20% 91%;
+    --avatar-foreground: 216 14% 24%;
 
-    --tree-node-hover: 213 34% 94%;
-    --scrollbar-thumb: 214 20% 75%;
-    --scrollbar-thumb-hover: 214 20% 85%;
+    --tree-node-hover: 216 20% 94%;
+    --scrollbar-thumb: 215 14% 78%;
+    --scrollbar-thumb-hover: 215 14% 66%;
 
-    --table-header-bg: 210 40% 96%;
-    --table-header-border: 214 32% 91%;
+    --table-header-bg: 210 17% 97%;
+    --table-header-border: 216 14% 91%;
   }
 
   .dark {
     /* ---- CORE APP BACKGROUND ---- */
-    --background: 222 28% 8%;
-    --foreground: 210 20% 96%;
-    /* ---- SURFACES / CARDS ---- */
-    --card: 222 18% 22%;
-    /* Content-Panel */
-    --card-foreground: 210 20% 96%;
+    --background: 220 14% 9%;
+    --foreground: 216 20% 95%;
+    /* ---- SURFACES / CARDS (L0 bg -> L1 surface -> L1+ card -> L2 popover) ---- */
+    --card: 220 14% 13%;
+    --card-foreground: 216 20% 95%;
 
-    --popover: 222 22% 15%;
-    --popover-foreground: 210 20% 96%;
+    --popover: 220 14% 16%;
+    --popover-foreground: 216 20% 95%;
 
     /* ---- BRAND COLOR ---- */
-    --primary: 142 45% 42%;
+    --primary: 218 96% 64%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 222 16% 18%;
-    --secondary-foreground: 210 20% 96%;
-    --accent: 222 18% 20%;
-    --accent-foreground: 210 20% 96%;
-    --destructive: 0 68% 55%;
+    --secondary: 220 13% 17%;
+    --secondary-foreground: 216 20% 95%;
+    --accent: 220 14% 19%;
+    --accent-foreground: 216 20% 95%;
+    --destructive: 0 72% 58%;
     --destructive-foreground: 0 0% 100%;
-    --border: 220 14% 26%;
-    --input: 220 14% 22%;
-    --ring: 142 50% 45%;
-    --chart-1: 142 45% 45%;
-    --chart-2: 200 40% 55%;
-    --chart-3: 20 65% 60%;
-    --chart-4: 270 30% 60%;
-    --chart-5: 45 80% 58%;
+    --border: 220 13% 21%;
+    --input: 220 13% 22%;
+    --ring: 218 96% 64%;
+    --chart-1: 218 96% 64%;
+    --chart-2: 173 56% 48%;
+    --chart-3: 263 82% 68%;
+    --chart-4: 40 90% 56%;
+    --chart-5: 350 84% 62%;
 
-    /* ---- GLOBAL RADIUS ---- */
-    --radius: 0.75rem;
+    /* ---- GLOBAL RADIUS & ELEVATION ---- */
+    --radius: 0.625rem;
+    --shadow-hairline: 0 1px 2px rgb(0 0 0 / 0.25);
+    --shadow-card: 0 2px 8px rgb(0 0 0 / 0.28);
+    --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.45);
+    --shadow-paper: 0 4px 20px rgb(0 0 0 / 0.4);
 
     /* --- PAGE Surface --- */
-    --page-surface: 222 28% 8%;
+    --page-surface: 220 14% 9%;
 
+    --brand: 218 96% 64%;
+    --brand-dark: 222 85% 54%;
+    --brand-light: 216 98% 76%;
+
+    /* ---- TOOLTIP ---- */
+    --tooltip: 220 14% 17%;
+    --tooltip-border: 220 13% 25%;
+
+    /* ---- GENERELLE SURFACES ---- */
+    --surface: 220 14% 12%;
+    --surface-alt: 220 13% 15%;
+    --interface-text: 218 14% 80%;
+    --surface-border: 220 13% 21%;
+
+    --error: 0 72% 58%;
+    --success: 152 60% 44%;
+    --success-foreground: 0 0% 100%;
+    --warning: 40 90% 55%;
+
+    /* ---- MARKDOWN TOOLBAR ---- */
+    --markdown-toolbar: 220 14% 12%;
+    --markdown-toolbar-border: 220 13% 21%;
+    --markdown-toolbar-text: 218 14% 80%;
+
+    --muted: 220 13% 16%;
+    --muted-surface: var(--muted);
+    --muted-foreground: 218 14% 68%;
+
+    --headline-anchor-icon: 218 12% 62%;
+    --headline-anchor-icon-hover: 216 20% 95%;
+
+    /* ---- AVATAR ---- */
+    --avatar-bg: 220 14% 21%;
+    --avatar-foreground: 216 20% 95%;
+
+    /* ---- TREE / SIDEBAR HOVER ---- */
+    --tree-node-hover: 220 14% 18%;
+
+    --scrollbar-thumb: 220 10% 34%;
+    --scrollbar-thumb-hover: 220 10% 46%;
+
+    --table-header-bg: 220 14% 14%;
+    --table-header-border: 220 13% 21%;
+  }
+
+  /* Five-locale CJK typography routing & micro-typography */
+  :lang(zh-Hans) {
+    --font-sans:
+      Inter, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Noto Sans SC',
+      system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  }
+  :lang(zh-Hant) {
+    --font-sans:
+      Inter, 'PingFang TC', 'Microsoft JhengHei UI', 'Noto Sans TC',
+      system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  }
+  :lang(ja) {
+    --font-sans:
+      Inter, 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP',
+      system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  }
+  :lang(ko) {
+    --font-sans:
+      Inter, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR',
+      system-ui, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  }
+
+  /* Accent color presets (default is Feishu Azure; emerald preserves classic green) */
+  :root[data-accent='emerald'] {
+    --primary: 142 72% 29%;
+    --ring: 142 72% 29%;
+    --brand: 142 72% 29%;
+    --brand-dark: 143 64% 24%;
+    --brand-light: 142 77% 73%;
+  }
+
+  .dark[data-accent='emerald'] {
+    --primary: 142 45% 42%;
+    --ring: 142 50% 45%;
     --brand: 142 45% 42%;
     --brand-dark: 142 40% 32%;
     --brand-light: 142 40% 70%;
-
-    /* ---- TOOLTIP ---- */
-    --tooltip: 222 22% 18%;
-    --tooltip-border: 220 14% 30%;
-
-    /* ---- GENERELLE SURFACES ---- */
-    --surface: 222 22% 12%;
-    /* z.B. App-Frame */
-    --surface-alt: 222 22% 16%;
-    --interface-text: 220 8% 78%;
-    --surface-border: 220 14% 26%;
-
-    --error: 0 68% 55%;
-    --success: 142 50% 42%;
-    --success-foreground: 0 0% 100%;
-    --warning: 45 90% 55%;
-
-    /* ---- MARKDOWN TOOLBAR ---- */
-    --markdown-toolbar: 222 22% 13%;
-    --markdown-toolbar-border: 220 14% 26%;
-    --markdown-toolbar-text: 220 8% 78%;
-
-    --muted: 222 16% 18%;
-    --muted-surface: var(--muted);
-    --muted-foreground: 220 10% 65%;
-
-    --headline-anchor-icon: 220 12% 65%;
-    --headline-anchor-icon-hover: 210 20% 96%;
-
-    /* ---- AVATAR ---- */
-    --avatar-bg: 222 16% 22%;
-    --avatar-foreground: 210 20% 96%;
-
-    /* ---- TREE / SIDEBAR HOVER ---- */
-    --tree-node-hover: 222 18% 18%;
-
-    --scrollbar-thumb: 220 8% 40%;
-    --scrollbar-thumb-hover: 220 8% 55%;
-
-    --table-header-bg: 222 22% 15%;
-    --table-header-border: 220 14% 26%;
   }
 
-  /* Accent color presets */
   :root[data-accent='blue'] {
-    --primary: 221 83% 53%;
-    --ring: 221 83% 53%;
-    --brand: 221 83% 53%;
-    --brand-dark: 224 76% 42%;
-    --brand-light: 213 94% 68%;
+    --primary: 222 89% 54%;
+    --ring: 222 89% 54%;
+    --brand: 222 89% 54%;
+    --brand-dark: 223 82% 45%;
+    --brand-light: 218 96% 74%;
   }
 
   .dark[data-accent='blue'] {
-    --primary: 217 91% 60%;
-    --ring: 217 91% 60%;
-    --brand: 217 91% 60%;
-    --brand-dark: 221 83% 48%;
-    --brand-light: 213 97% 75%;
+    --primary: 218 96% 64%;
+    --ring: 218 96% 64%;
+    --brand: 218 96% 64%;
+    --brand-dark: 222 85% 54%;
+    --brand-light: 216 98% 76%;
   }
 
   :root[data-accent='violet'] {
@@ -335,15 +378,26 @@
     --brand-light: 171 77% 70%;
   }
 
-  /* Reduced motion accessibility override */
+  /* Dual-track reduced motion: eliminate spatial jumps while preserving essential progress indicators */
   html[data-reduced-motion='true'],
-  html[data-reduced-motion='true'] *,
+  html[data-reduced-motion='true'] *:not(.animate-spin):not([data-motion-essential='true']):not([role='progressbar']),
   html[data-reduced-motion='true'] *::before,
   html[data-reduced-motion='true'] *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  html[data-reduced-motion='true'] *:not(.animate-spin):not([data-motion-essential='true']):not([role='progressbar']) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  body {
+    text-autospace: normal;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
   }
 
   /* Tailwind v4 border compatibility fix */
@@ -2474,6 +2528,13 @@
       > .backlinks__pane,
     .page-viewer[data-content-width='wide']
       .page-viewer__content
+      :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, dl),
+    .page-viewer[data-content-width='full'] .page-viewer__content,
+    .page-viewer[data-content-width='full']
+      .page-viewer__body
+      > .backlinks__pane,
+    .page-viewer[data-content-width='full']
+      .page-viewer__content
       :where(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, dl) {
       max-inline-size: none;
     }
@@ -4003,13 +4064,15 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    *,
+    *:not(.animate-spin):not([data-motion-essential='true']):not([role='progressbar']),
     *::before,
     *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+    *:not(.animate-spin):not([data-motion-essential='true']):not([role='progressbar']) {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
     }
   }
 }
@@ -4191,67 +4254,67 @@
       color-scheme: light !important;
 
       --background: 0 0% 100% !important;
-      --foreground: 222 47% 11% !important;
-      --card: 210 40% 98% !important;
-      --card-foreground: 222 47% 11% !important;
+      --foreground: 216 14% 14% !important;
+      --card: 0 0% 100% !important;
+      --card-foreground: 216 14% 14% !important;
       --popover: 0 0% 100% !important;
-      --popover-foreground: 222 47% 11% !important;
-      --primary: 142 72% 29% !important;
+      --popover-foreground: 216 14% 14% !important;
+      --primary: 222 89% 54% !important;
       --primary-foreground: 0 0% 100% !important;
-      --secondary: 210 40% 96% !important;
-      --secondary-foreground: 222 47% 11% !important;
-      --accent: 210 40% 96% !important;
-      --accent-foreground: 222 47% 11% !important;
-      --destructive: 0 84% 63% !important;
+      --secondary: 214 16% 96% !important;
+      --secondary-foreground: 216 14% 14% !important;
+      --accent: 214 20% 95% !important;
+      --accent-foreground: 216 14% 14% !important;
+      --destructive: 0 80% 58% !important;
       --destructive-foreground: 0 0% 98% !important;
-      --input: 214 32% 91% !important;
-      --ring: 142 72% 29% !important;
-      --chart-1: 142 70% 40% !important;
+      --input: 216 14% 89% !important;
+      --ring: 222 89% 54% !important;
+      --chart-1: 222 89% 54% !important;
       --chart-2: 173 58% 39% !important;
-      --chart-3: 197 37% 24% !important;
-      --chart-4: 43 74% 66% !important;
-      --chart-5: 27 87% 67% !important;
+      --chart-3: 262 72% 58% !important;
+      --chart-4: 38 92% 52% !important;
+      --chart-5: 347 77% 54% !important;
 
       /* --- PAGE Surface **/
       --page-surface: 0 0% 100% !important;
 
-      --brand: 142 72% 29% !important;
-      --brand-dark: 143 64% 24% !important;
-      --brand-light: 142 77% 73% !important;
+      --brand: 222 89% 54% !important;
+      --brand-dark: 223 82% 45% !important;
+      --brand-light: 218 96% 74% !important;
 
-      --border: 214 32% 91% !important;
-      --tooltip: 142 40% 96% !important;
-      --tooltip-border: 142 35% 80% !important;
+      --border: 216 14% 91% !important;
+      --tooltip: 220 45% 97% !important;
+      --tooltip-border: 220 35% 86% !important;
 
-      --surface: 210 40% 98% !important;
-      --surface-alt: 210 40% 96% !important;
+      --surface: 210 17% 97% !important;
+      --surface-alt: 214 16% 95% !important;
 
-      --interface-text: 215 25% 27% !important;
-      --surface-border: 214 32% 91% !important;
+      --interface-text: 216 14% 24% !important;
+      --surface-border: 216 14% 91% !important;
       --error: 0 72% 51% !important;
-      --success: 142 76% 36% !important;
+      --success: 152 68% 36% !important;
       --success-foreground: 0 0% 100% !important;
-      --warning: 45 93% 47% !important;
+      --warning: 38 92% 48% !important;
 
-      --markdown-toolbar: 210 40% 96% !important;
-      --markdown-toolbar-border: 214 32% 91% !important;
-      --markdown-toolbar-text: 215 25% 27% !important;
+      --markdown-toolbar: 210 17% 98% !important;
+      --markdown-toolbar-border: 216 14% 91% !important;
+      --markdown-toolbar-text: 216 14% 24% !important;
 
-      --muted: 210 40% 96% !important;
+      --muted: 210 17% 96% !important;
       --muted-surface: var(--muted) !important;
-      --muted-foreground: 215 16% 44% !important;
+      --muted-foreground: 215 12% 38% !important;
 
-      --headline-anchor-icon: 215 20% 65% !important;
-      --headline-anchor-icon-hover: 217 33% 17% !important;
+      --headline-anchor-icon: 215 16% 62% !important;
+      --headline-anchor-icon-hover: 216 14% 18% !important;
 
-      --avatar-bg: 214 20% 89% !important;
-      --avatar-foreground: 215 25% 27% !important;
+      --avatar-bg: 216 20% 91% !important;
+      --avatar-foreground: 216 14% 24% !important;
 
-      --tree-node-hover: 213 34% 94% !important;
-      --scrollbar-thumb: 214 20% 75% !important;
-      --scrollbar-thumb-hover: 214 20% 85% !important;
+      --tree-node-hover: 216 20% 94% !important;
+      --scrollbar-thumb: 215 14% 78% !important;
+      --scrollbar-thumb-hover: 215 14% 66% !important;
 
-      --table-header-border: 214 32% 91% !important;
+      --table-header-border: 216 14% 91% !important;
     }
 
     .page-viewer__content,

@@ -127,6 +127,7 @@ type Handlers struct {
 func (h Handlers) Register(routes transport.Routes) error {
 	for _, rt := range []transport.Route{
 		{Method: http.MethodGet, Path: "/api/v1/spaces", Handle: h.Guard.RequireSession(h.listSpaces)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/personal", Handle: h.Guard.RequireActiveSession(h.getPersonalSpace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/create-policy", Handle: h.Guard.RequireSession(h.getCreatePolicy)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces", Permission: "spaces.create", Handle: h.Guard.RequireActiveSession(h.createSpaceFromWorkspace)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}", Handle: h.Guard.RequireSession(h.getSpace)},
@@ -229,6 +230,11 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/imports", Handle: h.Guard.RequireSession(h.listSpaceImports)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/imports/{importId}", Handle: h.Guard.RequireSession(h.getSpaceImport)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/imports/{importId}/cancel", Handle: h.Guard.RequireActiveSession(h.cancelSpaceImport)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/shortcuts", Handle: h.Guard.RequireActiveSession(h.createShortcut)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/transfer", Handle: h.Guard.RequireActiveSession(h.transferNode)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/reorder", Handle: h.Guard.RequireActiveSession(h.reorderNode)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/pin", Handle: h.Guard.RequireActiveSession(h.pinNode)},
+		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/pin", Handle: h.Guard.RequireActiveSession(h.unpinNode)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "spaces"
@@ -484,6 +490,10 @@ type spaceDTO struct {
 	Name                      string                    `json:"name"`
 	Description               string                    `json:"description,omitempty"`
 	Icon                      string                    `json:"icon,omitempty"`
+	SpaceKind                 string                    `json:"spaceKind,omitempty"`
+	Cover                     string                    `json:"cover,omitempty"`
+	HomeAnnouncement          string                    `json:"homeAnnouncement,omitempty"`
+	DefaultSortMode           string                    `json:"defaultSortMode,omitempty"`
 	HeadRevision              int64                     `json:"headRevision"`
 	ACLEpoch                  int64                     `json:"aclEpoch"`
 	TrashRetentionDays        int                       `json:"trashRetentionDays"`
@@ -551,8 +561,19 @@ type nodeDTO struct {
 	Path             string   `json:"path,omitempty"`
 	Snippet          string   `json:"snippet,omitempty"`
 	Score            float64  `json:"score,omitempty"`
-	TraverseOnly     bool     `json:"traverseOnly"`
-	EffectiveCaps    []string `json:"effectiveCapabilities"`
+	TraverseOnly      bool     `json:"traverseOnly"`
+	EffectiveCaps     []string `json:"effectiveCapabilities"`
+	TargetSpaceID     string   `json:"targetSpaceId,omitempty"`
+	TargetNodeID      string   `json:"targetNodeId,omitempty"`
+	TargetMissing     bool     `json:"targetMissing,omitempty"`
+	TargetName        string   `json:"targetName,omitempty"`
+	TargetKind        string   `json:"targetKind,omitempty"`
+	TargetPreviewKind string   `json:"targetPreviewKind,omitempty"`
+	SortRank          string   `json:"sortRank,omitempty"`
+	PinnedAt          *string  `json:"pinnedAt,omitempty"`
+	Icon              string   `json:"icon,omitempty"`
+	Cover             string   `json:"cover,omitempty"`
+	HasChildren       bool     `json:"hasChildren,omitempty"`
 }
 
 func toSpaceDTO(s api.Space) spaceDTO {
@@ -577,6 +598,10 @@ func toSpaceDTO(s api.Space) spaceDTO {
 		Name:                      s.Name,
 		Description:               s.Description,
 		Icon:                      s.Icon,
+		SpaceKind:                 s.SpaceKind,
+		Cover:                     s.Cover,
+		HomeAnnouncement:          s.HomeAnnouncement,
+		DefaultSortMode:           s.DefaultSortMode,
 		HeadRevision:              s.HeadRevision,
 		ACLEpoch:                  s.ACLEpoch,
 		TrashRetentionDays:        s.TrashRetentionDays,
@@ -639,8 +664,19 @@ func toNodeDTO(n api.Node) nodeDTO {
 		Score:         n.Score,
 		TraverseOnly:  n.TraverseOnly,
 		EffectiveCaps: caps,
+		SortRank:      n.SortRank,
+		PinnedAt:      fmtOptTime(n.PinnedAt),
+		Icon:          n.Icon,
+		Cover:         n.Cover,
+		HasChildren:   n.HasChildren,
 	}
 	if !n.TraverseOnly {
+		dto.TargetSpaceID = n.TargetSpaceID
+		dto.TargetNodeID = n.TargetNodeID
+		dto.TargetMissing = n.TargetMissing
+		dto.TargetName = n.TargetName
+		dto.TargetKind = n.TargetKind
+		dto.TargetPreviewKind = n.TargetPreviewKind
 		dto.CurrentVersionNo = n.CurrentVersionNo
 		dto.BlobHash = n.BlobHash
 		dto.SizeBytes = n.SizeBytes
@@ -671,7 +707,21 @@ func (h Handlers) listSpaces(w http.ResponseWriter, r *http.Request, p access.Pr
 		return
 	}
 	incArch := r.URL.Query().Get("includeArchived") == "true"
-	items, total, err := h.Store.ListSpaces(r.Context(), h.actorFor(r.Context(), p), incArch, pq.Page, pq.PageSize)
+	kindFilter := strings.TrimSpace(r.URL.Query().Get("kind"))
+	var (
+		items []api.Space
+		total int64
+		err   error
+	)
+	if kindFilter != "" && kindFilter != "all" {
+		if fs, ok := h.feishuStore(); ok {
+			items, total, err = fs.ListSpacesByKind(r.Context(), h.actorFor(r.Context(), p), kindFilter, incArch, pq.Page, pq.PageSize)
+		} else {
+			items, total, err = h.Store.ListSpaces(r.Context(), h.actorFor(r.Context(), p), incArch, pq.Page, pq.PageSize)
+		}
+	} else {
+		items, total, err = h.Store.ListSpaces(r.Context(), h.actorFor(r.Context(), p), incArch, pq.Page, pq.PageSize)
+	}
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -1149,6 +1199,9 @@ type updateSpaceRequest struct {
 	Name                      *string                    `json:"name,omitempty"`
 	Description               *string                    `json:"description,omitempty"`
 	Icon                      *string                    `json:"icon,omitempty"`
+	Cover                     *string                    `json:"cover,omitempty"`
+	HomeAnnouncement          *string                    `json:"homeAnnouncement,omitempty"`
+	DefaultSortMode           *string                    `json:"defaultSortMode,omitempty"`
 	TrashRetentionDays        *int                       `json:"trashRetentionDays,omitempty"`
 	MaxFileSizeBytes          *int64                     `json:"maxFileSizeBytes,omitempty"`
 	WatermarkEnabled          *bool                      `json:"watermarkEnabled,omitempty"`
@@ -1249,6 +1302,9 @@ func (h Handlers) updateSpace(w http.ResponseWriter, r *http.Request, p access.P
 		Name:                      req.Name,
 		Description:               req.Description,
 		Icon:                      req.Icon,
+		Cover:                     req.Cover,
+		HomeAnnouncement:          req.HomeAnnouncement,
+		DefaultSortMode:           req.DefaultSortMode,
 		TrashRetentionDays:        req.TrashRetentionDays,
 		MaxFileSizeBytes:          req.MaxFileSizeBytes,
 		WatermarkEnabled:          req.WatermarkEnabled,
@@ -1593,6 +1649,9 @@ type updateNodeRequest struct {
 	Name               *string                    `json:"name,omitempty"`
 	TargetParentID     transport.Optional[string] `json:"parentId,omitempty"`
 	Tags               []string                   `json:"tags,omitempty"`
+	Icon               *string                    `json:"icon,omitempty"`
+	Cover              *string                    `json:"cover,omitempty"`
+	SortRank           *string                    `json:"sortRank,omitempty"`
 	SensitivityLabelID transport.Optional[string] `json:"sensitivityLabelId,omitempty"`
 	OwnerAccountID     *string                    `json:"ownerAccountId,omitempty"`
 	LifecycleStatus    *string                    `json:"lifecycleStatus,omitempty"`
@@ -1617,6 +1676,9 @@ func (h Handlers) updateNode(w http.ResponseWriter, r *http.Request, p access.Pr
 		Name:                req.Name,
 		Tags:                req.Tags,
 		HasTags:             req.Tags != nil,
+		Icon:                req.Icon,
+		Cover:               req.Cover,
+		SortRank:            req.SortRank,
 		OwnerAccountID:      req.OwnerAccountID,
 		LifecycleStatus:     req.LifecycleStatus,
 		ReviewCycleDays:     req.ReviewCycleDays,

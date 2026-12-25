@@ -207,6 +207,7 @@ func RegisterHTTP(in HTTPInputs) error {
 
 type ChannelAuthInputs struct {
 	ACL         store.ACLEvaluator
+	Metadata    api.MetadataReader
 	Authorizers realtime.ChannelAuthorizerSink
 }
 
@@ -214,7 +215,7 @@ func RegisterChannelAuth(in ChannelAuthInputs) error {
 	if in.ACL == nil || in.Authorizers == nil {
 		return errors.New("domains.spaces.channel-auth requires acl evaluator and channel authorizer sink")
 	}
-	return in.Authorizers.AddChannelAuthorizer(realtime.ChannelAuthorizer{
+	if err := in.Authorizers.AddChannelAuthorizer(realtime.ChannelAuthorizer{
 		Prefix: "space",
 		Authorize: func(ctx context.Context, accountID, channel string, superAdmin bool) (bool, error) {
 			spaceID := strings.TrimSpace(strings.TrimPrefix(channel, "space:"))
@@ -240,6 +241,45 @@ func RegisterChannelAuth(in ChannelAuthInputs) error {
 				return false, err
 			}
 			return slices.Contains(ids, spaceID), nil
+		},
+	}); err != nil {
+		return err
+	}
+	return in.Authorizers.AddChannelAuthorizer(realtime.ChannelAuthorizer{
+		Prefix: "doc",
+		Authorize: func(ctx context.Context, accountID, channel string, superAdmin bool) (bool, error) {
+			raw := strings.TrimSpace(strings.TrimPrefix(channel, "doc:"))
+			spaceID, nodeID, ok := strings.Cut(raw, ":")
+			spaceID = strings.TrimSpace(spaceID)
+			nodeID = strings.TrimSpace(nodeID)
+			if !ok || spaceID == "" || nodeID == "" || accountID == "" {
+				return false, nil
+			}
+			if superAdmin {
+				return true, nil
+			}
+			var ancestorIDs []string
+			if in.Metadata != nil {
+				detail, err := in.Metadata.GetNodeDetail(ctx, spaceID, nodeID)
+				if err != nil {
+					return false, err
+				}
+				if !detail.Exists {
+					return false, nil
+				}
+				ancestorIDs = detail.AncestorIDs
+			}
+			dec, err := in.ACL.Evaluate(ctx, store.ACLEvaluateInput{
+				SpaceID:     spaceID,
+				NodeID:      nodeID,
+				AncestorIDs: ancestorIDs,
+				AccountID:   accountID,
+				SuperAdmin:  false,
+			})
+			if err != nil {
+				return false, err
+			}
+			return slices.Contains(dec.Capabilities, "preview") || slices.Contains(dec.Capabilities, "browse"), nil
 		},
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -463,6 +464,26 @@ func (s *Store) DeliverIMJob(ctx context.Context, payload []byte) error {
 	pushCfg := cfgpkg.LoadPush(ctx, s.runtimeCfg)
 	actionURL := templates.BuildDeepLink(branding.PublicBaseURL, p.SpaceID, p.NodeID, p.Kind, p.ResourceID)
 
+	actorName := ""
+	if p.ActorAccountID != "" {
+		if s.accounts != nil {
+			if acc, ok, aErr := s.accounts.ByAccountID(ctx, p.ActorAccountID); aErr == nil && ok {
+				if acc.Email != "" {
+					actorName = acc.Email
+				} else if acc.UID > 0 {
+					actorName = fmt.Sprintf("User #%d", acc.UID)
+				}
+			}
+		}
+		if actorName == "" {
+			actorName = "Team Member"
+		}
+	}
+	spaceLabel := branding.SiteName
+	if spaceLabel == "" {
+		spaceLabel = "Kanri Workspace"
+	}
+
 	_, sendErr := imSender.SendIM(ctx, push.IMTarget{
 		Provider:             ch.Provider,
 		WebhookURL:           ch.WebhookURL,
@@ -472,9 +493,9 @@ func (s *Store) DeliverIMJob(ctx context.Context, payload []byte) error {
 		Title:       p.Title,
 		Body:        p.Body,
 		Kind:        p.Kind,
-		SpaceName:   p.SpaceID,
-		NodeName:    p.NodeID,
-		ActorName:   p.ActorAccountID,
+		SpaceName:   spaceLabel,
+		NodeName:    p.Title,
+		ActorName:   actorName,
 		ActionLabel: templates.IMActionLabel(p.Kind, branding),
 		ActionURL:   actionURL,
 		AccentColor: templates.IMAccentColor(p.Kind),

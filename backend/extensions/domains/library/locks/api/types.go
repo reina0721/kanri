@@ -100,37 +100,7 @@ type AcquireLockInput struct {
 	Actor      Actor
 }
 
-// CollabSession describes a short-lived single-use ticket for joining a Yjs room.
-type CollabSession struct {
-	SpaceID      string
-	NodeID       string
-	Ticket       string
-	ExpiresAt    int64
-	Participants int
-	ReadOnly     bool
-}
-
-// CollabPeer is one admitted participant in a Yjs room. Replay precedes live
-// updates. Leaving or draining the room closes Updates.
-type CollabPeer interface {
-	History(ctx context.Context) ([][]byte, error)
-	Updates() <-chan []byte
-	ApplyFrame(ctx context.Context, data []byte)
-	SaveSnapshot(ctx context.Context, text string)
-	Leave()
-}
-
-// ArchiveResult summarizes one archived version committed into kb_node_versions.
-type ArchiveResult struct {
-	SpaceID    string
-	NodeID     string
-	VersionNo  int64
-	RevisionNo int64
-	BlobHash   string
-	SizeBytes  int64
-}
-
-// Store is the domain contract ("locks.store@2") for locks and Yjs collaboration.
+// Store is the domain contract ("locks.store@2") for binary checkout locks.
 type Store interface {
 	ListSpaceLocks(ctx context.Context, spaceID string, actor Actor) ([]NodeLock, error)
 	AdminListLocks(ctx context.Context, filter AdminListLocksFilter) ([]NodeLock, int64, error)
@@ -139,9 +109,4 @@ type Store interface {
 	AcquireLock(ctx context.Context, in AcquireLockInput) (NodeLock, error)
 	RenewLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, actor Actor) (NodeLock, error)
 	ReleaseLock(ctx context.Context, spaceID, nodeID string, force bool, actor Actor) error
-	CreateCollabSession(ctx context.Context, spaceID, nodeID string, actor Actor) (CollabSession, error)
-	ArchiveCollabSnapshot(ctx context.Context, spaceID, nodeID, contentText, changeNote string, actor Actor) (ArchiveResult, error)
-	ArchiveDirtyCollabDocs(ctx context.Context) (int, error)
-	AllowedOrigins(ctx context.Context) []string
-	JoinCollabRoom(ctx context.Context, spaceID, nodeID, ticket string) (CollabPeer, error)
 }

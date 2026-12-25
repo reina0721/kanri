@@ -1,5 +1,9 @@
 import type { AnyExtension } from '@tiptap/react'
+import Collaboration from '@tiptap/extension-collaboration'
+import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import Highlight from '@tiptap/extension-highlight'
+import type { Awareness } from 'y-protocols/awareness'
+import type * as Y from 'yjs'
 import Link from '@tiptap/extension-link'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Table } from '@tiptap/extension-table'
@@ -21,13 +25,32 @@ import {
   RawMarkdownBlockExtension,
   RawSpecialBlockExtension,
 } from './extensions/RawPreservationExtensions'
+import {
+  BookmarkCardExtension,
+  SuggestionDeleteMark,
+  SuggestionInsertMark,
+  ToggleDetailsExtension,
+} from './extensions/RichWorkspaceBlocksExtension'
 import { WikiLinkExtension, type WikiLinkOptions } from './extensions/WikiLinkExtension'
 import { WysiwygUploadPlaceholderExtension } from './wysiwygUploadPlaceholder'
+
+export interface MarkdownCollabOptions {
+  document: Y.Doc
+  field?: string
+  awareness: Awareness
+  user: {
+    name: string
+    color: string
+    avatar?: string
+    accountId?: string
+  }
+}
 
 export interface MarkdownExtensionOptions {
   placeholder?: string
   onClickWikiLink?: WikiLinkOptions['onClickWikiLink']
   includeUiPlugins?: boolean
+  collab?: MarkdownCollabOptions | null
 }
 
 export function createKanriMarkdownExtensions(
@@ -37,6 +60,7 @@ export function createKanriMarkdownExtensions(
     StarterKit.configure({
       codeBlock: false,
       link: false,
+      ...(opts.collab ? { undoRedo: false } : {}),
     }),
     ContainerCalloutExtension,
     CalloutExtension,
@@ -44,6 +68,10 @@ export function createKanriMarkdownExtensions(
     KanriCodeBlockExtension,
     BlockMathExtension,
     InlineMathExtension,
+    ToggleDetailsExtension,
+    BookmarkCardExtension,
+    SuggestionInsertMark,
+    SuggestionDeleteMark,
     WikiLinkExtension.configure({
       onClickWikiLink: opts.onClickWikiLink,
     }),
@@ -78,6 +106,47 @@ export function createKanriMarkdownExtensions(
       },
     }),
   ]
+
+  if (opts.collab) {
+    extensions.push(
+      Collaboration.configure({
+        document: opts.collab.document,
+        field: opts.collab.field ?? 'blocks',
+      }),
+      CollaborationCaret.configure({
+        provider: { awareness: opts.collab.awareness },
+        user: opts.collab.user,
+        render: (user: Record<string, unknown>) => {
+          const cursor = document.createElement('span')
+          cursor.className = 'collaboration-carets__caret'
+          cursor.style.borderLeft = `2px solid ${String(user.color || '#2563eb')}`
+          cursor.style.position = 'relative'
+          cursor.style.marginLeft = '-1px'
+          cursor.style.marginRight = '-1px'
+          cursor.style.pointerEvents = 'none'
+
+          const label = document.createElement('span')
+          label.className = 'collaboration-carets__label'
+          label.style.backgroundColor = String(user.color || '#2563eb')
+          label.style.color = '#ffffff'
+          label.style.fontSize = '10px'
+          label.style.fontWeight = '600'
+          label.style.lineHeight = '1'
+          label.style.padding = '2px 5px'
+          label.style.borderRadius = '4px 4px 4px 0'
+          label.style.position = 'absolute'
+          label.style.top = '-1.35em'
+          label.style.left = '-1px'
+          label.style.whiteSpace = 'nowrap'
+          label.style.userSelect = 'none'
+          label.textContent = String(user.name || 'Peer')
+
+          cursor.appendChild(label)
+          return cursor
+        },
+      }),
+    )
+  }
 
   if (opts.includeUiPlugins !== false) {
     extensions.push(

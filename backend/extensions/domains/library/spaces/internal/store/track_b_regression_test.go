@@ -219,14 +219,25 @@ func TestOfficeClientViewerModePreviewSession(t *testing.T) {
 	}
 	acl.nodeCaps["viewer|"+docNode.NodeID] = []string{capBrowse, capPreview} // no download
 
-	// Default download_allowed_only: alice gets rawStreamUrl, viewer (no download) does not.
+	// Default always_with_overlay: both downloadable alice and preview-only viewer get rawStreamUrl (when forceRaster is false).
 	sess, err := st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", alice)
 	if err != nil || sess.RawStreamURL == "" {
 		t.Fatalf("default mode alice expected rawStreamUrl, got (%+v, %v)", sess, err)
 	}
 	sess, err = st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", viewer)
+	if err != nil || sess.RawStreamURL == "" {
+		t.Fatalf("default always_with_overlay viewer expected rawStreamUrl, got (%+v, %v)", sess, err)
+	}
+
+	// download_allowed_only: alice gets rawStreamUrl, viewer (no download) does not.
+	cfg.set("preview.renderer", map[string]any{"officeClientViewerMode": docpreview.ClientViewerDownloadAllowedOnly})
+	sess, err = st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", alice)
+	if err != nil || sess.RawStreamURL == "" {
+		t.Fatalf("download_allowed_only alice expected rawStreamUrl, got (%+v, %v)", sess, err)
+	}
+	sess, err = st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", viewer)
 	if err != nil || sess.RawStreamURL != "" {
-		t.Fatalf("default mode viewer expected empty rawStreamUrl, got (%+v, %v)", sess, err)
+		t.Fatalf("download_allowed_only viewer expected empty rawStreamUrl, got (%+v, %v)", sess, err)
 	}
 
 	// disabled: nobody gets rawStreamUrl.
@@ -234,12 +245,5 @@ func TestOfficeClientViewerModePreviewSession(t *testing.T) {
 	sess, err = st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", alice)
 	if err != nil || sess.RawStreamURL != "" {
 		t.Fatalf("disabled mode alice expected empty rawStreamUrl, got (%+v, %v)", sess, err)
-	}
-
-	// always_with_overlay: even preview-only viewer gets rawStreamUrl (when forceRaster is false).
-	cfg.set("preview.renderer", map[string]any{"officeClientViewerMode": docpreview.ClientViewerAlwaysWithOverlay})
-	sess, err = st.CreatePreviewSessionWithPurpose(ctx, sp.SpaceID, docNode.NodeID, nil, "view", viewer)
-	if err != nil || sess.RawStreamURL == "" {
-		t.Fatalf("always_with_overlay mode viewer expected rawStreamUrl, got (%+v, %v)", sess, err)
 	}
 }

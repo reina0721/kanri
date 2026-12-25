@@ -113,6 +113,8 @@ type commentDTO struct {
 	ParentCommentID string          `json:"parentCommentId,omitempty"`
 	AnchorType      string          `json:"anchorType,omitempty"`
 	AnchorRef       string          `json:"anchorRef,omitempty"`
+	AnchorRelStart  string          `json:"anchorRelStart,omitempty"`
+	AnchorRelEnd    string          `json:"anchorRelEnd,omitempty"`
 	Body            string          `json:"body"`
 	Attachments     []attachmentDTO `json:"attachments"`
 	Mentions        []string        `json:"mentions"`
@@ -149,6 +151,8 @@ func toDTO(c api.Comment) commentDTO {
 		ParentCommentID: c.ParentCommentID,
 		AnchorType:      c.AnchorType,
 		AnchorRef:       c.AnchorRef,
+		AnchorRelStart:  c.AnchorRelStart,
+		AnchorRelEnd:    c.AnchorRelEnd,
 		Body:            c.Body,
 		Attachments:     toAttachmentDTOs(c.Attachments),
 		Mentions:        c.Mentions,
@@ -166,6 +170,8 @@ type createRequest struct {
 	ParentCommentID string               `json:"parentCommentId,omitempty"`
 	AnchorType      string               `json:"anchorType,omitempty"`
 	AnchorRef       string               `json:"anchorRef,omitempty"`
+	AnchorRelStart  string               `json:"anchorRelStart,omitempty"`
+	AnchorRelEnd    string               `json:"anchorRelEnd,omitempty"`
 	Body            string               `json:"body"`
 	Attachments     []attachmentInputDTO `json:"attachments,omitempty"`
 }
@@ -210,8 +216,33 @@ func (h Handlers) admit(w http.ResponseWriter, r *http.Request, accountID string
 	return release, true
 }
 
+func (h Handlers) enforcePAT(w http.ResponseWriter, r *http.Request, p access.Principal, spaceID string, write bool) bool {
+	if !p.IsScopedToken() {
+		return true
+	}
+	if spaceID != "" && !p.SpaceAllowed(spaceID) {
+		h.writeErr(w, r, http.StatusForbidden, "comments.forbidden")
+		return false
+	}
+	if write {
+		if !p.HasScope("comments:write") && !p.HasScope("nodes:write") {
+			h.writeErr(w, r, http.StatusForbidden, "comments.forbidden")
+			return false
+		}
+		return true
+	}
+	if !p.HasScope("comments:read") && !p.HasScope("comments:write") && !p.HasScope("nodes:read") && !p.HasScope("nodes:write") {
+		h.writeErr(w, r, http.StatusForbidden, "comments.forbidden")
+		return false
+	}
+	return true
+}
+
 func (h Handlers) list(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	if !h.enforcePAT(w, r, p, spaceID, false) {
+		return
+	}
 	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
 	filter := api.ListFilter{
 		Status: strings.TrimSpace(r.URL.Query().Get("status")),
@@ -243,6 +274,9 @@ func (h Handlers) create(w http.ResponseWriter, r *http.Request, p access.Princi
 	}
 	defer release()
 	spaceID := strings.TrimSpace(r.PathValue("spaceId"))
+	if !h.enforcePAT(w, r, p, spaceID, true) {
+		return
+	}
 	nodeID := strings.TrimSpace(r.PathValue("nodeId"))
 	var req createRequest
 	if !h.Responder.Decode(w, r, &req) {
@@ -259,6 +293,8 @@ func (h Handlers) create(w http.ResponseWriter, r *http.Request, p access.Princi
 		ParentCommentID: req.ParentCommentID,
 		AnchorType:      req.AnchorType,
 		AnchorRef:       req.AnchorRef,
+		AnchorRelStart:  req.AnchorRelStart,
+		AnchorRelEnd:    req.AnchorRelEnd,
 		Body:            req.Body,
 		Attachments:     atts,
 		Actor:           h.actorFor(r.Context(), p),

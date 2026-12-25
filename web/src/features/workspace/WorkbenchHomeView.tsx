@@ -3,6 +3,9 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { listMyActivity } from '@/lib/api/activity'
 import { resolveApiUrl } from '@/lib/api/client'
+import { mapApiError } from '@/lib/api/errors'
+import * as nodesAPI from '@/lib/api/nodes'
+import { getPersonalSpace } from '@/lib/api/spaces'
 import type { RecentActivityItem } from '@/lib/api/types'
 import { formatBytes } from '@/lib/config'
 import { formatRelativeTime } from '@/lib/dateLocale'
@@ -14,18 +17,24 @@ import {
   Activity,
   ArrowRight,
   Clock,
+  FilePlus2,
+  FileSpreadsheet,
   FileText,
   Folder,
+  FolderClosed,
   FolderKanban,
+  LayoutTemplate,
   Loader2,
   Share2,
   ShieldCheck,
   Star,
+  Table2,
   Tag,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { ReviewsDueWidget } from './ReviewsDueWidget'
 
 export function WorkbenchHomeView() {
@@ -44,6 +53,50 @@ export function WorkbenchHomeView() {
 
   const [activity, setActivity] = useState<RecentActivityItem[]>([])
   const [loadingActivity, setLoadingActivity] = useState(true)
+  const [quickCreating, setQuickCreating] = useState<string | null>(null)
+
+  const handleQuickCreate = async (kind: 'doc' | 'bitable' | 'sheet') => {
+    setQuickCreating(kind)
+    try {
+      const personal = await getPersonalSpace()
+      const stamp = new Date().toISOString().slice(0, 10)
+      if (kind === 'doc') {
+        const created = await nodesAPI.createFile(personal.spaceId, {
+          name: `Untitled-${stamp}-${Math.floor(Math.random() * 900 + 100)}.md`,
+          content: `# ${t('feishu.untitledDoc')}\n\n`,
+          mimeType: 'text/markdown',
+          changeNote: 'Quick created cloud doc',
+        })
+        setActiveSpaceId(personal.spaceId)
+        navigate(`/s/${personal.spaceId}/node/${created.nodeId}?mode=edit`)
+      } else if (kind === 'bitable') {
+        const created = await nodesAPI.createFile(personal.spaceId, {
+          name: `Base-${stamp}-${Math.floor(Math.random() * 900 + 100)}.kbase`,
+          content: JSON.stringify({ format: 'kanri.bitable.v1' }),
+          mimeType: 'application/vnd.kanri.bitable+json',
+          changeNote: 'Quick created Kanri Base',
+        })
+        setActiveSpaceId(personal.spaceId)
+        navigate(`/s/${personal.spaceId}/node/${created.nodeId}`)
+      } else {
+        const created = await nodesAPI.createFile(personal.spaceId, {
+          name: `Sheet-${stamp}-${Math.floor(Math.random() * 900 + 100)}.ksheet`,
+          content: JSON.stringify({
+            format: 'kanri.sheet.v1',
+            sheets: [{ id: 'sheet1', name: 'Sheet1', rows: [['', '', '', ''], ['', '', '', ''], ['', '', '', '']] }],
+          }),
+          mimeType: 'application/vnd.kanri.sheet+json',
+          changeNote: 'Quick created online sheet',
+        })
+        setActiveSpaceId(personal.spaceId)
+        navigate(`/s/${personal.spaceId}/node/${created.nodeId}`)
+      }
+    } catch (err) {
+      toast.error(mapApiError(err, t('common.unknownError')).message)
+    } finally {
+      setQuickCreating(null)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -80,6 +133,78 @@ export function WorkbenchHomeView() {
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">{t('workbench.title')}</h1>
         <p className="text-sm text-muted-foreground">{t('workbench.subtitle')}</p>
+      </div>
+
+      {/* Feishu Quick Create Bar */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5" data-testid="workbench-quick-create">
+        <button
+          type="button"
+          disabled={quickCreating !== null}
+          onClick={() => void handleQuickCreate('doc')}
+          data-testid="quick-create-doc"
+          className="group flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-all hover:border-primary/50 hover:shadow-xs disabled:opacity-60"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            {quickCreating === 'doc' ? <Loader2 className="size-4 animate-spin" /> : <FilePlus2 className="size-4" />}
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground group-hover:text-primary">
+            {t('tree.newDoc')}
+          </span>
+        </button>
+        <button
+          type="button"
+          disabled={quickCreating !== null}
+          onClick={() => void handleQuickCreate('bitable')}
+          data-testid="quick-create-bitable"
+          className="group flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-all hover:border-indigo-500/50 hover:shadow-xs disabled:opacity-60"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+            {quickCreating === 'bitable' ? <Loader2 className="size-4 animate-spin" /> : <Table2 className="size-4" />}
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+            {t('feishu.newBitable')}
+          </span>
+        </button>
+        <button
+          type="button"
+          disabled={quickCreating !== null}
+          onClick={() => void handleQuickCreate('sheet')}
+          data-testid="quick-create-sheet"
+          className="group flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-all hover:border-emerald-500/50 hover:shadow-xs disabled:opacity-60"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            {quickCreating === 'sheet' ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+            {t('feishu.newOnlineSheet')}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/drive')}
+          data-testid="quick-open-drive"
+          className="group flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-all hover:border-primary/50 hover:shadow-xs"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <FolderClosed className="size-4" />
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground group-hover:text-primary">
+            {t('feishu.rail.drive')}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/templates')}
+          data-testid="quick-open-templates"
+          className="group flex items-center gap-2.5 rounded-xl border bg-card px-3.5 py-3 text-left transition-all hover:border-primary/50 hover:shadow-xs col-span-2 sm:col-span-1"
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+            <LayoutTemplate className="size-4" />
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground group-hover:text-primary">
+            {t('feishu.rail.templates')}
+          </span>
+        </button>
       </div>
 
       {/* Personal Quick Views */}

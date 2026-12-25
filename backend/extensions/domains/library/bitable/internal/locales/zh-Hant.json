@@ -1,0 +1,8 @@
+{
+  "bitable.conflict": "該記錄已被其他協作者更新，請重新整理後重試。",
+  "bitable.forbidden": "您沒有權限檢視或修改此多維表格。",
+  "bitable.internal_error": "多維表格操作失敗。",
+  "bitable.invalid_input": "多維表格的資料表、欄位、檢視或儲存格參數無效。",
+  "bitable.not_found": "找不到對應的資料表、欄位、檢視或記錄。",
+  "bitable.unavailable": "多維表格服務暫不可用。"
+}

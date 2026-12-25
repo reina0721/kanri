@@ -65,9 +65,10 @@ type TokenRecord struct {
 	UID            int64
 	Name           string
 	TokenPrefix    string
-	TokenHash      string
-	Scopes         []string
-	ExpiresAt      int64
+	TokenHash       string
+	Scopes          []string
+	AllowedSpaceIDs []string
+	ExpiresAt       int64
 	LastUsedAt     *int64
 	CreatedAt      int64
 	RevokedAt      *int64
@@ -82,9 +83,10 @@ type CreateTokenInput struct {
 	UID         int64
 	Name        string
 	TokenPrefix string
-	TokenHash   string
-	Scopes      []string
-	ExpiresAt   int64
+	TokenHash       string
+	Scopes          []string
+	AllowedSpaceIDs []string
+	ExpiresAt       int64
 	MaxActive   int
 	Now         int64
 }

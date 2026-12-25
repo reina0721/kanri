@@ -1,6 +1,6 @@
-# console/AGENTS.md — Kanri Management Console Workspace Guide
+# console/AGENTS.md — Kanri 管理控制台工作区工程指南
 
-本文件说明 `console/` 管理控制台工作区（面向组织生命周期、三平面权限 `Teams × RBAC × ACL`、内容合规 DLP/SIEM 及 `/storage` 异构多存储拓扑编排的高密度治理工作台）的架构边界、设计系统原则与验证入口。顶层思考与团队主创心性遵循 [`autonomous-thinking-and-breakthrough`](../.agents/skills/autonomous-thinking-and-breakthrough/SKILL.md) 与 [`creator-craft-ethos`](../.agents/skills/creator-craft-ethos/SKILL.md)。
+本文件说明 `console/` 管理控制台工作区（面向组织生命周期、三平面权限 `Teams × RBAC × ACL`、内容合规 DLP/SIEM 及 `/storage` 异构多存储拓扑编排的高密度治理工作台）的架构边界、设计系统原则与验证入口。顶层思考、全链路违和溯源走查与团队主创心性遵循 [`systemic-deduction-and-walkthrough`](../.agents/skills/systemic-deduction-and-walkthrough/SKILL.md) 与 [`creator-craft-ethos`](../.agents/skills/creator-craft-ethos/SKILL.md)。
 
 > **本工作区挂载的架构与交互认知组合**：在 `console/` 设计、重构或审视治理工作台页面时，协同运用 [`master-design-karri-jobs`](../.agents/skills/master-design-karri-jobs/SKILL.md)（高密度低噪效率工作台、键盘流与状态清晰度）、[`frontend-system-composition`](../.agents/skills/frontend-system-composition/SKILL.md)、[`master-craft-rauno-emil`](../.agents/skills/master-craft-rauno-emil/SKILL.md)、[`frontend-design-mindset`](../.agents/skills/frontend-design-mindset/SKILL.md)、[`master-web-roe-harris`](../.agents/skills/master-web-roe-harris/SKILL.md)、[`master-react-abramov-vercel`](../.agents/skills/master-react-abramov-vercel/SKILL.md) 与 [`master-monolith-dhh-linsley`](../.agents/skills/master-monolith-dhh-linsley/SKILL.md)。
 > **专职定位与工作台气质**：`console/` 服务于高频审阅、拓扑热切与安全审计，优先采用克制无噪的表面明度阶梯、等宽数字对齐（`tabular-nums`）、URL 可分享筛选/分页状态与确定性的高危操作防呆，不混入面向内容展陈的装饰性氛围色雾。

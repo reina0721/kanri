@@ -172,7 +172,7 @@ describe('LockBadgeBar & KanriYjsProvider', () => {
     })
   })
 
-  it('syncs Yjs frames, sends debounced snapshots, and mints fresh tickets on reconnect', async () => {
+  it('syncs authoritative Yjs frames without client snapshots, handles live ACL downgrade/4403 kick, and mints fresh tickets on reconnect', async () => {
     vi.useFakeTimers()
     let ticketCounter = 0
     const sockets: FakeWebSocket[] = []
@@ -193,8 +193,9 @@ describe('LockBadgeBar & KanriYjsProvider', () => {
     const provider = new KanriYjsProvider({
       spaceId: 'sp-1',
       nodeId: 'nd-9',
+      mode: 'code',
+      allowOfflineCache: false,
       user: { accountId: 'acc-me', name: 'Me' },
-      snapshotDebounceMs: 200,
       initialBackoffMs: 500,
       createSession,
       wsFactory: (url) => {
@@ -226,18 +227,20 @@ describe('LockBadgeBar & KanriYjsProvider', () => {
     expect(provider.getStatus().synced).toBe(true)
     expect(provider.getText()).toBe('# Seeded Title')
 
-    // Local edit transmits binary sync update + debounced snapshot text frame
+    // Local edit transmits binary Yjs sync update and NEVER transmits unverified client snapshot frames
+    const beforeCount = sockets[0]!.sent.length
     provider.ytext.insert(provider.getText().length, '\nHello Yjs!')
     await vi.advanceTimersByTimeAsync(250)
 
+    expect(sockets[0]!.sent.length).toBeGreaterThan(beforeCount)
     const snapshotFrame = sockets[0]!.sent.find(
       (msg) => typeof msg === 'string' && msg.includes('"type":"snapshot"'),
     )
-    expect(snapshotFrame).toBeDefined()
-    expect(JSON.parse(snapshotFrame as string)).toEqual({
-      type: 'snapshot',
-      text: '# Seeded Title\nHello Yjs!',
-    })
+    expect(snapshotFrame).toBeUndefined()
+
+    // Live ACL downgrade flips readOnly immediately without dropping connection
+    sockets[0]!.triggerMessage(JSON.stringify({ type: 'acl_updated', readOnly: true }))
+    expect(provider.getStatus().readOnly).toBe(true)
 
     // Unexpected close triggers reconnect with a fresh single-use ticket
     sockets[0]!.triggerClose()
@@ -248,11 +251,14 @@ describe('LockBadgeBar & KanriYjsProvider', () => {
     expect(sockets).toHaveLength(2)
     expect(sockets[1]!.url).toContain('ticket=tkt-2')
 
-    // Destroy stops further reconnects
-    provider.destroy()
-    sockets[1]!.triggerClose()
+    // Live 4403 / acl_revoked permanently stops reconnection
+    sockets[1]!.triggerOpen()
+    sockets[1]!.triggerMessage(JSON.stringify({ type: 'acl_revoked', reason: 'ACL revoked' }))
+    expect(provider.getStatus().revoked).toBe(true)
+    expect(provider.getStatus().status).toBe('disconnected')
+
     await vi.advanceTimersByTimeAsync(5000)
     expect(createSession).toHaveBeenCalledTimes(2)
-    expect(provider.getStatus().status).toBe('disconnected')
+    provider.destroy()
   })
 })

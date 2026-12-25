@@ -1,0 +1,7 @@
+{
+  "tasks.not_found": "未找到对应的协作任务",
+  "tasks.forbidden": "无权访问或修改该任务",
+  "tasks.invalid_input": "任务参数无效",
+  "tasks.unavailable": "任务服务暂不可用",
+  "tasks.internal_error": "任务服务内部错误"
+}

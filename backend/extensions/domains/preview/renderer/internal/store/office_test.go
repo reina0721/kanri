@@ -159,13 +159,14 @@ func TestVersionPreviewRequiresHistoryViewAndResolvesHistoricalBlob(t *testing.T
 		t.Fatalf("expected ErrForbidden without history_view, got %v", err)
 	}
 
-	// Viewer with history_view gets historical version's blob status.
+	// Viewer with history_view gets historical version's blob status when server conversion is enabled.
 	svcAllowed := New(Deps{
-		Handle:   memstore.NewRouter(db, nil).For(OwnerID),
-		Engine:   &officeEngineStub{},
-		Blobs:    blobs,
-		Metadata: meta,
-		ACL:      aclStub{caps: []string{"preview", "history_view"}},
+		Handle:     memstore.NewRouter(db, nil).For(OwnerID),
+		Engine:     &officeEngineStub{},
+		Blobs:      blobs,
+		Metadata:   meta,
+		ACL:        aclStub{caps: []string{"preview", "history_view"}},
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred"}`),
 	})
 	st, err := svcAllowed.TriggerNodeRenderVersion(t.Context(), "s1", "n1", "u1", false, false, 1)
 	if err != nil || st.SourceSHA256 != "sha-v1" || st.Status != api.StatusReady {
@@ -191,7 +192,7 @@ func TestSecureRasterPreviewSensitivityAndFailClosedPolicy(t *testing.T) {
 		Watermarks:  noopWatermarks{},
 		ACL:         aclStub{caps: []string{"preview", "download"}},
 		Sensitivity: sensitivityStub{forceWatermark: true, forceRaster: true},
-		RuntimeCfg:  shareRenderConfig(`{"secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fail_closed"}`),
+		RuntimeCfg:  shareRenderConfig(`{"conversionStrategy":"external_preferred","secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fail_closed"}`),
 	})
 	pageRes, err := svcOK.GetNodePreviewPageEx(t.Context(), "s1", "n1", api.WatermarkActor{AccountID: "alice"}, false, 1, api.PreviewPageOptions{Format: "auto"})
 	if err != nil || !pageRes.Rasterized || !pageRes.Watermarked || pageRes.MIMEType != "image/png" || string(pageRes.Data) != "WMIMG:RASTERPNG" {
@@ -208,7 +209,7 @@ func TestSecureRasterPreviewSensitivityAndFailClosedPolicy(t *testing.T) {
 		Watermarks:  noopWatermarks{},
 		ACL:         aclStub{caps: []string{"preview", "download"}},
 		Sensitivity: sensitivityStub{forceWatermark: true, forceRaster: true},
-		RuntimeCfg:  shareRenderConfig(`{"secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fail_closed"}`),
+		RuntimeCfg:  shareRenderConfig(`{"conversionStrategy":"external_preferred","secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fail_closed"}`),
 	})
 	if _, err := svcClosed.GetNodePreviewPageEx(t.Context(), "s1", "n1", api.WatermarkActor{AccountID: "alice"}, false, 1, api.PreviewPageOptions{Format: "auto"}); !errors.Is(err, api.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable when secureRasterFallbackPolicy=fail_closed and rasterizer unavailable, got %v", err)
@@ -223,7 +224,7 @@ func TestSecureRasterPreviewSensitivityAndFailClosedPolicy(t *testing.T) {
 		Watermarks:  noopWatermarks{},
 		ACL:         aclStub{caps: []string{"preview", "download"}},
 		Sensitivity: sensitivityStub{forceWatermark: true, forceRaster: true},
-		RuntimeCfg:  shareRenderConfig(`{"secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fallback_watermarked_pdf"}`),
+		RuntimeCfg:  shareRenderConfig(`{"conversionStrategy":"external_preferred","secureRasterMode":"sensitivity_driven","secureRasterFallbackPolicy":"fallback_watermarked_pdf"}`),
 	})
 	fbRes, err := svcFallback.GetNodePreviewPageEx(t.Context(), "s1", "n1", api.WatermarkActor{AccountID: "alice"}, false, 1, api.PreviewPageOptions{Format: "auto"})
 	if err != nil || fbRes.Rasterized || !fbRes.Watermarked || fbRes.MIMEType != "application/pdf" {
@@ -241,7 +242,7 @@ func TestRenderExportPDFAndFormatDisabledAndAdminPurge(t *testing.T) {
 		Engine:     eng,
 		Blobs:      blobs,
 		Clock:      clock.Source(fixedClock{t: now}),
-		RuntimeCfg: shareRenderConfig(`{"disabledFormats":"wps"}`),
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred","disabledFormats":"wps"}`),
 	})
 
 	// Controlled ExportPDF converts Office to watermarked PDF.
@@ -328,12 +329,13 @@ func TestEnqueueDuplicateJobDoesNotFallBackToSyncRender(t *testing.T) {
 	eng := &officeEngineStub{}
 	enq := &dupJobEnqueuer{}
 	svc := New(Deps{
-		Handle:   memstore.NewRouter(db, nil).For(OwnerID),
-		Engine:   eng,
-		Blobs:    blobs,
-		Metadata: meta,
-		ACL:      aclStub{caps: []string{"preview", "download"}},
-		Enqueuer: enq,
+		Handle:     memstore.NewRouter(db, nil).For(OwnerID),
+		Engine:     eng,
+		Blobs:      blobs,
+		Metadata:   meta,
+		ACL:        aclStub{caps: []string{"preview", "download"}},
+		Enqueuer:   enq,
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred"}`),
 	})
 
 	st, err := svc.TriggerNodeRenderVersion(t.Context(), "sp1", "n1", "u1", false, false, 0)
@@ -512,10 +514,11 @@ func TestSingleflightCoalescesConcurrentRenderSpreadsheetAndBaseRaster(t *testin
 		convDelay:        15 * time.Millisecond,
 	}
 	svc := New(Deps{
-		Handle: memstore.NewRouter(db, nil).For(OwnerID),
-		Engine: eng,
-		Blobs:  blobs,
-		Cache:  testHotCacheFactory{},
+		Handle:     memstore.NewRouter(db, nil).For(OwnerID),
+		Engine:     eng,
+		Blobs:      blobs,
+		Cache:      testHotCacheFactory{},
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred"}`),
 	})
 
 	// 1. 8 concurrent RenderBlob calls coalesce into 1 conversion via singleflight.
@@ -580,7 +583,7 @@ func TestTieredDeliveryModeAndRangeDocumentFailClosedNegativeControl(t *testing.
 		Metadata:   meta,
 		Watermarks: noopWatermarks{},
 		ACL:        aclStub{caps: []string{"preview", "download"}},
-		RuntimeCfg: shareRenderConfig(`{"watermarkDeliveryMode":"tiered"}`),
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred","watermarkDeliveryMode":"tiered"}`),
 	})
 	st, err := svcTiered.GetNodePreviewStatusVersion(t.Context(), "sp1", "n1", "u1", false, 0)
 	if err != nil || st.DeliveryMode != docpreview.DeliveryModePDFRange {
@@ -605,7 +608,7 @@ func TestTieredDeliveryModeAndRangeDocumentFailClosedNegativeControl(t *testing.
 		Metadata:   meta,
 		Watermarks: noopWatermarks{},
 		ACL:        aclStub{caps: []string{"preview"}},
-		RuntimeCfg: shareRenderConfig(`{"watermarkDeliveryMode":"tiered"}`),
+		RuntimeCfg: shareRenderConfig(`{"conversionStrategy":"external_preferred","watermarkDeliveryMode":"tiered"}`),
 	})
 	stPO, err := svcPreviewOnly.GetNodePreviewStatusVersion(t.Context(), "sp1", "n1", "u2", false, 0)
 	if err != nil || stPO.DeliveryMode != docpreview.DeliveryModePagedPDF {

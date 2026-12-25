@@ -323,7 +323,21 @@
     "linkDocument": "Link Document or URL",
     "linkDocumentDesc": "Search space documents or paste a link",
     "uploadMedia": "Upload Image or File",
-    "uploadMediaDesc": "Upload and embed in place"
+    "uploadMediaDesc": "Upload and embed in place",
+    "columns": "Columns Layout",
+    "columnsDesc": "Side-by-side multi-column section",
+    "details": "Collapsible Toggle",
+    "detailsDesc": "Expandable details block",
+    "mention": "Smart @Mention",
+    "mentionDesc": "Mention a teammate, document, or date",
+    "poll": "Interactive Poll",
+    "pollDesc": "Collect quick votes inline",
+    "synced": "Synced Block",
+    "syncedDesc": "Reuse shared content across docs",
+    "bitableEmbed": "Embed Kanri Base",
+    "bitableEmbedDesc": "Embed a live multidimensional table view",
+    "whiteboard": "Whiteboard Canvas",
+    "whiteboardDesc": "Insert a lightweight diagram canvas"
   },
   "blockHandle": {
     "insertBelow": "Add block below",
