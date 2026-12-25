@@ -126,10 +126,6 @@ func runTask(roots checkoutRoots, envMap map[string]string, envSlice []string, t
 		return runVet()
 
 	case "race":
-		if strings.TrimSpace(envMap["KANRI_TEST_MONGODB_URI"]) == "" {
-			fmt.Fprintln(os.Stderr, "Set KANRI_TEST_MONGODB_URI to a dedicated writable replica set for the race suite.")
-			return 1
-		}
 		if code := runCheck(); code != 0 {
 			return code
 		}

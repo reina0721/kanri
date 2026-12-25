@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,7 +6,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@kanri/design-system/office'
 import { cn } from '@/lib/utils'
 import { ChevronDown } from 'lucide-react'
 import { Fragment } from 'react'

@@ -8,18 +8,18 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
+} from '@kanri/design-system/office'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { DiffViewer } from '@/features/history/DiffViewer'
 import * as approvalsAPI from '@/lib/api/approvals'
 import { resolveApiUrl } from '@/lib/api/client'
@@ -29,7 +29,7 @@ import type {
   ApprovalRequest,
   ApprovalStage,
   DirectoryUserCard,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useSessionStore } from '@/stores/session'

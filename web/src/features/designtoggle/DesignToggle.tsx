@@ -1,5 +1,5 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { useAppMode } from '@/lib/useAppMode'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { Moon, Sun } from 'lucide-react'

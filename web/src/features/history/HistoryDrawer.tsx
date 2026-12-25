@@ -7,11 +7,11 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { DockedSidePanel } from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import { listSpaceSyncBatches, rollbackSyncBatch } from '@/lib/api/syncClients'
@@ -21,7 +21,7 @@ import type {
   SpaceRevision,
   SyncBatch,
   VersionDiffPayload,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import * as versionsAPI from '@/lib/api/versions'
 import { hasCapability, isEbookFile, isEmailFile, isOfficeFile, isPdfFile } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'

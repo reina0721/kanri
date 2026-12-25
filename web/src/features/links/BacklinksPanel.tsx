@@ -1,4 +1,4 @@
-import type { NodeLink } from '@/lib/api/types'
+import type { NodeLink } from '@kanri/contracts-sdk'
 import { cn } from '@/lib/utils'
 import { useSpacesStore } from '@/stores/spaces'
 import { useTocPanelStore } from '@/stores/tocPanel'

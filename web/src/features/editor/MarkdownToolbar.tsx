@@ -1,12 +1,12 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -14,9 +14,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { cn } from '@/lib/utils'
 import { useEditorStore } from '@/stores/editor'

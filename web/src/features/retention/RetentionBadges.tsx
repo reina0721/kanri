@@ -1,5 +1,5 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import type { SpaceRetentionStatus } from '@/lib/api/types'
+import type { SpaceRetentionStatus } from '@kanri/contracts-sdk'
 import { Lock, Scale } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 

@@ -10,29 +10,34 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
 import { RequestAccessInlineButton } from '@/features/access/RequestAccessInlinePopover'
 import { MarginCommentRail } from '@/features/comments/MarginCommentRail'
 import { CollabPresenceBar } from '@/features/collab/CollabPresenceBar'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
-import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
-import type { Extension } from '@codemirror/state'
+import type { CollabStatusSnapshot, KanriYjsProvider } from '@/features/collab/yjsProvider'
+import {
+  extractCollabDocumentContent,
+  readCollabPageFrontmatter,
+  resolveCollabDocumentMode,
+  serializeCollabPageDoc,
+} from './collabDocumentMode'
 import { ConflictMergeModal } from '@/features/editor/ConflictMergeModal'
 import {
   resolveAvailableEditModes,
@@ -96,7 +101,7 @@ import * as linksAPI from '@/lib/api/links'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as recentAPI from '@/lib/api/recent'
 import * as offlineCache from '@/lib/offlineCache'
-import type { BreadcrumbItem, NodeLink, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
+import type { BreadcrumbItem, NodeLink, Space, SpaceNode, TextContentPayload } from '@kanri/contracts-sdk'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import {
   exportDocumentPdf,
@@ -237,6 +242,14 @@ export function DocumentView({
   const previewContainerRef = useRef<HTMLDivElement | null>(null)
   const handledCommentLinkRef = useRef<string | null>(null)
   const lastLocallySavedVersionRef = useRef<{ nodeId: string; versionNo: number } | null>(null)
+  const mountedNodeKeyRef = useRef<string>(`${space.spaceId}:${node.nodeId}`)
+
+  useEffect(() => {
+    mountedNodeKeyRef.current = `${space.spaceId}:${node.nodeId}`
+    return () => {
+      mountedNodeKeyRef.current = ''
+    }
+  }, [space.spaceId, node.nodeId])
 
   const [loading, setLoading] = useState(true)
   const [doc, setDoc] = useState<TextContentPayload | null>(null)
@@ -329,13 +342,15 @@ export function DocumentView({
     left: number
   } | null>(null)
 
-  // Collaborative editing state (Yjs - dynamically imported on demand)
+  // Mode-aware Yjs collaborative editing state (lazy-loaded on demand)
   const [collabMode, setCollabMode] = useState(false)
   const [collabProvider, setCollabProvider] = useState<KanriYjsProvider | null>(null)
+  const [collabStatus, setCollabStatus] = useState<CollabStatusSnapshot | null>(null)
   const [collabSynced, setCollabSynced] = useState(false)
-  const [collabExtension, setCollabExtension] = useState<Extension | null>(null)
+  const [collabOutlineMarkdown, setCollabOutlineMarkdown] = useState<string | null>(null)
   const [collabDirtyDialogOpen, setCollabDirtyDialogOpen] = useState(false)
   const preCollabEditViewRef = useRef<EditorMode>('wysiwyg')
+  const collabPageMarkdownRef = useRef<string | null>(null)
   const [saveOptionsOpen, setSaveOptionsOpen] = useState(false)
 
   const autoSaveEnabled = useUserSettingsStore((s) => s.autoSave)
@@ -431,27 +446,41 @@ export function DocumentView({
     })
   }, [commentsEnabled, deepLinkCommentId, openComments, space.spaceId, node, doc?.versionNo])
 
-  // Manage Yjs collaborative editing provider lifecycle (lazy-loaded to keep read bundle lean)
+  const collabDocMode = useMemo(
+    () =>
+      resolveCollabDocumentMode(
+        node.name,
+        doc?.mimeType ?? node.mimeType,
+        doc?.previewKind ?? node.previewKind,
+      ),
+    [node.name, doc?.mimeType, node.mimeType, doc?.previewKind, node.previewKind],
+  )
+  const activeCollabMode = collabMode ? (collabStatus?.mode ?? collabDocMode) : collabDocMode
+
+  // Manage mode-aware Yjs collaborative editing provider lifecycle (lazy-loaded to keep read bundle lean).
+  // CRDT room admission and write-fencing are enforced server-side by domains/collab/engine
+  // (SyncStep1 -> SyncStep2 + live acl_updated/acl_revoked), decoupled from client checkout lock state.
   useEffect(() => {
-    if (!isEditing || !canEdit || !collabEnabled || !collabMode || isExclusivelyLockedByOther) {
+    if (!isEditing || !canEdit || !collabEnabled || !collabMode) {
       setCollabProvider(null)
+      setCollabStatus(null)
       setCollabSynced(false)
-      setCollabExtension(null)
+      setCollabOutlineMarkdown(null)
+      collabPageMarkdownRef.current = null
       return
     }
     let cancelled = false
     let activeProvider: KanriYjsProvider | null = null
-    let unsub: (() => void) | null = null
-    void Promise.all([
-      import('@/features/collab/yjsProvider'),
-      import('y-codemirror.next'),
-    ]).then(([{ KanriYjsProvider: ProviderCtor }, { yCollab: yCollabFn }]) => {
+    let unsubStatus: (() => void) | null = null
+    let unsubBlocks: (() => void) | null = null
+    let unsubPageMeta: (() => void) | null = null
+
+    void import('@/features/collab/yjsProvider').then(({ KanriYjsProvider: ProviderCtor }) => {
       if (cancelled) return
-      const isRichMarkdownPage = isMarkdownFile(node.name, node.mimeType) && activeEditView === 'wysiwyg'
       const provider = new ProviderCtor({
         spaceId: space.spaceId,
         nodeId: node.nodeId,
-        mode: isRichMarkdownPage ? 'page' : 'code',
+        mode: collabDocMode,
         allowOfflineCache: hasCapability(node.effectiveCapabilities, 'download'),
         user: {
           accountId: profile?.accountId,
@@ -465,42 +494,75 @@ export function DocumentView({
             window.scrollTo({ top: Math.round(vp.scrollTopRatio * maxScroll), behavior: 'smooth' })
           }
         },
+        onExternalVersion: (versionNo) => {
+          if (cancelled) return
+          lastLocallySavedVersionRef.current = { nodeId: node.nodeId, versionNo }
+          setDoc((prev) => (prev && versionNo > prev.versionNo ? { ...prev, versionNo } : prev))
+        },
       })
       activeProvider = provider
       setCollabProvider(provider)
-      unsub = provider.subscribeStatus((snap) => {
+
+      const ensurePageObservers = () => {
+        if (unsubBlocks || unsubPageMeta || provider.mode !== 'page') return
+        const syncPageOutline = () => {
+          if (cancelled || !provider.getStatus().synced) return
+          setCollabOutlineMarkdown(serializeCollabPageDoc(provider.blocks, provider.pageMeta))
+        }
+        provider.blocks.observeDeep(syncPageOutline)
+        provider.pageMeta.observe(syncPageOutline)
+        unsubBlocks = () => provider.blocks.unobserveDeep(syncPageOutline)
+        unsubPageMeta = () => provider.pageMeta.unobserve(syncPageOutline)
+      }
+      ensurePageObservers()
+
+      let codeDraftSeeded = false
+      let initialSyncCompleted = false
+
+      unsubStatus = provider.subscribeStatus((snap) => {
         if (cancelled) return
-        setCollabSynced(snap.synced)
-        if (snap.synced && provider.mode === 'code') {
-          setDraft(provider.getText())
-          setCollabExtension(
-            yCollabFn(provider.ytext, provider.awareness, {
-              undoManager: provider.undoManager,
-            }),
-          )
+        setCollabStatus(snap)
+        if (snap.synced) {
+          initialSyncCompleted = true
+          setCollabSynced(true)
+        }
+        if (!initialSyncCompleted) return
+
+        if (provider.mode === 'page') {
+          ensurePageObservers()
+          if (snap.synced) {
+            setCollabOutlineMarkdown(serializeCollabPageDoc(provider.blocks, provider.pageMeta))
+          }
+          return
+        }
+
+        if (provider.mode === 'code' && !codeDraftSeeded) {
+          codeDraftSeeded = true
+          setDraft(extractCollabDocumentContent(provider, { fallback: '' }))
         }
       })
     })
     return () => {
       cancelled = true
-      unsub?.()
+      unsubStatus?.()
+      unsubBlocks?.()
+      unsubPageMeta?.()
       activeProvider?.destroy()
       setCollabProvider(null)
+      setCollabStatus(null)
       setCollabSynced(false)
-      setCollabExtension(null)
+      setCollabOutlineMarkdown(null)
+      collabPageMarkdownRef.current = null
     }
   }, [
     isEditing,
     canEdit,
     collabEnabled,
     collabMode,
-    isExclusivelyLockedByOther,
+    collabDocMode,
     space.spaceId,
     node.nodeId,
-    node.name,
-    node.mimeType,
     node.effectiveCapabilities,
-    activeEditView,
     profile?.accountId,
     profile?.nickname,
     profile?.username,
@@ -514,7 +576,7 @@ export function DocumentView({
   }, [isEditing, doc, searchQueryParam])
 
   const isDirty = Boolean(isEditing && doc && draft !== doc.content)
-  useExternalUnloadBlocker(isDirty)
+  useExternalUnloadBlocker(isDirty && !collabMode)
 
   useEffect(() => {
     setTags(node.tags ?? [])
@@ -623,7 +685,12 @@ export function DocumentView({
   }, [cacheFallback, handleRecoverFromCacheFallback])
 
   const handleEditorAiAssist = async (action: aiAPI.AiAssistAction) => {
-    const content = collabProvider ? collabProvider.getText() : draft
+    const content = collabMode
+      ? extractCollabDocumentContent(collabProvider, {
+          livePageMarkdown: collabPageMarkdownRef.current,
+          fallback: draft,
+        })
+      : draft
     if (!content.trim()) return
     setAiAssisting(true)
     try {
@@ -637,8 +704,20 @@ export function DocumentView({
           action === 'summarize'
             ? `> **${t('ai.summaryHeading')}**\n> ${res.result.replace(/\n/g, '\n> ')}\n\n${content}`
             : res.result
-        setDraft(nextText)
-        setEditorResetRev((r) => r + 1)
+        if (collabMode && collabProvider) {
+          if (collabStatus?.readOnly || collabStatus?.revoked || collabProvider.mode !== 'code') {
+            return
+          }
+          collabProvider.doc.transact(() => {
+            if (collabProvider.ytext.length > 0) {
+              collabProvider.ytext.delete(0, collabProvider.ytext.length)
+            }
+            collabProvider.ytext.insert(0, nextText)
+          }, 'ai-assist')
+        } else {
+          setDraft(nextText)
+          setEditorResetRev((r) => r + 1)
+        }
         toast.success(t('ai.assistDoneToast'))
       }
     } catch (err) {
@@ -697,6 +776,10 @@ export function DocumentView({
   }, [isEditing, collabMode, doc, draft, space.spaceId, node.nodeId, autoSaveEnabled, setAutoSaveStatus])
 
   const ignoreCollabDraftChange = useCallback(() => {}, [])
+  const handleCollabPageMarkdownChange = useCallback((nextMarkdown: string) => {
+    collabPageMarkdownRef.current = nextMarkdown
+    setCollabOutlineMarkdown(nextMarkdown)
+  }, [])
 
   const restoreRecoveredDraft = () => {
     if (!recoverableDraft) return
@@ -1016,7 +1099,11 @@ export function DocumentView({
     setActiveEditView(resolveDefaultEditView(node.name, doc?.mimeType ?? node.mimeType, preferredEditorMode))
   }, [node.nodeId, node.name, doc?.mimeType, node.mimeType, preferredEditorMode])
 
-  const debouncedLiveDraft = useDebounce(draft, 150)
+  const liveEditorSource =
+    collabMode && activeCollabMode === 'page' && collabOutlineMarkdown !== null
+      ? collabOutlineMarkdown
+      : draft
+  const debouncedLiveDraft = useDebounce(liveEditorSource, 150)
   const activeSourceContent = isEditing ? debouncedLiveDraft : (doc?.content ?? '')
   const parsedMeta = useMemo(
     () => (isMd && activeSourceContent ? parseWikiFrontmatter(activeSourceContent) : { frontmatter: { raw: {} }, body: '' }),
@@ -1131,9 +1218,9 @@ export function DocumentView({
   const isVisualStageEdit = Boolean(
     isEditing &&
       canEdit &&
-      visualFamily !== 'none' &&
-      activeEditView === 'wysiwyg' &&
-      (!collabMode || visualFamily === 'markdown'),
+      (collabMode
+        ? activeCollabMode === 'page'
+        : visualFamily !== 'none' && activeEditView === 'wysiwyg'),
   )
 
   useEffect(() => {
@@ -1151,17 +1238,29 @@ export function DocumentView({
 
   const enterCollabRoom = useCallback(() => {
     preCollabEditViewRef.current = activeEditView
-    if (activeEditView === 'wysiwyg' && visualFamily !== 'markdown') {
+    collabPageMarkdownRef.current = null
+    setCollabOutlineMarkdown(null)
+    if (collabDocMode === 'page') {
+      if (activeEditView !== 'wysiwyg') {
+        setActiveEditView('wysiwyg')
+      }
+    } else if (activeEditView === 'wysiwyg') {
       setActiveEditView(canSplitPreview ? 'split' : 'markdown')
     }
     setCollabMode(true)
-  }, [activeEditView, canSplitPreview, visualFamily])
+  }, [activeEditView, canSplitPreview, collabDocMode])
 
   const handleRequestToggleCollab = useCallback(() => {
     if (collabMode) {
       if (collabProvider) {
-        setDraft(collabProvider.getText())
+        const latestContent = extractCollabDocumentContent(collabProvider, {
+          livePageMarkdown: collabPageMarkdownRef.current,
+          fallback: draft,
+        })
+        setDraft(latestContent)
       }
+      collabPageMarkdownRef.current = null
+      setCollabOutlineMarkdown(null)
       setCollabMode(false)
       const prevView = preCollabEditViewRef.current
       if (availableEditModes.includes(prevView)) {
@@ -1175,15 +1274,21 @@ export function DocumentView({
       return
     }
     enterCollabRoom()
-  }, [collabMode, collabProvider, availableEditModes, isDirty, enterCollabRoom])
+  }, [collabMode, collabProvider, draft, availableEditModes, isDirty, enterCollabRoom])
 
   const handleSelectEditView = useCallback(
     (mode: EditorMode) => {
+      if (collabMode && activeCollabMode === 'page' && mode !== 'wysiwyg') {
+        return
+      }
+      if (collabMode && activeCollabMode === 'code' && mode === 'wysiwyg') {
+        return
+      }
       setActiveEditView(mode)
       setPreferredEditorMode(mode, Boolean(authenticated))
       setEditorResetRev((r) => r + 1)
     },
-    [setPreferredEditorMode, authenticated],
+    [collabMode, activeCollabMode, setPreferredEditorMode, authenticated],
   )
 
   const onCreateMissingPage = useMemo(
@@ -1281,7 +1386,7 @@ export function DocumentView({
         autoSaveEnabled={autoSaveEnabled}
         autoSaveStatus={autoSaveStatus}
         onToggleAutoSave={toggleAutoSave}
-        availableModes={availableEditModes}
+        availableModes={collabMode && activeCollabMode === 'page' ? ['wysiwyg'] : availableEditModes}
         activeEditView={activeEditView}
         onSelectEditView={handleSelectEditView}
         showWidthToggle={useWysiwyg}
@@ -1289,18 +1394,27 @@ export function DocumentView({
         onContentWidthChange={(next) => setCategoryContentWidth(fileTaxonomy.category, next)}
         collabEnabled={collabEnabled}
         collabMode={collabMode}
-        isExclusivelyLockedByOther={isExclusivelyLockedByOther}
         onToggleCollab={handleRequestToggleCollab}
         locksEnabled={locksEnabled}
         hasActiveLock={Boolean(activeLock)}
         canEdit={canEdit}
         canManageAcl={canManageAcl}
-        editorAiEnabled={editorAiEnabled}
+        editorAiEnabled={
+          editorAiEnabled &&
+          !(collabMode && (activeCollabMode === 'page' || collabStatus?.readOnly || collabStatus?.revoked))
+        }
         aiAssisting={aiAssisting}
         onAiAssist={(action) => void handleEditorAiAssist(action)}
         approvalsEnabled={approvalsEnabled}
         onOpenSubmitApproval={() => {
-          setApprovalProposedContent(collabProvider ? collabProvider.getText() : draft)
+          setApprovalProposedContent(
+            collabMode
+              ? extractCollabDocumentContent(collabProvider, {
+                  livePageMarkdown: collabPageMarkdownRef.current,
+                  fallback: draft,
+                })
+              : draft,
+          )
           setApprovalTriggeredByPolicy(false)
           setApprovalModalOpen(true)
         }}
@@ -1361,7 +1475,14 @@ export function DocumentView({
             nodeId={node.nodeId}
             changeNote={changeNote}
             onArchived={(res) => {
-              const latestText = collabProvider.getText()
+              const latestText = extractCollabDocumentContent(collabProvider, {
+                livePageMarkdown: collabPageMarkdownRef.current,
+                fallback: draft,
+              })
+              lastLocallySavedVersionRef.current = {
+                nodeId: node.nodeId,
+                versionNo: res.versionNo,
+              }
               setDoc((prev) =>
                 prev ? { ...prev, content: latestText, versionNo: res.versionNo } : prev,
               )
@@ -1376,6 +1497,25 @@ export function DocumentView({
               }
               upsertNode(updatedNode)
               onNodeUpdated(updatedNode)
+
+              // Reconcile local baseline silently with server-materialized archive bytes
+              // without interrupting the live CRDT room.
+              if (collabProvider.mode === 'page') {
+                const targetKey = `${space.spaceId}:${node.nodeId}`
+                void nodesAPI
+                  .readNodeTextContent(space.spaceId, node.nodeId)
+                  .then((fresh) => {
+                    if (mountedNodeKeyRef.current !== targetKey) return
+                    if (fresh.versionNo >= res.versionNo) {
+                      setDoc((prev) =>
+                        prev && prev.versionNo <= fresh.versionNo
+                          ? { ...prev, content: fresh.content, versionNo: fresh.versionNo }
+                          : prev,
+                      )
+                    }
+                  })
+                  .catch(() => {})
+              }
             }}
           />
         )}
@@ -1518,19 +1658,55 @@ export function DocumentView({
                 </div>
               }
             >
-              {visualFamily === 'markdown' ? (
-                <WysiwygMarkdownEditor
-                  ref={visualEditorRef}
-                  key={`wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}-${collabMode ? 'collab' : 'local'}`}
-                  initialValue={collabMode && collabProvider ? collabProvider.getText() || draft : draft}
-                  onChange={collabMode ? ignoreCollabDraftChange : setDraft}
-                  spaceId={space.spaceId}
-                  nodeId={node.nodeId}
-                  parentId={node.parentId}
-                  spaceFileLimit={space.maxFileSizeBytes}
-                  canUpload={canCreateSibling}
-                  collabProvider={collabMode ? collabProvider : null}
-                />
+              {visualFamily === 'markdown' || (collabMode && activeCollabMode === 'page') ? (
+                collabMode && collabStatus?.revoked && !collabSynced ? (
+                  <div
+                    className="flex min-h-[320px] flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-8 text-center text-sm"
+                    data-testid="collab-page-revoked"
+                  >
+                    <p className="text-destructive">
+                      {t('collab.statusRevoked')}
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleRequestToggleCollab}
+                      data-testid="collab-error-leave-btn"
+                    >
+                      {t('collab.leaveLiveBtn')}
+                    </Button>
+                  </div>
+                ) : collabMode && (!collabProvider || !collabSynced) ? (
+                  <div
+                    className="flex min-h-[320px] flex-col items-center justify-center gap-2 text-xs text-muted-foreground"
+                    data-testid="collab-page-syncing"
+                  >
+                    <Loader2 className="size-5 animate-spin" />
+                    <span>{t('collab.statusSyncing')}</span>
+                  </div>
+                ) : (
+                  <WysiwygMarkdownEditor
+                    ref={visualEditorRef}
+                    key={
+                      collabMode
+                        ? `wysiwyg-${node.nodeId}-collab-page`
+                        : `wysiwyg-${node.nodeId}-${doc.versionNo}-${editorResetRev}-local`
+                    }
+                    initialValue={
+                      collabMode && collabProvider
+                        ? readCollabPageFrontmatter(collabProvider.pageMeta)
+                        : draft
+                    }
+                    onChange={collabMode ? handleCollabPageMarkdownChange : setDraft}
+                    spaceId={space.spaceId}
+                    nodeId={node.nodeId}
+                    parentId={node.parentId}
+                    spaceFileLimit={space.maxFileSizeBytes}
+                    canUpload={canCreateSibling}
+                    collabProvider={collabMode ? collabProvider : null}
+                  />
+                )
               ) : visualFamily === 'tabular' ? (
                 <TabularVisualEditor
                   ref={visualEditorRef}
@@ -1586,8 +1762,29 @@ export function DocumentView({
         {statusBanners}
 
         <div className="min-h-0 flex-1 overflow-hidden">
-          {collabMode && !collabSynced ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          {collabMode && collabStatus?.revoked && !collabSynced ? (
+            <div
+              className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm"
+              data-testid="collab-code-revoked"
+            >
+              <p className="text-destructive">
+                {collabStatus.error || t('collab.statusOffline')}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleRequestToggleCollab}
+                data-testid="collab-error-leave-btn"
+              >
+                {t('collab.leaveLiveBtn')}
+              </Button>
+            </div>
+          ) : collabMode && (!collabProvider || !collabSynced) ? (
+            <div
+              className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground"
+              data-testid="collab-code-syncing"
+            >
               <Loader2 className="size-5 animate-spin" />
               <span>{t('collab.statusSyncing')}</span>
             </div>
@@ -1601,8 +1798,16 @@ export function DocumentView({
             >
               <MarkdownEditor
                 ref={editorRef}
-                key={`${node.nodeId}-${doc.versionNo}-${editorResetRev}-${activeEditView}-${collabMode ? 'collab' : 'local'}`}
-                initialValue={collabMode && collabProvider ? collabProvider.getText() : draft}
+                key={
+                  collabMode
+                    ? `${node.nodeId}-collab-code`
+                    : `${node.nodeId}-${doc.versionNo}-${editorResetRev}-${activeEditView}-local`
+                }
+                initialValue={
+                  collabMode && collabProvider
+                    ? extractCollabDocumentContent(collabProvider, { fallback: draft })
+                    : draft
+                }
                 onChange={collabMode ? ignoreCollabDraftChange : setDraft}
                 spaceId={space.spaceId}
                 nodeId={node.nodeId}
@@ -1615,7 +1820,7 @@ export function DocumentView({
                 forceShowPreview={splitPreviewKind !== 'none'}
                 language={editorLanguage}
                 mimeType={doc.mimeType}
-                collabExtension={collabExtension}
+                collabProvider={collabMode ? collabProvider : null}
                 canUpload={canCreateSibling}
                 outgoingLinks={outgoingLinks}
               />

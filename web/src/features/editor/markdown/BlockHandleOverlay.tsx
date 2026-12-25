@@ -4,7 +4,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@kanri/design-system/office'
 import type { Editor } from '@tiptap/react'
 import {
   ArrowDown,

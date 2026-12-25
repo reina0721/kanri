@@ -1,4 +1,4 @@
-import type { BreadcrumbItem, Space } from '@/lib/api/types'
+import type { BreadcrumbItem, Space } from '@kanri/contracts-sdk'
 import { ChevronRight, FolderKanban, Lock } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'

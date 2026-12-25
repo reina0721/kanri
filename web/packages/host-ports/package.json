@@ -1,0 +1,11 @@
+{
+  "name": "@kanri/host-ports",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports/index.ts",
+    "./adapters-web": "./src/adapters-web/index.ts"
+  }
+}

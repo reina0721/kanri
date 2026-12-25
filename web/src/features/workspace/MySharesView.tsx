@@ -7,15 +7,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import * as recentAPI from '@/lib/api/recent'
 import * as sharesAPI from '@/lib/api/shares'
-import type { MyShareItem, SharedWithMeItem } from '@/lib/api/types'
+import type { MyShareItem, SharedWithMeItem } from '@kanri/contracts-sdk'
 import { BASE_PATH } from '@/lib/config'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'

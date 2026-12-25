@@ -1,5 +1,5 @@
 import { apiRequest, unwrapList } from './client'
-import type { RecentActivityItem } from './types'
+import type { RecentActivityItem } from '@kanri/contracts-sdk'
 
 export async function listMyActivity(limit = 20): Promise<RecentActivityItem[]> {
   const data = await apiRequest<RecentActivityItem[] | { items?: RecentActivityItem[] }>(

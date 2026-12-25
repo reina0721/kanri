@@ -1,6 +1,6 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import * as recentAPI from '@/lib/api/recent'
-import type { RecentNodeItem } from '@/lib/api/types'
+import type { RecentNodeItem } from '@kanri/contracts-sdk'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'
 import { useQuery } from '@tanstack/react-query'

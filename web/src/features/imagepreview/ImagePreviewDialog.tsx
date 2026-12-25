@@ -3,7 +3,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { ImageLightbox, type LightboxGalleryItem } from '@/features/preview/ImageLightbox'
 import { DIALOG_IMAGE_PREVIEW } from '@/lib/registries'

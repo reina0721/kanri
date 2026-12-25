@@ -6,6 +6,7 @@ description: >-
   async view transitions across any visual style or frontend framework to bridge
   atomic controls into compound slots, focus-deferring composite targets, container-responsive
   layouts, multi-genre spatial choreography, and automated architectural guardrails.
+disable-slash-command: true
 ---
 
 # 界面系统组合、空间编排与页面装配准则

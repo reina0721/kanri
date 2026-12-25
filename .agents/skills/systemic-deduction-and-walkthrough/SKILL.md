@@ -7,6 +7,7 @@ description: >-
   preserve historical protective invariants across full impact chains, unfold deep
   state-machine details behind seemingly small features, and verify end-to-end usability
   against live running systems rather than static checks alone.
+disable-slash-command: true
 ---
 
 # 终局倒推、违和溯源、受影响链咬合与实跑走查认知准则

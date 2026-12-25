@@ -4,7 +4,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
@@ -12,7 +12,7 @@ import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as previewAPI from '@/lib/api/preview'
-import type { PreviewSessionPayload, SpaceNode, TextContentPayload } from '@/lib/api/types'
+import type { PreviewSessionPayload, SpaceNode, TextContentPayload } from '@kanri/contracts-sdk'
 import {
   isAudioFile,
   isEbookFile,

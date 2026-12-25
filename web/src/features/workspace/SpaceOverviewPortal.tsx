@@ -1,6 +1,6 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { FileTypeIcon } from '@/components/FileTypeIcon'
-import type { Space, SpaceNode } from '@/lib/api/types'
+import type { Space, SpaceNode } from '@kanri/contracts-sdk'
 import { Megaphone, Pin } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'

@@ -2,7 +2,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from '@/components/ui/tooltip'
+} from '@kanri/design-system/office'
 import { useIsMobile } from '@/lib/useIsMobile'
 import clsx from 'clsx'
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react'

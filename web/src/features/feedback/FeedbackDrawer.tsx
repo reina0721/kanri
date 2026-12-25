@@ -4,17 +4,17 @@ import {
   type UploadedAttachmentItem,
 } from '@/components/AttachmentDropComposer'
 import { SecureAttachmentGallery } from '@/components/SecureAttachmentGallery'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as feedbackAPI from '@/lib/api/feedback'
 import type {

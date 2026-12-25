@@ -1,11 +1,11 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,16 +13,16 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import * as spacesAPI from '@/lib/api/spaces'
 import * as templatesAPI from '@/lib/api/templates'
 import { mapApiError } from '@/lib/api/errors'
-import type { SpaceBlueprint } from '@/lib/api/types'
+import type { SpaceBlueprint } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSessionStore } from '@/stores/session'

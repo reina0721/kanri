@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { PublicSiteConfig } from './types'
+import type { PublicSiteConfig } from '@kanri/contracts-sdk'
 
 export const DEFAULT_PUBLIC_SITE_CONFIG: PublicSiteConfig = {
   siteName: 'Kanri',

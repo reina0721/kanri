@@ -1,4 +1,4 @@
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@kanri/design-system/office'
 import LoginForm from '@/features/auth/LoginForm'
 import * as authAPI from '@/lib/api/auth'
 import { KanriApiError } from '@/lib/api/client'

@@ -138,12 +138,6 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusConflict, "locks.conflict")
 	case errors.Is(err, api.ErrDisabled):
 		h.writeErr(w, r, http.StatusForbidden, "locks.disabled")
-	case errors.Is(err, api.ErrRoomFull):
-		h.writeErr(w, r, http.StatusTooManyRequests, "locks.room_full")
-	case errors.Is(err, api.ErrInvalidTicket):
-		h.writeErr(w, r, http.StatusUnauthorized, "locks.invalid_ticket")
-	case errors.Is(err, api.ErrApprovalRequired):
-		h.writeErr(w, r, http.StatusConflict, "locks.approval_required")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "locks.unavailable")
 	}

@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { Check, Code2, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'

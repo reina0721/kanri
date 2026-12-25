@@ -4,6 +4,7 @@ description: >-
   Use ONLY when designing, refactoring, or pruning high-density operational tools,
   admin consoles, professional studio workbenches, triage queues, or complex settings
   surfaces where scanability, speed, and opinionated defaults dominate.
+disable-slash-command: true
 ---
 
 # 高密度效率工具、主见默认与信息减法准则（Karri Saarinen · Steve Jobs · Dieter Rams）

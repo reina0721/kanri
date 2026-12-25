@@ -8,6 +8,7 @@ description: >-
   choreography, multi-genre motion repertoire, active shadow-collapse buttons,
   direct drag-follow controls, focus-deferring composite cards, spirited micro-typography,
   breathing carets, and warm community touches.
+disable-slash-command: true
 ---
 
 # 净白清透光学亚克力、鲜活主色与器物灵动流派准则

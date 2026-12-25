@@ -4,6 +4,7 @@ description: >-
   Use ONLY when designing, writing, refactoring, or reviewing React 19+, Next.js,
   React Server Components (RSC), TanStack Start/Router (React), Remix, or React
   Native/Expo code.
+disable-slash-command: true
 ---
 
 # React 19+ 渲染期纯派生、复合组件与反瀑布流性能准则（Abramov · Markbåge · Vercel）

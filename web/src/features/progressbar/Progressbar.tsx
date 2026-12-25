@@ -1,4 +1,4 @@
-import { Progress } from '@/components/ui/progress'
+import { Progress } from '@kanri/design-system/office'
 import { useEffect, useRef, useState } from 'react'
 import { useProgressbarStore } from './progressbarStore'
 

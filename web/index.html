@@ -5,57 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>Kanri 资料空间</title>
+    <title>Kanri 云空间</title>
     <style data-kanri-critical="true">
-      html {
-        color-scheme: light;
-        background-color: #ffffff;
-        color: #1f2329;
-      }
-      html.dark {
-        color-scheme: dark;
-        background-color: #14161a;
-        color: #f0f2f5;
-      }
-      :where(svg:not([width]):not([height]):not([class]):not([style])) {
-        width: 1em;
-        height: 1em;
-      }
+      :root{color-scheme:light;background-color:#ffffff;color:#1f2328}
+      :root[data-theme='dark'],:root.dark{color-scheme:dark;background-color:#141416;color:#f4f5f7}
+      @media(prefers-color-scheme:dark){:root:not([data-theme='light']){color-scheme:dark;background-color:#141416;color:#f4f5f7}}
+      body{margin:0;min-height:100dvh;background-color:inherit;color:inherit}
+      :where(a){color:inherit;text-decoration:none}
+      :where(svg:not([width]):not([height]):not([class]):not([style])){max-width:1.5em;max-height:1.5em}
     </style>
     <script>
       ;(function () {
         try {
-          var root = document.documentElement
-          var storedMode =
-            localStorage.getItem('kanri-theme-mode') ||
-            localStorage.getItem('design-mode') ||
-            'system'
-          var isDark =
-            storedMode === 'dark' ||
-            (storedMode !== 'light' &&
-              window.matchMedia &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches)
-          if (isDark) {
-            root.classList.add('dark')
-            root.style.colorScheme = 'dark'
-          } else {
-            root.classList.remove('dark')
-            root.style.colorScheme = 'light'
-          }
+          var d = document.documentElement
+          var raw = localStorage.getItem('kanri:web:prefs:visual:v2')
+          var p = raw ? JSON.parse(raw) : null
+          var mode = (p && p.themeType) || localStorage.getItem('kanri-theme-mode') || localStorage.getItem('design-mode') || 'system'
+          var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          d.dataset.theme = dark ? 'dark' : 'light'
+          d.classList.toggle('dark', dark)
+          d.style.colorScheme = dark ? 'dark' : 'light'
+          var tc = dark ? '#141416' : '#ffffff'
           var meta = document.querySelector('meta[name="theme-color"]')
-          if (meta) {
-            meta.setAttribute('content', isDark ? '#14161a' : '#ffffff')
-          }
-          var accent = (localStorage.getItem('kanri-accent-color') || '').trim().toLowerCase()
-          if (accent && accent !== 'default' && accent !== 'blue') {
-            root.setAttribute('data-accent', accent)
-          }
-          if (localStorage.getItem('kanri-reduced-motion') === 'true') {
-            root.setAttribute('data-reduced-motion', 'true')
-          }
-        } catch (_e) {
-          // ignore storage errors before hydration
-        }
+          if (meta) meta.setAttribute('content', tc)
+          var presets = { sakura: '#f06e8e', ocean: '#4581e1', mint: '#2bb69a', lavender: '#8e6ce8', amber: '#e6932e', coral: '#ea6459', slate: '#5a6b82' }
+          var pid = (p && p.paletteId) || localStorage.getItem('kanri-accent-color') || 'sakura'
+          var hex = pid === 'custom' && p && /^#[0-9a-f]{6}$/i.test(p.customSeedHex || '') ? p.customSeedHex.toLowerCase() : (presets[pid] || '#f06e8e')
+          d.dataset.seed = hex
+          d.dataset.acrylic = p && p.acrylicEnabled === false ? 'off' : 'on'
+          var rm = (p && p.reducedMotion === true) || localStorage.getItem('kanri-reduced-motion') === 'true' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+          d.dataset.reducedMotion = rm ? 'true' : 'false'
+        } catch (_e) {}
       })()
     </script>
   </head>

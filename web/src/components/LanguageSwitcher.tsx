@@ -1,10 +1,10 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@kanri/design-system/office'
 import { SUPPORTED_LOCALES } from '@/lib/i18n'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import { Check, Globe } from 'lucide-react'

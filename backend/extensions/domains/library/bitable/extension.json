@@ -170,6 +170,27 @@
           ]
         }
       ]
+    },
+    {
+      "id": "domains.bitable.node-lifecycle",
+      "register": "RegisterNodeLifecycle",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "spaces.node-lifecycle-hooks",
+          "major": 1,
+          "ids": [
+            "bitable"
+          ]
+        }
+      ]
     }
   ]
 }

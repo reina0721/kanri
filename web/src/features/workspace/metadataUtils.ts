@@ -1,4 +1,4 @@
-import type { PropertyFieldDef } from '@/lib/api/types'
+import type { PropertyFieldDef } from '@kanri/contracts-sdk'
 
 export function isReviewOverdue(
   nextReviewAt?: string | null,

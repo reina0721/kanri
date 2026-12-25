@@ -13,14 +13,14 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
+} from '@kanri/design-system/office'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { DockedSidePanel } from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as commentsAPI from '@/lib/api/comments'
 import { mapApiError } from '@/lib/api/errors'
-import type { CommentStatus, NodeComment, NodeVersion, SpaceNode } from '@/lib/api/types'
+import type { CommentStatus, NodeComment, NodeVersion, SpaceNode } from '@kanri/contracts-sdk'
 import * as versionsAPI from '@/lib/api/versions'
 import { hasCapability } from '@/lib/capabilities'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'

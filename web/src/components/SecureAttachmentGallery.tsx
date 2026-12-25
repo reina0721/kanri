@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'

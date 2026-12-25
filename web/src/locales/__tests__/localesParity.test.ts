@@ -40,13 +40,26 @@ function walkTsFiles(dir: string): string[] {
   return results
 }
 
+function loadNamespace(locale: string, ns: string): Record<string, string> {
+  if (ns === 'kanri') {
+    const domainsDir = path.join(LOCALES_ROOT, locale, 'domains')
+    const merged: Record<string, string> = {}
+    for (const file of fs.readdirSync(domainsDir).filter((f) => f.endsWith('.json')).sort()) {
+      const json = JSON.parse(fs.readFileSync(path.join(domainsDir, file), 'utf8')) as Record<string, unknown>
+      Object.assign(merged, flattenObject(json))
+    }
+    return merged
+  }
+  const filePath = path.join(LOCALES_ROOT, locale, `${ns}.json`)
+  const json = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>
+  return flattenObject(json)
+}
+
 describe('5-Locale i18n parity & UI hygiene guards', () => {
   for (const ns of NAMESPACES) {
     const loaded: Record<string, Record<string, string>> = {}
     for (const locale of LOCALES) {
-      const filePath = path.join(LOCALES_ROOT, locale, `${ns}.json`)
-      const json = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>
-      loaded[locale] = flattenObject(json)
+      loaded[locale] = loadNamespace(locale, ns)
     }
 
     const baseKeys = Object.keys(loaded.en).sort()
@@ -134,5 +147,91 @@ describe('5-Locale i18n parity & UI hygiene guards', () => {
       }
     }
     expect(offenders).toEqual([])
+  })
+
+  it('decouples multi-modal collaboration copy from legacy text-only collab assumptions and preserves binary checkout lock contracts across all 5 locales', () => {
+    const legacyTextOnlyPatterns = [
+      /Visual mode pauses during real-time collaboration/i,
+      /实时协同房间运行在文本协同模式/,
+      /即時協作房間以純文字模式執行/,
+      /リアルタイム共同編集ではテキストモードで動作/,
+      /실시간 협업 중에는 텍스트 모드로 동작/,
+    ]
+
+    const requiredCheckoutLockKeys = [
+      'errors.nodeLocked',
+      'locks.checkoutBtn',
+      'locks.kindExclusive',
+      'locks.kindAdvisory',
+      'locks.forceUnlockBtn',
+      'locks.editBlockedByExclusiveLock',
+      'viewer.officeEditExclusiveLockBadge',
+      'viewer.officeEditAdvisoryLockBadge',
+      'viewer.officeEditFallbackLocked',
+      'notifications.kinds.lock.force_unlocked',
+    ]
+
+    const requiredMultiModalCollabKanriKeys = [
+      'collab.startLiveBtn',
+      'collab.leaveLiveBtn',
+      'collab.statusConnected',
+      'collab.statusSyncing',
+      'collab.statusReconnecting',
+      'collab.statusOffline',
+      'collab.statusReadOnly',
+      'collab.statusRevoked',
+      'collab.readOnlyDowngradeNotice',
+      'collab.externalVersionNotice',
+      'collab.followingPeer',
+      'collab.followPeerHint',
+      'collab.stopFollowingPeer',
+      'collab.archiveVersionBtn',
+      'collab.archivedToast',
+      'collab.modes.page',
+      'collab.modes.code',
+      'collab.modes.canvas',
+      'collab.modes.sheet',
+      'errors.collabLockConflict',
+      'errors.collabRetentionBlocked',
+      'errors.collabDisabled',
+      'errors.collabRoomFull',
+      'errors.collabInvalidTicket',
+      'errors.collabApprovalRequired',
+      'errors.collabVersionConflict',
+      'errors.collabUnavailable',
+    ]
+
+    const requiredMultiModalCollabEditorKeys = [
+      'sessionBar.statusLiveCollab',
+      'sessionBar.collabVisualDisabledHint',
+      'sessionBar.collabModeSwitchHint',
+      'collabGuard.title',
+      'collabGuard.description',
+      'collabGuard.saveAndJoin',
+      'collabGuard.discardAndJoin',
+    ]
+
+    for (const locale of LOCALES) {
+      const editorFlat = loadNamespace(locale, 'editor')
+      const kanriFlat = loadNamespace(locale, 'kanri')
+
+      const hint = editorFlat['sessionBar.collabVisualDisabledHint'] ?? ''
+      for (const pattern of legacyTextOnlyPatterns) {
+        expect(
+          pattern.test(hint),
+          `Legacy text-only collab assumption leaked in ${locale}/editor.json -> sessionBar.collabVisualDisabledHint: "${hint}"`,
+        ).toBe(false)
+      }
+
+      for (const key of requiredMultiModalCollabEditorKeys) {
+        expect(editorFlat[key]?.trim(), `${locale}/editor.json missing "${key}"`).toBeTruthy()
+      }
+      for (const key of requiredCheckoutLockKeys) {
+        expect(kanriFlat[key]?.trim(), `${locale}/kanri.json missing "${key}"`).toBeTruthy()
+      }
+      for (const key of requiredMultiModalCollabKanriKeys) {
+        expect(kanriFlat[key]?.trim(), `${locale}/kanri.json missing "${key}"`).toBeTruthy()
+      }
+    }
   })
 })

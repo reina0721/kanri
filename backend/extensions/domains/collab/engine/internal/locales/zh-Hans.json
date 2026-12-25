@@ -8,6 +8,7 @@
   "collab.room_full": "当前协同编辑房间已达到最大同时在线人数上限。",
   "collab.invalid_ticket": "协同编辑会话票据无效或已过期。",
   "collab.approval_required": "当前目录已启用发布审批，不允许直接在线覆写。",
+  "collab.version_conflict": "文档版本已被其他变更并发推进，请重试归档。",
   "collab.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。",
   "collab.rate_limited": "协同请求过于频繁，请稍后重试。",
   "collab.unavailable": "实时协同引擎暂不可用，请稍后重试。"

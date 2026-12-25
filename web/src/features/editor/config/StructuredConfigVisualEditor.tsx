@@ -1,6 +1,6 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
 import { cn } from '@/lib/utils'
 import {
   AlertTriangle,

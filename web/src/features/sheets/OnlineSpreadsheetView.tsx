@@ -1,8 +1,8 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { BreadcrumbsBar } from '@/features/workspace/BreadcrumbsBar'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
-import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
+import type { BreadcrumbItem, Space, SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
@@ -109,7 +109,7 @@ export function OnlineSpreadsheetView({
   breadcrumbs,
   onNodeUpdated,
 }: OnlineSpreadsheetViewProps) {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const canEdit = hasCapability(node.effectiveCapabilities, 'edit')
   const canDownload = hasCapability(node.effectiveCapabilities, 'download')
   const collabEnabled = useSiteConfigStore((s) => s.config.features.collabEnabled)
@@ -145,10 +145,41 @@ export function OnlineSpreadsheetView({
       }
       if (cancelled || !mountRef.current) return
 
+      const isDark =
+        typeof document !== 'undefined' &&
+        (document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark'))
+      const lang = (i18n.language || 'en').toLowerCase()
+      let targetLocale = LocaleType.EN_US
+      let localePack: Record<string, unknown> = UniverPresetSheetsCoreEnUS
+      try {
+        if (lang.startsWith('zh-hant') || lang.startsWith('zh-tw')) {
+          targetLocale = LocaleType.ZH_TW
+          const mod = await import('@univerjs/preset-sheets-core/locales/zh-TW')
+          localePack = mod.default
+        } else if (lang.startsWith('zh')) {
+          targetLocale = LocaleType.ZH_CN
+          const mod = await import('@univerjs/preset-sheets-core/locales/zh-CN')
+          localePack = mod.default
+        } else if (lang.startsWith('ja')) {
+          targetLocale = LocaleType.JA_JP
+          const mod = await import('@univerjs/preset-sheets-core/locales/ja-JP')
+          localePack = mod.default
+        } else if (lang.startsWith('ko')) {
+          targetLocale = LocaleType.KO_KR
+          const mod = await import('@univerjs/preset-sheets-core/locales/ko-KR')
+          localePack = mod.default
+        }
+      } catch {
+        targetLocale = LocaleType.EN_US
+        localePack = UniverPresetSheetsCoreEnUS
+      }
+      if (cancelled || !mountRef.current) return
+
       const { univer, univerAPI } = createUniver({
-        locale: LocaleType.EN_US,
+        locale: targetLocale,
+        darkMode: isDark,
         locales: {
-          [LocaleType.EN_US]: mergeLocales(UniverPresetSheetsCoreEnUS),
+          [targetLocale]: mergeLocales(localePack),
         },
         presets: [
           UniverSheetsCorePreset({
@@ -186,41 +217,48 @@ export function OnlineSpreadsheetView({
           if (!cancelled) setCollabConnected(snap.status === 'connected' && snap.synced)
         })
 
-        provider.sheets.observe((_ev, tr) => {
+        const opsArray = provider.doc.getArray<{ id: string; params?: unknown }>('univerOps')
+        let appliedOpCount = opsArray.length
+
+        opsArray.observe((_ev, tr) => {
           if (tr.origin === 'local-univer' || cancelled) return
-          const remoteJson = provider.sheets.get('workbookJson')
-          if (typeof remoteJson === 'string' && univerApiRef.current) {
-            try {
-              const parsed = JSON.parse(remoteJson) as Partial<IWorkbookData>
-              applyingRemoteRef.current = true
-              univerApiRef.current.createWorkbook(parsed)
-            } catch {
-              // ignore malformed remote snapshot
-            } finally {
-              applyingRemoteRef.current = false
-            }
+          const total = opsArray.length
+          if (total <= appliedOpCount) return
+          const execApi = univerApiRef.current as unknown as {
+            executeCommand?: (id: string, params?: unknown) => Promise<boolean> | boolean
           }
+          if (!execApi?.executeCommand) return
+          const pending: Array<{ id: string; params?: unknown }> = []
+          for (let i = appliedOpCount; i < total; i++) {
+            const op = opsArray.get(i)
+            if (op?.id) pending.push(op)
+          }
+          appliedOpCount = total
+          applyingRemoteRef.current = true
+          void Promise.all(pending.map((op) => Promise.resolve(execApi.executeCommand?.(op.id, op.params)))).finally(
+            () => {
+              applyingRemoteRef.current = false
+            },
+          )
         })
 
         const evtApi = univerAPI as unknown as {
           addEvent?: (
             event: unknown,
-            cb: (params: { id?: string }) => void,
+            cb: (params: { id?: string; params?: unknown }) => void,
           ) => { dispose?: () => void }
           Event?: { CommandExecuted?: unknown }
         }
         if (evtApi.addEvent && evtApi.Event?.CommandExecuted) {
           evtApi.addEvent(evtApi.Event.CommandExecuted, (cmd) => {
-            if (applyingRemoteRef.current || !String(cmd?.id ?? '').includes('mutation')) return
-            const wb = univerApiRef.current?.getActiveWorkbook()
-            if (!wb) return
+            if (applyingRemoteRef.current || !cmd?.id || !String(cmd.id).includes('mutation')) return
             try {
-              const snapJson = JSON.stringify(wb.save())
               provider.doc.transact(() => {
-                provider.sheets.set('workbookJson', snapJson)
+                opsArray.push([{ id: cmd.id!, params: cmd.params }])
               }, 'local-univer')
+              appliedOpCount = opsArray.length
             } catch {
-              // ignore transient command snapshot error
+              // ignore non-serializable command params
             }
           })
         }
@@ -234,7 +272,7 @@ export function OnlineSpreadsheetView({
       collabRef.current = null
       disposeUniver?.()
     }
-  }, [space.spaceId, node.nodeId, node.name, collabEnabled, canEdit, canDownload, profile?.accountId, profile?.nickname, profile?.username, profile?.avatar, t])
+  }, [space.spaceId, node.nodeId, node.name, collabEnabled, canEdit, canDownload, profile?.accountId, profile?.nickname, profile?.username, profile?.avatar, i18n.language, t])
 
   const handleSave = useCallback(async () => {
     const wb = univerApiRef.current?.getActiveWorkbook()

@@ -1,5 +1,5 @@
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
-import type { NodeLink } from '@/lib/api/types'
+import type { NodeLink } from '@kanri/contracts-sdk'
 import { normalizeAssetSrc } from '@/lib/assetSrc'
 import {
   buildWikiTitleIndex,

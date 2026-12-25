@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { BatchOpResult, SpaceNode } from './types'
+import type { BatchOpResult, SpaceNode } from '@kanri/contracts-sdk'
 
 export async function listSpaceTrash(
   spaceId: string,

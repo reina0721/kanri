@@ -1,0 +1,11 @@
+{
+    "forms.not_found":  "양식을 찾을 수 없습니다",
+    "forms.forbidden":  "이 양식에 대한 권한이 없습니다",
+    "forms.invalid_input":  "양식 입력 값이 올바르지 않습니다",
+    "forms.closed":  "이 양식은 현재 응답을 받지 않습니다",
+    "forms.submission_limit_reached":  "이 양식의 제출 한도에 도달했습니다",
+    "forms.invalid_password":  "양식 접근 비밀번호가 올바르지 않습니다",
+    "forms.upload_grant_denied":  "게스트 첨부파일 업로드가 비활성화되었거나 거부되었습니다",
+    "forms.conflict":  "양식 업데이트 충돌이 발생했습니다",
+    "forms.internal_error":  "양식 서비스 내부 오류"
+}

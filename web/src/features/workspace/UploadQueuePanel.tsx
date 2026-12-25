@@ -7,10 +7,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Progress } from '@kanri/design-system/office'
 import { formatBytes } from '@/lib/config'
 import { useUploadQueueStore, type UploadTask } from '@/lib/upload/uploadManager'
 import { validateWindowsFilename } from '@/lib/windowsFilename'

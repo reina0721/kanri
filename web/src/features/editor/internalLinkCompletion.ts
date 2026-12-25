@@ -1,5 +1,5 @@
 import * as linksAPI from '@/lib/api/links'
-import type { LinkSuggestion } from '@/lib/api/types'
+import type { LinkSuggestion } from '@kanri/contracts-sdk'
 import { buildKanriNodeUri } from '@/lib/nodeUri'
 import { FlatPageSearchItem, searchFlatPageSearchItems } from '@/lib/pageSearch'
 import { useSpacesStore } from '@/stores/spaces'

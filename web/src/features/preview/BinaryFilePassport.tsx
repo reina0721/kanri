@@ -1,6 +1,6 @@
 import { FileCategoryBadge, FileTypeIcon } from '@/components/FileTypeIcon'
-import { Button } from '@/components/ui/button'
-import type { SpaceNode } from '@/lib/api/types'
+import { Button } from '@kanri/design-system/office'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { formatBytes } from '@/lib/config'
 import { formatDateTime } from '@/lib/dateLocale'

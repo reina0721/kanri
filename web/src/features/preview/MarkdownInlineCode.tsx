@@ -1,5 +1,5 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { useIsMobile } from '@/lib/useIsMobile'
 import { Check, Copy } from 'lucide-react'
 import { ClassAttributes, HTMLAttributes, MouseEvent, ReactNode } from 'react'

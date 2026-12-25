@@ -4,6 +4,7 @@ description: >-
   Use when designing or reviewing database schemas, state machines, transactions,
   idempotent financial or quota ledgers, outbox messaging, derived caches or search
   indexes, high-cardinality pagination, or online data migrations.
+disable-slash-command: true
 ---
 
 # 数据模型、深模块边界与一致性账本准则（Kleppmann · Ousterhout · Torvalds）

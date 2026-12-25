@@ -50,8 +50,10 @@ var (
 		"backend/tools/doccheck/check.mjs":           true,
 		"backend/tools/doccheck/check.test.mjs":      true,
 		"backend/tools/doccheck/dependencies.mjs":    true,
-		"backend/tools/doccheck/governance.mjs":      true,
-		"backend/tools/doccheck/governance.test.mjs": true,
+		"backend/tools/doccheck/governance.mjs":              true,
+		"backend/tools/doccheck/governance.test.mjs":         true,
+		// Reusable run_workflow domain fanout orchestration script.
+		"backend/tools/workflows/fanout_audit_and_migrate.py": true,
 	}
 	legacyScriptDocTokenRe = regexp.MustCompile(`\b(?:go\.ps1|run\.ps1|go\.cmd|Taskfile\.ya?ml|powershell(?:\.exe)?)\b`)
 	makeInvokeRe           = regexp.MustCompile(`(?:^|[` + "`" + `\s;&|()])make\s+([a-z0-9][a-z0-9_-]*)`)

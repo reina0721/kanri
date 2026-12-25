@@ -1,6 +1,6 @@
 # Kanri 后端功能清单（已实现）
 
-> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 3 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（568 个接口，33 个存储域描述符，43 个配置单元）。
+> 架构基线：纯 Go 1.27 (`CGO_ENABLED=0`) 四象限零跨叶耦合内核 + 异构多存储拓扑（默认 4 个纯 Go SQLite 物理隔离 `config.db` / `data.db` / `audit.db` / `jobs.db`，可混搭 SQLite / PostgreSQL / MongoDB、Memory / Redis、Local / S3 / R2 / MinIO、Memory / Redis / NATS）+ `spaces.node-lifecycle-hooks@1` 六套件全生命周期扩展槽 + 独立专业表单引擎 `domains/library/forms` + 5 语种（`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`）全量校验 + OpenAPI 3.1（654 个接口，40 个存储域描述符，43 个配置单元）。
 
 ---
 

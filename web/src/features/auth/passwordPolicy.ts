@@ -1,4 +1,4 @@
-import type { PublicSiteConfig } from '@/lib/api/types'
+import type { PublicSiteConfig } from '@kanri/contracts-sdk'
 
 export interface PasswordPolicyRule {
   id: string

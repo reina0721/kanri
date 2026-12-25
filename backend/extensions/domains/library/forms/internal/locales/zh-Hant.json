@@ -1,0 +1,11 @@
+{
+    "forms.not_found":  "找不到此表單",
+    "forms.forbidden":  "無權操作此表單",
+    "forms.invalid_input":  "表單輸入參數無效",
+    "forms.closed":  "此表單目前未開放收集",
+    "forms.submission_limit_reached":  "已達此表單的提交次數上限",
+    "forms.invalid_password":  "表單存取密碼錯誤",
+    "forms.upload_grant_denied":  "訪客附件上傳已停用或未獲授權",
+    "forms.conflict":  "表單更新衝突",
+    "forms.internal_error":  "表單服務內部錯誤"
+}

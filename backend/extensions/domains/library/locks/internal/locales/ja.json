@@ -1,15 +1,9 @@
 {
-  "locks.invalid_input": "無効なチェックアウトロックまたは共同編集リクエストです。",
-  "locks.not_found": "ロックまたは対象ドキュメントが見つかりません。",
-  "locks.forbidden": "このロックまたは共同編集操作を実行する権限がありません。",
+  "locks.invalid_input": "無効なチェックアウトロックリクエストです。",
+  "locks.not_found": "ロックまたは対象ファイルが見つかりません。",
+  "locks.forbidden": "このチェックアウトロック操作を実行する権限がありません。",
   "locks.conflict": "このファイルは現在ほかのユーザーによってロックされています。",
-  "locks.disabled": "チェックアウトロックまたはリアルタイム共同編集は現在無効です。",
-  "locks.room_full": "この共同編集ルームは最大参加者数に達しました。",
-  "locks.invalid_ticket": "共同編集セッションチケットが無効または期限切れです。",
-  "locks.unavailable": "ロックおよび共同編集サービスは一時的に利用できません。",
-  "locks.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
-  "locks.approval_required": "このディレクトリは公開承認が必要なため、共同編集で直接変更できません。",
-  "locks.origin_denied": "この WebSocket オリジンは共同編集への接続が許可されていません。",
-  "locks.cfg_collab_flush_interval_ms": "共同編集 CRDT 更新の非同期バッチフラッシュ間隔（ミリ秒、50〜5000）。",
-  "locks.cfg_collab_heartbeat_seconds": "共同編集ルームの WebSocket Ping ハートビート間隔（秒、5〜120）。"
+  "locks.disabled": "ファイルのチェックアウトロックは現在無効です。",
+  "locks.unavailable": "チェックアウトロックサービスは一時的に利用できません。",
+  "locks.rate_limited": "チェックアウトロックリクエストが多すぎます。しばらくしてから再試行してください。"
 }

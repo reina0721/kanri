@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import * as accessRequestsAPI from '@/lib/api/accessRequests'
 import type { AccessRequestItem, AccessRequestProbe, AccessRequestTier } from '@/lib/api/accessRequests'
 import { mapApiError } from '@/lib/api/errors'

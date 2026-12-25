@@ -1,6 +1,6 @@
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { getFileExtension } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'

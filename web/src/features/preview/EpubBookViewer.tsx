@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import type { Book, NavItem, Rendition } from 'epubjs'
 import {
   AlertTriangle,

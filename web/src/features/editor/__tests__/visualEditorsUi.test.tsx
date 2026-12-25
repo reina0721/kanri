@@ -1,14 +1,22 @@
-import { EditorSessionBar } from '@/features/editor/EditorSessionBar'
+import { EditorSessionBar, type EditorSessionBarProps } from '@/features/editor/EditorSessionBar'
 import WysiwygMarkdownEditor from '@/features/editor/WysiwygMarkdownEditor'
 import StructuredConfigVisualEditor from '@/features/editor/config/StructuredConfigVisualEditor'
 import IgnoreRulesVisualEditor from '@/features/editor/ignore/IgnoreRulesVisualEditor'
 import TabularVisualEditor from '@/features/editor/tabular/TabularVisualEditor'
+import { DEFAULT_PUBLIC_SITE_CONFIG } from '@/lib/api/siteConfig'
 import '@/lib/i18n'
+import { useSiteConfigStore } from '@/stores/siteConfig'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
-function SessionBarHarness({ onSave }: { onSave: () => void }) {
+function SessionBarHarness({
+  onSave,
+  overrides,
+}: {
+  onSave: () => void
+  overrides?: Partial<EditorSessionBarProps>
+}) {
   const [note, setNote] = useState('')
   const [open, setOpen] = useState(false)
   return (
@@ -31,7 +39,6 @@ function SessionBarHarness({ onSave }: { onSave: () => void }) {
       onContentWidthChange={vi.fn()}
       collabEnabled
       collabMode={false}
-      isExclusivelyLockedByOther={false}
       onToggleCollab={vi.fn()}
       locksEnabled={false}
       hasActiveLock={false}
@@ -48,6 +55,7 @@ function SessionBarHarness({ onSave }: { onSave: () => void }) {
       onRequestExit={vi.fn()}
       saveOptionsOpen={open}
       onSaveOptionsOpenChange={setOpen}
+      {...overrides}
     />
   )
 }
@@ -74,6 +82,80 @@ describe('Visual editors & quiet session bar interactions', () => {
     // Real Enter submits cleanly
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 })
     expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('decouples live collab toggle from checkout locks and keeps visual mode enabled for Markdown Cloud Docs in collab', () => {
+    const cfg = structuredClone(DEFAULT_PUBLIC_SITE_CONFIG)
+    cfg.features.locksEnabled = true
+    useSiteConfigStore.setState({ config: cfg, loaded: true })
+
+    const onSelectEditView = vi.fn()
+    const onToggleCollab = vi.fn()
+
+    // 1. Exclusive checkout lock held by another user no longer hides the Live Collab toggle
+    //    (backend collab engine enforces read-only downgrade authoritatively)
+    const { rerender } = render(
+      <SessionBarHarness
+        onSave={vi.fn()}
+        overrides={{
+          filename: 'Guide.md',
+          collabEnabled: true,
+          collabMode: false,
+          isExclusivelyLockedByOther: true,
+          locksEnabled: true,
+          hasActiveLock: false,
+          onToggleCollab,
+          onSelectEditView,
+        }}
+      />,
+    )
+    const collabBtn = screen.getByTestId('editor-collab-toggle')
+    expect(collabBtn).toBeVisible()
+    fireEvent.click(collabBtn)
+    expect(onToggleCollab).toHaveBeenCalledTimes(1)
+    // Checkout lock acquire button stays available for single-writer mode outside collab
+    expect(screen.getByTestId('doc-checkout-btn')).toBeInTheDocument()
+
+    // 2. Active Markdown collab keeps Visual (WYSIWYG) mode enabled and hides checkout lock acquire button
+    rerender(
+      <SessionBarHarness
+        onSave={vi.fn()}
+        overrides={{
+          filename: 'Guide.md',
+          collabEnabled: true,
+          collabMode: true,
+          activeEditView: 'wysiwyg',
+          locksEnabled: true,
+          hasActiveLock: false,
+          onToggleCollab,
+          onSelectEditView,
+        }}
+      />,
+    )
+    const mdWysiwygBtn = screen.getByTestId('editor-mode-wysiwyg')
+    expect(mdWysiwygBtn).not.toBeDisabled()
+    expect(mdWysiwygBtn).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(mdWysiwygBtn)
+    expect(onSelectEditView).toHaveBeenCalledWith('wysiwyg')
+    expect(screen.queryByTestId('doc-checkout-btn')).not.toBeInTheDocument()
+
+    // 3. Snapshot-only non-markdown visual files (e.g. CSV) still disable Visual mode during collab
+    rerender(
+      <SessionBarHarness
+        onSave={vi.fn()}
+        overrides={{
+          filename: 'metrics.csv',
+          mimeType: 'text/csv',
+          collabEnabled: true,
+          collabMode: true,
+          activeEditView: 'split',
+          onSelectEditView,
+        }}
+      />,
+    )
+    const csvWysiwygBtn = screen.getByTestId('editor-mode-wysiwyg')
+    expect(csvWysiwygBtn).toBeDisabled()
+    expect(csvWysiwygBtn).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('edits CSV cells and adds rows in TabularVisualEditor', () => {

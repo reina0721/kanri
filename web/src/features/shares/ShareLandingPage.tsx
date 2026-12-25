@@ -1,10 +1,10 @@
 import { SharedAttachmentContext } from '@/features/preview/nodeAttachmentContext'
 import type { NodeReference } from '@/lib/nodeUri'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@kanri/design-system/office'
 import { SiteFooter } from '@/components/SiteFooter'
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { ImageLightbox } from '@/features/preview/ImageLightbox'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { StructuredTextPreview } from '@/features/preview/StructuredTextPreview'
@@ -12,7 +12,7 @@ import * as authAPI from '@/lib/api/auth'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
-import type { ShareAccessPayload, SharePeekPayload, ShareTreeNode } from '@/lib/api/types'
+import type { ShareAccessPayload, SharePeekPayload, ShareTreeNode } from '@kanri/contracts-sdk'
 import {
   isAudioFile,
   isEbookFile,

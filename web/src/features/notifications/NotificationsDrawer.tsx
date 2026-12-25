@@ -1,12 +1,12 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import type { NotificationItem } from '@/lib/api/types'
+} from '@kanri/design-system/office'
+import type { NotificationItem } from '@kanri/contracts-sdk'
 import { formatDateTime, formatRelativeTime } from '@/lib/dateLocale'
 import { cn } from '@/lib/utils'
 import { useDrawersStore } from '@/stores/drawers'

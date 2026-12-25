@@ -71,6 +71,51 @@ test('governance validates controlled locations, SKILL.md frontmatter, ADR/Plan 
     checkGov(root, '.agents/skills/kanri-sample/SKILL.md', '---\nname: [unclosed\ndescription: broken yaml syntax here\n---\n').map(i => i.reason),
     ['invalid-skill-frontmatter']
   );
+  const hiddenSkill = validSkill.replace('\n---\n', '\ndisable-slash-command: true\n---\n');
+  assert.deepEqual(checkGov(root, '.agents/skills/kanri-sample/SKILL.md', hiddenSkill), []);
+  const badHiddenSkill = validSkill.replace('\n---\n', '\ndisable-slash-command: "yes"\n---\n');
+  assert.deepEqual(
+    checkGov(root, '.agents/skills/kanri-sample/SKILL.md', badHiddenSkill).map(i => i.reason),
+    ['invalid-skill-frontmatter']
+  );
+
+  // 2b. Custom subagent (.agents/agents/<name>.md) positive & negative controls.
+  const validAgent = [
+    '---',
+    'name: spi-arch-auditor',
+    'description: >-',
+    '  Read-only backend architecture auditor for Kanri multi-file reviews.',
+    'tools:',
+    '  - read_file',
+    '  - run_command',
+    '  - send_message',
+    'subagent: true',
+    'mainAgent: false',
+    'model: inherit',
+    'commandExecutionPolicy: sandbox',
+    '---',
+    '',
+    '# Auditor',
+    '',
+  ].join('\n');
+  assert.deepEqual(checkGov(root, '.agents/agents/spi-arch-auditor.md', validAgent), []);
+  assert.deepEqual(checkGov(root, '.agents/agents/spi-arch-auditor/agent.md', validAgent), []);
+  assert.deepEqual(
+    checkGov(root, '.agents/agents/wrong-name.md', validAgent).map(i => i.reason),
+    ['agent-name-mismatch']
+  );
+  assert.deepEqual(
+    checkGov(root, '.agents/agents/spi-arch-auditor.md', validAgent.replace('subagent: true', 'subagent: "yes"')).map(i => i.reason),
+    ['invalid-agent-frontmatter']
+  );
+  assert.deepEqual(
+    checkGov(root, '.agents/agents/spi-arch-auditor.md', validAgent.replace('tools:\n  - read_file\n  - run_command\n  - send_message', 'tools: read_file')).map(i => i.reason),
+    ['invalid-agent-frontmatter']
+  );
+  assert.deepEqual(
+    checkGov(root, '.agents/agents/nested/deep/stray.md', validAgent).map(i => i.reason),
+    ['ungoverned-doc-location']
+  );
 
   // 3. Dated Plan skeleton positive & negative controls (including quadruple-backtick nested code fences).
   const validPlan = `# Plan: Seam Split\n\nStatus: proposed\n\n## Problem\nx\n## Proposal\nx\n## Write & Seam Scopes\nx\n## Alternatives considered\nx\n## Verification\nx\n## Risks\nx\n`;

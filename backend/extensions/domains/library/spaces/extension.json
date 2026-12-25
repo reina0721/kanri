@@ -316,6 +316,17 @@
           "fallback": "empty"
         }
       ],
+      "accepts": [
+        {
+          "slot": "spaces.node-lifecycle-hooks",
+          "major": 1,
+          "factory": "NewNodeLifecycleHooks",
+          "method": "AddNodeLifecycleHook",
+          "identity": "NodeLifecycleHookID",
+          "afterContributors": true,
+          "to": "in.LifecycleHooks"
+        }
+      ],
       "contributes": [
         {
           "to": "in.Compliance",

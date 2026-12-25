@@ -15,6 +15,7 @@ import TaskList from '@tiptap/extension-task-list'
 import Typography from '@tiptap/extension-typography'
 import { Markdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
+import { BlockIdExtension } from '../../../../packages/domains/cloud-docs/src/BlockIdExtension'
 import { CalloutExtension, ContainerCalloutExtension } from './extensions/CalloutExtension'
 import { KanriCodeBlockExtension } from './extensions/KanriCodeBlockExtension'
 import { KanriImageExtension } from './extensions/KanriImageExtension'
@@ -34,9 +35,14 @@ import {
 import { WikiLinkExtension, type WikiLinkOptions } from './extensions/WikiLinkExtension'
 import { WysiwygUploadPlaceholderExtension } from './wysiwygUploadPlaceholder'
 
+export const COLLAB_BLOCKS_FIELD = 'blocks'
+export const PAGE_META_FRONTMATTER_KEY = 'frontmatter'
+export const LEGACY_PAGE_META_FRONTMATTER_KEY = 'frontmatterRaw'
+
 export interface MarkdownCollabOptions {
   document: Y.Doc
   field?: string
+  fragment?: Y.XmlFragment
   awareness: Awareness
   user: {
     name: string
@@ -62,6 +68,7 @@ export function createKanriMarkdownExtensions(
       link: false,
       ...(opts.collab ? { undoRedo: false } : {}),
     }),
+    BlockIdExtension,
     ContainerCalloutExtension,
     CalloutExtension,
     MermaidBlockExtension,
@@ -78,7 +85,7 @@ export function createKanriMarkdownExtensions(
     RawSpecialBlockExtension,
     RawMarkdownBlockExtension,
     RawInlineTokenExtension,
-    Highlight.configure({ multicolor: false }),
+    Highlight.configure({ multicolor: true }),
     Link.configure({
       openOnClick: false,
       autolink: true,
@@ -109,10 +116,14 @@ export function createKanriMarkdownExtensions(
 
   if (opts.collab) {
     extensions.push(
-      Collaboration.configure({
-        document: opts.collab.document,
-        field: opts.collab.field ?? 'blocks',
-      }),
+      Collaboration.configure(
+        opts.collab.fragment
+          ? { fragment: opts.collab.fragment }
+          : {
+              document: opts.collab.document,
+              field: opts.collab.field ?? COLLAB_BLOCKS_FIELD,
+            },
+      ),
       CollaborationCaret.configure({
         provider: { awareness: opts.collab.awareness },
         user: opts.collab.user,

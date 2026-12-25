@@ -1,5 +1,5 @@
 import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@kanri/design-system/office'
 import RequireAuth from '@/features/auth/RequireAuth'
 import { SystemUnconfiguredView } from '@/features/setup/SystemUnconfiguredView'
 import AppLayout from '@/layout/AppLayout'

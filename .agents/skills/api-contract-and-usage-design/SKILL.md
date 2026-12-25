@@ -6,6 +6,7 @@ description: >-
   and their consumer usage documentation to enforce complete machine-readable schemas,
   shared-base protocol inheritance, capability-oriented call choreography, and
   source-grounded error recovery examples.
+disable-slash-command: true
 ---
 
 # 对外接口契约与消费说明书设计准则

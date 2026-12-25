@@ -221,7 +221,8 @@
     "statusUnsaved": "未儲存變更",
     "statusAutoSavePaused": "自動儲存已暫停",
     "statusSynced": "已同步",
-    "collabVisualDisabledHint": "即時協作房間以純文字模式執行，離開房間後將自動恢復視覺化編輯。",
+    "collabVisualDisabledHint": "目前檔案類型的即時協作以原始碼模式執行，離開協作後將自動恢復視覺化編輯。",
+    "collabModeSwitchHint": "如需在視覺化協作與原始碼協作之間切換，請先離開目前的協作房間。",
     "moreActions": "更多編輯選項",
     "localAutoSave": "本機草稿自動儲存",
     "saveOptionsAria": "儲存選項與版本備註",
@@ -233,7 +234,7 @@
   },
   "collabGuard": {
     "title": "加入即時協作前是否先儲存本機變更？",
-    "description": "加入協作房間會載入共享的即時文件。請先儲存本機草稿，或放棄未儲存變更後加入。",
+    "description": "加入協作房間會從伺服器同步共享的即時文件狀態。請先儲存本機變更，或放棄本機草稿後再加入。",
     "saveAndJoin": "先儲存並加入",
     "discardAndJoin": "放棄本機草稿並加入"
   },

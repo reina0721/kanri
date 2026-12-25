@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { NodeVersion, SpaceNode, SpaceRevision, VersionDiffPayload } from './types'
+import type { NodeVersion, SpaceNode, SpaceRevision, VersionDiffPayload } from '@kanri/contracts-sdk'
 
 export async function listNodeVersions(
   spaceId: string,

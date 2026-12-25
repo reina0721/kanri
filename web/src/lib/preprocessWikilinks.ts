@@ -1,5 +1,5 @@
 import type { PageNode } from '@/lib/api/pages'
-import type { NodeLink } from '@/lib/api/types'
+import type { NodeLink } from '@kanri/contracts-sdk'
 
 const WIKILINK_RE = /\[\[(\S[^\]|#\n]*?)(?:#([^\]|\n]+?))?(?:\|([^\]\n]+?))?\]\]/g
 

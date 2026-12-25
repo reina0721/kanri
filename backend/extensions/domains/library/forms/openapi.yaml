@@ -1,0 +1,277 @@
+paths:
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form:
+    get:
+      summary: Get form definition
+      operationId: getFormDefinition
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Form definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormDefinition'
+    put:
+      summary: Save form definition
+      operationId: saveFormDefinition
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormDefinition'
+      responses:
+        '200':
+          description: Saved form definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormDefinition'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy:
+    get:
+      summary: Get form share policy
+      operationId: getFormSharePolicy
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Form share policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+    patch:
+      summary: Update form share policy
+      operationId: updateFormSharePolicy
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token:
+    post:
+      summary: Regenerate form share token
+      operationId: regenerateFormShareToken
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated policy with new share token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics:
+    get:
+      summary: Get form analytics
+      operationId: getFormAnalytics
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Aggregated form analytics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormAnalytics'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions:
+    get:
+      summary: List form submissions
+      operationId: listFormSubmissions
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Paginated form submissions
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score:
+    patch:
+      summary: Update manual grading score for a submission
+      operationId: updateFormSubmissionScore
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: submissionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated submission
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}:
+    delete:
+      summary: Delete a form submission
+      operationId: deleteFormSubmission
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: submissionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Deleted
+  /api/v1/forms/public/{shareToken}:
+    get:
+      summary: Fetch public or scoped form view (answer keys stripped)
+      operationId: getPublicForm
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Public form view
+    post:
+      summary: Submit public or scoped form response
+      operationId: submitPublicForm
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '201':
+          description: Created submission
+  /api/v1/forms/public/{shareToken}/my-submissions:
+    get:
+      summary: List caller's own submissions for a form
+      operationId: listMyFormSubmissions
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Caller submissions
+  /api/v1/forms/public/{shareToken}/upload-grant:
+    post:
+      summary: Issue scoped guest CAS attachment upload grant
+      operationId: issueFormGuestUploadGrant
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Scoped upload grant
+  /api/v1/admin/forms:
+    get:
+      summary: List all forms across spaces for governance auditing
+      operationId: adminListForms
+      responses:
+        '200':
+          description: Admin forms list
+  /api/v1/admin/forms/{formId}/status:
+    post:
+      summary: Emergency pause or close a form
+      operationId: adminSetFormStatus
+      parameters:
+        - name: formId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Updated share policy
+components:
+  schemas:
+    FormDefinition:
+      type: object
+      properties:
+        formId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        title: { type: string }
+        mode:
+          type: string
+          enum: [survey, intake, quiz_exam, weighted_assessment]
+        schemaVersion: { type: integer }
+    FormSharePolicy:
+      type: object
+      properties:
+        formId: { type: string }
+        shareToken: { type: string }
+        status:
+          type: string
+          enum: [draft, collecting, paused, closed]
+        accessScope:
+          type: string
+          enum: [org_authenticated, org_scoped_teams_roles, public_anonymous]
+    FormAnalytics:
+      type: object
+      properties:
+        formId: { type: string }
+        totalSubmissions: { type: integer }
+        averageDurationSec: { type: number }

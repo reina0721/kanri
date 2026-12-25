@@ -5,6 +5,7 @@ description: >-
   domain to verify server-rendered social preview cards, search crawler isolation,
   mobile viewport ergonomics, public legal/takedown/data-rights flows, and external
   status communication.
+disable-slash-command: true
 ---
 
 # 公网 Web 站点首航门面、收录隔离与合规核验

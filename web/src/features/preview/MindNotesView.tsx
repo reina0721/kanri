@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import dagre from '@dagrejs/dagre'
 import {
   Background,
@@ -12,6 +12,7 @@ import '@xyflow/react/dist/style.css'
 import { Maximize2, Network, Workflow } from 'lucide-react'
 import { Transformer } from 'markmap-lib'
 import { Markmap } from 'markmap-view'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 const transformer = new Transformer()
@@ -97,6 +98,7 @@ function buildDagreFlowGraph(
 }
 
 export function MindNotesView({ markdown, title }: MindNotesViewProps) {
+  const { t } = useTranslation('kanri')
   const [engine, setEngine] = useState<'markmap' | 'flow'>('markmap')
   const svgRef = useRef<SVGSVGElement | null>(null)
   const mmRef = useRef<Markmap | null>(null)
@@ -144,7 +146,7 @@ export function MindNotesView({ markdown, title }: MindNotesViewProps) {
             }`}
           >
             <Network className="size-3.5" />
-            Markmap
+            {t('suites.mindMap')}
           </button>
           <button
             type="button"
@@ -156,7 +158,7 @@ export function MindNotesView({ markdown, title }: MindNotesViewProps) {
             }`}
           >
             <Workflow className="size-3.5" />
-            Node Graph
+            {t('suites.mindOutline')}
           </button>
         </div>
 

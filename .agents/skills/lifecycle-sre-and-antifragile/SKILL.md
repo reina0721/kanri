@@ -4,6 +4,7 @@ description: >-
   Use when designing health and readiness probes, symptom-based alerts, runtime
   feature kill-switches, graceful dependency degradation, disaster-recovery drills,
   or triaging live production incidents.
+disable-slash-command: true
 ---
 
 # 生产可靠性（SRE）、动态降级与突发故障止血准则

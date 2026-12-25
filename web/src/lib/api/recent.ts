@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { MyShareItem, RecentNodeItem, SharedWithMeItem, TagFacetItem } from './types'
+import type { MyShareItem, RecentNodeItem, SharedWithMeItem, TagFacetItem } from '@kanri/contracts-sdk'
 
 export async function getMyRecent(params?: {
   action?: 'view' | 'edit'

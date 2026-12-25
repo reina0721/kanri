@@ -21,6 +21,7 @@ type ACLEvaluateInput = struct {
 
 type ACLEvaluator interface {
 	Evaluate(ctx context.Context, in ACLEvaluateInput) (ACLDecision, error)
+	SpaceACLEpoch(ctx context.Context, spaceID string) (int64, error)
 }
 
 type EffectiveNodePolicy = struct {

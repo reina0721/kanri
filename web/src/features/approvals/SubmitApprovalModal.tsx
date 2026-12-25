@@ -1,5 +1,5 @@
 import { EmployeePicker } from '@/components/EmployeePicker'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
@@ -7,13 +7,13 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import * as approvalsAPI from '@/lib/api/approvals'
 import { mapApiError } from '@/lib/api/errors'
-import type { ApprovalRequest, DirectoryUserCard, StageSpec } from '@/lib/api/types'
+import type { ApprovalRequest, DirectoryUserCard, StageSpec } from '@kanri/contracts-sdk'
 import { useQueryClient } from '@tanstack/react-query'
 import { GitPullRequestDraft, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'

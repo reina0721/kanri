@@ -4,6 +4,7 @@ description: >-
   Use ONLY when establishing visual direction, tactile surface materiality, focus
   deference, editorial typography tension, community warmth, or earned milestone
   micro-delight for consumer-facing apps, content stages, brand portals, or creator spaces.
+disable-slash-command: true
 ---
 
 # 消费级产品视觉世界、器物温度与微庆典准则

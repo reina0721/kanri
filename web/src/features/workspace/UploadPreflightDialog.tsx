@@ -1,13 +1,13 @@
 import { FileTypeIcon } from '@/components/FileTypeIcon'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Button } from '@kanri/design-system/office'
+import { Checkbox } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,13 +15,13 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as spacesAPI from '@/lib/api/spaces'
-import type { Space } from '@/lib/api/types'
+import type { Space } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import {

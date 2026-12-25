@@ -4,6 +4,7 @@ description: >-
   Use when writing regression or feature tests, verifying bug fixes, or running
   adversarial end-to-end verification to enforce red-before-green test discipline,
   observable contract assertions, and stress testing of interactive clients.
+disable-slash-command: true
 ---
 
 # 红绿复现纪律与对抗性端到端质检准则

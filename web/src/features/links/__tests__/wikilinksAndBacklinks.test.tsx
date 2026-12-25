@@ -5,7 +5,7 @@ import {
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import type { PageNode } from '@/lib/api/pages'
-import type { LinkSuggestion, NodeLink } from '@/lib/api/types'
+import type { LinkSuggestion, NodeLink } from '@kanri/contracts-sdk'
 import '@/lib/i18n'
 import { buildWikiTitleIndex, preprocessWikilinks } from '@/lib/preprocessWikilinks'
 import { fireEvent, render, screen } from '@testing-library/react'

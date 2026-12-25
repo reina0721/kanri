@@ -1,15 +1,9 @@
 {
-  "locks.invalid_input": "잘못된 체크아웃 잠금 또는 공동 편집 요청입니다.",
-  "locks.not_found": "잠금 또는 대상 문서를 찾을 수 없습니다.",
-  "locks.forbidden": "이 잠금 또는 공동 편집 작업을 수행할 권한이 없습니다.",
+  "locks.invalid_input": "잘못된 체크아웃 잠금 요청입니다.",
+  "locks.not_found": "잠금 또는 대상 파일을 찾을 수 없습니다.",
+  "locks.forbidden": "이 체크아웃 잠금 작업을 수행할 권한이 없습니다.",
   "locks.conflict": "이 파일은 현재 다른 사용자가 잠갔습니다.",
-  "locks.disabled": "문서 체크아웃 잠금 또는 실시간 공동 편집 기능이 현재 비활성화되어 있습니다.",
-  "locks.room_full": "이 공동 편집 방의 최대 참여자 수에 도달했습니다.",
-  "locks.invalid_ticket": "공동 편집 세션 티켓이 잘못되었거나 만료되었습니다.",
-  "locks.unavailable": "잠금 및 공동 편집 서비스를 일시적으로 사용할 수 없습니다.",
-  "locks.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
-  "locks.approval_required": "이 디렉터리는 게시 승인이 필요하여 공동 편집으로 직접 수정할 수 없습니다.",
-  "locks.origin_denied": "이 WebSocket 출처는 공동 편집 연결이 허용되지 않습니다.",
-  "locks.cfg_collab_flush_interval_ms": "실시간 공동 편집 CRDT 업데이트 비동기 일괄 플러시 간격(밀리초, 50–5000).",
-  "locks.cfg_collab_heartbeat_seconds": "공동 편집 방의 WebSocket Ping 하트비트 간격(초, 5–120)."
+  "locks.disabled": "파일 체크아웃 잠금 기능이 현재 비활성화되어 있습니다.",
+  "locks.unavailable": "체크아웃 잠금 서비스를 일시적으로 사용할 수 없습니다.",
+  "locks.rate_limited": "체크아웃 잠금 요청이 너무 많습니다. 잠시 후 다시 시도하세요."
 }

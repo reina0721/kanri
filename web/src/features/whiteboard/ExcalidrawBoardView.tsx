@@ -1,11 +1,12 @@
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
 import { BreadcrumbsBar } from '@/features/workspace/BreadcrumbsBar'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
-import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
+import type { BreadcrumbItem, Space, SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
+import { useDesignModeStore } from '@/features/designtoggle/designmode'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { Excalidraw } from '@excalidraw/excalidraw'
@@ -58,7 +59,21 @@ export function ExcalidrawBoardView({
   breadcrumbs,
   onNodeUpdated,
 }: ExcalidrawBoardViewProps) {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
+  const designMode = useDesignModeStore((s) => s.mode)
+  const isDark =
+    designMode === 'dark' ||
+    (designMode === 'system' &&
+      typeof document !== 'undefined' &&
+      (document.documentElement.dataset.theme === 'dark' || document.documentElement.classList.contains('dark')))
+  const excalidrawLang = (() => {
+    const l = (i18n.language || 'en').toLowerCase()
+    if (l.startsWith('zh-hant') || l.startsWith('zh-tw')) return 'zh-TW'
+    if (l.startsWith('zh')) return 'zh-CN'
+    if (l.startsWith('ja')) return 'ja-JP'
+    if (l.startsWith('ko')) return 'ko-KR'
+    return 'en'
+  })()
   const canEdit = hasCapability(node.effectiveCapabilities, 'edit')
   const canDownload = hasCapability(node.effectiveCapabilities, 'download')
   const collabEnabled = useSiteConfigStore((s) => s.config.features.collabEnabled)
@@ -121,20 +136,15 @@ export function ExcalidrawBoardView({
           if (!cancelled) setCollabConnected(snap.status === 'connected' && snap.synced)
         })
 
-        provider.canvas.observe((_ev, tr) => {
+        const elMap = provider.doc.getMap<Record<string, unknown>>('boardElements')
+        elMap.observe((_ev, tr) => {
           if (tr.origin === 'local-excalidraw' || cancelled) return
-          const remoteJson = provider.canvas.get('elementsJson')
-          if (typeof remoteJson === 'string' && remoteJson !== lastBroadcastJsonRef.current) {
+          const merged = Array.from(elMap.values())
+          if (merged.length > 0) {
+            applyingRemoteRef.current = true
             try {
-              const parsed = JSON.parse(remoteJson) as Record<string, unknown>[]
-              if (Array.isArray(parsed)) {
-                applyingRemoteRef.current = true
-                lastBroadcastJsonRef.current = remoteJson
-                latestElementsRef.current = parsed
-                excalidrawApiRef.current?.updateScene?.({ elements: parsed })
-              }
-            } catch {
-              // ignore malformed remote elements
+              latestElementsRef.current = merged
+              excalidrawApiRef.current?.updateScene?.({ elements: merged })
             } finally {
               applyingRemoteRef.current = false
             }
@@ -165,11 +175,16 @@ export function ExcalidrawBoardView({
     (elements: readonly Record<string, unknown>[]) => {
       latestElementsRef.current = elements
       if (!canEdit || applyingRemoteRef.current || !collabRef.current) return
-      const json = JSON.stringify(elements)
-      if (json === lastBroadcastJsonRef.current) return
-      lastBroadcastJsonRef.current = json
+      const elMap = collabRef.current.doc.getMap<Record<string, unknown>>('boardElements')
       collabRef.current.doc.transact(() => {
-        collabRef.current?.canvas.set('elementsJson', json)
+        for (const el of elements) {
+          const id = typeof el.id === 'string' ? el.id : ''
+          if (!id) continue
+          const existing = elMap.get(id)
+          if (!existing || existing.versionNonce !== el.versionNonce || existing.version !== el.version) {
+            elMap.set(id, el)
+          }
+        }
       }, 'local-excalidraw')
     },
     [canEdit],
@@ -210,7 +225,7 @@ export function ExcalidrawBoardView({
           {collabConnected && (
             <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:text-violet-300">
               <Radio className="size-3 animate-pulse" />
-              Live Yjs
+              {t('suites.liveCollab')}
             </span>
           )}
         </div>
@@ -240,6 +255,8 @@ export function ExcalidrawBoardView({
             </div>
           ) : (
             <Excalidraw
+              langCode={excalidrawLang}
+              theme={isDark ? 'dark' : 'light'}
               excalidrawAPI={(api) => {
                 excalidrawApiRef.current = api as unknown as {
                   updateScene?: (scene: Record<string, unknown>) => void

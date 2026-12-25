@@ -7,7 +7,7 @@ import {
 } from '@/features/approvals/approvalUtils'
 import { SubmitApprovalModal } from '@/features/approvals/SubmitApprovalModal'
 import * as approvalsAPI from '@/lib/api/approvals'
-import type { ApprovalRequest } from '@/lib/api/types'
+import type { ApprovalRequest } from '@kanri/contracts-sdk'
 import '@/lib/i18n'
 import { useSessionStore } from '@/stores/session'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

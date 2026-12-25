@@ -52,6 +52,8 @@ func InferModality(name, previewKind, mimeType, requested string) string {
 	switch strings.ToLower(strings.TrimSpace(requested)) {
 	case api.ModalityPage, api.ModalityCanvas, api.ModalitySheet, api.ModalityCode:
 		return strings.ToLower(strings.TrimSpace(requested))
+	case FieldCodeMirror:
+		return api.ModalityCode
 	}
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(name)))
 	switch ext {
@@ -132,6 +134,24 @@ func SeedDocFromBytes(doc *crdt.Doc, modality string, raw []byte) {
 			}, "server-seed")
 		}
 	}
+}
+
+// HydrateModalityFromLegacy populates Y.XmlFragment("blocks") and Y.Map("pageMeta")
+// when a persisted page document only holds legacy Y.Text("codemirror") content,
+// ensuring mode-aware Cloud Docs clients receive structured blocks over SyncStep2.
+func HydrateModalityFromLegacy(doc *crdt.Doc, modality string) bool {
+	if doc == nil || modality != api.ModalityPage {
+		return false
+	}
+	if doc.GetXmlFragment(FieldBlocks).Len() > 0 {
+		return false
+	}
+	legacy := doc.GetText(FieldCodeMirror).ToString()
+	if strings.TrimSpace(legacy) == "" {
+		return false
+	}
+	seedPageFromMarkdown(doc, legacy)
+	return doc.GetXmlFragment(FieldBlocks).Len() > 0
 }
 
 // ReconcileExternalBytes updates an existing crdt.Doc when an authoritative non-collab write

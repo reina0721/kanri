@@ -47,17 +47,6 @@ type ACLEvaluator interface {
 	Evaluate(ctx context.Context, in ACLEvaluateInput) (ACLDecision, error)
 }
 
-type EffectiveNodePolicy = struct {
-	InheritParent    bool
-	RequireStepUp2FA bool
-	ApprovalRequired bool
-	AllowedCIDRs     []string
-}
-
-type PolicyEvaluator interface {
-	EffectiveNodePolicy(ctx context.Context, spaceID, nodeID string, ancestorIDs []string) (EffectiveNodePolicy, error)
-}
-
 type NodeDetail = struct {
 	Exists           bool
 	SpaceID          string
@@ -90,46 +79,6 @@ type MetadataReader interface {
 
 type batchNodeDetailsReader interface {
 	BatchNodeDetails(ctx context.Context, spaceID string, nodeIDs []string) (map[string]NodeDetail, error)
-}
-
-type CommitFileInput = struct {
-	SpaceID        string
-	NodeID         string
-	ParentID       string
-	Name           string
-	BaseVersionNo  int64
-	BlobHash       string
-	MIMEType       string
-	ChangeNote     string
-	Source         string
-	ActorAccountID string
-	Now            int64
-}
-
-type CommitFileResult = struct {
-	SpaceID    string
-	NodeID     string
-	VersionNo  int64
-	RevisionNo int64
-	BlobHash   string
-	SizeBytes  int64
-}
-
-type VersionWriter interface {
-	CommitFileVersion(ctx context.Context, in CommitFileInput) (CommitFileResult, error)
-}
-
-type BlobInfo = struct {
-	SHA256    string
-	ObjectKey string
-	SizeBytes int64
-	MIMEType  string
-	CreatedAt int64
-}
-
-type BlobStore interface {
-	PutBytes(ctx context.Context, data []byte, mimeType, actorID string, now int64) (BlobInfo, error)
-	ReadBounded(ctx context.Context, sha256 string, maxBytes int64) ([]byte, BlobInfo, error)
 }
 
 type lockDoc struct {

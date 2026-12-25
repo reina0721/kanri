@@ -2,32 +2,50 @@ import i18next from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import zhCommon from '../locales/zh-Hans/common.json'
 import zhEditor from '../locales/zh-Hans/editor.json'
-import zhKanri from '../locales/zh-Hans/kanri.json'
 import zhViewer from '../locales/zh-Hans/viewer.json'
 import enCommon from '../locales/en/common.json'
 import enEditor from '../locales/en/editor.json'
-import enKanri from '../locales/en/kanri.json'
 import enViewer from '../locales/en/viewer.json'
 import './dateLocale'
 import './documentLang'
+
+const eagerDomainModules = import.meta.glob<{ default: Record<string, unknown> }>(
+  '../locales/{zh-Hans,en}/domains/*.json',
+  { eager: true },
+)
 
 const lazyLocaleModules = import.meta.glob<{ default: Record<string, unknown> }>(
   '../locales/{zh-Hant,ja,ko}/*.json',
 )
 
+const lazyDomainModules = import.meta.glob<{ default: Record<string, unknown> }>(
+  '../locales/{zh-Hant,ja,ko}/domains/*.json',
+)
+
 const LOCALE_PATH_PATTERN = /\.\.\/locales\/([^/]+)\/([^/]+)\.json$/
+const DOMAIN_PATH_PATTERN = /\.\.\/locales\/([^/]+)\/domains\/([^/]+)\.json$/
+
+function mergeEagerDomains(lang: string): Record<string, unknown> {
+  const merged: Record<string, unknown> = {}
+  for (const [filePath, mod] of Object.entries(eagerDomainModules)) {
+    const match = DOMAIN_PATH_PATTERN.exec(filePath)
+    if (!match || match[1] !== lang) continue
+    Object.assign(merged, mod.default)
+  }
+  return merged
+}
 
 const resources: Record<string, Record<string, Record<string, unknown>>> = {
   'zh-Hans': {
     common: zhCommon,
     editor: zhEditor,
-    kanri: zhKanri,
+    kanri: mergeEagerDomains('zh-Hans'),
     viewer: zhViewer,
   },
   en: {
     common: enCommon,
     editor: enEditor,
-    kanri: enKanri,
+    kanri: mergeEagerDomains('en'),
     viewer: enViewer,
   },
 }
@@ -46,6 +64,15 @@ export async function loadLocaleBundle(locale: string): Promise<void> {
     loaders.push(
       loader().then((mod) => {
         i18next.addResourceBundle(lang, namespace, mod.default, true, true)
+      }),
+    )
+  }
+  for (const [filePath, loader] of Object.entries(lazyDomainModules)) {
+    const match = DOMAIN_PATH_PATTERN.exec(filePath)
+    if (!match || match[1] !== normalized) continue
+    loaders.push(
+      loader().then((mod) => {
+        i18next.addResourceBundle(normalized, 'kanri', mod.default, true, true)
       }),
     )
   }

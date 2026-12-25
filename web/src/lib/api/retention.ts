@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { SpaceRetentionStatus } from './types'
+import type { SpaceRetentionStatus } from '@kanri/contracts-sdk'
 
 export async function getSpaceRetentionStatus(
   spaceId: string,

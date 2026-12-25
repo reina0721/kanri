@@ -347,11 +347,20 @@ export function isStepUpRequiredError(err: unknown): err is KanriApiError {
 }
 
 export function isNodeLockedError(err: unknown): err is KanriApiError {
-  return err instanceof KanriApiError && (err.status === 423 || err.code === 'spaces.node_locked')
+  return (
+    err instanceof KanriApiError &&
+    (err.status === 423 ||
+      err.code === 'spaces.node_locked' ||
+      err.code === 'locks.conflict' ||
+      err.code === 'collab.lock_conflict')
+  )
 }
 
 export function isApprovalRequiredError(err: unknown): err is KanriApiError {
-  return err instanceof KanriApiError && err.code === 'spaces.approval_required'
+  return (
+    err instanceof KanriApiError &&
+    (err.code === 'spaces.approval_required' || err.code === 'collab.approval_required')
+  )
 }
 
 export function isQuotaExceededError(err: unknown): err is KanriApiError {

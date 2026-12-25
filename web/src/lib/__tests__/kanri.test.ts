@@ -96,11 +96,34 @@ describe('Kanri web domain helpers', () => {
     expect(isNodeLockedError(locked)).toBe(true)
     expect(mapApiError(locked).code).toBe('spaces.node_locked')
 
+    const checkoutLockConflict = new KanriApiError(409, 'locks.conflict', 'Checked out by another user')
+    expect(isNodeLockedError(checkoutLockConflict)).toBe(true)
+    expect(mapApiError(checkoutLockConflict)).toEqual({
+      message: 'Checked out by another user',
+      code: 'locks.conflict',
+      status: 409,
+    })
+
+    const collabLockConflict = new KanriApiError(
+      409,
+      'collab.lock_conflict',
+      'File is exclusively checked out by another user',
+    )
+    expect(isNodeLockedError(collabLockConflict)).toBe(true)
+    expect(mapApiError(collabLockConflict)).toEqual({
+      message: 'File is exclusively checked out by another user',
+      code: 'collab.lock_conflict',
+      status: 409,
+    })
+
     const conflict = new KanriApiError(409, 'spaces.version_conflict', 'Conflict')
     expect(isConflictError(conflict)).toBe(true)
 
     const approval = new KanriApiError(403, 'spaces.approval_required', 'Approval required')
     expect(isApprovalRequiredError(approval)).toBe(true)
+
+    const collabApproval = new KanriApiError(409, 'collab.approval_required', 'Approval required')
+    expect(isApprovalRequiredError(collabApproval)).toBe(true)
 
     const quota = new KanriApiError(507, 'spaces.quota_exceeded', 'Quota exceeded')
     expect(isQuotaExceededError(quota)).toBe(true)

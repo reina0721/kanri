@@ -1,4 +1,4 @@
-import type { NodeComment } from '@/lib/api/types'
+import type { NodeComment } from '@kanri/contracts-sdk'
 
 export interface ActiveMentionMatch {
   query: string

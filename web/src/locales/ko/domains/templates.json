@@ -1,0 +1,49 @@
+{
+    "templates":  {
+                      "newFromTemplateButton":  "템플릿으로 생성",
+                      "newFromTemplateTitle":  "템플릿으로 새 문서 만들기",
+                      "newFromTemplateDesc":  "템플릿을 선택하고 변수 치환 결과를 미리 확인하세요.",
+                      "manageButton":  "템플릿 관리",
+                      "manageTitle":  "공간 템플릿 관리",
+                      "manageDesc":  "이 공간에서 재사용할 문서 템플릿을 생성, 수정 또는 삭제합니다.",
+                      "empty":  "이 공간에서 사용할 수 있는 템플릿이 아직 없습니다.",
+                      "emptySpaceTemplates":  "공간 전용 템플릿이 아직 없습니다.",
+                      "createFirstTemplate":  "첫 템플릿 만들기",
+                      "filterPlaceholder":  "템플릿 검색...",
+                      "scopeGlobal":  "전역",
+                      "scopeSpace":  "공간",
+                      "docTitleLabel":  "문서 제목",
+                      "docTitlePlaceholder":  "예: 주간 회의록",
+                      "filenameLabel":  "파일 이름 (선택)",
+                      "livePreviewLabel":  "미리보기",
+                      "untitledPreview":  "제목 없음",
+                      "createDocumentBtn":  "문서 생성",
+                      "createdFromTemplateToast":  "템플릿으로 \"{{name}}\" 문서를 생성했습니다",
+                      "spaceTemplatesCount":  "공간 템플릿 {{count}}개",
+                      "newTemplateBtn":  "새로 만들기",
+                      "nameLabel":  "템플릿 이름",
+                      "namePlaceholder":  "예: 아키텍처 의사결정 기록",
+                      "categoryLabel":  "카테고리",
+                      "categoryPlaceholder":  "예: 엔지니어링",
+                      "defaultFilenameLabel":  "기본 파일 이름",
+                      "defaultTagsLabel":  "기본 태그",
+                      "contentLabel":  "본문 템플릿",
+                      "createdToast":  "템플릿이 생성되었습니다",
+                      "updatedToast":  "템플릿이 업데이트되었습니다",
+                      "deletedToast":  "템플릿이 삭제되었습니다",
+                      "deleteConfirmTitle":  "\"{{name}}\" 템플릿을 삭제할까요?",
+                      "deleteConfirmDesc":  "이 템플릿으로 이미 생성된 문서는 영향을 받지 않습니다."
+                  },
+    "feishuTemplates":  {
+                            "title":  "템플릿 센터",
+                            "subtitle":  "바로 사용할 수 있는 클라우드 문서 및 Kanri Base 템플릿으로 빠르게 시작하세요.",
+                            "useTemplate":  "템플릿 사용",
+                            "cat":  {
+                                        "all":  "전체",
+                                        "product":  "제품",
+                                        "meetings":  "회의",
+                                        "engineering":  "엔지니어링",
+                                        "team":  "팀"
+                                    }
+                        }
+}

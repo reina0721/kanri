@@ -1,5 +1,5 @@
 import { resolveUsers } from '@/lib/api/directory'
-import type { DirectoryUserCard } from '@/lib/api/types'
+import type { DirectoryUserCard } from '@kanri/contracts-sdk'
 import { create } from 'zustand'
 
 interface UserDirectoryState {

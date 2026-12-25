@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { DLPStatusResponse, SensitivityLabel } from './types'
+import type { DLPStatusResponse, SensitivityLabel } from '@kanri/contracts-sdk'
 
 export async function getDLPStatus(signal?: AbortSignal): Promise<DLPStatusResponse> {
   return apiRequest<DLPStatusResponse>('/api/v1/security/dlp/status', { signal })

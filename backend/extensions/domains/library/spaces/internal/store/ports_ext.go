@@ -354,6 +354,7 @@ type Extensions struct {
 	Notifications    NotificationsDispatcher
 	Enqueuer         jobs.Enqueuer
 	Cipher           secrets.EnvelopeCipher
+	LifecycleHooks   *NodeLifecycleHooks
 }
 
 func (s *Store) SetExtensions(ext Extensions) {
@@ -380,6 +381,10 @@ func (s *Store) SetExtensions(ext Extensions) {
 	s.notifications = ext.Notifications
 	s.enqueuer = ext.Enqueuer
 	s.cipher = ext.Cipher
+	if ext.LifecycleHooks != nil {
+		ext.LifecycleHooks.Seal()
+		s.lifecycleHooks = ext.LifecycleHooks
+	}
 	if ext.Cache != nil && s.spaceCache == nil {
 		if ns, err := ext.Cache.Namespace(hotcache.Spec{
 			Name:       "spaces-meta",

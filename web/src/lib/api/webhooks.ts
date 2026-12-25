@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { WebhookDelivery, WebhookSubscription } from './types'
+import type { WebhookDelivery, WebhookSubscription } from '@kanri/contracts-sdk'
 
 export const SPACE_WEBHOOK_EVENT_PATTERNS = [
   'node.*',

@@ -5,6 +5,7 @@ description: >-
   architecture, debugging, coding, or review task to apply empirical truth-seeking,
   primary-source open-source study, conversational spark capture, open-ended conceptual
   growth, reversibility-aware boundary judgment, and root-cause circuit breaking.
+disable-slash-command: true
 ---
 
 # 独立推演、一手求真与开放式认知演进

@@ -5,6 +5,7 @@ description: >-
   framework: choosing per-route SSR/SWR/CSR rendering modes, preventing hydration
   mismatch or FOUC, synchronizing URL navigation state, bounding thin BFF proxies,
   or isolating browser and native OS host APIs.
+disable-slash-command: true
 ---
 
 # 同构 Web 架构、水合一致性与跨宿主边界准则（Daniel Roe · Rich Harris · Ryan Florence）

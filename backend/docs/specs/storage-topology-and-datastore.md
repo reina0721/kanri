@@ -120,7 +120,8 @@ Each physical PostgreSQL store owns a connection pool. Its default pgx query mod
 | `domains.preview` | `serverfull`, `asyncworker` | `data` | `datastore` | `48` | `preview_artifacts` | — |
 | `domains.sync` | `serverfull` | `data` | `datastore` | `48` | `sync_clients`, `sync_plans`, `sync_batches`, `sync_offline_sessions` | — |
 | `domains.search` | `serverfull`, `asyncworker` | `data` | `datastore` | `49` | `search_index_state` | — |
-| `domains.locks` | `serverfull` | `data` | `datastore` | `50` | `kb_node_locks`, `kb_collab_docs`, `kb_collab_updates` | — |
+| `domains.locks` | `serverfull`, `asyncworker` | `data` | `datastore` | `50` | `kb_node_locks` | — |
+| `domains.collab` | `serverfull`, `asyncworker` | `data` | `datastore` | `51` | `collab_docs`, `collab_updates`, `collab_blob_refs` | — |
 | `domains.auditquery` | `serverfull`, `asyncworker` | `data` | `datastore` | `52` | `audit_siem_sinks`, `audit_siem_cursors`, `audit_siem_dlq` | — |
 | `domains.notifications` | `serverfull`, `asyncworker` | `data` | `datastore` | `52` | `user_notifications`, `user_notification_prefs`, `user_push_devices` | — |
 | `domains.comments` | `serverfull` | `data` | `datastore` | `53` | `kb_comments` | — |

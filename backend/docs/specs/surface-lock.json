@@ -262,6 +262,11 @@
       "unit": "domains.comments.http"
     },
     {
+      "route": "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
       "leaf": "extensions/domains/library/locks",
       "unit": "domains.locks.http"
@@ -470,6 +475,11 @@
       "route": "GET /api/v1/admin/feedback/{feedbackId}",
       "leaf": "extensions/domains/collab/feedback",
       "unit": "domains.feedback.http"
+    },
+    {
+      "route": "GET /api/v1/admin/forms",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
     },
     {
       "route": "GET /api/v1/admin/identity/guests",
@@ -937,6 +947,16 @@
       "unit": "domains.feedback.http"
     },
     {
+      "route": "GET /api/v1/forms/public/{shareToken}",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "GET /api/v1/forms/public/{shareToken}/my-submissions",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "GET /api/v1/invitations/{code}/availability",
       "leaf": "extensions/domains/identity/invitations",
       "unit": "domains.invitations.http"
@@ -1305,6 +1325,26 @@
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
     },
     {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/links",
@@ -1702,6 +1742,16 @@
       "unit": "domains.comments.http"
     },
     {
+      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
       "leaf": "extensions/domains/library/locks",
       "unit": "domains.locks.http"
@@ -1860,6 +1910,11 @@
       "route": "POST /api/v1/admin/feedback/{feedbackId}/replies",
       "leaf": "extensions/domains/collab/feedback",
       "unit": "domains.feedback.http"
+    },
+    {
+      "route": "POST /api/v1/admin/forms/{formId}/status",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
     },
     {
       "route": "POST /api/v1/admin/identity/guests",
@@ -2452,6 +2507,16 @@
       "unit": "domains.feedback.http"
     },
     {
+      "route": "POST /api/v1/forms/public/{shareToken}",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "POST /api/v1/forms/public/{shareToken}/upload-grant",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "POST /api/v1/mcp",
       "leaf": "extensions/domains/ai/mcp",
       "unit": "domains.mcp.http"
@@ -2800,6 +2865,11 @@
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/export-pdf-session",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
     },
     {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/lock",
@@ -3167,6 +3237,11 @@
       "unit": "domains.spaces.http"
     },
     {
+      "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/form",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/pin",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -3288,7 +3363,11 @@
     },
     {
       "leaf": "extensions/domains/library/bitable",
-      "sha256": "68ca1c6d9c8e129fab18f27cbb0be53c2cfd959b95b5d3a80de43837164fa54d"
+      "sha256": "2ef1a6d639f276ff9b75fcca26769a2eec501585e1d1900a711381e7d9714eb3"
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "sha256": "4c1f7d0c0b34b5e47dfeee0fad4124ddbae0b254c586455b6a55cfc2268e5056"
     },
     {
       "leaf": "extensions/domains/library/locks",
@@ -3982,6 +4061,13 @@
       ]
     },
     {
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.setup",
+      "ids": [
+        "domains.forms"
+      ]
+    },
+    {
       "leaf": "extensions/domains/library/locks",
       "unit": "domains.locks.setup",
       "ids": [
@@ -4553,6 +4639,7 @@
       "pkg": "extensions/domains/collab/engine/internal/store",
       "struct": "brokerRoomFrame",
       "fields": [
+        "aclEpoch",
         "dataB64",
         "kind",
         "originNode",
@@ -4566,11 +4653,14 @@
       "struct": "collabTicket",
       "fields": [
         "accountId",
+        "aclEpoch",
+        "allowedSpaces",
         "expiresAt",
         "modality",
         "nodeId",
         "offlineCacheAllow",
         "readOnly",
+        "scopes",
         "spaceId",
         "superAdmin"
       ]
@@ -5804,6 +5894,258 @@
         "type",
         "updatedAt",
         "viewId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "FormHeaderConfig",
+      "fields": [
+        "accentHex",
+        "coverSource",
+        "coverValue",
+        "intro",
+        "logoHash"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "FormLogicRule",
+      "fields": [
+        "actions",
+        "conditions",
+        "formId",
+        "matchMode",
+        "ruleId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "FormPage",
+      "fields": [
+        "description",
+        "orderIndex",
+        "pageId",
+        "title"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "FormQuestion",
+      "fields": [
+        "answerExplanation",
+        "defaultPrefillKey",
+        "description",
+        "formId",
+        "options",
+        "orderIndex",
+        "pageId",
+        "placeholder",
+        "points",
+        "questionId",
+        "required",
+        "title",
+        "type",
+        "validation"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "LinkedBitableConfig",
+      "fields": [
+        "autoSync",
+        "fieldMapping",
+        "nodeId",
+        "tableId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "LogicAction",
+      "fields": [
+        "targetId",
+        "type"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "LogicCondition",
+      "fields": [
+        "operator",
+        "questionId",
+        "value"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "QuestionOption",
+      "fields": [
+        "dimension",
+        "imageHash",
+        "isCorrect",
+        "isOther",
+        "label",
+        "optionId",
+        "points",
+        "weight"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "QuestionScoreDetail",
+      "fields": [
+        "correct",
+        "earned",
+        "explanation",
+        "maxPoints",
+        "questionId"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "QuestionValidation",
+      "fields": [
+        "allowedMimes",
+        "maxFileBytes",
+        "maxFilesCount",
+        "maxLength",
+        "maxSelect",
+        "maxValue",
+        "minLength",
+        "minSelect",
+        "minValue",
+        "pattern"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "QuizResult",
+      "fields": [
+        "bandFeedback",
+        "bandLabel",
+        "details",
+        "dimensions",
+        "passed",
+        "totalEarned",
+        "totalMax"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "ScoreBand",
+      "fields": [
+        "feedback",
+        "label",
+        "maxScore",
+        "minScore"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "ScoringConfig",
+      "fields": [
+        "bands",
+        "enabled",
+        "passingScore",
+        "revealAnswers",
+        "revealScoreOnSubmit",
+        "totalPoints"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/api",
+      "struct": "ThankYouConfig",
+      "fields": [
+        "message",
+        "redirectUrl",
+        "title"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/internal/store",
+      "struct": "definitionDoc",
+      "fields": [
+        "formId",
+        "headerConfig",
+        "linkedBitable",
+        "mode",
+        "nodeId",
+        "pages",
+        "schemaVersion",
+        "scoringConfig",
+        "spaceId",
+        "title",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/internal/store",
+      "struct": "guestUploadGrantDoc",
+      "fields": [
+        "allowedMimes",
+        "expiresAt",
+        "formId",
+        "grantId",
+        "maxBytes",
+        "questionId",
+        "token"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/internal/store",
+      "struct": "sharePolicyDoc",
+      "fields": [
+        "accessPasswordHash",
+        "accessScope",
+        "allowSubmitterEditOwn",
+        "allowSubmitterViewOwn",
+        "closesAt",
+        "formId",
+        "maxSubmissionsPerUser",
+        "maxSubmissionsTotal",
+        "nodeId",
+        "opensAt",
+        "recordSubmitterIdentity",
+        "shareToken",
+        "spaceId",
+        "status",
+        "thankYouConfig",
+        "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/internal/store",
+      "struct": "submissionDoc",
+      "fields": [
+        "answers",
+        "durationSeconds",
+        "formId",
+        "guestTicket",
+        "nodeId",
+        "quizResult",
+        "spaceId",
+        "submissionId",
+        "submittedAt",
+        "submitterAccountId",
+        "updatedAt",
+        "version"
       ]
     },
     {

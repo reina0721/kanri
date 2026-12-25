@@ -4,6 +4,7 @@ description: >-
   Use ONLY when building or reviewing audio/video upload and transcoding pipelines,
   ABR media players, persistent mini-players, high-FPS canvas or overlay rendering
   engines, or high-concurrency WebSocket/SSE/WebRTC rooms and synchronized playback.
+disable-slash-command: true
 ---
 
 # 音视频管线、高帧率叠加渲染与高并发实时房间准则

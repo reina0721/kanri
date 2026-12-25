@@ -221,7 +221,8 @@
     "statusUnsaved": "未保存改动",
     "statusAutoSavePaused": "自动保存已暂停",
     "statusSynced": "已同步",
-    "collabVisualDisabledHint": "实时协同房间运行在文本协同模式，退出房间后将自动恢复可视化编辑。",
+    "collabVisualDisabledHint": "当前文件类型的实时协同运行在源码模式，退出协同后将自动恢复可视化编辑。",
+    "collabModeSwitchHint": "如需在可视化协同与源码协同之间切换，请先退出当前协同房间。",
     "moreActions": "更多编辑选项",
     "localAutoSave": "本地草稿自动保存",
     "saveOptionsAria": "保存选项与版本备注",
@@ -233,7 +234,7 @@
   },
   "collabGuard": {
     "title": "进入实时协同前是否先保存本地改动？",
-    "description": "加入协同房间会加载房间内共享的实时文档。请先保存当前本地草稿，或放弃本地未保存改动后进入房间。",
+    "description": "加入协同房间将从服务端同步共享实时文档状态。请先保存本地改动，或放弃本地草稿后再进入房间。",
     "saveAndJoin": "先保存并加入",
     "discardAndJoin": "放弃本地草稿并加入"
   },

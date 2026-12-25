@@ -1,27 +1,27 @@
 import { FileTypeIcon } from '@/components/FileTypeIcon'
 import { FolderPickerDialog } from '@/components/FolderPickerDialog'
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { ManageTemplatesDialog } from '@/features/templates/ManageTemplatesDialog'
 import { NewFromTemplateModal } from '@/features/templates/NewFromTemplateModal'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { formatDateTime } from '@/lib/dateLocale'
 import { cn } from '@/lib/utils'
@@ -60,6 +60,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { inferSuiteKind, stripCloudSuffix, useWorkspaceTabsStore } from '@kanri/app-shell'
 
 type ModalAction =
   | null
@@ -394,15 +395,52 @@ export function TreePanel() {
 
           <button
             type="button"
-            onClick={() => {
-              if (isShortcut && !node.targetMissing && node.targetSpaceId && node.targetNodeId) {
-                navigate(`/s/${node.targetSpaceId}/node/${node.targetNodeId}`)
+            onMouseDown={(e) => {
+              if (e.button === 1 && !isFolder) {
+                e.preventDefault()
+                const targetPath =
+                  isShortcut && !node.targetMissing && node.targetSpaceId && node.targetNodeId
+                    ? `/s/${node.targetSpaceId}/node/${node.targetNodeId}`
+                    : `/s/${activeSpaceId}/node/${node.nodeId}`
+                useWorkspaceTabsStore.getState().openTab(
+                  {
+                    spaceId: activeSpaceId,
+                    nodeId: node.nodeId,
+                    title: node.name,
+                    icon: node.icon,
+                    suiteKind: inferSuiteKind(node.name, node.previewKind),
+                    routePath: targetPath,
+                  },
+                  'new-tab',
+                )
+              }
+            }}
+            onClick={(e) => {
+              const targetPath =
+                isShortcut && !node.targetMissing && node.targetSpaceId && node.targetNodeId
+                  ? `/s/${node.targetSpaceId}/node/${node.targetNodeId}`
+                  : `/s/${activeSpaceId}/node/${node.nodeId}`
+              const tabMode = e.altKey ? 'split' : e.ctrlKey || e.metaKey ? 'new-tab' : 'replace'
+              if (!isFolder) {
+                useWorkspaceTabsStore.getState().openTab(
+                  {
+                    spaceId: activeSpaceId,
+                    nodeId: node.nodeId,
+                    title: node.name,
+                    icon: node.icon,
+                    suiteKind: inferSuiteKind(node.name, node.previewKind),
+                    routePath: targetPath,
+                  },
+                  tabMode,
+                )
+              }
+              if (e.altKey && !isFolder) {
                 return
               }
               if (isFolder && node.traverseOnly && !isExpanded) {
                 void toggleExpand(activeSpaceId, node.nodeId)
               }
-              navigate(`/s/${activeSpaceId}/node/${node.nodeId}`)
+              navigate(targetPath)
             }}
             className="flex min-w-0 flex-1 items-center gap-1.5 py-0.5 text-left"
           >
@@ -414,6 +452,8 @@ export function TreePanel() {
               ) : (
                 <Folder className="size-4 shrink-0 text-amber-500" />
               )
+            ) : node.icon ? (
+              <span className="text-sm leading-none shrink-0">{node.icon}</span>
             ) : (
               <FileTypeIcon
                 name={node.name}
@@ -422,7 +462,9 @@ export function TreePanel() {
                 className="size-4"
               />
             )}
-            <span className={cn('truncate', node.targetMissing && 'line-through opacity-60')}>{node.name}</span>
+            <span className={cn('truncate', node.targetMissing && 'line-through opacity-60')}>
+              {isFolder ? node.name : stripCloudSuffix(node.name)}
+            </span>
             {node.pinnedAt && (
               <Pin className="size-3 shrink-0 text-primary/70" />
             )}

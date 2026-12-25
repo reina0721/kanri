@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { LockKind, NodeLock } from './types'
+import type { LockKind, NodeLock } from '@kanri/contracts-sdk'
 
 export async function listSpaceLocks(
   spaceId: string,

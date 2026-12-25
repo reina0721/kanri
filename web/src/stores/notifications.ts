@@ -1,5 +1,5 @@
 import * as notificationsAPI from '@/lib/api/notifications'
-import type { NotificationItem } from '@/lib/api/types'
+import type { NotificationItem } from '@kanri/contracts-sdk'
 import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { useDrawersStore } from '@/stores/drawers'
 import { useSiteConfigStore } from '@/stores/siteConfig'

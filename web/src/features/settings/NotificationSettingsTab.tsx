@@ -7,18 +7,18 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as notificationsAPI from '@/lib/api/notifications'
 import type {
   NotificationDigestMode,
   NotificationPreferences,
   PushDevice,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useUserSettingsStore } from '@/stores/userSettings'

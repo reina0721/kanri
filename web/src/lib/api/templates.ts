@@ -1,5 +1,5 @@
 import { apiRequest, unwrapList } from './client'
-import type { DocTemplate, LifecycleStatus, SpaceBlueprint, SpaceNode } from './types'
+import type { DocTemplate, LifecycleStatus, SpaceBlueprint, SpaceNode } from '@kanri/contracts-sdk'
 
 export interface CreateTemplatePayload {
   name: string

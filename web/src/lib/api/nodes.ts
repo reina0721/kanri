@@ -12,7 +12,7 @@ import type {
   SpacePropertySchema,
   TextContentPayload,
   ZipArchiveSession,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listTree(
   spaceId: string,

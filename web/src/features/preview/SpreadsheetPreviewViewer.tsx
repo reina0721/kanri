@@ -1,12 +1,12 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import type {
   SpreadsheetCell,
   SpreadsheetMeta,
   SpreadsheetRow,
   SpreadsheetRowsPage,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {

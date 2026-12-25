@@ -1,5 +1,5 @@
 import { apiRequest } from './client'
-import type { PublicSiteConfig, SessionStatus, UserProfile, UserSettings } from './types'
+import type { PublicSiteConfig, SessionStatus, UserProfile, UserSettings } from '@kanri/contracts-sdk'
 
 export interface SetupDefaults {
   dataDir: string

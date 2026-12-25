@@ -11,24 +11,24 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Checkbox } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { ImportWizardDialog } from '@/features/imports/ImportWizardDialog'
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
@@ -39,7 +39,7 @@ import { resolveApiUrl } from '@/lib/api/client'
 import { isStepUpRequiredError, mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import * as previewAPI from '@/lib/api/preview'
-import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@/lib/api/types'
+import type { BreadcrumbItem, Space, SpaceNode, TextContentPayload } from '@kanri/contracts-sdk'
 import {
   hasCapability,
   isImageFile,

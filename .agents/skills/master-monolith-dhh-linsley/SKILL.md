@@ -4,6 +4,7 @@ description: >-
   Use when evaluating service vs modular-monolith boundaries, simplifying over-layered
   application code, deriving typed clients from machine contracts, or separating
   server-state query caches from local client UI state.
+disable-slash-command: true
 ---
 
 # 模块化单体、概念压缩与契约状态分治准则（DHH · Tanner Linsley）

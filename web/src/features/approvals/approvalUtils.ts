@@ -1,4 +1,4 @@
-import type { ApprovalRequest, ApprovalStage, DiffLine } from '@/lib/api/types'
+import type { ApprovalRequest, ApprovalStage, DiffLine } from '@kanri/contracts-sdk'
 import { diffLines } from 'diff'
 
 export interface StageProgressSummary {

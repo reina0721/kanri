@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { DirectoryUserCard } from './types'
+import type { DirectoryUserCard } from '@kanri/contracts-sdk'
 
 export async function searchUserDirectory(params: {
   q?: string

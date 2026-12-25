@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import type { Editor } from '@tiptap/react'
 import { ArrowDown, ArrowUp, Replace, Search, X } from 'lucide-react'

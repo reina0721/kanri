@@ -6,7 +6,7 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { PwaInstallPrompt } from '@/components/PwaInstallPrompt'
 import { RealtimeBanner } from '@/components/RealtimeBanner'
 import { StepUpDialogHost } from '@/components/StepUpDialog'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import UserMenu from '@/components/UserMenu'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { usePendingApprovalsCount } from '@/features/approvals/usePendingApprovalsCount'
@@ -49,7 +49,8 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { WorkspaceTabStrip, SplitWorkspaceStage } from '@kanri/app-shell'
 
 export const MOBILE_SIDEBAR_WIDTH = 320
 
@@ -79,6 +80,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile()
 
   const location = useLocation()
+  const navigate = useNavigate()
   const profileAccountId = useSessionStore((s) => s.profile?.accountId)
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId)
   const setActiveSpaceId = useSpacesStore((s) => s.setActiveSpaceId)
@@ -467,33 +469,54 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <RealtimeBanner />
+          <WorkspaceTabStrip
+            onNavigateTab={(tab) => navigate(tab.routePath)}
+            labels={{
+              newDocTooltip: t('appShell.newDocTooltip'),
+              pinTab: t('appShell.pinTab'),
+              unpinTab: t('appShell.unpinTab'),
+              openInSplit: t('appShell.openInSplit'),
+              closeTab: t('appShell.closeTab'),
+            }}
+          />
           <div
             id="app-subheader-root"
             ref={setSubheaderRoot}
             className="app-layout__subheader-root"
           />
-          <div
-            id="scroll-container"
-            ref={scrollContainerRef}
-            className={`app-layout__content-row custom-scrollbar ${isMobile && sidebarVisible ? 'overflow-hidden' : ''}`}
-          >
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className={`${mainContainerStyle} app-layout__main-content-area focus:outline-none`}
-            >
-              {children}
-            </main>
-            <div
-              id="app-toc-pane-root"
-              ref={setTocPaneRoot}
-              className={cn(
-                'app-layout__toc-pane',
-                (tocPanelCollapsed || isViewportEditor) && 'app-layout__toc-pane--collapsed',
-                isViewportEditor && 'hidden',
-              )}
-            />
-          </div>
+          <SplitWorkspaceStage
+            labels={{
+              swapPanes: t('appShell.swapPanes'),
+              closeSplit: t('appShell.closeSplit'),
+              pinToSplit: t('appShell.pinToSplit'),
+              openFullTab: t('appShell.openFullTab'),
+              closePeek: t('appShell.closePeek'),
+            }}
+            primaryContent={
+              <div
+                id="scroll-container"
+                ref={scrollContainerRef}
+                className={`app-layout__content-row custom-scrollbar ${isMobile && sidebarVisible ? 'overflow-hidden' : ''}`}
+              >
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  className={`${mainContainerStyle} app-layout__main-content-area focus:outline-none`}
+                >
+                  {children}
+                </main>
+                <div
+                  id="app-toc-pane-root"
+                  ref={setTocPaneRoot}
+                  className={cn(
+                    'app-layout__toc-pane',
+                    (tocPanelCollapsed || isViewportEditor) && 'app-layout__toc-pane--collapsed',
+                    isViewportEditor && 'hidden',
+                  )}
+                />
+              </div>
+            }
+          />
           <SiteFooter />
         </div>
       </div>

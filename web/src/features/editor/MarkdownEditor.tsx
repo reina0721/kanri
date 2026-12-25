@@ -1,8 +1,10 @@
+import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
 import { useDebounce } from '@/lib/useDebounce'
 import { useIsMobile } from '@/lib/useIsMobile'
-import { historyField, redo, undo } from '@codemirror/commands'
+import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands'
 import type { Extension } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
+import { yUndoManagerKeymap } from 'y-codemirror.next'
 import { Code2, Eye, Upload } from 'lucide-react'
 import {
   forwardRef,
@@ -30,7 +32,7 @@ import type { EditorLanguageId } from './languageRegistry'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useEditorStore } from '@/stores/editor'
 import { useUserSettingsStore } from '@/stores/userSettings'
-import type { NodeLink } from '@/lib/api/types'
+import type { NodeLink } from '@kanri/contracts-sdk'
 import { toast } from 'sonner'
 import { useEditorFileUpload } from './useEditorFileUpload'
 import { usePreviewScrollSync } from './usePreviewScrollSync'
@@ -74,6 +76,15 @@ type Props = {
   forceShowPreview?: boolean
   language?: EditorLanguageId | string
   mimeType?: string
+  /**
+   * Mode-aware collaboration provider from `domains/collab/engine`.
+   * Activates CodeMirror `Y.Text("codemirror")` sync only when `mode === 'code'`.
+   */
+  collabProvider?: KanriYjsProvider | null
+  /**
+   * @deprecated Prefer `collabProvider` (explicit `mode === 'code'`).
+   * Retained for backward compatibility with callers that pre-build `yCollab`.
+   */
   collabExtension?: Extension | null
   canUpload?: boolean
   outgoingLinks?: NodeLink[]
@@ -94,6 +105,7 @@ const MarkdownEditor = (
     forceShowPreview,
     language = 'markdown',
     mimeType,
+    collabProvider = null,
     collabExtension = null,
     canUpload = true,
     outgoingLinks,
@@ -102,14 +114,26 @@ const MarkdownEditor = (
 ) => {
   const { t } = useTranslation('editor')
   const isCodeMode = mode === 'code'
+  const activeCodeCollab =
+    collabProvider && collabProvider.mode === 'code' ? collabProvider : null
+  const hasMismatchedCollab = Boolean(collabProvider && collabProvider.mode !== 'code')
+  const isCollabSession = Boolean(collabProvider || collabExtension)
   const [canUndoState, setCanUndoState] = useState(false)
   const [canRedoState, setCanRedoState] = useState(false)
+  const [isCollabReadOnly, setIsCollabReadOnly] = useState<boolean>(() => {
+    if (hasMismatchedCollab) return true
+    if (!activeCodeCollab) return false
+    const snap = activeCodeCollab.getStatus()
+    return !snap.synced || snap.readOnly || snap.revoked
+  })
 
   const editorViewRef = useRef<EditorView | null>(null)
   const attachmentTriggerRef = useRef<(() => void) | null>(null)
   const destination = useMemo(() => ({ spaceId, parentId }), [spaceId, parentId])
 
-  const [markdown, setMarkdown] = useState(initialValue)
+  const [markdown, setMarkdown] = useState(() =>
+    activeCodeCollab ? activeCodeCollab.getText() : initialValue,
+  )
   const debouncedPreview = useDebounce(markdown, 100)
   const isMobile = useIsMobile()
   const globalFileLimit = useSiteConfigStore(s => s.config.storage.globalMaxFileBytes)
@@ -166,15 +190,31 @@ const MarkdownEditor = (
     previewContent: debouncedPreview,
   })
 
-  // syncFromView pushes the view's document into local state and to the
-  // parent — the step every programmatic edit below ends with.
+  useEffect(() => {
+    if (hasMismatchedCollab) {
+      setIsCollabReadOnly(true)
+      return
+    }
+    if (!activeCodeCollab) {
+      setIsCollabReadOnly(false)
+      return
+    }
+    return activeCodeCollab.subscribeStatus((snap) => {
+      setIsCollabReadOnly(!snap.synced || snap.readOnly || snap.revoked)
+    })
+  }, [activeCodeCollab, hasMismatchedCollab])
+
+  // syncFromView pushes the view's document into local preview state and, outside
+  // collaborative sessions, notifies the parent local-draft handler.
   const syncFromView = useCallback(
     (view: EditorView) => {
       const newDoc = view.state.doc.toString()
       setMarkdown(newDoc)
-      onChange(newDoc)
+      if (!isCollabSession) {
+        onChange(newDoc)
+      }
     },
-    [onChange],
+    [isCollabSession, onChange],
   )
 
   const {
@@ -189,21 +229,29 @@ const MarkdownEditor = (
     editorViewRef,
     destination,
     maxAssetUploadSizeBytes,
-    disabled: isCodeMode,
+    disabled: isCodeMode || isCollabReadOnly,
     canUpload,
     onDocChange: syncFromView,
   })
 
   useEffect(() => {
-    setMarkdown(initialValue)
-  }, [initialValue])
+    if (activeCodeCollab) {
+      setMarkdown(activeCodeCollab.getText())
+      return
+    }
+    if (!collabProvider) {
+      setMarkdown(initialValue)
+    }
+  }, [activeCodeCollab, collabProvider, initialValue])
 
   const handleEditorChange = useCallback(
     (val: string) => {
       setMarkdown(val)
-      onChange(val)
+      if (!isCollabSession) {
+        onChange(val)
+      }
     },
-    [onChange],
+    [isCollabSession, onChange],
   )
 
   // Rich paste (HTML → Markdown) is only reachable via Ctrl/Cmd+Shift+V and the
@@ -212,7 +260,7 @@ const MarkdownEditor = (
   // Shift-Mod-v keymap, which calls this same callback.
   const pasteRich = useCallback(async () => {
     const startView = editorViewRef.current
-    if (!startView) return
+    if (!startView || startView.state.readOnly) return
     let md: string | null = null
     try {
       if (typeof navigator.clipboard.read === 'function') {
@@ -266,7 +314,7 @@ const MarkdownEditor = (
     // read), while this was pending — only proceed if it's still the same
     // live view the paste was initiated on.
     const view = editorViewRef.current
-    if (!view || view !== startView) return
+    if (!view || view !== startView || view.state.readOnly) return
     const sel = view.state.selection.main
     view.dispatch({
       changes: { from: sel.from, to: sel.to, insert: md },
@@ -278,7 +326,7 @@ const MarkdownEditor = (
 
   const pastePlain = useCallback(async () => {
     const startView = editorViewRef.current
-    if (!startView) return
+    if (!startView || startView.state.readOnly) return
     let text: string
     try {
       text = await navigator.clipboard.readText()
@@ -292,7 +340,7 @@ const MarkdownEditor = (
     // read), while this was pending — only proceed if it's still the same
     // live view the paste was initiated on.
     const view = editorViewRef.current
-    if (!view || view !== startView) return
+    if (!view || view !== startView || view.state.readOnly) return
     const sel = view.state.selection.main
     view.dispatch({
       changes: { from: sel.from, to: sel.to, insert: text },
@@ -305,7 +353,7 @@ const MarkdownEditor = (
   useImperativeHandle(ref, () => ({
     insertAtCursor: (text: string) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       const { from } = view.state.selection.main
       view.dispatch({
         changes: { from, insert: text },
@@ -316,14 +364,14 @@ const MarkdownEditor = (
     },
     insertWrappedText: (before: string, after = before) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       insertWrappedText(view, before, after)
       syncFromView(view)
       editorViewRef.current?.focus()
     },
     replaceSelection: (text: string) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       const { from, to } = view.state.selection.main
       view.dispatch({
         changes: { from, to, insert: text },
@@ -334,21 +382,21 @@ const MarkdownEditor = (
     },
     insertHeading: (level: 1 | 2 | 3) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       insertHeadingAtStart(view, level)
       syncFromView(view)
       editorViewRef.current?.focus()
     },
     insertLinePrefix: (prefix: string) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       insertLinePrefix(view, prefix)
       syncFromView(view)
       editorViewRef.current?.focus()
     },
     replaceFilenameInMarkdown: (before: string, after: string) => {
       const view = editorViewRef.current
-      if (!view) return
+      if (!view || view.state.readOnly) return
       const docText = view.state.doc.toString()
 
       const updatedText = replaceFilenameInText(docText, before, after)
@@ -359,51 +407,72 @@ const MarkdownEditor = (
       })
 
       setMarkdown(updatedText)
-      onChange(updatedText)
+      if (!isCollabSession) {
+        onChange(updatedText)
+      }
     },
     editorViewRef: editorViewRef,
     getMarkdown: () => editorViewRef.current?.state.doc.toString() || '',
     focus: () => editorViewRef.current?.focus(),
     canUndo: () => {
       const view = editorViewRef.current
-      if (!view) return false
-      const hist = view.state.field(historyField, false) as
-        | {
-            done: unknown[]
-            undone: unknown[]
-          }
-        | undefined
-
-      if (!hist || typeof hist !== 'object') return false
-      // Not sure why this is > 1, but it seems to work
-      // It might be because the initial state counts as a change
-      // or because the first change is always recorded in the history
-
-      return hist?.done?.length > 1
+      if (!view || view.state.readOnly) return false
+      if (activeCodeCollab) {
+        return activeCodeCollab.undoManager.canUndo()
+      }
+      if (collabProvider || collabExtension) {
+        return false
+      }
+      return undoDepth(view.state) > 0
     },
     canRedo: () => {
       const view = editorViewRef.current
-      if (!view) return false
-      const hist = view.state.field(historyField, false) as
-        | {
-            done: unknown[]
-            undone: unknown[]
-          }
-        | undefined
-
-      if (!hist || typeof hist !== 'object') return false
-
-      return hist?.undone?.length > 0
+      if (!view || view.state.readOnly) return false
+      if (activeCodeCollab) {
+        return activeCodeCollab.undoManager.canRedo()
+      }
+      if (collabProvider || collabExtension) {
+        return false
+      }
+      return redoDepth(view.state) > 0
     },
     undo: () => {
       const view = editorViewRef.current
-      if (view) {
+      if (!view || view.state.readOnly) return
+      if (activeCodeCollab) {
+        activeCodeCollab.undoManager.undo()
+        return
+      }
+      if (collabExtension) {
+        const yUndo = yUndoManagerKeymap.find((k) => k.key === 'Mod-z')?.run
+        try {
+          yUndo?.(view)
+        } catch {
+          // Extension may omit yUndoManagerFacet
+        }
+        return
+      }
+      if (!collabProvider) {
         undo(view)
       }
     },
     redo: () => {
       const view = editorViewRef.current
-      if (view) {
+      if (!view || view.state.readOnly) return
+      if (activeCodeCollab) {
+        activeCodeCollab.undoManager.redo()
+        return
+      }
+      if (collabExtension) {
+        const yRedo = yUndoManagerKeymap.find((k) => k.key === 'Mod-y')?.run
+        try {
+          yRedo?.(view)
+        } catch {
+          // Extension may omit yUndoManagerFacet
+        }
+        return
+      }
+      if (!collabProvider) {
         redo(view)
       }
     },
@@ -469,18 +538,21 @@ const MarkdownEditor = (
             lineWrap={lineWrap}
             spellcheck={isCodeMode ? false : spellcheck}
             onPasteRich={isCodeMode ? undefined : pasteRich}
+            collabProvider={collabProvider}
             collabExtension={collabExtension}
             onTriggerAttachment={isCodeMode ? undefined : triggerAttachment}
-            allowFileDrop={!isCodeMode}
+            allowFileDrop={!isCodeMode && !isCollabReadOnly}
           />
         </>
       )
     },
     [
       collabExtension,
+      collabProvider,
       handleEditorChange,
       handleHistoryChange,
       isCodeMode,
+      isCollabReadOnly,
       language,
       markdown,
       mimeType,

@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { Space, SpaceStorageUsage } from './types'
+import type { Space, SpaceStorageUsage } from '@kanri/contracts-sdk'
 
 export async function listSpaces(params?: {
   page?: number

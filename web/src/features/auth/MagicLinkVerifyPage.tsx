@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import * as authAPI from '@/lib/api/auth'
 import { mapApiError } from '@/lib/api/errors'
 import {

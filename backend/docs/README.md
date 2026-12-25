@@ -31,7 +31,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [全仓架构重塑与体验升级总计划](../../project_plan/2026-12-24-dokidoki-paradigm-overhaul/README.md) | 对标自治微内核与器物级前端体系的全仓深度代码审计、五端重构方案与分波次演进计划集（9 份分卷文档）。 |
+| [飞书 × Notion 云原生办公空间与光学器物实施总契约](../../project_plan/2026-12-25-feishu-notion-office-paradigm/README.md) | 六大云原生办公套件（云文档、独立专业表单、三层表格、白板、双向思维笔记）、`dokidoki` 光学亚克力整建制迁入、多页签分屏壳层与六大关系链门禁总契约（[全部专题索引](../../project_plan/README.md)）。 |
 | [阶段能力进阶路线](plans/iteration-roadmap.md) | Wave 0–Wave 4 企业知识库、协同治理与多端交付演进脉络。 |
 | [存储可观测性与数据流转专题](plans/storage-observability-and-mobility.md) | 多存储池容量对账、`blobGroups` 与零停机跨引擎数据迁移设计。 |
 | [后端功能清单（已实现 / 待建）](plans/backend-features-implemented.md) | `backend/` 已落地能力台账与[后端待建池](plans/backend-features-unimplemented.md)。 |

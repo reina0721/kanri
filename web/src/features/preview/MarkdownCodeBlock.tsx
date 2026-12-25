@@ -1,5 +1,5 @@
 import { TooltipWrapper } from '@/components/TooltipWrapper'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { cn } from '@/lib/utils'
 import { Check, Copy, WrapText } from 'lucide-react'

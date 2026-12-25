@@ -1,7 +1,7 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import * as linksAPI from '@/lib/api/links'
-import type { LinkSuggestion } from '@/lib/api/types'
+import type { LinkSuggestion } from '@kanri/contracts-sdk'
 import { useDebounce } from '@/lib/useDebounce'
 import { useTreeStore } from '@/stores/tree'
 import {

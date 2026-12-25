@@ -151,6 +151,10 @@ func (a lockCoordinatorAdapter) ReleaseNodeLock(ctx context.Context, spaceID, no
 	return a.store.ReleaseLock(ctx, spaceID, nodeID, force, api.Actor{AccountID: accountID, SuperAdmin: superAdmin})
 }
 
+// BindCoordinator adapts api.Store onto locks.coordinator@1.
+//
+// Deprecated: zero active catalog profiles currently consume locks.coordinator@1;
+// kept compilable until serverfull profile convergence removes domains.locks.coordinator.
 func BindCoordinator(in CoordinatorInputs) (out api.Coordinator, err error) {
 	if in.Store == nil {
 		return nil, errors.New("domains.locks.coordinator requires locks store")

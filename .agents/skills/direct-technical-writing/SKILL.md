@@ -5,6 +5,7 @@ description: >-
   (README, architecture doc, protocol specification, operational guide, upgrade guide,
   or changelog) to apply bare noun headings, zero self-referential meta-commentary,
   zero marketing hype, and calm causal declarative prose.
+disable-slash-command: true
 ---
 
 # 直陈式技术写作准则

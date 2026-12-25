@@ -5,7 +5,7 @@ import type {
   PushDeliveryAttempt,
   PushDevice,
   WebPushPublicKey,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listNotifications(params?: {
   unreadOnly?: boolean

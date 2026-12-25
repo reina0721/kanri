@@ -4,6 +4,7 @@ description: >-
   Use before system design, feature architecture, module splitting, interface or
   schema evolution, concurrency and lifecycle design, performance capacity review,
   refactoring, or architectural code review across any language, runtime, or project type.
+disable-slash-command: true
 ---
 
 # 软件系统架构设计准则

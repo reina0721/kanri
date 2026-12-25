@@ -17,6 +17,8 @@ var (
 	ErrRoomFull         = errors.New("collaborative room reached participant capacity")
 	ErrInvalidTicket    = errors.New("invalid or expired collaborative session ticket")
 	ErrApprovalRequired = errors.New("directory requires publish approval before modifying files")
+	ErrVersionConflict  = errors.New("collaborative checkpoint version conflict")
+	ErrStaleEpoch       = errors.New("stale space ACL epoch")
 	ErrUnavailable      = errors.New("collaboration engine unavailable")
 )
 
@@ -60,6 +62,7 @@ type Session struct {
 	ReadOnly          bool
 	OfflineCacheAllow bool
 	BaseVersionNo     int64
+	ACLEpoch          int64
 	DocField          string
 }
 
@@ -76,6 +79,7 @@ type ControlMessage struct {
 	Type              string `json:"type"`
 	ReadOnly          *bool  `json:"readOnly,omitempty"`
 	Reason            string `json:"reason,omitempty"`
+	ACLEpoch          int64  `json:"aclEpoch,omitempty"`
 	VersionNo         int64  `json:"versionNo,omitempty"`
 	RevisionNo        int64  `json:"revisionNo,omitempty"`
 	Modality          string `json:"modality,omitempty"`
@@ -97,6 +101,7 @@ type Peer interface {
 	AccountID() string
 	Modality() string
 	CanWrite() bool
+	ACLEpoch() int64
 	InitialSyncFrames() ([][]byte, error)
 	Frames() <-chan WireFrame
 	HandleBinary(ctx context.Context, frame []byte)

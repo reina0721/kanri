@@ -1,10 +1,10 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import i18next from '@/lib/i18n'
 import copy from 'copy-to-clipboard'

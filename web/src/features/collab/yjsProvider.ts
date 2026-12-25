@@ -1,7 +1,7 @@
 import * as collabAPI from '@/lib/api/collab'
 import type { CollabDocMode } from '@/lib/api/collab'
 import { isForbiddenError, isUnauthorizedError } from '@/lib/api/errors'
-import type { CollabSessionPayload } from '@/lib/api/types'
+import type { CollabSessionPayload } from '@kanri/contracts-sdk'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
@@ -9,19 +9,56 @@ import { IndexeddbPersistence } from 'y-indexeddb'
 import * as awarenessProtocol from 'y-protocols/awareness'
 import * as syncProtocol from 'y-protocols/sync'
 import * as Y from 'yjs'
+import {
+  COLLAB_FIELD_ANNOTATIONS,
+  COLLAB_FIELD_BLOCKS,
+  COLLAB_FIELD_CANVAS,
+  COLLAB_FIELD_CODEMIRROR,
+  COLLAB_FIELD_PAGE_META,
+  COLLAB_FIELD_SHEETS,
+  isCollabDocMode,
+  primaryFieldForCollabMode,
+  readPageFrontmatter,
+  serializePageDocToMarkdown,
+  serializeYMapToJson,
+  type CollabPrimaryField,
+} from './docSerializer'
+
+export {
+  COLLAB_FIELD_ANNOTATIONS,
+  COLLAB_FIELD_BLOCKS,
+  COLLAB_FIELD_CANVAS,
+  COLLAB_FIELD_CODEMIRROR,
+  COLLAB_FIELD_PAGE_META,
+  COLLAB_FIELD_SHEETS,
+  primaryFieldForCollabMode,
+  type CollabPrimaryField,
+}
 
 const MSG_SYNC = 0
 const MSG_AWARENESS = 1
+// SpaceACLEpoch-fenced Yjs sync frame: [varUint(2), varUint(aclEpoch), syncType, payload...].
+const MSG_EPOCH_SYNC = 2
+
 const REMOTE_ORIGIN = 'kanri-yjs-remote'
 const BROADCAST_ORIGIN = 'kanri-yjs-broadcast'
-const COLLAB_YTEXT_FIELD = 'codemirror'
-const COLLAB_BLOCKS_FIELD = 'blocks'
-const COLLAB_PAGE_META_FIELD = 'pageMeta'
-const COLLAB_ANNOTATIONS_FIELD = 'annotations'
-const COLLAB_CANVAS_FIELD = 'canvas'
-const COLLAB_SHEETS_FIELD = 'sheets'
 
 const activeOfflineDbNames = new Set<string>()
+
+function deleteOfflineDb(name: string): Promise<void> {
+  activeOfflineDbNames.delete(name)
+  if (typeof indexedDB === 'undefined') return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    try {
+      const req = indexedDB.deleteDatabase(name)
+      req.onsuccess = () => resolve()
+      req.onerror = () => resolve()
+      req.onblocked = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+}
 
 /**
  * Purges all local IndexedDB offline Yjs caches created during this session.
@@ -31,21 +68,7 @@ export async function clearAllCollabOfflineCaches(): Promise<void> {
   if (typeof indexedDB === 'undefined') return
   const names = Array.from(activeOfflineDbNames)
   activeOfflineDbNames.clear()
-  await Promise.all(
-    names.map(
-      (name) =>
-        new Promise<void>((resolve) => {
-          try {
-            const req = indexedDB.deleteDatabase(name)
-            req.onsuccess = () => resolve()
-            req.onerror = () => resolve()
-            req.onblocked = () => resolve()
-          } catch {
-            resolve()
-          }
-        }),
-    ),
-  )
+  await Promise.all(names.map((name) => deleteOfflineDb(name)))
 }
 
 export type CollabConnectionStatus =
@@ -76,8 +99,22 @@ export interface CollabStatusSnapshot {
   readOnly: boolean
   revoked: boolean
   mode: CollabDocMode
+  docField: CollabPrimaryField
+  aclEpoch: number
   error: string | null
   followingClientId: number | null
+}
+
+/**
+ * Extended session payload carrying optional server-authoritative fields from
+ * domains/collab/engine while staying structurally compatible with CollabSessionPayload.
+ */
+export type CollabSessionResponse = CollabSessionPayload & {
+  modality?: CollabDocMode
+  docField?: string
+  offlineCacheAllow?: boolean
+  baseVersionNo?: number
+  aclEpoch?: number
 }
 
 const PEER_COLORS = [
@@ -115,26 +152,19 @@ export interface KanriYjsProviderOptions {
   createSession?: (
     spaceId: string,
     nodeId: string,
-    options?: { mode?: CollabDocMode },
-  ) => Promise<CollabSessionPayload>
+    options?: { modality?: CollabDocMode; mode?: CollabDocMode },
+  ) => Promise<CollabSessionResponse>
   wsFactory?: (url: string) => WebSocket
   onViewportFollow?: (viewport: CollabViewportHint, peer: CollabPeerState) => void
   onExternalVersion?: (versionNo: number) => void
+  onCheckpointed?: (versionNo: number, revisionNo?: number) => void
 }
 
 export class KanriYjsProvider {
   readonly spaceId: string
   readonly nodeId: string
-  readonly mode: CollabDocMode
   readonly doc: Y.Doc
-  readonly blocks: Y.XmlFragment
-  readonly pageMeta: Y.Map<unknown>
-  readonly annotations: Y.Map<unknown>
-  readonly canvas: Y.Map<unknown>
-  readonly sheets: Y.Map<unknown>
-  readonly ytext: Y.Text
   readonly awareness: awarenessProtocol.Awareness
-  readonly undoManager: Y.UndoManager
   readonly user: {
     accountId?: string
     name: string
@@ -143,8 +173,21 @@ export class KanriYjsProvider {
     colorLight: string
   }
 
+  private _mode: CollabDocMode
+  private _docField: CollabPrimaryField
+  private _blocks: Y.XmlFragment | null = null
+  private _pageMeta: Y.Map<unknown> | null = null
+  private _annotations: Y.Map<unknown> | null = null
+  private _canvas: Y.Map<unknown> | null = null
+  private _sheets: Y.Map<unknown> | null = null
+  private _ytext: Y.Text | null = null
+  private _undoManager: Y.UndoManager
+
   private ws: WebSocket | null = null
   private idbPersistence: IndexeddbPersistence | null = null
+  private offlineDbName: string | null = null
+  private offlineCacheForbidden = false
+  private readonly allowOfflineCacheOption: boolean
   private bc: BroadcastChannel | null = null
   private destroyed = false
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -154,11 +197,12 @@ export class KanriYjsProvider {
   private readonly createSessionFn: (
     spaceId: string,
     nodeId: string,
-    options?: { mode?: CollabDocMode },
-  ) => Promise<CollabSessionPayload>
+    options?: { modality?: CollabDocMode; mode?: CollabDocMode },
+  ) => Promise<CollabSessionResponse>
   private readonly wsFactory: (url: string) => WebSocket
   private readonly onViewportFollow?: (viewport: CollabViewportHint, peer: CollabPeerState) => void
   private readonly onExternalVersion?: (versionNo: number) => void
+  private readonly onCheckpointed?: (versionNo: number, revisionNo?: number) => void
 
   private statusState: CollabStatusSnapshot
 
@@ -169,7 +213,9 @@ export class KanriYjsProvider {
   constructor(options: KanriYjsProviderOptions) {
     this.spaceId = options.spaceId
     this.nodeId = options.nodeId
-    this.mode = options.mode ?? 'page'
+    this._mode = options.mode ?? 'page'
+    this._docField = primaryFieldForCollabMode(this._mode)
+    this.allowOfflineCacheOption = options.allowOfflineCache !== false
     this.initialBackoffMs = options.initialBackoffMs ?? 1000
     this.maxBackoffMs = options.maxBackoffMs ?? 30_000
     this.backoffMs = this.initialBackoffMs
@@ -177,35 +223,23 @@ export class KanriYjsProvider {
     this.wsFactory = options.wsFactory ?? ((url) => new WebSocket(url))
     this.onViewportFollow = options.onViewportFollow
     this.onExternalVersion = options.onExternalVersion
+    this.onCheckpointed = options.onCheckpointed
 
     this.statusState = {
       status: 'connecting',
       synced: false,
       readOnly: false,
       revoked: false,
-      mode: this.mode,
+      mode: this._mode,
+      docField: this._docField,
+      aclEpoch: 0,
       error: null,
       followingClientId: null,
     }
 
     this.doc = new Y.Doc()
-    this.blocks = this.doc.getXmlFragment(COLLAB_BLOCKS_FIELD)
-    this.pageMeta = this.doc.getMap(COLLAB_PAGE_META_FIELD)
-    this.annotations = this.doc.getMap(COLLAB_ANNOTATIONS_FIELD)
-    this.canvas = this.doc.getMap(COLLAB_CANVAS_FIELD)
-    this.sheets = this.doc.getMap(COLLAB_SHEETS_FIELD)
-    this.ytext = this.doc.getText(COLLAB_YTEXT_FIELD)
     this.awareness = new awarenessProtocol.Awareness(this.doc)
-
-    const undoRoot =
-      this.mode === 'code'
-        ? this.ytext
-        : this.mode === 'canvas'
-          ? this.canvas
-          : this.mode === 'sheet'
-            ? this.sheets
-            : this.blocks
-    this.undoManager = new Y.UndoManager(undoRoot)
+    this._undoManager = this.initModeRoots(this._mode)
 
     const palette = pickCollabUserColor(options.user.accountId || options.user.name || 'user')
     this.user = {
@@ -217,36 +251,7 @@ export class KanriYjsProvider {
     }
     this.awareness.setLocalStateField('user', this.user)
 
-    // DLP-gated offline persistence: only cache to IndexedDB when permitted by space/document policy.
-    if (options.allowOfflineCache !== false && typeof indexedDB !== 'undefined') {
-      const dbName = `kanri-collab:${this.spaceId}:${this.nodeId}:${this.mode}`
-      try {
-        this.idbPersistence = new IndexeddbPersistence(dbName, this.doc)
-        activeOfflineDbNames.add(dbName)
-      } catch {
-        this.idbPersistence = null
-      }
-    }
-
-    // Same-browser multi-tab instant CRDT fanout via BroadcastChannel.
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        const ch = new BroadcastChannel(`kanri-collab:${this.spaceId}:${this.nodeId}`)
-        ch.onmessage = (ev: MessageEvent) => {
-          if (this.destroyed) return
-          const msg = ev.data as { kind?: string; payload?: Uint8Array } | null
-          if (!msg || !(msg.payload instanceof Uint8Array)) return
-          if (msg.kind === 'update') {
-            Y.applyUpdate(this.doc, msg.payload, BROADCAST_ORIGIN)
-          } else if (msg.kind === 'awareness') {
-            awarenessProtocol.applyAwarenessUpdate(this.awareness, msg.payload, BROADCAST_ORIGIN)
-          }
-        }
-        this.bc = ch
-      } catch {
-        this.bc = null
-      }
-    }
+    this.openBroadcastChannel()
 
     this.doc.on('update', this.handleDocUpdate)
     this.awareness.on('update', this.handleAwarenessUpdate)
@@ -254,12 +259,108 @@ export class KanriYjsProvider {
     void this.connect()
   }
 
+  get mode(): CollabDocMode {
+    return this._mode
+  }
+
+  get docField(): CollabPrimaryField {
+    return this._docField
+  }
+
+  get undoManager(): Y.UndoManager {
+    return this._undoManager
+  }
+
+  get blocks(): Y.XmlFragment {
+    if (!this._blocks) {
+      this._blocks = this.doc.getXmlFragment(COLLAB_FIELD_BLOCKS)
+    }
+    return this._blocks
+  }
+
+  get pageMeta(): Y.Map<unknown> {
+    if (!this._pageMeta) {
+      this._pageMeta = this.doc.getMap(COLLAB_FIELD_PAGE_META)
+    }
+    return this._pageMeta
+  }
+
+  get annotations(): Y.Map<unknown> {
+    if (!this._annotations) {
+      this._annotations = this.doc.getMap(COLLAB_FIELD_ANNOTATIONS)
+    }
+    return this._annotations
+  }
+
+  get canvas(): Y.Map<unknown> {
+    if (!this._canvas) {
+      this._canvas = this.doc.getMap(COLLAB_FIELD_CANVAS)
+    }
+    return this._canvas
+  }
+
+  get sheets(): Y.Map<unknown> {
+    if (!this._sheets) {
+      this._sheets = this.doc.getMap(COLLAB_FIELD_SHEETS)
+    }
+    return this._sheets
+  }
+
+  /**
+   * Returns the explicit Y.Text("codemirror") root in "code" mode.
+   * Throws in non-code modalities ("page", "canvas", "sheet") so Cloud Docs
+   * and structured editors cannot silently bind to bare Y.Text("codemirror").
+   */
+  get ytext(): Y.Text {
+    if (this._mode !== 'code') {
+      throw new Error(
+        `KanriYjsProvider.ytext ("${COLLAB_FIELD_CODEMIRROR}") is only available in "code" mode; current mode is "${this._mode}" (primary field: "${this._docField}").`,
+      )
+    }
+    if (!this._ytext) {
+      this._ytext = this.doc.getText(COLLAB_FIELD_CODEMIRROR)
+    }
+    return this._ytext
+  }
+
+  /**
+   * Safe nullable accessor for Y.Text("codemirror") that returns null outside "code" mode
+   * without mutating Y.Doc shared roots.
+   */
+  getCodeText(): Y.Text | null {
+    return this._mode === 'code' ? this.ytext : null
+  }
+
+  /**
+   * Reads optional YAML frontmatter from Y.Map("pageMeta") in Cloud Docs ("page") mode.
+   */
+  getPageFrontmatter(): string {
+    if (this._mode !== 'page') return ''
+    return readPageFrontmatter(this.pageMeta)
+  }
+
   getStatus(): CollabStatusSnapshot {
     return { ...this.statusState }
   }
 
+  /**
+   * Returns a deterministic textual projection of the active modality's CRDT root:
+   * - "code": Y.Text("codemirror")
+   * - "page": YAML frontmatter from Y.Map("pageMeta") + Markdown from Y.XmlFragment("blocks")
+   * - "canvas": JSON projection of Y.Map("canvas")
+   * - "sheet": JSON projection of Y.Map("sheets")
+   */
   getText(): string {
-    return this.ytext.toString()
+    switch (this._mode) {
+      case 'code':
+        return this.ytext.toString()
+      case 'page':
+        return serializePageDocToMarkdown(this.blocks, this.pageMeta)
+      case 'canvas':
+        return serializeYMapToJson(this.canvas)
+      case 'sheet':
+        return serializeYMapToJson(this.sheets)
+    }
   }
 
   setViewport(viewport: CollabViewportHint): void {
@@ -317,14 +418,6 @@ export class KanriYjsProvider {
     }
   }
 
-  /**
-   * Retained for interface compatibility; the backend Y.Doc is authoritative
-   * and client-authored raw snapshot frames are intentionally never emitted.
-   */
-  sendSnapshotNow(): void {
-    // No-op: server materializes authoritative Y.Doc state directly.
-  }
-
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
@@ -343,32 +436,120 @@ export class KanriYjsProvider {
     this.doc.off('update', this.handleDocUpdate)
     this.awareness.off('update', this.handleAwarenessUpdate)
 
-    if (this.bc) {
-      try {
-        this.bc.close()
-      } catch {
-        // ignore
-      }
-      this.bc = null
-    }
-
-    if (this.idbPersistence) {
-      try {
-        void this.idbPersistence.destroy()
-      } catch {
-        // ignore
-      }
-      this.idbPersistence = null
-    }
-
+    this.closeBroadcastChannel()
+    this.destroyOfflinePersistence()
     this.cleanupWs()
     this.updateStatus({ status: 'disconnected', synced: false, followingClientId: null })
 
     this.statusListeners.clear()
     this.peerListeners.clear()
-    this.undoManager.destroy()
+    this._undoManager.destroy()
     this.awareness.destroy()
     this.doc.destroy()
+  }
+
+  private initModeRoots(mode: CollabDocMode): Y.UndoManager {
+    switch (mode) {
+      case 'code': {
+        this._ytext = this.doc.getText(COLLAB_FIELD_CODEMIRROR)
+        return new Y.UndoManager(this._ytext)
+      }
+      case 'canvas': {
+        this._canvas = this.doc.getMap(COLLAB_FIELD_CANVAS)
+        return new Y.UndoManager(this._canvas)
+      }
+      case 'sheet': {
+        this._sheets = this.doc.getMap(COLLAB_FIELD_SHEETS)
+        return new Y.UndoManager(this._sheets)
+      }
+      case 'page': {
+        this._blocks = this.doc.getXmlFragment(COLLAB_FIELD_BLOCKS)
+        this._pageMeta = this.doc.getMap(COLLAB_FIELD_PAGE_META)
+        this._annotations = this.doc.getMap(COLLAB_FIELD_ANNOTATIONS)
+        return new Y.UndoManager(this._blocks)
+      }
+    }
+  }
+
+  private adoptServerMode(nextMode: CollabDocMode) {
+    if (this.destroyed || nextMode === this._mode) return
+    this._mode = nextMode
+    this._docField = primaryFieldForCollabMode(nextMode)
+    this._undoManager.destroy()
+    this._undoManager = this.initModeRoots(nextMode)
+    this.openBroadcastChannel()
+    this.updateStatus({ mode: this._mode, docField: this._docField })
+  }
+
+  private openBroadcastChannel() {
+    this.closeBroadcastChannel()
+    if (this.destroyed || typeof BroadcastChannel === 'undefined') return
+    try {
+      const ch = new BroadcastChannel(`kanri-collab:${this.spaceId}:${this.nodeId}:${this._mode}`)
+      ch.onmessage = (ev: MessageEvent) => {
+        if (this.destroyed) return
+        const msg = ev.data as { kind?: string; payload?: Uint8Array } | null
+        if (!msg || !(msg.payload instanceof Uint8Array)) return
+        if (msg.kind === 'update') {
+          Y.applyUpdate(this.doc, msg.payload, BROADCAST_ORIGIN)
+        } else if (msg.kind === 'awareness') {
+          awarenessProtocol.applyAwarenessUpdate(this.awareness, msg.payload, BROADCAST_ORIGIN)
+        }
+      }
+      this.bc = ch
+    } catch {
+      this.bc = null
+    }
+  }
+
+  private closeBroadcastChannel() {
+    if (!this.bc) return
+    try {
+      this.bc.close()
+    } catch {
+      // ignore
+    }
+    this.bc = null
+  }
+
+  private ensureOfflinePersistence() {
+    if (
+      this.destroyed ||
+      !this.allowOfflineCacheOption ||
+      this.offlineCacheForbidden ||
+      this.idbPersistence ||
+      typeof indexedDB === 'undefined'
+    ) {
+      return
+    }
+    const dbName = `kanri-collab:${this.spaceId}:${this.nodeId}:${this._mode}`
+    try {
+      this.idbPersistence = new IndexeddbPersistence(dbName, this.doc)
+      this.offlineDbName = dbName
+      activeOfflineDbNames.add(dbName)
+    } catch {
+      this.idbPersistence = null
+      this.offlineDbName = null
+    }
+  }
+
+  private destroyOfflinePersistence() {
+    if (!this.idbPersistence) return
+    try {
+      void this.idbPersistence.destroy()
+    } catch {
+      // ignore
+    }
+    this.idbPersistence = null
+  }
+
+  private async disableAndPurgeOfflineCache(): Promise<void> {
+    this.offlineCacheForbidden = true
+    const dbName =
+      this.offlineDbName ?? `kanri-collab:${this.spaceId}:${this.nodeId}:${this._mode}`
+    this.offlineDbName = null
+    this.destroyOfflinePersistence()
+    await deleteOfflineDb(dbName)
   }
 
   private updateStatus(patch: Partial<CollabStatusSnapshot>) {
@@ -438,6 +619,27 @@ export class KanriYjsProvider {
     }, delay)
   }
 
+  private sendSyncStep1(ws: WebSocket | null) {
+    if (!ws || ws.readyState !== 1) return
+    const syncEnc = encoding.createEncoder()
+    encoding.writeVarUint(syncEnc, MSG_SYNC)
+    syncProtocol.writeSyncStep1(syncEnc, this.doc)
+    try {
+      ws.send(encoding.toUint8Array(syncEnc))
+    } catch {
+      // ignore send errors on closing socket
+    }
+  }
+
+  private encodeWritePrefix(encoder: encoding.Encoder) {
+    if (this.statusState.aclEpoch > 0) {
+      encoding.writeVarUint(encoder, MSG_EPOCH_SYNC)
+      encoding.writeVarUint(encoder, this.statusState.aclEpoch)
+    } else {
+      encoding.writeVarUint(encoder, MSG_SYNC)
+    }
+  }
+
   private handleDocUpdate = (update: Uint8Array, origin: unknown) => {
     if (this.destroyed || origin === REMOTE_ORIGIN) return
     if (origin !== BROADCAST_ORIGIN && this.bc) {
@@ -449,7 +651,7 @@ export class KanriYjsProvider {
     }
     if (!this.ws || this.ws.readyState !== 1 || this.statusState.readOnly) return
     const encoder = encoding.createEncoder()
-    encoding.writeVarUint(encoder, MSG_SYNC)
+    this.encodeWritePrefix(encoder)
     syncProtocol.writeUpdate(encoder, update)
     try {
       this.ws.send(encoding.toUint8Array(encoder))
@@ -490,11 +692,34 @@ export class KanriYjsProvider {
     try {
       const decoder = decoding.createDecoder(bytes)
       const msgType = decoding.readVarUint(decoder)
-      if (msgType === MSG_SYNC) {
+      if (msgType === MSG_SYNC || msgType === MSG_EPOCH_SYNC) {
+        if (msgType === MSG_EPOCH_SYNC) {
+          const frameEpoch = decoding.readVarUint(decoder)
+          if (frameEpoch > this.statusState.aclEpoch) {
+            this.updateStatus({ aclEpoch: frameEpoch })
+          }
+        }
         const reply = encoding.createEncoder()
-        encoding.writeVarUint(reply, MSG_SYNC)
-        syncProtocol.readSyncMessage(decoder, reply, this.doc, REMOTE_ORIGIN)
-        if (encoding.length(reply) > 1 && this.ws && this.ws.readyState === 1 && !this.statusState.readOnly) {
+        this.encodeWritePrefix(reply)
+        const headerLen = encoding.length(reply)
+        const syncMessageType = syncProtocol.readSyncMessage(
+          decoder,
+          reply,
+          this.doc,
+          REMOTE_ORIGIN,
+        )
+        if (
+          syncMessageType === syncProtocol.messageYjsSyncStep2 &&
+          !this.statusState.synced
+        ) {
+          this.updateStatus({ synced: true, error: null })
+        }
+        if (
+          encoding.length(reply) > headerLen &&
+          this.ws &&
+          this.ws.readyState === 1 &&
+          !this.statusState.readOnly
+        ) {
           this.ws.send(encoding.toUint8Array(reply))
         }
       } else if (msgType === MSG_AWARENESS) {
@@ -514,22 +739,55 @@ export class KanriYjsProvider {
         readOnly?: boolean
         reason?: string
         versionNo?: number
+        revisionNo?: number
+        aclEpoch?: number
+        modality?: string
+        offlineCacheAllow?: boolean
       }
+      const nextEpoch =
+        typeof parsed.aclEpoch === 'number' && parsed.aclEpoch > this.statusState.aclEpoch
+          ? parsed.aclEpoch
+          : undefined
+
       if (parsed?.type === 'synced') {
-        this.updateStatus({ synced: true, error: null })
+        if (isCollabDocMode(parsed.modality)) {
+          this.adoptServerMode(parsed.modality)
+        }
+        if (parsed.offlineCacheAllow === false) {
+          void this.disableAndPurgeOfflineCache()
+        }
+        this.updateStatus({
+          synced: true,
+          error: null,
+          ...(typeof parsed.readOnly === 'boolean' ? { readOnly: parsed.readOnly } : {}),
+          ...(nextEpoch !== undefined ? { aclEpoch: nextEpoch } : {}),
+        })
       } else if (parsed?.type === 'acl_updated') {
-        this.updateStatus({ readOnly: Boolean(parsed.readOnly) })
+        this.updateStatus({
+          readOnly: Boolean(parsed.readOnly),
+          ...(nextEpoch !== undefined ? { aclEpoch: nextEpoch } : {}),
+        })
       } else if (parsed?.type === 'acl_revoked') {
+        void this.disableAndPurgeOfflineCache()
         this.updateStatus({
           status: 'disconnected',
           synced: false,
           readOnly: true,
           revoked: true,
+          ...(nextEpoch !== undefined ? { aclEpoch: nextEpoch } : {}),
           error: parsed.reason || 'Access revoked',
         })
         this.cleanupWs()
+      } else if (parsed?.type === 'write_rejected') {
+        this.updateStatus({
+          ...(nextEpoch !== undefined ? { aclEpoch: nextEpoch } : {}),
+          ...(parsed.reason === 'read_only_or_fenced' ? { readOnly: true } : {}),
+        })
+        this.sendSyncStep1(this.ws)
       } else if (parsed?.type === 'external_update' && typeof parsed.versionNo === 'number') {
         this.onExternalVersion?.(parsed.versionNo)
+      } else if (parsed?.type === 'checkpointed' && typeof parsed.versionNo === 'number') {
+        this.onCheckpointed?.(parsed.versionNo, parsed.revisionNo)
       }
     } catch {
       // ignore non-JSON control frames
@@ -544,13 +802,14 @@ export class KanriYjsProvider {
       error: null,
     })
 
-    let session: CollabSessionPayload
+    let session: CollabSessionResponse
     try {
-      session = await this.createSessionFn(this.spaceId, this.nodeId, { mode: this.mode })
+      session = await this.createSessionFn(this.spaceId, this.nodeId, { modality: this._mode })
     } catch (err) {
       if (this.destroyed) return
       const msg = err instanceof Error ? err.message : 'Failed to start collaboration session'
       if (isForbiddenError(err) || isUnauthorizedError(err)) {
+        void this.disableAndPurgeOfflineCache()
         this.updateStatus({
           status: 'disconnected',
           synced: false,
@@ -566,7 +825,25 @@ export class KanriYjsProvider {
     }
     if (this.destroyed) return
 
-    this.updateStatus({ readOnly: Boolean(session.readOnly) })
+    if (isCollabDocMode(session.modality)) {
+      this.adoptServerMode(session.modality)
+    }
+
+    if (session.offlineCacheAllow === false) {
+      void this.disableAndPurgeOfflineCache()
+    } else {
+      this.ensureOfflinePersistence()
+    }
+
+    const sessionEpoch =
+      typeof session.aclEpoch === 'number' && session.aclEpoch > this.statusState.aclEpoch
+        ? session.aclEpoch
+        : undefined
+    this.updateStatus({
+      readOnly: Boolean(session.readOnly),
+      ...(sessionEpoch !== undefined ? { aclEpoch: sessionEpoch } : {}),
+    })
+
     const baseOverride = useSiteConfigStore.getState().config.portal.realtimeBaseUrl
     const wsPath =
       session.wsPath ||
@@ -591,14 +868,7 @@ export class KanriYjsProvider {
       this.backoffMs = this.initialBackoffMs
       this.updateStatus({ status: 'connected', error: null })
 
-      const syncEnc = encoding.createEncoder()
-      encoding.writeVarUint(syncEnc, MSG_SYNC)
-      syncProtocol.writeSyncStep1(syncEnc, this.doc)
-      try {
-        ws.send(encoding.toUint8Array(syncEnc))
-      } catch {
-        // ignore
-      }
+      this.sendSyncStep1(ws)
 
       if (this.awareness.getLocalState() !== null) {
         const awareEnc = encoding.createEncoder()
@@ -643,6 +913,7 @@ export class KanriYjsProvider {
       if (this.destroyed || this.ws !== ws) return
       this.ws = null
       if (ev?.code === 4403 || this.statusState.revoked) {
+        void this.disableAndPurgeOfflineCache()
         this.updateStatus({
           status: 'disconnected',
           synced: false,

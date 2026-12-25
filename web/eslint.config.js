@@ -29,6 +29,13 @@ export default tseslint.config(
     },
   },
   {
+    files: ['scripts/**/*.ts'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.node,
+    },
+  },
+  {
     // XSS guard: wiki content is user-controlled, so HTML must only reach the
     // DOM through the sanitized Markdown pipeline (features/preview). A
     // justified exception needs an eslint-disable-next-line comment saying why

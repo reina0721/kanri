@@ -1,5 +1,5 @@
 import * as bookmarksAPI from '@/lib/api/bookmarks'
-import type { BookmarkItem } from '@/lib/api/types'
+import type { BookmarkItem } from '@kanri/contracts-sdk'
 import { create } from 'zustand'
 
 interface FavoritesState {

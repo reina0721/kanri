@@ -1,5 +1,5 @@
 import * as locksAPI from '@/lib/api/locks'
-import type { NodeLock } from '@/lib/api/types'
+import type { NodeLock } from '@kanri/contracts-sdk'
 import { subscribeRealtimeEventType } from '@/lib/realtime/realtimeClient'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { useUserDirectoryStore } from '@/stores/userDirectory'

@@ -1,4 +1,4 @@
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import { useUserDirectoryStore } from '@/stores/userDirectory'
 import { Briefcase, Building2, Mail } from 'lucide-react'

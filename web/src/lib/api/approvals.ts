@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, unwrapList, type PageMeta } from './client'
-import type { ApprovalDiffPayload, ApprovalRequest, StageSpec } from './types'
+import type { ApprovalDiffPayload, ApprovalRequest, StageSpec } from '@kanri/contracts-sdk'
 
 export type MyApprovalRole = 'pending_my_review' | 'submitted' | 'all'
 

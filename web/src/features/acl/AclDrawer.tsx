@@ -9,19 +9,19 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
+} from '@kanri/design-system/office'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import * as aclAPI from '@/lib/api/acl'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { resolveApiUrl } from '@/lib/api/client'
@@ -36,7 +36,7 @@ import type {
   NodeACLPolicyResponse,
   SpaceNode,
   Team,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { ALL_CAPABILITIES } from '@/lib/capabilities'
 import { formatDateTime } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'

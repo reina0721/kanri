@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
@@ -6,9 +6,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
-import { Progress } from '@/components/ui/progress'
+} from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Progress } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as importsAPI from '@/lib/api/imports'
 import { useFileDropPaste } from '@/lib/upload/fileDropPaste'

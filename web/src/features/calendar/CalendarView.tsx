@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { listWorkspaceCalendarEvents, type WorkspaceCalendarEvent } from '@/lib/api/bitable'
 import { mapApiError } from '@/lib/api/errors'
 import { cn } from '@/lib/utils'
@@ -9,7 +9,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 export function CalendarView() {
-  const { t } = useTranslation('kanri')
+  const { t, i18n } = useTranslation('kanri')
   const [cursor, setCursor] = useState(() => {
     const d = new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -66,7 +66,7 @@ export function CalendarView() {
         <div className="flex items-center gap-2">
           <CalendarIcon className="size-5 text-primary" />
           <h1 className="text-xl font-semibold tracking-tight">
-            Calendar · {year}-{String(month + 1).padStart(2, '0')}
+            {t('suites.calendarTitle')} · {year}-{String(month + 1).padStart(2, '0')}
           </h1>
           {loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
         </div>
@@ -75,7 +75,7 @@ export function CalendarView() {
             <ChevronLeft className="size-4" />
           </Button>
           <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => { const n = new Date(); setCursor(new Date(n.getFullYear(), n.getMonth(), 1)) }}>
-            Today
+            {t('suites.today')}
           </Button>
           <Button type="button" size="icon" variant="outline" className="h-8 w-8" onClick={() => setCursor(new Date(year, month + 1, 1))}>
             <ChevronRight className="size-4" />
@@ -85,8 +85,10 @@ export function CalendarView() {
 
       <div className="overflow-hidden rounded-xl border bg-background shadow-xs">
         <div className="grid grid-cols-7 border-b bg-muted/30 text-center text-xs font-medium text-muted-foreground">
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-            <div key={d} className="py-2">{d}</div>
+          {[0, 1, 2, 3, 4, 5, 6].map((dow) => (
+            <div key={dow} className="py-2">
+              {new Intl.DateTimeFormat(i18n.language || undefined, { weekday: 'short' }).format(new Date(2024, 0, 7 + dow))}
+            </div>
           ))}
         </div>
         <div className="grid grid-cols-7 divide-x divide-y">

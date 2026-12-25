@@ -1,4 +1,4 @@
-import type { DiffLine } from '@/lib/api/types'
+import type { DiffLine } from '@kanri/contracts-sdk'
 import { diffArrays } from 'diff'
 import type { StructuredConfigFormat } from '../editor/editorCapabilities'
 import { flattenConfigEntries, parseStructuredConfig } from '../editor/config/configCodec'

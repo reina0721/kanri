@@ -101,7 +101,30 @@ paths:
               required: [name, type]
               properties:
                 name: { type: string }
-                type: { type: string }
+                type:
+                  type: string
+                  enum:
+                    - text
+                    - number
+                    - single_select
+                    - multi_select
+                    - date
+                    - checkbox
+                    - url
+                    - email
+                    - phone
+                    - person
+                    - attachment
+                    - rating
+                    - progress
+                    - created_at
+                    - updated_at
+                    - created_by
+                    - auto_number
+                    - relation
+                    - rollup
+                    - lookup
+                    - formula
                 width: { type: integer }
                 orderIndex: { type: integer }
                 config: { type: object, additionalProperties: true }
@@ -189,7 +212,7 @@ paths:
               required: [name, type]
               properties:
                 name: { type: string }
-                type: { type: string, enum: [grid, kanban, form, dashboard] }
+                type: { type: string, enum: [grid, kanban, timeline, calendar, gallery, list, form, dashboard] }
                 formPublic: { type: boolean }
                 config: { type: object, additionalProperties: true }
       responses:

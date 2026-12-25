@@ -4,6 +4,7 @@ description: >-
   Use ONLY when designing user-facing social or creator community mechanics, discussion
   threads, participation rituals, notification aggregation, transparent moderation and
   appeal flows, or user privacy boundaries.
+disable-slash-command: true
 ---
 
 # 用户社区生态、克制交互与信任边界准则

@@ -8,6 +8,7 @@
   "collab.room_full": "この共同編集ルームは最大同時参加者数に達しました。",
   "collab.invalid_ticket": "共同編集セッションチケットが無効または期限切れです。",
   "collab.approval_required": "このフォルダーでは編集前に公開承認が必要です。",
+  "collab.version_conflict": "ドキュメントのバージョンが同時に更新されました。再試行してください。",
   "collab.origin_denied": "この WebSocket オリジンは共同編集に接続できません。",
   "collab.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "collab.unavailable": "リアルタイム共同編集エンジンは現在利用できません。"

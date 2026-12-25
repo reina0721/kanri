@@ -8,22 +8,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
 import { BacklinksPanel } from '@/features/links/BacklinksPanel'
 import { BinaryFilePassport } from '@/features/preview/BinaryFilePassport'
@@ -51,7 +51,7 @@ import type {
   PreviewSessionPayload,
   Space,
   SpaceNode,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import {
   hasCapability,
   isAudioFile,

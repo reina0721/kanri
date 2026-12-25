@@ -153,14 +153,20 @@ func ClassifyPreviewKind(filename, mimeType string) string {
 		mime = strings.TrimSpace(mime[:idx])
 	}
 	switch ext {
+	case ".kdoc":
+		return "doc"
 	case ".md", ".markdown", ".mdx":
 		return "markdown"
+	case ".kform":
+		return "form"
 	case ".kbase":
 		return "bitable"
 	case ".ksheet":
 		return "sheet"
 	case ".kboard":
 		return "whiteboard"
+	case ".kmind":
+		return "mindnote"
 	case ".txt", ".log", ".csv", ".tsv", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text"
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".rs", ".java", ".kt", ".swift", ".rb", ".php",
@@ -223,14 +229,20 @@ func IsTextPreviewKind(kind string) bool {
 func DefaultMIMEForName(filename string) string {
 	ext := strings.ToLower(path.Ext(filename))
 	switch ext {
+	case ".kdoc":
+		return "application/vnd.kanri.doc+json; charset=utf-8"
 	case ".md", ".markdown", ".mdx":
 		return "text/markdown; charset=utf-8"
+	case ".kform":
+		return "application/vnd.kanri.form+json; charset=utf-8"
 	case ".kbase":
 		return "application/vnd.kanri.bitable+json; charset=utf-8"
 	case ".ksheet":
 		return "application/vnd.kanri.sheet+json; charset=utf-8"
 	case ".kboard":
 		return "application/vnd.kanri.whiteboard+json; charset=utf-8"
+	case ".kmind":
+		return "application/vnd.kanri.mindnote+json; charset=utf-8"
 	case ".txt", ".log", ".ini", ".env", ".conf", ".cfg", ".properties", ".gitignore", ".kanriignore":
 		return "text/plain; charset=utf-8"
 	case ".json", ".jsonl", ".ndjson":

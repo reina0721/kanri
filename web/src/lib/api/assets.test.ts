@@ -4,7 +4,7 @@ import { uploadAsset } from './assets'
 import { KanriApiError } from './client'
 import { createFile } from './nodes'
 import { uploadBlobWithDedup } from './storage'
-import type { SpaceNode } from './types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 
 vi.mock('./storage', () => ({ uploadBlobWithDedup: vi.fn() }))
 vi.mock('./nodes', () => ({ createFile: vi.fn() }))

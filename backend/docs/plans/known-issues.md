@@ -641,7 +641,7 @@
   - 后端 [backend/extensions/domains/library/spaces/api/types.go](../../extensions/domains/library/spaces/api/types.go#L37-L41) 与校验逻辑 [backend/extensions/domains/library/spaces/internal/store/mutations.go](../../extensions/domains/library/spaces/internal/store/mutations.go#L1092-L1109) 定义的合法枚举为：
     - `mode`：`preview_only` | `preview_and_download`
     - `accessScope`：`internal` | `public`
-  - Web 前端此前在 [web/src/features/shares/ShareModal.tsx](../../../web/src/features/shares/ShareModal.tsx)、[web/src/lib/api/shares.ts](../../../web/src/lib/api/shares.ts)、[web/src/lib/api/types.ts](../../../web/src/lib/api/types.ts) 与 [web/src/features/shares/ShareLandingPage.tsx](../../../web/src/features/shares/ShareLandingPage.tsx) 中使用了漂移值 `preview_download` 与 `authenticated`，同时有效分享列表直接拼接了原始英文 `{link.accessScope} · {link.viewCount ?? 0} views`。
+  - Web 前端此前在 [web/src/features/shares/ShareModal.tsx](../../../web/src/features/shares/ShareModal.tsx)、[web/src/lib/api/shares.ts](../../../web/src/lib/api/shares.ts)、[web/packages/contracts-sdk/src/index.ts](../../../web/packages/contracts-sdk/src/index.ts) 与 [web/src/features/shares/ShareLandingPage.tsx](../../../web/src/features/shares/ShareLandingPage.tsx) 中使用了漂移值 `preview_download` 与 `authenticated`，同时有效分享列表直接拼接了原始英文 `{link.accessScope} · {link.viewCount ?? 0} views`。
 - **修复摘要**：
   - 统一 Web 前端 `ShareMode` / `ShareAccessScope` 枚举为 `preview_only` / `preview_and_download` 与 `internal` / `public`，并在 5 语种 locale 中补齐有效分享列表的范围与浏览次数文案。
   - 新增 [web/src/features/shares/__tests__/ShareModal.test.tsx](../../../web/src/features/shares/__tests__/ShareModal.test.tsx) 覆盖全部 4 种权限与范围组合及负向断言（确保历史漂移枚举不再出现）。
@@ -803,7 +803,7 @@
 - **修复摘要**：恢复 `--muted` 的表面色语义，使旧表面色别名指向同一变量；文字与边框分别使用前景色和边框色。原扫描的 78 处候选包含名称前缀匹配，实际使用独立背景工具类的有 20 个文件、35 处。
 - **验收**：
   - [x] 浅色和深色下，浏览器实测快捷键与筛选按钮悬停态的对比度分别为 4.81:1 和 5.59:1。
-  - [x] 回归测试以 4.5:1 为下限，覆盖明暗主题及打印样式中的卡片、弹出层和背景。[主题样式](../../../web/src/index.css) · [对比度测试](../../../web/src/theme-tokens.test.ts)
+  - [x] 回归测试以 4.5:1 为下限，覆盖明暗主题及打印样式中的卡片、弹出层和背景。[主题样式](../../../web/src/styles/app.css) · [对比度测试](../../../web/src/theme-tokens.test.ts)
 
 ---
 

@@ -9,16 +9,16 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+} from '@kanri/design-system/office'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Checkbox } from '@kanri/design-system/office'
 import { RetentionBadges } from '@/features/retention/RetentionBadges'
 import { useSpaceRetentionStatus } from '@/features/retention/useSpaceRetentionStatus'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as trashAPI from '@/lib/api/trash'
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { formatRelativeTime, parseTimestamp } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'

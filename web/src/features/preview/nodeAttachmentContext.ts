@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 import { createPreviewSession } from '@/lib/api/nodes'
-import type { ShareAccessPayload } from '@/lib/api/types'
+import type { ShareAccessPayload } from '@kanri/contracts-sdk'
 import type { NodeReference } from '@/lib/nodeUri'
 
 export interface AttachmentAccess {

@@ -20,9 +20,11 @@ const (
 	ConfigDBFileName     = "config.db"
 	DataDBFileName       = "data.db"
 	AuditDBFileName      = "audit.db"
+	JobsDBFileName       = "jobs.db"
 	DefaultConfigStoreID = "sqlite-config"
 	DefaultDataStoreID   = "sqlite-data"
 	DefaultAuditStoreID  = "sqlite-audit"
+	DefaultJobsStoreID   = "sqlite-jobs"
 	DefaultCacheStoreID  = "mem-cache"
 	DefaultBlobStoreID   = "local-blobs"
 	DefaultPubSubStoreID = "mem-pubsub"
@@ -67,6 +69,15 @@ func BuildDefaultTopology(dataDir string) storage.TopologyDocument {
 					"busyTimeoutMs": 5000,
 				},
 			},
+			DefaultJobsStoreID: {
+				Kind:   storage.KindDatastore,
+				Driver: "sqlite",
+				Label:  "Background Jobs Queue (SQLite)",
+				Config: map[string]any{
+					"path":          filepath.Join(dir, JobsDBFileName),
+					"busyTimeoutMs": 5000,
+				},
+			},
 			DefaultCacheStoreID: {
 				Kind:   storage.KindCache,
 				Driver: "memory",
@@ -92,7 +103,7 @@ func BuildDefaultTopology(dataDir string) storage.TopologyDocument {
 			Config: DefaultConfigStoreID,
 			Data:   DefaultDataStoreID,
 			Audit:  DefaultAuditStoreID,
-			Jobs:   DefaultDataStoreID,
+			Jobs:   DefaultJobsStoreID,
 			Cache:  DefaultCacheStoreID,
 			Blob:   DefaultBlobStoreID,
 			PubSub: DefaultPubSubStoreID,

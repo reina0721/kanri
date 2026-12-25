@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
 	"github.com/reina0721/kanri/backend/contracts/infra/objectstore"
@@ -95,4 +96,16 @@ func RegisterIndexInspections(in IndexInspectionInputs) error {
 		return errors.New("domains.bitable.index-inspections requires datastore router and inspection sink")
 	}
 	return in.Out.AddInspection(bmaint.Inspection(in.Router.For(store.OwnerID)))
+}
+
+type NodeLifecycleInputs struct {
+	Router datastore.Router
+	Out    content.NodeLifecycleHookSink
+}
+
+func RegisterNodeLifecycle(in NodeLifecycleInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.bitable.node-lifecycle requires datastore router and node lifecycle sink")
+	}
+	return in.Out.AddNodeLifecycleHook(store.NewNodeLifecycleHook(in.Router.For(store.OwnerID)))
 }

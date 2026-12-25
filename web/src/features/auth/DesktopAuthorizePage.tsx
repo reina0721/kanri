@@ -1,11 +1,11 @@
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as desktopAuthAPI from '@/lib/api/desktopAuth'
 import { mapApiError } from '@/lib/api/errors'
 import { listPATScopes } from '@/lib/api/syncClients'
-import type { PATScopeInfo } from '@/lib/api/types'
+import type { PATScopeInfo } from '@kanri/contracts-sdk'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import {

@@ -9,7 +9,7 @@ import type {
   SlidesMeta,
   SpreadsheetMeta,
   SpreadsheetRowsPage,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listSpaceShares(spaceId: string, nodeId?: string): Promise<ShareLink[]> {
   const items: ShareLink[] = []

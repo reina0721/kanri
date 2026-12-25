@@ -1,5 +1,5 @@
 import * as nodesAPI from '@/lib/api/nodes'
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ROOT_KEY, useTreeStore } from '../tree'
 

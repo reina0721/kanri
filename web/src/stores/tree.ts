@@ -1,6 +1,6 @@
 import * as nodesAPI from '@/lib/api/nodes'
 import type { PageNode } from '@/lib/api/pages'
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import type { FlatPageSearchItem } from '@/lib/pageSearch'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { create } from 'zustand'

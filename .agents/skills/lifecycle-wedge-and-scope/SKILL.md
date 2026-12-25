@@ -4,6 +4,7 @@ description: >-
   Use before starting a major feature, new client or service surface, or large
   refactoring to identify the sharpest initial value wedge, prune non-essential
   scope, and decide rationally between finishing existing foundations vs refactoring first.
+disable-slash-command: true
 ---
 
 # 立项切口收敛、范围裁剪与重构止损评估

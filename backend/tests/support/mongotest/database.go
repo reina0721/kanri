@@ -28,6 +28,9 @@ func MongoDatabaseWithMonitor(t testing.TB, timeout time.Duration, monitor *even
 	}
 	uri := os.Getenv("KANRI_TEST_MONGODB_URI")
 	if uri == "" {
+		if os.Getenv("KANRI_ALLOW_SQLITE_ONLY") == "1" {
+			t.Skip("skipping MongoDB-backed test in SQLite-only mode (KANRI_TEST_MONGODB_URI unset)")
+		}
 		t.Fatal("KANRI_TEST_MONGODB_URI must identify a writable, dedicated test replica set")
 	}
 	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetMonitor(monitor).SetServerSelectionTimeout(5 * time.Second))

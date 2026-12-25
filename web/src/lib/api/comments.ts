@@ -4,7 +4,7 @@ import type {
   CommentStatus,
   CommentStreamGrant,
   NodeComment,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listNodeComments(
   spaceId: string,

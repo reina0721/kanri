@@ -6,6 +6,7 @@ description: >-
   craft, full co-creator autonomy that never turns the human partner into a manual bug-hunter,
   proactive global and security foresight, aesthetic empathy that preserves living signature
   details while cleanly rebuilding rough underlying code, and organic growth of shared taste.
+disable-slash-command: true
 ---
 
 # 创作者团队心性、审美共情与主创自治

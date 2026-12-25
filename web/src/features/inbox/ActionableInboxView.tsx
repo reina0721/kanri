@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   approveAccessRequest,
   listAccessRequestInbox,
@@ -17,7 +17,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/lib/api/notifications'
-import type { ApprovalRequest, NotificationItem } from '@/lib/api/types'
+import type { ApprovalRequest, NotificationItem } from '@kanri/contracts-sdk'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useNotificationsStore } from '@/stores/notifications'
 import {

@@ -6,7 +6,7 @@ import type {
   SyncBatch,
   SyncClient,
   Team,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listMyPATs(): Promise<PersonalAccessToken[]> {
   const data = await apiRequest<{ items?: PersonalAccessToken[] } | PersonalAccessToken[]>(

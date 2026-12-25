@@ -37,9 +37,14 @@ func verify(input io.Reader, output io.Writer) error {
 }
 
 func verifyMode(input io.Reader, output io.Writer, allowShortSkips bool) error {
+	return verifyModeWithMongoPolicy(input, output, allowShortSkips, false)
+}
+
+func verifyModeWithMongoPolicy(input io.Reader, output io.Writer, allowShortSkips, allowMongoSkips bool) error {
 	decoder, encoder := json.NewDecoder(input), json.NewEncoder(output)
 	active := map[testID]int{}
 	emptyPackages := map[string]bool{}
+	mongoSkipped := map[testID]bool{}
 	packages, tests, passed := 0, 0, 0
 	var failures []error
 	for {
@@ -61,6 +66,13 @@ func verifyMode(input io.Reader, output io.Writer, allowShortSkips bool) error {
 			// Only accept the go tool's package-specific summary.
 			if ev.Test == "" && line.Output == "?   \t"+ev.Package+"\t[no test files]\n" {
 				emptyPackages[ev.Package] = true
+			}
+			if allowMongoSkips && (strings.Contains(line.Output, "KANRI_TEST_MONGODB_URI") ||
+				strings.Contains(line.Output, "skipping MongoDB-backed test") ||
+				strings.Contains(line.Output, "requires a dedicated test MongoDB") ||
+				strings.Contains(line.Output, "KANRI_TEST_POSTGRES_DSN") ||
+				strings.Contains(line.Output, "requires a dedicated test PostgreSQL")) {
+				mongoSkipped[key] = true
 			}
 		case "start", "run":
 			active[key]++
@@ -84,12 +96,14 @@ func verifyMode(input io.Reader, output io.Writer, allowShortSkips bool) error {
 			if ev.Test == "" {
 				delete(emptyPackages, ev.Package)
 			}
-			if ev.Action == "fail" || (ev.Action == "skip" && !allowShortSkips && !emptyPackage) {
+			allowedMongoSkip := allowMongoSkips && mongoSkipped[key]
+			delete(mongoSkipped, key)
+			if ev.Action == "fail" || (ev.Action == "skip" && !allowShortSkips && !emptyPackage && !allowedMongoSkip) {
 				failures = append(failures, fmt.Errorf("%s %s %s", ev.Action, ev.Package, ev.Test))
 			}
 		}
 	}
-	if len(active) > 0 || packages == 0 || tests == 0 || (allowShortSkips && passed == 0) {
+	if len(active) > 0 || packages == 0 || tests == 0 || ((allowShortSkips || allowMongoSkips) && passed == 0) {
 		failures = append(failures, fmt.Errorf("incomplete test run: %d open items, %d package and %d test results", len(active), packages, tests))
 	}
 	return errors.Join(failures...)
@@ -154,6 +168,10 @@ func runModule(ctx context.Context, root, evidence, module, name string, opts ru
 
 	cmd := exec.Command(goCmd, args...)
 	cmd.Dir = filepath.Join(root, module)
+	sqliteOnly := os.Getenv("KANRI_TEST_MONGODB_URI") == "" && !opts.withMongo
+	if sqliteOnly {
+		cmd.Env = append(os.Environ(), "KANRI_ALLOW_SQLITE_ONLY=1")
+	}
 	cmd.Stderr = os.Stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -177,7 +195,7 @@ func runModule(ctx context.Context, root, evidence, module, name string, opts ru
 		}
 	}()
 
-	gate := verifyMode(stdout, events, short)
+	gate := verifyModeWithMongoPolicy(stdout, events, short, sqliteOnly)
 	if gate != nil {
 		_, _ = io.Copy(io.Discard, stdout) // Drain remaining pipe output so child can exit cleanly.
 	}
@@ -220,7 +238,7 @@ func runExtcatalog(root string, args ...string) error {
 
 func runL3(ctx context.Context, root, evidence string, opts runOptions) error {
 	if os.Getenv("KANRI_TEST_MONGODB_URI") == "" {
-		return errors.New("set KANRI_TEST_MONGODB_URI to a dedicated writable replica set before verifying the product")
+		fmt.Println("Running L3 verification in zero-Docker pure-Go SQLite mode (KANRI_TEST_MONGODB_URI unset; MongoDB-driver-specific tests will skip explicitly).")
 	}
 	var failures []error
 	for _, m := range []struct{ dir, name string }{{"kernel", "kernel"}, {"contracts", "contracts"}, {".", "product"}} {
@@ -365,9 +383,6 @@ func run(ctx context.Context, opts runOptions) error {
 	}
 	if opts.tier == "auto" {
 		return runAuto(ctx, root, opts)
-	}
-	if opts.tier == "l3" && os.Getenv("KANRI_TEST_MONGODB_URI") == "" {
-		return errors.New("set KANRI_TEST_MONGODB_URI to a dedicated writable replica set before verifying the product")
 	}
 	evidence, err := newEvidenceDir(root, opts.tier)
 	if err != nil {

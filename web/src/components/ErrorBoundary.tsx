@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import i18next from '@/lib/i18n'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { Component, ErrorInfo } from 'react'

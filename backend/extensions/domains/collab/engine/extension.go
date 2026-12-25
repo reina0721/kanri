@@ -13,6 +13,7 @@ import (
 	"github.com/reina0721/kanri/backend/contracts/infra/audit"
 	"github.com/reina0721/kanri/backend/contracts/infra/cache"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
+	"github.com/reina0721/kanri/backend/contracts/infra/content"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/jobs"
 	"github.com/reina0721/kanri/backend/contracts/infra/maintenance"
@@ -204,4 +205,16 @@ func RegisterIndexInspections(in IndexInspectionInputs) error {
 		return errors.New("domains.collab.index-inspections requires datastore router and inspection sink")
 	}
 	return in.Out.AddInspection(cmaint.Inspection(in.Router.For(store.OwnerID)))
+}
+
+type NodeLifecycleInputs struct {
+	Router datastore.Router
+	Out    content.NodeLifecycleHookSink
+}
+
+func RegisterNodeLifecycle(in NodeLifecycleInputs) error {
+	if in.Router == nil || in.Out == nil {
+		return errors.New("domains.collab.node-lifecycle requires datastore router and node lifecycle sink")
+	}
+	return in.Out.AddNodeLifecycleHook(store.NewNodeLifecycleHook(in.Router.For(store.OwnerID)))
 }

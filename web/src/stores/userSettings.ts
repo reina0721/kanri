@@ -1,6 +1,6 @@
 import { useDesignModeStore, type ThemeMode } from '@/features/designtoggle/designmode'
 import * as authAPI from '@/lib/api/auth'
-import type { UploadIgnoreSettingsDTO } from '@/lib/api/types'
+import type { UploadIgnoreSettingsDTO } from '@kanri/contracts-sdk'
 import { toContentWidth, type ContentWidth } from '@/lib/contentWidth'
 import { setActiveTimezone } from '@/lib/dateLocale'
 import type { FileCategory } from '@/lib/fileTaxonomy'

@@ -1,8 +1,8 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { resolveApiUrl } from '@/lib/api/client'
-import type { OutlineItem } from '@/lib/api/types'
+import type { OutlineItem } from '@kanri/contracts-sdk'
 import {
   ChevronDown,
   ChevronLeft,

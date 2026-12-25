@@ -6,6 +6,7 @@ description: >-
   or async state across any visual style or frontend framework to enforce style-neutral
   perceptual hierarchy, geometric stability, CJK locale typography, interruptible
   physics, and accessibility craft.
+disable-slash-command: true
 ---
 
 # 通用界面工程、几何稳态与交互人体工学准则

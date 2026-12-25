@@ -5,7 +5,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+} from '@kanri/design-system/office'
 import { cn } from '@/lib/utils'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import type { Editor } from '@tiptap/react'

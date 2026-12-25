@@ -7,22 +7,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Checkbox } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Progress } from '@/components/ui/progress'
-import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Progress } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { IgnoreRulesEditor } from '@/features/workspace/IgnoreRulesEditor'
 import type { UploadIgnorePresetId } from '@/lib/upload/ignoreRules'
 import { UPLOAD_IGNORE_PRESETS } from '@/lib/upload/ignoreRules'
@@ -37,7 +37,7 @@ import type {
   SpaceStorageUsage,
   WebhookDelivery,
   WebhookSubscription,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import * as webhooksAPI from '@/lib/api/webhooks'
 import { hasCapability } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'

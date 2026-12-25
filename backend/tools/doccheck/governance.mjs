@@ -5,7 +5,9 @@ const colocatedDocRe = /^(?:README\.md|AGENTS\.md|(?:web|console|deploy|desktop-
 const domainLeafReadmeRe = /^backend\/extensions\/domains\/[a-z0-9-]+\/[a-z0-9-]+\/README\.md$/;
 const workspaceDocRe = /^(?:backend|web|console|desktop-win)\/docs\/(?:README\.md|(?:architecture|specs|guides|plans|changelog)\/[a-z0-9][a-z0-9-]*\.md|changelog\/(?:adr|upgrades|postmortem)\/[a-z0-9][a-z0-9-]*\.md)$/;
 const projectPlanRe = /^project_plans?\/(?:README\.md|[a-z0-9][a-z0-9-]*\/(?:README\.md|[a-z0-9][a-z0-9-]*\.md))$/;
-const agentAssetRe = /^\.agents\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md)$/;
+const agentSkillAssetRe = /^\.agents\/skills\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(?:SKILL\.md|(?:references|templates)\/[a-z0-9][a-z0-9-]*\.md)$/;
+const agentDefRe = /^\.agents\/agents\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\.md|\/agent\.md)$/;
+const isAllowedAgentAsset = relPath => agentSkillAssetRe.test(relPath) || agentDefRe.test(relPath);
 
 const entryFacadeRe = /^(?:README\.md|(?:backend|web|console|desktop-win|cli|dev-scaffold)\/README\.md)$/;
 const datedPlanRe = /^backend\/docs\/plans\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/;
@@ -88,7 +90,7 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
     !fs.existsSync(path.join(root, 'docs/architecture-upgrade'));
 
   // 1. Controlled Markdown location check.
-  if (relPath.startsWith('.agents/') && !agentAssetRe.test(relPath)) {
+  if (relPath.startsWith('.agents/') && !isAllowedAgentAsset(relPath)) {
     issues.push({ from: relPath, line: 1, reason: 'ungoverned-doc-location' });
     return issues;
   }
@@ -97,7 +99,7 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
       colocatedDocRe.test(relPath) ||
       workspaceDocRe.test(relPath) ||
       projectPlanRe.test(relPath) ||
-      agentAssetRe.test(relPath);
+      isAllowedAgentAsset(relPath);
     if (!validPlacement) {
       issues.push({ from: relPath, line: 1, reason: 'ungoverned-doc-location' });
       return issues;
@@ -123,10 +125,43 @@ export function validateGovernance(root, relPath, rawSource, budgets = {}, optio
     const fm = parseFrontmatter(text, options.parseYaml);
     const name = fm && typeof fm.name === 'string' ? fm.name.trim() : '';
     const desc = fm && typeof fm.description === 'string' ? fm.description.trim() : '';
-    if (!name || desc.length < 20) {
+    const validDisableSlash =
+      !fm || !Object.hasOwn(fm, 'disable-slash-command') || typeof fm['disable-slash-command'] === 'boolean';
+    if (!name || desc.length < 20 || !validDisableSlash) {
       issues.push({ from: relPath, line: 1, reason: 'invalid-skill-frontmatter' });
     } else if (name !== dirName) {
       issues.push({ from: relPath, line: 2, reason: 'skill-name-mismatch', fragment: name });
+    }
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const m = legacyScriptRefRe.exec(lines[i]);
+      if (m) {
+        issues.push({ from: relPath, line: i + 1, reason: 'legacy-script-reference', fragment: m[0] });
+      }
+    }
+    return issues;
+  }
+
+  // 3b. Custom subagent frontmatter (.agents/agents/<name>.md or <name>/agent.md).
+  const agentMatch = agentDefRe.exec(relPath);
+  if (agentMatch) {
+    const expectedName = agentMatch[1];
+    const fm = parseFrontmatter(text, options.parseYaml);
+    const name = fm && typeof fm.name === 'string' ? fm.name.trim() : '';
+    const desc = fm && typeof fm.description === 'string' ? fm.description.trim() : '';
+    const isStringArray = v => Array.isArray(v) && v.every(item => typeof item === 'string' && item.trim().length > 0);
+    const boolKeys = ['subagent', 'mainAgent', 'excludeDefaultComponents'];
+    const listKeys = ['tools', 'skills', 'plugins', 'rules', 'agents', 'hooks'];
+    const strKeys = ['model', 'commandExecutionPolicy'];
+    const validOptionalFields =
+      !!fm &&
+      boolKeys.every(k => !Object.hasOwn(fm, k) || typeof fm[k] === 'boolean') &&
+      listKeys.every(k => !Object.hasOwn(fm, k) || isStringArray(fm[k])) &&
+      strKeys.every(k => !Object.hasOwn(fm, k) || (typeof fm[k] === 'string' && fm[k].trim().length > 0));
+    if (!name || desc.length < 20 || !validOptionalFields) {
+      issues.push({ from: relPath, line: 1, reason: 'invalid-agent-frontmatter' });
+    } else if (name !== expectedName) {
+      issues.push({ from: relPath, line: 2, reason: 'agent-name-mismatch', fragment: name });
     }
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {

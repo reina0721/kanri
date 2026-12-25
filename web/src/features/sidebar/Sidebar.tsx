@@ -60,10 +60,10 @@ export default function Sidebar() {
       badge: inboxCount > 0 ? (inboxCount > 99 ? '99+' : String(inboxCount)) : undefined,
     },
     { id: 'tasks', to: '/tasks', label: t('feishu.rail.tasks'), icon: CheckSquare, active: location.pathname.startsWith('/tasks') },
-    { id: 'calendar', to: '/calendar', label: 'Calendar', icon: Calendar, active: location.pathname.startsWith('/calendar') },
+    { id: 'calendar', to: '/calendar', label: t('feishu.rail.calendar'), icon: Calendar, active: location.pathname.startsWith('/calendar') },
     { id: 'drive', to: '/drive', label: t('feishu.rail.drive'), icon: FolderClosed, active: location.pathname.startsWith('/drive') },
     { id: 'bases', to: '/bases', label: t('feishu.rail.bases'), icon: Table2, active: location.pathname.startsWith('/bases') },
-    { id: 'ai', to: '/ai', label: 'AI & MCP', icon: Sparkles, active: location.pathname.startsWith('/ai') },
+    { id: 'ai', to: '/ai', label: t('feishu.rail.aiMcp'), icon: Sparkles, active: location.pathname.startsWith('/ai') },
     { id: 'templates', to: '/templates', label: t('feishu.rail.templates'), icon: LayoutTemplate, active: location.pathname.startsWith('/templates') },
   ]
 

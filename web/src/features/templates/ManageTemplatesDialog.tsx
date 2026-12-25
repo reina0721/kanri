@@ -7,22 +7,22 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
+} from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { uploadAsset } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
 import * as templatesAPI from '@/lib/api/templates'
-import type { DocTemplate, LifecycleStatus } from '@/lib/api/types'
+import type { DocTemplate, LifecycleStatus } from '@kanri/contracts-sdk'
 import { useFileDropPaste } from '@/lib/upload/fileDropPaste'
 import { attachmentMarkdown } from '@/features/editor/attachmentMarkdown'
 import { FileCode2, Loader2, Pencil, Plus, Trash2, Upload } from 'lucide-react'

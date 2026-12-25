@@ -379,7 +379,12 @@ components:
           type: string
         tableId:
           type: string
+        pageNodeId:
+          type: string
         cells:
+          type: object
+          additionalProperties: true
+        computed:
           type: object
           additionalProperties: true
         sortRank:
@@ -873,6 +878,12 @@ components:
           type: string
         nodeId:
           type: string
+        title:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
         counts:
           type: object
           additionalProperties:
@@ -1260,6 +1271,69 @@ components:
         params:
           type: object
           additionalProperties: true
+    FormAnalytics:
+      type: object
+      properties:
+        formId:
+          type: string
+        totalSubmissions:
+          type: integer
+        averageDurationSec:
+          type: number
+    FormDefinition:
+      type: object
+      properties:
+        formId:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        title:
+          type: string
+        mode:
+          type: string
+          enum: [survey, intake, quiz_exam, weighted_assessment]
+        schemaVersion:
+          type: integer
+    FormSharePolicy:
+      type: object
+      properties:
+        formId:
+          type: string
+        shareToken:
+          type: string
+        status:
+          type: string
+          enum: [draft, collecting, paused, closed]
+        accessScope:
+          type: string
+          enum: [org_authenticated, org_scoped_teams_roles, public_anonymous]
+    MCPCallLog:
+      type: object
+      required: [logId, accountId, toolName, status, durationMs, createdAt]
+      properties:
+        logId:
+          type: string
+        accountId:
+          type: string
+        tokenId:
+          type: string
+        toolName:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        status:
+          type: string
+        durationMs:
+          type: integer
+        summary:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
     MailTestRequest:
       type: object
       required: [recipient]
@@ -2666,6 +2740,22 @@ components:
           items:
             type: object
             additionalProperties: true
+    UnfurlPreview:
+      type: object
+      required: [url, title, description]
+      properties:
+        url:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        siteName:
+          type: string
+        favicon:
+          type: string
+        image:
+          type: string
     UploadGrant:
       type: object
       required: [uploadUrl, expiresAt]
@@ -4761,6 +4851,26 @@ paths:
           $ref: '#/components/responses/Error'
         "422":
           $ref: '#/components/responses/Error'
+  /api/v1/admin/forms:
+    get:
+      summary: List all forms across spaces for governance auditing
+      operationId: adminListForms
+      responses:
+        '200':
+          description: Admin forms list
+  /api/v1/admin/forms/{formId}/status:
+    post:
+      summary: Emergency pause or close a form
+      operationId: adminSetFormStatus
+      parameters:
+        - name: formId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated share policy
   /api/v1/admin/identity/guests:
     get:
       operationId: adminListExternalGuests
@@ -11204,6 +11314,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/calendar/events:
+    get:
+      tags: [Calendar]
+      summary: Aggregate date-bearing workspace events across accessible spaces
+      parameters:
+        - name: spaceIds
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Calendar events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
   /api/v1/feature-flags/evaluate:
     get:
       operationId: evaluateFeatureFlags
@@ -11456,6 +11601,57 @@ paths:
           $ref: '#/components/responses/Error'
         "422":
           $ref: '#/components/responses/Error'
+  /api/v1/forms/public/{shareToken}:
+    get:
+      summary: Fetch public or scoped form view (answer keys stripped)
+      operationId: getPublicForm
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Public form view
+    post:
+      summary: Submit public or scoped form response
+      operationId: submitPublicForm
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Created submission
+  /api/v1/forms/public/{shareToken}/my-submissions:
+    get:
+      summary: List caller's own submissions for a form
+      operationId: listMyFormSubmissions
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Caller submissions
+  /api/v1/forms/public/{shareToken}/upload-grant:
+    post:
+      summary: Issue scoped guest CAS attachment upload grant
+      operationId: issueFormGuestUploadGrant
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Scoped upload grant
   /api/v1/invitations/{code}/availability:
     get:
       operationId: checkInvitationAvailability
@@ -11495,6 +11691,49 @@ paths:
       responses:
         "200":
           description: Link suggestions
+  /api/v1/mcp:
+    post:
+      tags: [MCP]
+      summary: Model Context Protocol Streamable HTTP JSON-RPC endpoint
+      description: Accepts MCP JSON-RPC 2.0 requests (initialize, tools/list, tools/call) authenticated by session cookie or PAT with mcp:tools scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: JSON-RPC 2.0 response payload
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/mcp/logs:
+    get:
+      tags: [MCP]
+      summary: List recent MCP tool invocation logs for the signed-in account
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Recent MCP call logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MCPCallLog"
   /api/v1/me:
     get:
       operationId: getMyProfileAndSettings
@@ -14451,6 +14690,63 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/BitableView"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}:
+    delete:
+      tags: [Bitable]
+      summary: Delete automation rule
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/automations/{ruleId}/runs:
+    get:
+      tags: [Bitable]
+      summary: List automation execution logs
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Run logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/fields/{fieldId}:
     patch:
       tags: [Bitable]
@@ -14516,6 +14812,44 @@ paths:
       responses:
         "204":
           description: Deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/import:
+    post:
+      tags: [Bitable]
+      summary: Import CSV or XLSX file into a new typed Bitable table
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                tableName:
+                  type: string
+                fileName:
+                  type: string
+                contentBase64:
+                  type: string
+                csvText:
+                  type: string
+      responses:
+        "201":
+          description: Imported table summary
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables:
     post:
       tags: [Bitable]
@@ -14575,6 +14909,117 @@ paths:
       responses:
         "204":
           description: Deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/automations:
+    get:
+      tags: [Bitable]
+      summary: List table automation rules
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Automation rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+    post:
+      tags: [Bitable]
+      summary: Create table automation rule
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, triggerType, actionType]
+              properties:
+                name:
+                  type: string
+                enabled:
+                  type: boolean
+                triggerType:
+                  type: string
+                triggerConfig:
+                  type: object
+                  additionalProperties: true
+                actionType:
+                  type: string
+                actionConfig:
+                  type: object
+                  additionalProperties: true
+      responses:
+        "201":
+          description: Created automation rule
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/export.xlsx:
+    get:
+      tags: [Bitable]
+      summary: Export Bitable table to XLSX workbook
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: XLSX binary stream
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/fields:
     post:
       tags: [Bitable]
@@ -14607,6 +15052,28 @@ paths:
                   type: string
                 type:
                   type: string
+                  enum:
+                    - text
+                    - number
+                    - single_select
+                    - multi_select
+                    - date
+                    - checkbox
+                    - url
+                    - email
+                    - phone
+                    - person
+                    - attachment
+                    - rating
+                    - progress
+                    - created_at
+                    - updated_at
+                    - created_by
+                    - auto_number
+                    - relation
+                    - rollup
+                    - lookup
+                    - formula
                 width:
                   type: integer
                 orderIndex:
@@ -14886,7 +15353,7 @@ paths:
                   type: string
                 type:
                   type: string
-                  enum: [grid, kanban, form, dashboard]
+                  enum: [grid, kanban, timeline, calendar, gallery, list, form, dashboard]
                 formPublic:
                   type: boolean
                 config:
@@ -15673,6 +16140,206 @@ paths:
           description: PDF export download grant
         "403":
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form:
+    get:
+      summary: Get form definition
+      operationId: getFormDefinition
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Form definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormDefinition'
+    put:
+      summary: Save form definition
+      operationId: saveFormDefinition
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FormDefinition'
+      responses:
+        '200':
+          description: Saved form definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormDefinition'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics:
+    get:
+      summary: Get form analytics
+      operationId: getFormAnalytics
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Aggregated form analytics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormAnalytics'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy:
+    get:
+      summary: Get form share policy
+      operationId: getFormSharePolicy
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Form share policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+    patch:
+      summary: Update form share policy
+      operationId: updateFormSharePolicy
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token:
+    post:
+      summary: Regenerate form share token
+      operationId: regenerateFormShareToken
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated policy with new share token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormSharePolicy'
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions:
+    get:
+      summary: List form submissions
+      operationId: listFormSubmissions
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated form submissions
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}:
+    delete:
+      summary: Delete a form submission
+      operationId: deleteFormSubmission
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: submissionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Deleted
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score:
+    patch:
+      summary: Update manual grading score for a submission
+      operationId: updateFormSubmissionScore
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: submissionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated submission
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/links:
     get:
       operationId: listNodeOutgoingLinks
@@ -15839,6 +16506,46 @@ paths:
       responses:
         "200":
           description: Poll summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocPollSummary"
+    put:
+      tags: [Interactions]
+      summary: Create or update an inline poll definition
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: pollId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, options]
+              properties:
+                title:
+                  type: string
+                options:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          description: Updated poll summary
           content:
             application/json:
               schema:
@@ -16449,6 +17156,33 @@ paths:
       responses:
         "200":
           description: Rejected suggestion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocSuggestion"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/suggestions/{suggestionId}/withdraw:
+    post:
+      tags: [Interactions]
+      summary: Withdraw an open Track Changes suggestion by its author
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: suggestionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Withdrawn suggestion
           content:
             application/json:
               schema:
@@ -18545,6 +19279,27 @@ paths:
       responses:
         "204":
           description: Template deleted
+  /api/v1/unfurl:
+    post:
+      tags: [Interactions]
+      summary: Fetch SSRF-safe OpenGraph bookmark preview for a public URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+      responses:
+        "200":
+          description: Unfurled URL metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnfurlPreview"
   /api/v1/users/availability:
     get:
       operationId: checkUsernameAvailability

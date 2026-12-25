@@ -1,3 +1,4 @@
+import type { CollabStatusSnapshot, KanriYjsProvider } from '@/features/collab/yjsProvider'
 import {
   autocompletion,
   closeCompletion,
@@ -17,7 +18,7 @@ import {
 } from '@codemirror/view'
 import { githubLight } from '@fsegurai/codemirror-theme-github-light'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { yUndoManagerKeymap } from 'y-codemirror.next'
+import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from 'y-codemirror.next'
 import { useDesignModeStore } from '../designtoggle/designmode'
 import {
   insertHeadingAtStart,
@@ -59,18 +60,52 @@ const wrapExtensions = [
   }),
 ]
 
+// Locks local edits while still permitting authoritative remote Yjs SyncStep2 and peer updates.
+const readOnlyLockedExtensions: Extension = [
+  EditorState.readOnly.of(true),
+  EditorView.editable.of(false),
+  EditorState.transactionFilter.of((tr) => {
+    if (!tr.docChanged) return tr
+    if (tr.annotation(ySyncAnnotation) !== undefined) return tr
+    return []
+  }),
+]
+
+const guardedYUndoKeymap = yUndoManagerKeymap.map((binding) => ({
+  ...binding,
+  run: binding.run
+    ? (view: EditorView) => {
+        if (view.state.readOnly) return false
+        return binding.run!(view)
+      }
+    : undefined,
+}))
+
+function isCodeCollabLocked(snap: CollabStatusSnapshot): boolean {
+  return !snap.synced || snap.readOnly || snap.revoked
+}
+
 type MarkdownCodeEditorProps = {
   initialValue: string
   resetKey: string
   language?: EditorLanguageId | string
   mimeType?: string
-  onChange: (value: string) => void
+  onChange: (value: string, meta?: { isRemote: boolean }) => void
   onCursorLineChange?: (line: number) => void
   onHistoryChange?: (canUndo: boolean, canRedo: boolean) => void
   editorViewRef: React.RefObject<EditorView | null>
   lineWrap?: boolean
   spellcheck?: boolean
   onPasteRich?: () => void | Promise<void>
+  /**
+   * Mode-aware collaboration provider from `domains/collab/engine`.
+   * Only binds `Y.Text("codemirror")` when `collabProvider.mode === 'code'`.
+   */
+  collabProvider?: KanriYjsProvider | null
+  /**
+   * @deprecated Prefer passing `collabProvider` (explicit `mode === 'code'`).
+   * Retained for backward compatibility with callers that pre-build `yCollab`.
+   */
   collabExtension?: Extension | null
   onTriggerAttachment?: () => void
   allowFileDrop?: boolean
@@ -113,10 +148,14 @@ export default function MarkdownCodeEditor({
   lineWrap = true,
   spellcheck = true,
   onPasteRich,
+  collabProvider = null,
   collabExtension = null,
   onTriggerAttachment,
   allowFileDrop = true,
 }: MarkdownCodeEditorProps) {
+  const activeCodeCollab =
+    collabProvider && collabProvider.mode === 'code' ? collabProvider : null
+  const hasMismatchedCollab = Boolean(collabProvider && collabProvider.mode !== 'code')
   const editorRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
@@ -124,7 +163,7 @@ export default function MarkdownCodeEditor({
   const onHistoryChangeRef = useRef(onHistoryChange)
   const onTriggerAttachmentRef = useRef(onTriggerAttachment)
   const allowFileDropRef = useRef(allowFileDrop)
-  const valueRef = useRef(initialValue)
+  const valueRef = useRef(activeCodeCollab ? activeCodeCollab.getText() : initialValue)
   // Always tracks the latest initialValue so the setup effect can read it
   // without having it in the dependency array (which would reinitialize on every keystroke).
   const initialValueRef = useRef(initialValue)
@@ -136,6 +175,7 @@ export default function MarkdownCodeEditor({
   const [themeCompartment] = useState(() => new Compartment())
   const [lineWrapCompartment] = useState(() => new Compartment())
   const [spellcheckCompartment] = useState(() => new Compartment())
+  const [readOnlyCompartment] = useState(() => new Compartment())
 
   // Always use the latest callbacks without reinitializing the editor
   useEffect(() => {
@@ -158,19 +198,35 @@ export default function MarkdownCodeEditor({
     allowFileDropRef.current = allowFileDrop
   }, [allowFileDrop])
 
-  // Initial editor setup (re-mounts when resetKey, language, or collabExtension changes)
+  // Initial editor setup (re-mounts when resetKey, language, or collab session changes)
   useEffect(() => {
     if (!editorRef.current) return
 
     const resolvedLang = resolveEditorLanguage(language, mimeType)
     const isMarkdownLang = resolvedLang === 'markdown'
+    const resolvedCollabExtension: Extension | null = activeCodeCollab
+      ? yCollab(activeCodeCollab.ytext, activeCodeCollab.awareness, {
+          undoManager: activeCodeCollab.undoManager,
+        })
+      : hasMismatchedCollab
+        ? null
+        : collabExtension
+    let locked = hasMismatchedCollab
+      ? true
+      : activeCodeCollab
+        ? isCodeCollabLocked(activeCodeCollab.getStatus())
+        : false
 
     const updateListener = EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         const newValue = update.state.doc.toString()
         valueRef.current = newValue
-        onChangeRef.current(newValue)
-        if (!collabExtension) {
+        const isRemote =
+          Boolean(resolvedCollabExtension) &&
+          update.transactions.length > 0 &&
+          update.transactions.every((tr) => tr.annotation(ySyncAnnotation) !== undefined)
+        onChangeRef.current(newValue, { isRemote })
+        if (!resolvedCollabExtension && !hasMismatchedCollab) {
           onHistoryChangeRef.current?.(
             undoDepth(update.state) > 0,
             redoDepth(update.state) > 0,
@@ -241,7 +297,8 @@ export default function MarkdownCodeEditor({
       },
       {
         key: 'Shift-Mod-v',
-        run: () => {
+        run: (view: EditorView) => {
+          if (view.state.readOnly) return false
           onPasteRichRef.current?.()
           return true
         },
@@ -269,10 +326,11 @@ export default function MarkdownCodeEditor({
       : []
 
     const state = EditorState.create({
-      doc: initialValueRef.current,
+      doc: activeCodeCollab ? activeCodeCollab.ytext.toString() : initialValueRef.current,
       extensions: [
         themeCompartment.of(isDarkMode(designMode) ? oneDark : githubLight),
         lineWrapCompartment.of(lineWrap ? wrapExtensions : noWrapExtensions),
+        readOnlyCompartment.of(locked ? readOnlyLockedExtensions : []),
         lineNumbers(),
         highlightActiveLine(),
         highlightActiveLineGutter(),
@@ -307,13 +365,13 @@ export default function MarkdownCodeEditor({
               }),
             ]
           : []),
-        ...(collabExtension ? [collabExtension] : [history()]),
+        ...(resolvedCollabExtension ? [resolvedCollabExtension] : [history()]),
         keymap.of([
           ...customShortcuts,
           ...foldKeymap,
           ...searchKeymap,
           tabIndentKeyBinding,
-          ...(collabExtension ? yUndoManagerKeymap : historyKeymap),
+          ...(resolvedCollabExtension ? guardedYUndoKeymap : historyKeymap),
           ...defaultKeymap,
         ]),
         EditorView.domEventHandlers({
@@ -447,17 +505,72 @@ export default function MarkdownCodeEditor({
     viewRef.current = view
     editorViewRef.current = view
 
-    requestAnimationFrame(() => {
-      view.focus()
-    })
+    let unsubStatus: (() => void) | null = null
+    let cleanupUndoListeners: (() => void) | null = null
+
+    if (activeCodeCollab) {
+      const syncCollabHistory = () => {
+        onHistoryChangeRef.current?.(
+          !locked && activeCodeCollab.undoManager.canUndo(),
+          !locked && activeCodeCollab.undoManager.canRedo(),
+        )
+      }
+      unsubStatus = activeCodeCollab.subscribeStatus((snap) => {
+        const nextLocked = isCodeCollabLocked(snap)
+        if (nextLocked !== locked) {
+          locked = nextLocked
+          view.dispatch({
+            effects: readOnlyCompartment.reconfigure(
+              locked ? readOnlyLockedExtensions : [],
+            ),
+          })
+        }
+        syncCollabHistory()
+      })
+      activeCodeCollab.undoManager.on('stack-item-added', syncCollabHistory)
+      activeCodeCollab.undoManager.on('stack-item-popped', syncCollabHistory)
+      activeCodeCollab.undoManager.on('stack-cleared', syncCollabHistory)
+      cleanupUndoListeners = () => {
+        activeCodeCollab.undoManager.off('stack-item-added', syncCollabHistory)
+        activeCodeCollab.undoManager.off('stack-item-popped', syncCollabHistory)
+        activeCodeCollab.undoManager.off('stack-cleared', syncCollabHistory)
+      }
+      syncCollabHistory()
+    } else if (hasMismatchedCollab || resolvedCollabExtension) {
+      onHistoryChangeRef.current?.(false, false)
+    } else {
+      onHistoryChangeRef.current?.(
+        undoDepth(view.state) > 0,
+        redoDepth(view.state) > 0,
+      )
+    }
+
+    if (!locked) {
+      requestAnimationFrame(() => {
+        view.focus()
+      })
+    }
 
     return () => {
+      unsubStatus?.()
+      cleanupUndoListeners?.()
       view.destroy()
       viewRef.current = null
       editorViewRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resetKey, language, mimeType, collabExtension, onCursorLineChange, editorViewRef, themeCompartment])
+  }, [
+    resetKey,
+    language,
+    mimeType,
+    activeCodeCollab,
+    hasMismatchedCollab,
+    collabExtension,
+    onCursorLineChange,
+    editorViewRef,
+    themeCompartment,
+    readOnlyCompartment,
+  ])
 
   useEffect(() => {
     const view = viewRef.current

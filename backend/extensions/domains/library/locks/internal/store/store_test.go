@@ -268,3 +268,96 @@ func TestAdminListLocksAndForceUnlockStore(t *testing.T) {
 		t.Fatalf("expected realtime node.unlocked event for space:sp-a, got %+v", rt.msgs)
 	}
 }
+
+type staticRuntimeCfg struct {
+	raw string
+}
+
+func (c staticRuntimeCfg) GetRaw(_ context.Context, namespace string) ([]byte, int64, bool, error) {
+	if namespace != "library.collab" || c.raw == "" {
+		return nil, 0, false, nil
+	}
+	return []byte(c.raw), 1, true, nil
+}
+
+func TestBatchCheckerAccountCleanupAndDisabledConfig(t *testing.T) {
+	db := memstore.New("locks-batch-cleanup")
+	for _, spec := range Schemas() {
+		if err := db.EnsureSchema(t.Context(), spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk := &fixedClock{now: time.Date(2026, 8, 1, 8, 0, 0, 0, time.UTC)}
+	cfg := &staticRuntimeCfg{raw: `{"locksEnabled":true,"defaultLockTtlMinutes":30,"maxLockTtlMinutes":120}`}
+	handle := memstore.NewRouter(db, nil).For(OwnerID)
+	chk := NewChecker(handle, clk)
+	st := New(Deps{
+		Handle:     handle,
+		Metadata:   stubMeta{},
+		Clock:      clk,
+		Checker:    chk,
+		RuntimeCfg: cfg,
+	})
+	ctx := t.Context()
+
+	// Acquire an exclusive lock on n1 and an advisory lock on n2 for alice.
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp1", NodeID: "n1", Kind: api.LockKindExclusive, TTLMinutes: 60,
+		Actor: api.Actor{AccountID: "alice", SuperAdmin: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp1", NodeID: "n2", Kind: api.LockKindAdvisory, TTLMinutes: 60,
+		Actor: api.Actor{AccountID: "alice", SuperAdmin: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	batchBob, err := chk.CheckWriteAllowedBatch(ctx, "sp1", []string{"n1", "n2", "n3"}, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if batchBob["n1"].Allowed || batchBob["n1"].LockedBy != "alice" || batchBob["n1"].LockKind != api.LockKindExclusive {
+		t.Fatalf("batchBob[n1] = %+v, want Allowed=false by alice", batchBob["n1"])
+	}
+	if !batchBob["n2"].Allowed || batchBob["n2"].LockKind != api.LockKindAdvisory {
+		t.Fatalf("batchBob[n2] = %+v, want Allowed=true advisory", batchBob["n2"])
+	}
+	if !batchBob["n3"].Allowed {
+		t.Fatalf("batchBob[n3] = %+v, want Allowed=true unlocked", batchBob["n3"])
+	}
+
+	batchAlice, err := chk.CheckWriteAllowedBatch(ctx, "sp1", []string{"n1"}, "alice")
+	if err != nil || !batchAlice["n1"].Allowed {
+		t.Fatalf("batchAlice[n1] = %+v, %v; want Allowed=true for holder", batchAlice["n1"], err)
+	}
+
+	cnt, err := CountAccountLocks(ctx, handle, "alice")
+	if err != nil || cnt != 2 {
+		t.Fatalf("CountAccountLocks(alice) = %d, %v; want 2", cnt, err)
+	}
+	if err := ReleaseAccountLocks(ctx, handle, chk, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	cntAfter, err := CountAccountLocks(ctx, handle, "alice")
+	if err != nil || cntAfter != 0 {
+		t.Fatalf("CountAccountLocks(alice) after release = %d, %v; want 0", cntAfter, err)
+	}
+	resAfter, err := chk.CheckWriteAllowed(ctx, "sp1", "n1", "bob")
+	if err != nil || !resAfter.Allowed {
+		t.Fatalf("CheckWriteAllowed after account cleanup = %+v, %v; want Allowed=true", resAfter, err)
+	}
+
+	// Disabling locksEnabled rejects acquire and renew with api.ErrDisabled.
+	cfg.raw = `{"locksEnabled":false}`
+	if _, err := st.AcquireLock(ctx, api.AcquireLockInput{
+		SpaceID: "sp1", NodeID: "n1", Kind: api.LockKindExclusive,
+		Actor: api.Actor{AccountID: "alice", SuperAdmin: true},
+	}); !errors.Is(err, api.ErrDisabled) {
+		t.Fatalf("AcquireLock when disabled = %v, want api.ErrDisabled", err)
+	}
+	if _, err := st.RenewLock(ctx, "sp1", "n1", 30, api.Actor{AccountID: "alice", SuperAdmin: true}); !errors.Is(err, api.ErrDisabled) {
+		t.Fatalf("RenewLock when disabled = %v, want api.ErrDisabled", err)
+	}
+}

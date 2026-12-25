@@ -1,15 +1,15 @@
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import * as previewAPI from '@/lib/api/preview'
-import type { ShareAccessPayload } from '@/lib/api/types'
+import type { ShareAccessPayload } from '@kanri/contracts-sdk'
 import {
   isImageFile,
   isOfficeFile,

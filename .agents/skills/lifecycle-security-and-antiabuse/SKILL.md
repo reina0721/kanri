@@ -4,6 +4,7 @@ description: >-
   Use before shipping authentication, authorization, untrusted markup or vector
   rendering, file uploads, subprocess or parser sandboxes, outbound fetches and
   webhooks, financial or quota ledgers, or public endpoints exposed to automated abuse.
+disable-slash-command: true
 ---
 
 # 应用安全边界、黑产反滥用与账本攻防审计

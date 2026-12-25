@@ -667,6 +667,7 @@ type Store struct {
 	notifications    NotificationsDispatcher
 	enqueuer         jobs.Enqueuer
 	cipher           secrets.EnvelopeCipher
+	lifecycleHooks   *NodeLifecycleHooks
 	spaceCache       hotcache.Namespace
 	broker           realtime.Broker
 	metricsBuf       *metricsBuffer

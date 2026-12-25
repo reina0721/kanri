@@ -1126,6 +1126,35 @@ func (s *Store) streamZipEntries(ctx context.Context, sp spaceDoc, plan zipPlan,
 			_ = zw.Close() // Flush partial zip footer on context cancellation.
 			return ctx.Err()
 		}
+		if s.lifecycleHooks != nil && isCloudNativeSyncNode(entry.node.Kind, entry.node.Name) {
+			baseDir := path.Dir(entry.relPath)
+			baseName := strings.TrimSuffix(path.Base(entry.relPath), path.Ext(entry.relPath))
+			exported, expErr := s.lifecycleHooks.ExportReadableFiles(ctx, entry.node.PreviewKind, entry.node.Name, sp.SpaceID, entry.node.NodeID, baseName)
+			if expErr == nil && len(exported) > 0 {
+				for _, ef := range exported {
+					rel := ef.RelName
+					if baseDir != "" && baseDir != "." {
+						rel = path.Join(baseDir, ef.RelName)
+					}
+					ehdr := &zip.FileHeader{
+						Name:     rel,
+						Method:   zip.Deflate,
+						Modified: time.UnixMilli(entry.node.UpdatedAt).UTC(),
+					}
+					efw, cerr := zw.CreateHeader(ehdr)
+					if cerr != nil {
+						_ = zw.Close()
+						return cerr
+					}
+					if _, werr := efw.Write(ef.Data); werr != nil {
+						_ = zw.Close()
+						return werr
+					}
+				}
+				s.trackNodeMetric(sp.SpaceID, entry.node.NodeID, 0, 1, 0)
+				continue
+			}
+		}
 		hdr := &zip.FileHeader{
 			Name:     entry.relPath,
 			Method:   zip.Deflate,

@@ -1,5 +1,5 @@
 import { getSpaceRetentionStatus } from '@/lib/api/retention'
-import type { SpaceRetentionStatus } from '@/lib/api/types'
+import type { SpaceRetentionStatus } from '@kanri/contracts-sdk'
 import { useQuery } from '@tanstack/react-query'
 
 const EMPTY_RETENTION: SpaceRetentionStatus = {

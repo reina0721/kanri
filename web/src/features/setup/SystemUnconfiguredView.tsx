@@ -1,5 +1,5 @@
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import DesignToggle from '@/features/designtoggle/DesignToggle'
 import { useSessionStore } from '@/stores/session'
 import { useSiteConfigStore } from '@/stores/siteConfig'

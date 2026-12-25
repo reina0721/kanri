@@ -1,4 +1,4 @@
-import type { Capability } from './api/types'
+import type { Capability } from '@kanri/contracts-sdk'
 
 export const ALL_CAPABILITIES: Capability[] = [
   'browse',

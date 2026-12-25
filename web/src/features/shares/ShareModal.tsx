@@ -1,17 +1,17 @@
 import { ShareAttachmentPicker } from './ShareAttachmentPicker'
 import { isMarkdownFile } from '@/lib/capabilities'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
 import { isConflictError, mapApiError } from '@/lib/api/errors'
 import * as sharesAPI from '@/lib/api/shares'
-import type { AttachmentCandidate, ShareLink, SpaceNode } from '@/lib/api/types'
+import type { AttachmentCandidate, ShareLink, SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { BASE_PATH } from '@/lib/config'

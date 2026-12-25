@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { getFileExtension } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import type { Element, ElementContent, Root } from 'hast'

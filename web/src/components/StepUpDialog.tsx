@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
@@ -6,10 +6,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Tabs, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import { sendStepUpEmailCode, verifyStepUpChallenge } from '@/lib/api/dlp'
 import { mapApiError } from '@/lib/api/errors'
 import { isPasskeySupported, verifyStepUpWithPasskey } from '@/lib/api/passkeys'

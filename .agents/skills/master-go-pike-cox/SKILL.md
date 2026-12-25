@@ -4,6 +4,7 @@ description: >-
   Use ONLY when designing, writing, refactoring, or reviewing Go packages, interfaces,
   concurrency (goroutines, channels, context cancellation), error handling, or public
   Go API evolution.
+disable-slash-command: true
 ---
 
 # Go 工程设计准则（Rob Pike · Russ Cox · Dave Cheney）

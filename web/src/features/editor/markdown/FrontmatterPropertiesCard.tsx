@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import type { ContentWidth } from '@/lib/contentWidth'
 import { cn } from '@/lib/utils'
 import {
@@ -50,18 +50,29 @@ interface FrontmatterPropertiesCardProps {
   meta: EditableFrontmatter
   onPatch: (patch: FrontmatterUpdatePatch) => void
   onPickCoverNode?: () => void
+  readOnly?: boolean
 }
 
 export function FrontmatterPropertiesCard({
   meta,
   onPatch,
   onPickCoverNode,
+  readOnly = false,
 }: FrontmatterPropertiesCardProps) {
   const { t } = useTranslation('editor')
   const { t: tKanri } = useTranslation('kanri')
   const [expanded, setExpanded] = useState(false)
   const [newKey, setNewKey] = useState('')
   const [newVal, setNewVal] = useState('')
+
+  const emitPatch = (patch: FrontmatterUpdatePatch) => {
+    if (readOnly) return
+    onPatch(patch)
+  }
+
+  if (!meta.hasFrontmatter && readOnly) {
+    return null
+  }
 
   if (!meta.hasFrontmatter && !expanded) {
     return (
@@ -106,9 +117,10 @@ export function FrontmatterPropertiesCard({
   const coverValid = isSafeFrontmatterCover(meta.cover)
 
   const handleAddCustomField = () => {
+    if (readOnly) return
     const cleanKey = newKey.trim()
     if (!cleanKey) return
-    onPatch({
+    emitPatch({
       setCustom: {
         key: cleanKey,
         valueType: 'string',
@@ -120,20 +132,21 @@ export function FrontmatterPropertiesCard({
   }
 
   const handleUpdateCustom = (field: FrontmatterCustomField, rawValue: string) => {
+    if (readOnly) return
     if (field.valueType === 'list') {
       const list = rawValue
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
-      onPatch({ setCustom: { ...field, value: list } })
+      emitPatch({ setCustom: { ...field, value: list } })
       return
     }
     if (field.valueType === 'number') {
       const n = Number(rawValue)
-      onPatch({ setCustom: { ...field, value: Number.isFinite(n) ? n : rawValue, valueType: Number.isFinite(n) ? 'number' : 'string' } })
+      emitPatch({ setCustom: { ...field, value: Number.isFinite(n) ? n : rawValue, valueType: Number.isFinite(n) ? 'number' : 'string' } })
       return
     }
-    onPatch({ setCustom: { ...field, value: rawValue } })
+    emitPatch({ setCustom: { ...field, value: rawValue } })
   }
 
   return (
@@ -188,7 +201,8 @@ export function FrontmatterPropertiesCard({
               </label>
               <Input
                 value={meta.title}
-                onChange={(e) => onPatch({ title: e.target.value })}
+                onChange={(e) => emitPatch({ title: e.target.value })}
+                disabled={readOnly}
                 placeholder={t('frontmatter.titlePlaceholder')}
                 className="h-8 bg-background text-xs"
                 data-testid="frontmatter-title-input"
@@ -201,7 +215,8 @@ export function FrontmatterPropertiesCard({
               </label>
               <Input
                 value={meta.subtitle}
-                onChange={(e) => onPatch({ subtitle: e.target.value })}
+                onChange={(e) => emitPatch({ subtitle: e.target.value })}
+                disabled={readOnly}
                 placeholder={t('frontmatter.subtitlePlaceholder')}
                 className="h-8 bg-background text-xs"
                 data-testid="frontmatter-subtitle-input"
@@ -215,7 +230,8 @@ export function FrontmatterPropertiesCard({
               <div className="flex items-center gap-1.5">
                 <Input
                   value={meta.icon}
-                  onChange={(e) => onPatch({ icon: e.target.value })}
+                  onChange={(e) => emitPatch({ icon: e.target.value })}
+                  disabled={readOnly}
                   placeholder="📄"
                   className="h-8 w-20 bg-background text-center text-sm"
                   data-testid="frontmatter-icon-input"
@@ -225,9 +241,10 @@ export function FrontmatterPropertiesCard({
                     <button
                       key={em}
                       type="button"
-                      onClick={() => onPatch({ icon: em })}
+                      disabled={readOnly}
+                      onClick={() => emitPatch({ icon: em })}
                       className={cn(
-                        'flex size-6 items-center justify-center rounded text-sm transition-colors hover:bg-muted',
+                        'flex size-6 items-center justify-center rounded text-sm transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50',
                         meta.icon === em && 'bg-primary/15 ring-1 ring-primary/40',
                       )}
                       aria-label={em}
@@ -255,9 +272,11 @@ export function FrontmatterPropertiesCard({
                   <button
                     key={opt.id || 'default'}
                     type="button"
-                    onClick={() => onPatch({ width: opt.id })}
+                    disabled={readOnly}
+                    aria-pressed={meta.width === opt.id}
+                    onClick={() => emitPatch({ width: opt.id })}
                     className={cn(
-                      'flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors',
+                      'flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                       meta.width === opt.id
                         ? 'bg-primary/15 text-primary'
                         : 'text-muted-foreground hover:text-foreground',
@@ -281,14 +300,15 @@ export function FrontmatterPropertiesCard({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => onPatch({ cover: preset.value })}
+                    disabled={readOnly}
+                    onClick={() => emitPatch({ cover: preset.value })}
                     title={t(preset.labelKey)}
                     aria-label={t(preset.labelKey)}
-                    className="h-4 w-7 rounded border border-border/70 transition-transform hover:scale-105"
+                    className="h-4 w-7 rounded border border-border/70 transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50"
                     style={{ background: preset.value }}
                   />
                 ))}
-                {onPickCoverNode && (
+                {onPickCoverNode && !readOnly && (
                   <Button
                     type="button"
                     size="sm"
@@ -304,7 +324,8 @@ export function FrontmatterPropertiesCard({
             </div>
             <Input
               value={meta.cover}
-              onChange={(e) => onPatch({ cover: e.target.value })}
+              onChange={(e) => emitPatch({ cover: e.target.value })}
+              disabled={readOnly}
               placeholder={t('frontmatter.coverPlaceholder')}
               className={cn(
                 'h-8 bg-background text-xs font-mono',
@@ -332,13 +353,14 @@ export function FrontmatterPropertiesCard({
                     {field.valueType === 'boolean' ? (
                       <button
                         type="button"
+                        disabled={readOnly}
                         onClick={() =>
-                          onPatch({
+                          emitPatch({
                             setCustom: { ...field, value: !field.value },
                           })
                         }
                         className={cn(
-                          'h-7 rounded-md border px-2.5 text-xs font-medium transition-colors',
+                          'h-7 rounded-md border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                           field.value
                             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                             : 'border-border bg-background text-muted-foreground',
@@ -351,20 +373,23 @@ export function FrontmatterPropertiesCard({
                         value={
                           Array.isArray(field.value) ? field.value.join(', ') : String(field.value)
                         }
+                        disabled={readOnly}
                         onChange={(e) => handleUpdateCustom(field, e.target.value)}
                         className="h-7 flex-1 bg-background text-xs"
                       />
                     )}
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => onPatch({ deleteKey: field.key })}
-                      aria-label={t('frontmatter.removeField')}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    {!readOnly && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                        onClick={() => emitPatch({ deleteKey: field.key })}
+                        aria-label={t('frontmatter.removeField')}
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -385,41 +410,43 @@ export function FrontmatterPropertiesCard({
           )}
 
           {/* Add new custom property */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
-            <Input
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-              placeholder={t('frontmatter.newKeyPlaceholder')}
-              className="h-7 w-36 bg-background font-mono text-xs"
-              data-testid="frontmatter-new-key-input"
-            />
-            <Input
-              value={newVal}
-              onChange={(e) => setNewVal(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  handleAddCustomField()
-                }
-              }}
-              placeholder={t('frontmatter.newValuePlaceholder')}
-              className="h-7 flex-1 min-w-[140px] bg-background text-xs"
-              data-testid="frontmatter-new-value-input"
-            />
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="h-7 gap-1 px-2.5 text-xs"
-              disabled={!newKey.trim()}
-              onClick={handleAddCustomField}
-              data-testid="frontmatter-add-field-btn"
-            >
-              <Plus className="size-3.5" />
-              <span>{t('frontmatter.addField')}</span>
-            </Button>
-          </div>
+          {!readOnly && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+              <Input
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                placeholder={t('frontmatter.newKeyPlaceholder')}
+                className="h-7 w-36 bg-background font-mono text-xs"
+                data-testid="frontmatter-new-key-input"
+              />
+              <Input
+                value={newVal}
+                onChange={(e) => setNewVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    handleAddCustomField()
+                  }
+                }}
+                placeholder={t('frontmatter.newValuePlaceholder')}
+                className="h-7 flex-1 min-w-[140px] bg-background text-xs"
+                data-testid="frontmatter-new-value-input"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-7 gap-1 px-2.5 text-xs"
+                disabled={!newKey.trim()}
+                onClick={handleAddCustomField}
+                data-testid="frontmatter-add-field-btn"
+              >
+                <Plus className="size-3.5" />
+                <span>{t('frontmatter.addField')}</span>
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </section>

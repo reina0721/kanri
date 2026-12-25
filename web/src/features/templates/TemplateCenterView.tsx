@@ -1,9 +1,9 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
 import { getPersonalSpace } from '@/lib/api/spaces'
 import * as templatesAPI from '@/lib/api/templates'
-import type { DocTemplate } from '@/lib/api/types'
+import type { DocTemplate } from '@kanri/contracts-sdk'
 import { useSpacesStore } from '@/stores/spaces'
 import {
   AlertTriangle,

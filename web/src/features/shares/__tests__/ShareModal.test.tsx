@@ -1,7 +1,7 @@
 import { ShareModal } from '@/features/shares/ShareModal'
 import * as sharesAPI from '@/lib/api/shares'
 import { DEFAULT_PUBLIC_SITE_CONFIG } from '@/lib/api/siteConfig'
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import '@/lib/i18n'
 import { useSiteConfigStore } from '@/stores/siteConfig'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'

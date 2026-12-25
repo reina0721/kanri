@@ -1,11 +1,11 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import type {
   PreviewArtifactStatus,
   SlidesMeta,
   SpreadsheetMeta,
   SpreadsheetRowsPage,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import {
   getClientNativeOfficeEligibility,
   getFileExtension,

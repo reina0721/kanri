@@ -1,12 +1,12 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import type {
   BitableAutomationRule,
   BitableAutomationRun,
@@ -191,8 +191,10 @@ export function BitableCalendarView({
         </div>
       </div>
       <div className="grid grid-cols-7 border-b bg-muted/30 text-center text-[11px] font-medium text-muted-foreground">
-        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-          <div key={d} className="py-1.5">{d}</div>
+        {[0, 1, 2, 3, 4, 5, 6].map((dow) => (
+          <div key={dow} className="py-1.5">
+            {new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(new Date(2024, 0, 7 + dow))}
+          </div>
         ))}
       </div>
       <div className="grid grid-cols-7 divide-x divide-y">

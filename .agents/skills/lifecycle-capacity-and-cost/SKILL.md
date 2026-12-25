@@ -4,6 +4,7 @@ description: >-
   Use before launch or scaling to audit high-cardinality query and N+1 cliffs,
   calculate CPU, memory, and connection saturation limits, evaluate single-node to
   distributed transition signals, and prevent egress, compute, or storage bill shocks.
+disable-slash-command: true
 ---
 
 # 容量饱和度核算、高基数慢查排雷与云成本风控

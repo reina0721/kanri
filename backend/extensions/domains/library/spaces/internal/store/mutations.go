@@ -871,8 +871,8 @@ func (s *Store) CopyNode(ctx context.Context, in api.CopyNodeInput) (api.Node, e
 	if name == "" {
 		name = src.Name
 	}
-	// Zero-byte CAS copy reusing existing BlobHash!
-	return s.CreateFile(ctx, api.CreateFileInput{
+	// Zero-byte CAS copy reusing existing BlobHash, plus deep-clone for cloud-native domain data.
+	created, err := s.CreateFile(ctx, api.CreateFileInput{
 		SpaceID:    in.SpaceID,
 		ParentID:   in.TargetParentID,
 		Name:       name,
@@ -883,6 +883,15 @@ func (s *Store) CopyNode(ctx context.Context, in api.CopyNodeInput) (api.Node, e
 		Actor:      in.Actor,
 		Now:        in.Now,
 	})
+	if err != nil {
+		return api.Node{}, err
+	}
+	if s.lifecycleHooks != nil {
+		if cloneErr := s.lifecycleHooks.CloneNodeData(ctx, src.PreviewKind, src.Name, in.SpaceID, src.NodeID, in.SpaceID, created.NodeID, in.Actor.AccountID, in.Now); cloneErr != nil {
+			return api.Node{}, cloneErr
+		}
+	}
+	return created, nil
 }
 
 func (s *Store) validateFolderDescendantsForDelete(ctx context.Context, st datastore.Store, spaceID string, root nodeDoc, actor api.Actor, isPurge bool) error {
@@ -1068,6 +1077,9 @@ func (s *Store) DeleteNode(ctx context.Context, spaceID, nodeID string, actor ap
 		return err
 	}
 	s.cleanupNodeLinks(ctx, spaceID, deletedIDs)
+	if s.lifecycleHooks != nil {
+		s.lifecycleHooks.OnSoftDelete(ctx, spaceID, deletedIDs, now)
+	}
 	for _, id := range deletedIDs {
 		s.invalidateNodeName(spaceID, id)
 	}
@@ -1588,6 +1600,16 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 		return api.Node{}, err
 	}
 	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore, actor.AccountID, restored.NodeID)
+	if s.lifecycleHooks != nil {
+		restoredIDs := make([]string, 0, len(movedAncestors)+1)
+		restoredIDs = append(restoredIDs, restored.NodeID)
+		for id := range movedAncestors {
+			if id != restored.NodeID {
+				restoredIDs = append(restoredIDs, id)
+			}
+		}
+		s.lifecycleHooks.OnRestore(ctx, spaceID, restoredIDs, now)
+	}
 	s.emitDomainEvent(ctx, "node.restored", spaceID, restored.NodeID, actor.AccountID, map[string]any{
 		"name": restored.Name, "kind": restored.Kind, "blobHash": restored.BlobHash, "versionNo": restored.CurrentVersionNo,
 	})
@@ -1691,6 +1713,9 @@ func (s *Store) PurgeTrashNode(ctx context.Context, spaceID, nodeID string, acto
 		return err
 	}
 	s.cleanupNodeLinks(ctx, spaceID, purgedIDs)
+	if s.lifecycleHooks != nil {
+		s.lifecycleHooks.PurgeNodes(ctx, spaceID, purgedIDs)
+	}
 	return nil
 }
 

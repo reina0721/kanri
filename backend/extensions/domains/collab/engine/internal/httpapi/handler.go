@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,17 +69,27 @@ func (h Handlers) actorFor(ctx context.Context, p access.Principal) api.Actor {
 		}
 	}
 	var scopes []string
+	var allowedSpaces map[string]struct{}
 	if p.IsScopedToken() {
 		for _, tok := range strings.FieldsFunc(p.ScopeList, func(r rune) bool { return r == ',' || r == ' ' }) {
 			if tok != "" {
 				scopes = append(scopes, tok)
 			}
 		}
+		if ids := p.AllowedSpaceIDs(); len(ids) > 0 && !slices.Contains(ids, "*") {
+			allowedSpaces = make(map[string]struct{}, len(ids))
+			for _, id := range ids {
+				if trimmed := strings.TrimSpace(id); trimmed != "" {
+					allowedSpaces[trimmed] = struct{}{}
+				}
+			}
+		}
 	}
 	return api.Actor{
-		AccountID:  p.AccountID,
-		SuperAdmin: super,
-		Scopes:     scopes,
+		AccountID:    p.AccountID,
+		SuperAdmin:   super,
+		Scopes:       scopes,
+		AllowedSpace: allowedSpaces,
 	}
 }
 
@@ -114,6 +125,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusUnauthorized, "collab.invalid_ticket")
 	case errors.Is(err, api.ErrApprovalRequired):
 		h.writeErr(w, r, http.StatusConflict, "collab.approval_required")
+	case errors.Is(err, api.ErrVersionConflict):
+		h.writeErr(w, r, http.StatusConflict, "collab.version_conflict")
 	default:
 		h.writeErr(w, r, http.StatusServiceUnavailable, "collab.unavailable")
 	}
@@ -121,6 +134,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 
 type createSessionRequest struct {
 	Modality string `json:"modality,omitempty"`
+	// Mode is accepted as a compatibility alias when Modality is omitted.
+	Mode string `json:"mode,omitempty"`
 }
 
 type archiveMilestoneRequest struct {
@@ -144,7 +159,11 @@ func (h Handlers) createSession(w http.ResponseWriter, r *http.Request, p access
 			return
 		}
 	}
-	sess, err := h.Engine.CreateSession(r.Context(), spaceID, nodeID, req.Modality, h.actorFor(r.Context(), p))
+	requestedModality := strings.TrimSpace(req.Modality)
+	if requestedModality == "" {
+		requestedModality = strings.TrimSpace(req.Mode)
+	}
+	sess, err := h.Engine.CreateSession(r.Context(), spaceID, nodeID, requestedModality, h.actorFor(r.Context(), p))
 	if err != nil {
 		h.mapErr(w, r, err)
 		return
@@ -268,13 +287,32 @@ func (h Handlers) serveWS(w http.ResponseWriter, r *http.Request) {
 	peer, joinErr := h.Engine.JoinRoom(r.Context(), spaceID, nodeID, ticket)
 	switch {
 	case errors.Is(joinErr, api.ErrInvalidTicket):
-		http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
+		if h.Responder != nil {
+			h.writeErr(w, r, http.StatusUnauthorized, "collab.invalid_ticket")
+		} else {
+			http.Error(w, "invalid or expired ticket", http.StatusUnauthorized)
+		}
+		return
+	case errors.Is(joinErr, api.ErrForbidden):
+		if h.Responder != nil {
+			h.writeErr(w, r, http.StatusForbidden, "collab.forbidden")
+		} else {
+			http.Error(w, "permission denied", http.StatusForbidden)
+		}
 		return
 	case errors.Is(joinErr, api.ErrDisabled):
-		http.Error(w, "collaboration disabled", http.StatusForbidden)
+		if h.Responder != nil {
+			h.writeErr(w, r, http.StatusForbidden, "collab.disabled")
+		} else {
+			http.Error(w, "collaboration disabled", http.StatusForbidden)
+		}
 		return
 	case joinErr != nil && !errors.Is(joinErr, api.ErrRoomFull):
-		http.Error(w, "collaboration unavailable", http.StatusServiceUnavailable)
+		if h.Responder != nil {
+			h.writeErr(w, r, http.StatusServiceUnavailable, "collab.unavailable")
+		} else {
+			http.Error(w, "collaboration unavailable", http.StatusServiceUnavailable)
+		}
 		return
 	}
 
@@ -287,10 +325,14 @@ func (h Handlers) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if joinErr != nil {
+		// Peer was never admitted; closing the rejected WebSocket connection is terminal.
 		_ = conn.Close(websocket.StatusTryAgainLater, "room full")
 		return
 	}
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "session closed") }()
+	defer func() {
+		// Connection teardown on handler exit; peer.Leave() already releases room membership.
+		_ = conn.Close(websocket.StatusNormalClosure, "session closed")
+	}()
 	defer peer.Leave()
 
 	limit := h.Engine.MaxFrameBytes(r.Context())
@@ -299,8 +341,30 @@ func (h Handlers) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(limit)
 
-	initFrames, err := peer.InitialSyncFrames()
+	type initialSyncSnapshotPeer interface {
+		InitialSyncSnapshot() ([][]byte, bool, int64, error)
+	}
+	var (
+		initFrames [][]byte
+		canWrite   bool
+		syncEpoch  int64
+	)
+	if snapPeer, ok := peer.(initialSyncSnapshotPeer); ok {
+		initFrames, canWrite, syncEpoch, err = snapPeer.InitialSyncSnapshot()
+	} else {
+		initFrames, err = peer.InitialSyncFrames()
+		if err == nil {
+			canWrite = peer.CanWrite()
+			syncEpoch = peer.ACLEpoch()
+		}
+	}
 	if err != nil {
+		if errors.Is(err, api.ErrForbidden) {
+			// Peer access was already revoked; closing the socket immediately prevents state leakage.
+			_ = conn.Close(websocket.StatusCode(4403), "access revoked")
+			return
+		}
+		// Initial sync failed before entering read loop; closing the socket terminates the session cleanly.
 		_ = conn.Close(websocket.StatusInternalError, "initial sync failed")
 		return
 	}
@@ -309,10 +373,11 @@ func (h Handlers) serveWS(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	ro := !peer.CanWrite()
+	ro := !canWrite
 	if err := writeControl(r.Context(), conn, &api.ControlMessage{
 		Type:     "synced",
 		ReadOnly: &ro,
+		ACLEpoch: syncEpoch,
 		Modality: peer.Modality(),
 	}); err != nil {
 		return
@@ -339,6 +404,7 @@ func (h Handlers) serveWS(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if wf.Close > 0 {
+					// Peer was evicted or server is draining; closing the socket terminates the write loop.
 					_ = conn.Close(websocket.StatusCode(wf.Close), wf.Reason)
 					return
 				}

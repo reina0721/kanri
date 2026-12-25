@@ -1,6 +1,9 @@
 # Kanri 全仓架构重塑与器物级体验升级总计划（`2026-12-24-dokidoki-paradigm-overhaul`）
 
-[← 返回仓库首页](../../README.md) · [全仓工程文档索引](../../backend/docs/README.md)
+[← 返回专题索引](../README.md) · [返回仓库首页](../../README.md) · [全仓工程文档索引](../../backend/docs/README.md)
+
+> [!IMPORTANT]
+> 本计划集中关于 `web/` 文件仓双模编辑、外置 OnlyOffice 降级与跨端视觉分工的早期设定，已被现行权威实施总契约 **[`2026-12-25-feishu-notion-office-paradigm`](../2026-12-25-feishu-notion-office-paradigm/README.md)** 全面吸收并取代；后续架构与功能演进统一以 `2026-12-25` 总契约为准。
 
 Kanri 已完成四象限 Go 微内核、异构多存储拓扑、SHA-256 内容寻址去重、三平面权限引擎（`Teams × RBAC × 12 项细粒度 ACL`）、1C1G 客户端优先 Office 预览与 Windows 双向同步客户端的初期功能闭环。但在快速冲刺完 P0–P3 功能清单后，代码树内部沉淀了显著的**上游模板拼贴遗产、百 KB 级上帝模块、手写影子契约双轨漂移、重型外置数据库测试耦合以及缺乏中层空间编排与首帧光学防线的粗糙前端底座**。
 

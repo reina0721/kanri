@@ -1,6 +1,6 @@
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Checkbox } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import {
   createTask,

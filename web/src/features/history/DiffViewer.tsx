@@ -1,6 +1,6 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { resolveVisualEditorFamily } from '@/features/editor/editorCapabilities'
-import type { DiffLine, VersionDiffPayload } from '@/lib/api/types'
+import type { DiffLine, VersionDiffPayload } from '@kanri/contracts-sdk'
 import { Columns2, Eye, Rows3, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'

@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'

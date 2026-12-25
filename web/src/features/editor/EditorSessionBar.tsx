@@ -1,13 +1,13 @@
 import { FileTypeIcon } from '@/components/FileTypeIcon'
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { LockBadgeBar } from '@/features/collab/LockBadgeBar'
 import { WikiWidthToggle } from '@/features/workspace/WikiStageShell'
 import type { ContentWidth } from '@/lib/contentWidth'
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import type { AutoSaveStatus } from '@/stores/editor'
 import { useLayoutPortalsStore } from '@/stores/layoutPortals'
 import type { EditorMode } from '@/stores/userSettings'
+import { resolveVisualEditorFamily } from './editorCapabilities'
 import {
   BookOpen,
   Check,
@@ -55,7 +56,17 @@ export interface EditorSessionBarProps {
   onContentWidthChange: (next: ContentWidth) => void
   collabEnabled: boolean
   collabMode: boolean
-  isExclusivelyLockedByOther: boolean
+  /**
+   * Optional override for whether the active document supports visual (WYSIWYG)
+   * collaboration (`Y.XmlFragment("blocks")`). Defaults to Markdown/Cloud Docs.
+   */
+  collabSupportsVisual?: boolean
+  /**
+   * @deprecated Checkout locks (`domains/library/locks`) no longer gate
+   * `domains/collab/engine` sessions; the collab engine enforces read-only
+   * downgrades authoritatively on the server. Kept optional for caller compatibility.
+   */
+  isExclusivelyLockedByOther?: boolean
   onToggleCollab: () => void
   locksEnabled: boolean
   hasActiveLock: boolean
@@ -95,7 +106,7 @@ export function EditorSessionBar({
   onContentWidthChange,
   collabEnabled,
   collabMode,
-  isExclusivelyLockedByOther,
+  collabSupportsVisual,
   onToggleCollab,
   locksEnabled,
   hasActiveLock,
@@ -228,6 +239,12 @@ export function EditorSessionBar({
 
   const visibleModes = modeOptions.filter((m) => availableModes.includes(m.id))
   const hasChangeNote = changeNote.trim().length > 0
+  const visualCollabSupported =
+    collabSupportsVisual ??
+    (previewKind === 'markdown' ||
+      filename.toLowerCase().endsWith('.kdoc') ||
+      resolveVisualEditorFamily(filename, mimeType) === 'markdown')
+  const visualDisabledInCollab = collabMode && !visualCollabSupported
 
   const barContent = (
     <div
@@ -272,8 +289,8 @@ export function EditorSessionBar({
         >
           {visibleModes.map((opt) => {
             const Icon = opt.icon
-            const active = activeEditView === opt.id && !(collabMode && opt.id === 'wysiwyg')
-            const disabled = collabMode && opt.id === 'wysiwyg'
+            const disabled = visualDisabledInCollab && opt.id === 'wysiwyg'
+            const active = activeEditView === opt.id && !disabled
             return (
               <button
                 key={opt.id}
@@ -308,7 +325,7 @@ export function EditorSessionBar({
           <WikiWidthToggle width={contentWidth} onChange={onContentWidthChange} />
         )}
 
-        {collabEnabled && !isExclusivelyLockedByOther && (
+        {collabEnabled && (
           <Button
             type="button"
             size="sm"
@@ -373,7 +390,7 @@ export function EditorSessionBar({
           </DropdownMenu>
         )}
 
-        {locksEnabled && !hasActiveLock && (
+        {locksEnabled && !hasActiveLock && !collabMode && (
           <div className="hidden xl:flex">
             <LockBadgeBar
               spaceId={spaceId}

@@ -4,6 +4,7 @@ description: >-
   Use ONLY when designing, writing, refactoring, or reviewing Vue 3 or Nuxt components,
   VueUse-style composables (useXxx), reactive large-dataset views, UI primitives, or
   Vite and Rolldown Vue bundle splitting.
+disable-slash-command: true
 ---
 
 # Vue 3 响应式性能、组合式函数与组件工程准则（Evan You · Anthony Fu）

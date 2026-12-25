@@ -1,7 +1,7 @@
 import MarkdownPreview from '@/features/preview/MarkdownPreview'
 import { SharedAttachmentContext } from '@/features/preview/nodeAttachmentContext'
 import { createPreviewSession } from '@/lib/api/nodes'
-import type { PreviewSessionPayload } from '@/lib/api/types'
+import type { PreviewSessionPayload } from '@kanri/contracts-sdk'
 import '@/lib/i18n'
 import { buildKanriNodeUri, parseKanriNodeUri } from '@/lib/nodeUri'
 import { render, screen } from '@testing-library/react'

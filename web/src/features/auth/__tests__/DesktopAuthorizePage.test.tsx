@@ -1,4 +1,4 @@
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { TooltipProvider } from '@kanri/design-system/office'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'

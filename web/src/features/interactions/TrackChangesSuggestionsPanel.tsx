@@ -1,7 +1,7 @@
 import { EmployeeProfileCard } from '@/components/EmployeeProfileCard'
-import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { DockedSidePanel } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Textarea } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import {
   acceptDocSuggestion,
@@ -223,7 +223,7 @@ export function TrackChangesSuggestionsPanel({
                         onClick={() => void handleWithdraw(sug)}
                       >
                         <Undo2 className="size-3" />
-                        Withdraw
+                        {t('interactions.withdraw')}
                       </Button>
                     )}
                     {canEdit && (

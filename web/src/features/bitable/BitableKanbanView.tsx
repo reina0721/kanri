@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import type { BitableField, BitableRecord } from '@/lib/api/bitable'
 import { Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'

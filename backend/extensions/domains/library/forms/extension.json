@@ -1,0 +1,208 @@
+{
+  "format": 2,
+  "id": "domains.forms",
+  "version": "1.0.0",
+  "spi": {
+    "major": 1,
+    "minMinor": 0,
+    "maxMinor": 0
+  },
+  "units": [
+    {
+      "id": "domains.forms.setup",
+      "register": "RegisterSetup",
+      "contributes": [
+        {
+          "to": "in.Descriptors",
+          "slot": "storage.descriptors",
+          "major": 1,
+          "ids": [
+            "domains.forms"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.schema",
+      "register": "RegisterSchema",
+      "contributes": [
+        {
+          "to": "in.Schemas",
+          "slot": "runtimecfg.schemas",
+          "major": 1,
+          "ids": [
+            "library.forms"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.store",
+      "register": "BindStore",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        },
+        {
+          "to": "in.NodeLookup",
+          "name": "spaces.node-lookup",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.ACL",
+          "name": "acl.evaluator",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.RuntimeCfg",
+          "name": "runtimecfg.reader",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "provides": [
+        {
+          "from": "out",
+          "name": "forms.store",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.http",
+      "register": "RegisterHTTP",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "forms.store",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Guard",
+          "name": "sessionguard.decisions",
+          "range": "1.0"
+        },
+        {
+          "to": "in.PermCheck",
+          "name": "rbac.path",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
+        },
+        {
+          "to": "in.Responder",
+          "name": "webpolicy.responder",
+          "range": "1.0"
+        },
+        {
+          "to": "in.Clock",
+          "name": "time.clock",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "local"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Routes",
+          "slot": "transport.http.routes",
+          "major": 1,
+          "ids": [
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form",
+            "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/form",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy",
+            "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions",
+            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score",
+            "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}",
+            "GET /api/v1/forms/public/{shareToken}",
+            "POST /api/v1/forms/public/{shareToken}",
+            "GET /api/v1/forms/public/{shareToken}/my-submissions",
+            "POST /api/v1/forms/public/{shareToken}/upload-grant",
+            "GET /api/v1/admin/forms",
+            "POST /api/v1/admin/forms/{formId}/status"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.blob-uses",
+      "register": "RegisterBlobUses",
+      "requires": [
+        {
+          "to": "in.Store",
+          "name": "forms.store",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.BlobUses",
+          "slot": "blobs.uses",
+          "major": 1,
+          "ids": [
+            "forms"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.index-inspections",
+      "register": "RegisterIndexInspections",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "maintenance.inspect",
+          "major": 1,
+          "ids": [
+            "forms"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "domains.forms.node-lifecycle",
+      "register": "RegisterNodeLifecycle",
+      "requires": [
+        {
+          "to": "in.Router",
+          "name": "datastore.router",
+          "range": "1.0"
+        }
+      ],
+      "contributes": [
+        {
+          "to": "in.Out",
+          "slot": "spaces.node-lifecycle-hooks",
+          "major": 1,
+          "ids": [
+            "forms"
+          ]
+        }
+      ]
+    }
+  ]
+}

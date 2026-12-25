@@ -299,8 +299,8 @@ func TestMultiStorePhysicalIsolationAndLiveDomainSwitchE2E(t *testing.T) {
 		"Origin":        baseURL,
 	}
 
-	// Verify 3 physically isolated SQLite database files exist on disk.
-	for _, dbFile := range []string{"config.db", "data.db", "audit.db", "topology.json"} {
+	// Verify 4 physically isolated SQLite database files exist on disk.
+	for _, dbFile := range []string{"config.db", "data.db", "audit.db", "jobs.db", "topology.json"} {
 		if _, err := os.Stat(filepath.Join(dataDir, dbFile)); err != nil {
 			t.Fatalf("expected isolated storage file %s in %s: %v", dbFile, dataDir, err)
 		}

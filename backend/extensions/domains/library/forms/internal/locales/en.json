@@ -1,0 +1,11 @@
+{
+    "forms.not_found":  "Form not found",
+    "forms.forbidden":  "Permission denied for this form",
+    "forms.invalid_input":  "Invalid form input",
+    "forms.closed":  "This form is not currently accepting responses",
+    "forms.submission_limit_reached":  "Submission limit reached for this form",
+    "forms.invalid_password":  "Incorrect form access password",
+    "forms.upload_grant_denied":  "Guest attachment upload is disabled or denied",
+    "forms.conflict":  "Form update conflict",
+    "forms.internal_error":  "Internal form service error"
+}

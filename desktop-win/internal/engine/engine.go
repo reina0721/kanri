@@ -2614,9 +2614,12 @@ func isCloudPointerManifestItem(it api.ManifestItem) bool {
 		return true
 	}
 	lower := strings.ToLower(strings.TrimSpace(it.Path))
-	return strings.HasSuffix(lower, ".kbase") ||
+	return strings.HasSuffix(lower, ".kdoc") ||
+		strings.HasSuffix(lower, ".kform") ||
+		strings.HasSuffix(lower, ".kbase") ||
 		strings.HasSuffix(lower, ".ksheet") ||
-		strings.HasSuffix(lower, ".kboard")
+		strings.HasSuffix(lower, ".kboard") ||
+		strings.HasSuffix(lower, ".kmind")
 }
 
 func toWirePushOps(ops []api.PushOp, prefix string) []api.PushOp {

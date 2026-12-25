@@ -8,6 +8,7 @@
   "collab.room_full": "이 협업 방의 최대 동시 참여자 수에 도달했습니다.",
   "collab.invalid_ticket": "협업 세션 티켓이 유효하지 않거나 만료되었습니다.",
   "collab.approval_required": "이 폴더는 수정 전 게시 승인이 필요합니다.",
+  "collab.version_conflict": "문서 버전이 동시에 업데이트되었습니다. 다시 시도하세요.",
   "collab.origin_denied": "이 WebSocket 출처는 실시간 협업에 허용되지 않습니다.",
   "collab.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
   "collab.unavailable": "실시간 협업 엔진을 일시적으로 사용할 수 없습니다."

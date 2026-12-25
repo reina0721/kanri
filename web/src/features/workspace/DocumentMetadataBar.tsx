@@ -1,9 +1,9 @@
 import { EmployeePicker } from '@/components/EmployeePicker'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Switch } from '@kanri/design-system/office'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
 import * as nodesAPI from '@/lib/api/nodes'
@@ -12,7 +12,7 @@ import type {
   LifecycleStatus,
   PropertyFieldDef,
   SpaceNode,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { formatDateTime } from '@/lib/dateLocale'
 import { useTreeStore } from '@/stores/tree'
 import { useUserDirectoryStore } from '@/stores/userDirectory'

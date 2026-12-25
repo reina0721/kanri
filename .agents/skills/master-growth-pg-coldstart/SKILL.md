@@ -4,6 +4,7 @@ description: >-
   Use ONLY when planning early-stage network bootstrapping, low-traffic feed or
   category density, single-player utility wedges, first-visit activation flows,
   or organic shareable artifacts.
+disable-slash-command: true
 ---
 
 # 早期网络冷启动、反空城密度与自然口碑增长准则（Paul Graham · Andrew Chen）

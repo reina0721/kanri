@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import katex from 'katex'
 import { Check, Sigma, Trash2 } from 'lucide-react'

@@ -1,7 +1,7 @@
 import * as authAPI from '@/lib/api/auth'
 import { KanriApiError, registerSessionInvalidatedHandler } from '@/lib/api/client'
 import * as setupAPI from '@/lib/api/setup'
-import type { UserProfile, UserSettings } from '@/lib/api/types'
+import type { UserProfile, UserSettings } from '@kanri/contracts-sdk'
 import { create } from 'zustand'
 import { clearOfflineCache } from '@/lib/offlineCache'
 import { queryClient } from '@/lib/queryClient'

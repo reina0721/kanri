@@ -1,4 +1,4 @@
-import type { SpaceNode } from '@/lib/api/types'
+import type { SpaceNode } from '@kanri/contracts-sdk'
 import { create } from 'zustand'
 
 export type DrawerState =

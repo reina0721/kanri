@@ -221,7 +221,8 @@
     "statusUnsaved": "Unsaved changes",
     "statusAutoSavePaused": "Auto-save paused",
     "statusSynced": "Up to date",
-    "collabVisualDisabledHint": "Visual mode pauses during real-time collaboration and restores automatically when you leave the room.",
+    "collabVisualDisabledHint": "Live collaboration for this file type runs in Source mode. Visual mode restores automatically when you leave the room.",
+    "collabModeSwitchHint": "Leave the collaboration room to switch between Visual and Source collaboration modes.",
     "moreActions": "More editor actions",
     "localAutoSave": "Local draft auto-save",
     "saveOptionsAria": "Save options and change note",
@@ -233,7 +234,7 @@
   },
   "collabGuard": {
     "title": "Save local edits before joining live collaboration?",
-    "description": "Joining a live collaboration room loads the shared room document. Save your local changes first or discard them to join.",
+    "description": "Joining a live collaboration room syncs the shared document state from the server. Save your local edits first or discard them to join.",
     "saveAndJoin": "Save & Join Room",
     "discardAndJoin": "Discard Local Draft & Join"
   },

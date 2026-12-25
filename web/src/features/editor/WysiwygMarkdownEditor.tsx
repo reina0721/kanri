@@ -1,8 +1,9 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import { uploadAsset } from '@/lib/api/assets'
 import { mapApiError } from '@/lib/api/errors'
 import { formatBytes } from '@/lib/config'
 import { useSiteConfigStore } from '@/stores/siteConfig'
+import { isChangeOrigin } from '@tiptap/extension-collaboration'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Plus, Upload } from 'lucide-react'
 import pLimit from 'p-limit'
@@ -17,7 +18,8 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import type { KanriYjsProvider } from '@/features/collab/yjsProvider'
+import type * as Y from 'yjs'
+import type { CollabStatusSnapshot, KanriYjsProvider } from '@/features/collab/yjsProvider'
 import type { VisualEditorHandle } from './visualEditorTypes'
 import { BlockHandleOverlay } from './markdown/BlockHandleOverlay'
 import { FrontmatterPropertiesCard } from './markdown/FrontmatterPropertiesCard'
@@ -31,7 +33,12 @@ import {
   LinkAndWikiPicker,
   type LinkPickerInitialState,
 } from './markdown/LinkAndWikiPicker'
-import { createKanriMarkdownExtensions } from './markdown/markdownExtensionsFactory'
+import {
+  COLLAB_BLOCKS_FIELD,
+  createKanriMarkdownExtensions,
+  LEGACY_PAGE_META_FRONTMATTER_KEY,
+  PAGE_META_FRONTMATTER_KEY,
+} from './markdown/markdownExtensionsFactory'
 import { SelectionBubbleMenu } from './markdown/SelectionBubbleMenu'
 import { SlashCommandMenu } from './markdown/SlashCommandMenu'
 import { TableContextControls } from './markdown/TableContextControls'
@@ -41,6 +48,18 @@ import {
   findUploadPlaceholderPos,
   uploadPlaceholderPluginKey,
 } from './markdown/wysiwygUploadPlaceholder'
+
+function isCollabStatusEditable(snap: CollabStatusSnapshot): boolean {
+  return snap.synced && !snap.readOnly && !snap.revoked
+}
+
+function readPageMetaFrontmatter(pageMeta: Y.Map<unknown>): string | undefined {
+  const canonical = pageMeta.get(PAGE_META_FRONTMATTER_KEY)
+  if (typeof canonical === 'string') return canonical
+  const legacy = pageMeta.get(LEGACY_PAGE_META_FRONTMATTER_KEY)
+  if (typeof legacy === 'string') return legacy
+  return undefined
+}
 
 function countDocumentWords(text: string): number {
   const cjk = text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g)?.length ?? 0
@@ -77,9 +96,21 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
     ref,
   ) {
     const { t } = useTranslation('editor')
+    const pageCollabProvider =
+      collabProvider && collabProvider.mode === 'page' ? collabProvider : null
+    const hasMismatchedCollab = Boolean(collabProvider && collabProvider.mode !== 'page')
     const initialSplit = useMemo(() => splitMarkdownFrontmatter(initialValue), [initialValue])
-    const [frontmatterHead, setFrontmatterHead] = useState(initialSplit.rawHead)
-    const frontmatterHeadRef = useRef(initialSplit.rawHead)
+    const initialFrontmatter = pageCollabProvider
+      ? (readPageMetaFrontmatter(pageCollabProvider.pageMeta) ?? '')
+      : initialSplit.rawHead
+    const [frontmatterHead, setFrontmatterHead] = useState(initialFrontmatter)
+    const frontmatterHeadRef = useRef(initialFrontmatter)
+    const [collabReadOnly, setCollabReadOnly] = useState<boolean>(() => {
+      if (pageCollabProvider) {
+        return !isCollabStatusEditable(pageCollabProvider.getStatus())
+      }
+      return hasMismatchedCollab
+    })
     const eolRef = useRef(initialSplit.eol)
     const bodyDirtyRef = useRef(false)
     const initialBodyRef = useRef(initialSplit.body)
@@ -89,11 +120,14 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
     useEffect(() => {
       onChangeRef.current = onChange
     }, [onChange])
-    const applyingRemoteCollabRef = useRef(false)
     const collabProviderRef = useRef(collabProvider)
     useEffect(() => {
       collabProviderRef.current = collabProvider
     }, [collabProvider])
+    const collabReadOnlyRef = useRef(collabReadOnly)
+    useEffect(() => {
+      collabReadOnlyRef.current = collabReadOnly
+    }, [collabReadOnly])
 
     const canvasRef = useRef<HTMLDivElement | null>(null)
     const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -123,6 +157,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
 
     const openWikiLinkEditor = useCallback(
       (attrs: { target: string; anchor?: string | null; alias?: string | null; pos: number }) => {
+        if (collabReadOnlyRef.current) return
         setLinkPickerInitial({
           mode: 'space',
           wikiTarget: attrs.target,
@@ -141,23 +176,26 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           placeholder: t('wysiwyg.placeholder'),
           onClickWikiLink: openWikiLinkEditor,
           includeUiPlugins: true,
-          collab:
-            collabProvider && collabProvider.mode === 'page'
-              ? {
-                  document: collabProvider.doc,
-                  field: 'blocks',
-                  awareness: collabProvider.awareness,
-                  user: collabProvider.user,
-                }
-              : null,
+          collab: pageCollabProvider
+            ? {
+                document: pageCollabProvider.doc,
+                field: COLLAB_BLOCKS_FIELD,
+                fragment: pageCollabProvider.blocks,
+                awareness: pageCollabProvider.awareness,
+                user: pageCollabProvider.user,
+              }
+            : null,
         }),
-      [t, openWikiLinkEditor, collabProvider],
+      [t, openWikiLinkEditor, pageCollabProvider],
     )
 
     const editor = useEditor(
       {
         extensions,
-        content: collabProvider && collabProvider.mode === 'page' ? undefined : initialSplit.body,
+        editable: pageCollabProvider
+          ? isCollabStatusEditable(pageCollabProvider.getStatus())
+          : !hasMismatchedCollab,
+        content: pageCollabProvider ? undefined : initialSplit.body,
         contentType: 'markdown',
         editorProps: {
           attributes: {
@@ -170,9 +208,16 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           isInitializingRef.current = false
         },
         onUpdate: ({ editor: ed, transaction }) => {
-          // Pristine zero-false-dirty guarantee: ignore initialization or non-doc transactions
-          if (isInitializingRef.current || applyingRemoteCollabRef.current || !transaction.docChanged)
+          // Pristine zero-false-dirty guarantee: ignore initialization, non-doc transactions,
+          // remote Yjs transactions, and authoritative page CRDT edits.
+          if (
+            isInitializingRef.current ||
+            !transaction.docChanged ||
+            isChangeOrigin(transaction) ||
+            collabProviderRef.current !== null
+          ) {
             return
+          }
           bodyDirtyRef.current = true
           const md = ed.getMarkdown()
           const fullMd = frontmatterHeadRef.current + md
@@ -182,27 +227,61 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       [extensions],
     )
 
-    // Sync live read-only status (e.g. mid-session SpaceACLEpoch downgrade) and Y.Map("pageMeta") frontmatter
+    // Sync server-authoritative SyncStep1->SyncStep2 readiness, live ACL read-only status,
+    // and Y.Map("pageMeta") frontmatter (canonical key "frontmatter" with legacy "frontmatterRaw" read fallback).
     useEffect(() => {
-      if (!collabProvider || !editor) return
-      const unsubStatus = collabProvider.subscribeStatus((snap) => {
-        editor.setEditable(!snap.readOnly && !snap.revoked)
-      })
-      const syncPageMeta = () => {
-        const rawFm = collabProvider.pageMeta.get('frontmatterRaw')
-        if (typeof rawFm === 'string' && rawFm !== frontmatterHeadRef.current) {
-          frontmatterHeadRef.current = rawFm
-          setFrontmatterHead(rawFm)
+      if (!editor) return
+      if (!collabProvider) {
+        setCollabReadOnly(false)
+        editor.setEditable(true, false)
+        return
+      }
+      if (!pageCollabProvider) {
+        setCollabReadOnly(true)
+        editor.setEditable(false, false)
+        return
+      }
+
+      const syncPageMeta = (event?: Y.YMapEvent<unknown>) => {
+        const rawFm = readPageMetaFrontmatter(pageCollabProvider.pageMeta)
+        if (typeof rawFm === 'string') {
+          if (rawFm !== frontmatterHeadRef.current) {
+            frontmatterHeadRef.current = rawFm
+            setFrontmatterHead(rawFm)
+          }
+          return
+        }
+        const deletedKey = Boolean(
+          event &&
+            (event.keysChanged.has(PAGE_META_FRONTMATTER_KEY) ||
+              event.keysChanged.has(LEGACY_PAGE_META_FRONTMATTER_KEY)),
+        )
+        if (
+          (deletedKey || pageCollabProvider.getStatus().synced) &&
+          frontmatterHeadRef.current !== ''
+        ) {
+          frontmatterHeadRef.current = ''
+          setFrontmatterHead('')
         }
       }
+
+      const unsubStatus = pageCollabProvider.subscribeStatus((snap) => {
+        const editable = isCollabStatusEditable(snap)
+        setCollabReadOnly(!editable)
+        editor.setEditable(editable, false)
+        if (snap.synced) {
+          syncPageMeta()
+        }
+      })
+
       syncPageMeta()
-      collabProvider.pageMeta.observe(syncPageMeta)
+      pageCollabProvider.pageMeta.observe(syncPageMeta)
 
       // Publish scroll viewport ratio so peers clicking Spotlight Follow land on the exact section
       const onScroll = () => {
         const docEl = document.documentElement
         const maxScroll = Math.max(1, docEl.scrollHeight - docEl.clientHeight)
-        collabProvider.setViewport({
+        pageCollabProvider.setViewport({
           scrollTopRatio: Math.min(1, Math.max(0, window.scrollY / maxScroll)),
         })
       }
@@ -210,10 +289,10 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
 
       return () => {
         unsubStatus()
-        collabProvider.pageMeta.unobserve(syncPageMeta)
+        pageCollabProvider.pageMeta.unobserve(syncPageMeta)
         window.removeEventListener('scroll', onScroll)
       }
-    }, [collabProvider, editor])
+    }, [collabProvider, pageCollabProvider, editor])
 
     // Ensure initialization guard clears immediately once the editor instance is mounted
     useEffect(() => {
@@ -251,6 +330,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.isComposing || e.keyCode === 229) return
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          if (collabReadOnly || !editor.isEditable) return
           if (!canvasRef.current?.contains(document.activeElement)) return
           e.preventDefault()
           const attrs = editor.getAttributes('link')
@@ -269,7 +349,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       }
       window.addEventListener('keydown', onKeyDown)
       return () => window.removeEventListener('keydown', onKeyDown)
-    }, [editor])
+    }, [editor, collabReadOnly])
 
     // Sync bottom status bar (live word count & active block indicator)
     useEffect(() => {
@@ -283,9 +363,29 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       }
     }, [editor])
 
-    // Handle Frontmatter property patch without touching untouched Markdown body
+    // Handle Frontmatter property patch without touching untouched Markdown body.
+    // In authoritative page CRDT mode, persist directly into Y.Map("pageMeta").
     const handleFrontmatterPatch = useCallback(
       (patch: FrontmatterUpdatePatch) => {
+        const activeProvider = collabProviderRef.current
+        if (activeProvider) {
+          if (activeProvider.mode !== 'page') return
+          if (!isCollabStatusEditable(activeProvider.getStatus())) return
+          const nextHead = applyFrontmatterPatch(frontmatterHeadRef.current, eolRef.current, patch)
+          frontmatterHeadRef.current = nextHead
+          setFrontmatterHead(nextHead)
+          activeProvider.doc.transact(() => {
+            if (nextHead) {
+              activeProvider.pageMeta.set(PAGE_META_FRONTMATTER_KEY, nextHead)
+            } else {
+              activeProvider.pageMeta.delete(PAGE_META_FRONTMATTER_KEY)
+            }
+            if (activeProvider.pageMeta.has(LEGACY_PAGE_META_FRONTMATTER_KEY)) {
+              activeProvider.pageMeta.delete(LEGACY_PAGE_META_FRONTMATTER_KEY)
+            }
+          })
+          return
+        }
         const nextHead = applyFrontmatterPatch(frontmatterHeadRef.current, eolRef.current, patch)
         frontmatterHeadRef.current = nextHead
         setFrontmatterHead(nextHead)
@@ -299,7 +399,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
     // In-place upload progress card + AbortController cancellation
     const uploadFiles = useCallback(
       async (files: FileList | File[]) => {
-        if (!editor) return
+        if (!editor || !editor.isEditable) return
         const list = Array.from(files)
         if (list.length === 0) return
         if (!canUpload) {
@@ -430,8 +530,14 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
       ref,
       () => ({
         focus: () => editor?.commands.focus(),
-        undo: () => editor?.chain().focus().undo().run(),
-        redo: () => editor?.chain().focus().redo().run(),
+        undo: () => {
+          if (!editor || !editor.isEditable) return
+          editor.chain().focus().undo().run()
+        },
+        redo: () => {
+          if (!editor || !editor.isEditable) return
+          editor.chain().focus().redo().run()
+        },
         scrollToHeadingIndex: (index: number) => {
           const dom = editor?.view.dom
           if (!dom) return
@@ -547,7 +653,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           }}
         />
 
-        {dragActive && (
+        {dragActive && !collabReadOnly && (
           <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-primary/10 backdrop-blur-[1px]">
             <div className="flex items-center gap-2 rounded-xl border border-primary/40 bg-background/95 px-5 py-3 text-sm font-medium text-primary shadow-xl">
               <Upload className="size-4" />
@@ -566,6 +672,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
           <FrontmatterPropertiesCard
             meta={editableFrontmatter}
             onPatch={handleFrontmatterPatch}
+            readOnly={collabReadOnly}
           />
 
           {/* Quiet paper-like authoring canvas with left gutter block handle and right gutter for table column strip */}
@@ -600,7 +707,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
             <EditorContent editor={editor} />
 
             {/* Touch / mobile ergonomic insert-block button */}
-            {editor && (
+            {editor && !collabReadOnly && editor.isEditable && (
               <div className="mt-4 flex items-center gap-2 sm:hidden">
                 <Button
                   type="button"
@@ -608,6 +715,7 @@ const WysiwygMarkdownEditor = forwardRef<VisualEditorHandle, WysiwygMarkdownEdit
                   variant="outline"
                   className="h-8 gap-1.5 text-xs text-muted-foreground"
                   onClick={() => {
+                    if (collabReadOnly || !editor.isEditable) return
                     const endPos = editor.state.doc.content.size
                     editor.chain().focus().insertContentAt(endPos, { type: 'paragraph' }).run()
                     setForceSlashPos({

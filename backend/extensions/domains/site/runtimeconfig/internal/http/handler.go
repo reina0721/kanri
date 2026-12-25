@@ -1069,7 +1069,8 @@ func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, 
 	namespaces := []string{"site.branding", "site.portal"}
 	for _, namespace := range []string{
 		"security.login", "storage.quotas", "pats", "preview.renderer", "realtime.gateway",
-		"search.engine", "collab.comments", "collab.feedback", "library.approvals", "library.collab",
+		"search.engine", "collab.comments", "collab.feedback", "collab.engine",
+		"library.approvals", "library.locks", "library.collab",
 		"library.spaces", "security.dlp", "notifications", "push.delivery", "sync.clients",
 	} {
 		schema, registered := h.Schemas.Lookup(namespace)
@@ -1091,6 +1092,16 @@ func (h Handlers) publicPolicies(ctx context.Context) (map[string]publicPolicy, 
 		}
 	}
 	return policies, records, nil
+}
+
+func resolveLocksEnabled(policies map[string]publicPolicy) bool {
+	if lockPol, ok := policies["library.locks"]; ok {
+		if _, hasLocksEnabled := lockPol["locksEnabled"]; hasLocksEnabled {
+			return lockPol.enabled("locksEnabled")
+		}
+		return lockPol.enabled("enabled")
+	}
+	return policies["library.collab"].enabled("locksEnabled")
 }
 
 // BuildSiteConfig assembles the public site configuration payload from cached runtime namespaces.
@@ -1389,8 +1400,8 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			CommentsEnabled:           policies["collab.comments"].enabled("enabled"),
 			FeedbackEnabled:           feedbackDTO.Enabled,
 			ApprovalsEnabled:          policies["library.approvals"].enabled("enabled"),
-			LocksEnabled:              policies["library.collab"].enabled("locksEnabled"),
-			CollabEnabled:             policies["library.collab"].enabled("collabEnabled"),
+			LocksEnabled:              resolveLocksEnabled(policies),
+			CollabEnabled:             policies["collab.engine"].enabled("enabled"),
 			NotificationsEnabled:      policies["notifications"].enabled("inAppEnabled"),
 			ImportEnabled:             hasSpaces && policies["library.spaces"].enabledDefault("importEnabled", true),
 			SensitivityLabelsEnabled:  hasDLP && policies["security.dlp"].enabledDefault("sensitivityLabelsEnabled", true),

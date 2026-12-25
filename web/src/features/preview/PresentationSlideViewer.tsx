@@ -1,6 +1,6 @@
 import { WatermarkShield } from '@/components/WatermarkShield'
-import { Button } from '@/components/ui/button'
-import type { SlidesMeta } from '@/lib/api/types'
+import { Button } from '@kanri/design-system/office'
+import type { SlidesMeta } from '@kanri/contracts-sdk'
 import {
   ChevronLeft,
   ChevronRight,

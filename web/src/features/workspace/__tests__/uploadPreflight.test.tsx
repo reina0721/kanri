@@ -1,5 +1,5 @@
 import { UploadPreflightDialog } from '@/features/workspace/UploadPreflightDialog'
-import type { Space } from '@/lib/api/types'
+import type { Space } from '@kanri/contracts-sdk'
 import { useUserSettingsStore } from '@/stores/userSettings'
 import { DEFAULT_UPLOAD_IGNORE_CONFIG } from '@/lib/upload/ignoreRules'
 import { fireEvent, render, screen } from '@testing-library/react'

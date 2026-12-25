@@ -1,10 +1,10 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
+} from '@kanri/design-system/office'
 import * as accessRequestsAPI from '@/lib/api/accessRequests'
 import type { AccessRequestTier } from '@/lib/api/accessRequests'
 import { mapApiError } from '@/lib/api/errors'

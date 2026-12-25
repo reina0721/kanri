@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { getFileExtension } from '@/lib/capabilities'
 import { formatBytes } from '@/lib/config'
 import { Download, FileText, ListTree, Loader2, Search, ZoomIn, ZoomOut } from 'lucide-react'

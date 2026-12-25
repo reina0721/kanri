@@ -5,6 +5,7 @@ description: >-
   or architectural refactoring to trace and synchronize coupled contracts, colocated
   docs, downstream consumers, topology registries, and automated consistency checks
   via live dependency graphs rather than static checklists.
+disable-slash-command: true
 ---
 
 # 变更涟漪追踪与上下文协同收敛

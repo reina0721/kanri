@@ -1,5 +1,4 @@
-// Package api exposes file checkout locks and real-time collaborative editing
-// session contracts.
+// Package api exposes binary file checkout lock contracts (exclusive and advisory).
 package api
 
 import (
@@ -8,15 +7,12 @@ import (
 )
 
 var (
-	ErrNotFound         = errors.New("lock or target document not found")
-	ErrForbidden        = errors.New("permission denied")
-	ErrInvalidInput     = errors.New("invalid lock or collab input")
-	ErrLockConflict     = errors.New("file is locked by another user")
-	ErrDisabled         = errors.New("locking or collaborative editing is disabled")
-	ErrRoomFull         = errors.New("collaborative room reached participant capacity")
-	ErrInvalidTicket    = errors.New("invalid or expired collaborative session ticket")
-	ErrApprovalRequired = errors.New("directory requires publish approval before modifying files")
-	ErrUnavailable      = errors.New("locks or collaboration service unavailable")
+	ErrNotFound     = errors.New("lock or target node not found")
+	ErrForbidden    = errors.New("permission denied")
+	ErrInvalidInput = errors.New("invalid checkout lock input")
+	ErrLockConflict = errors.New("file is locked by another user")
+	ErrDisabled     = errors.New("checkout locking is disabled")
+	ErrUnavailable  = errors.New("checkout lock service unavailable")
 )
 
 const (
@@ -53,13 +49,16 @@ type LockLease = struct {
 
 // Coordinator exposes primitive-typed lock acquire/renew/release ("locks.coordinator@1")
 // for sibling domain leaves without cross-leaf Go imports.
+//
+// Deprecated: zero active catalog profiles currently consume locks.coordinator@1;
+// kept compilable until serverfull profile convergence removes domains.locks.coordinator.
 type Coordinator interface {
 	AcquireNodeLock(ctx context.Context, spaceID, nodeID, kind, reason string, ttlMinutes int, accountID string, superAdmin bool) (LockLease, error)
 	RenewNodeLock(ctx context.Context, spaceID, nodeID string, ttlMinutes int, accountID string, superAdmin bool) (LockLease, error)
 	ReleaseNodeLock(ctx context.Context, spaceID, nodeID string, force bool, accountID string, superAdmin bool) error
 }
 
-// Actor identifies the authenticated caller for lock & collab mutations.
+// Actor identifies the authenticated caller for checkout lock operations.
 type Actor struct {
 	AccountID  string
 	SuperAdmin bool

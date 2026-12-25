@@ -190,7 +190,7 @@ fs.mkdirSync(evidence, { recursive: true });
 const report = {
   schema: 2,
   gitHead: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
-  scope: 'Git-tracked and non-ignored repository Markdown under governed workspace docs partitions, root/workspace AGENTS.md, .agents/skills, project_plan, and colocated READMEs.',
+  scope: 'Git-tracked and non-ignored repository Markdown under governed workspace docs partitions, root/workspace AGENTS.md, .agents/skills, .agents/agents, project_plan, and colocated READMEs.',
   parser: 'markdown-it, github-slugger, and yaml from the checked-in lockfile; exact path component case, governance checks, and offline Git object permalinks.',
   scopeHash: 'SHA-256 over each sorted UTF-8 relative POSIX path, NUL, UTF-8 text normalized to LF, NUL.',
   scopeSha256: treeHash.digest('hex'),

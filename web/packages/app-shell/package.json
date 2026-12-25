@@ -1,0 +1,14 @@
+{
+  "name": "@kanri/app-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kanri/design-system": "workspace:*",
+    "@kanri/host-ports": "workspace:*",
+    "@kanri/i18n": "workspace:*"
+  }
+}

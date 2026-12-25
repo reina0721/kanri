@@ -1,6 +1,6 @@
 import * as spacesAPI from '@/lib/api/spaces'
 import type { SpaceCreatePolicy } from '@/lib/api/spaces'
-import type { Space } from '@/lib/api/types'
+import type { Space } from '@kanri/contracts-sdk'
 import { create } from 'zustand'
 
 interface SpacesState {

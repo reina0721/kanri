@@ -1,5 +1,5 @@
 import { apiRequest, apiRequestWithMeta, type PageMeta } from './client'
-import type { components } from './generated'
+import type { components } from '@kanri/contracts-sdk/generated'
 
 export type FeedbackAttachmentRef = components['schemas']['FeedbackAttachment']
 export type FeedbackAttachmentInput = components['schemas']['FeedbackAttachmentInput']

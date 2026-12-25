@@ -11,7 +11,7 @@ import type {
   TwoFactorStatus,
   UserProfile,
   UserSettings,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function getSessionStatus(): Promise<SessionStatus> {
   return apiRequest<SessionStatus>('/api/v1/auth/session')

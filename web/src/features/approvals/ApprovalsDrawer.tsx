@@ -1,16 +1,16 @@
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import * as approvalsAPI from '@/lib/api/approvals'
 import { resolveApiUrl } from '@/lib/api/client'
 import { mapApiError } from '@/lib/api/errors'
-import type { ApprovalRequest } from '@/lib/api/types'
+import type { ApprovalRequest } from '@kanri/contracts-sdk'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useSpacesStore } from '@/stores/spaces'
 import { useSiteConfigStore } from '@/stores/siteConfig'

@@ -1,15 +1,9 @@
 {
-  "locks.invalid_input": "Invalid checkout lock or collaboration request.",
-  "locks.not_found": "Lock or target document was not found.",
-  "locks.forbidden": "You do not have permission to perform this lock or collaboration action.",
+  "locks.invalid_input": "Invalid checkout lock request.",
+  "locks.not_found": "Lock or target file was not found.",
+  "locks.forbidden": "You do not have permission to perform this checkout lock action.",
   "locks.conflict": "This file is currently locked by another user.",
-  "locks.disabled": "Document checkout locking or real-time collaboration is currently disabled.",
-  "locks.room_full": "This collaborative editing room has reached its maximum participant limit.",
-  "locks.invalid_ticket": "Collaborative editing session ticket is invalid or expired.",
-  "locks.unavailable": "Lock and collaboration service is temporarily unavailable.",
-  "locks.rate_limited": "Too many lock or collaboration requests; please retry shortly.",
-  "locks.approval_required": "This directory requires publish approval before modifying files.",
-  "locks.origin_denied": "WebSocket origin is not permitted for collaborative editing.",
-  "locks.cfg_collab_flush_interval_ms": "Async CRDT Yjs update batching flush interval in milliseconds (50-5000).",
-  "locks.cfg_collab_heartbeat_seconds": "WebSocket Ping keepalive heartbeat interval in seconds for collaborative editing rooms (5-120)."
+  "locks.disabled": "File checkout locking is currently disabled.",
+  "locks.unavailable": "Checkout lock service is temporarily unavailable.",
+  "locks.rate_limited": "Too many checkout lock requests; please retry shortly."
 }

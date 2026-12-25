@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
@@ -6,12 +6,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import * as templatesAPI from '@/lib/api/templates'
-import type { DocTemplate, SpaceNode } from '@/lib/api/types'
+import type { DocTemplate, SpaceNode } from '@kanri/contracts-sdk'
 import { validateWindowsFilename } from '@/lib/windowsFilename'
 import { useSessionStore } from '@/stores/session'
 import { useTreeStore } from '@/stores/tree'

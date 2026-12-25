@@ -8,7 +8,7 @@ import type {
   NodeACLPolicyResponse,
   NodeACLResponse,
   SpaceACLResponse,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function listACLCapabilities(): Promise<ACLCapabilityInfo[]> {
   const data = await apiRequest<ACLCapabilityInfo[] | { items?: ACLCapabilityInfo[] }>(

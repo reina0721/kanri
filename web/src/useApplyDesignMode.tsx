@@ -7,25 +7,22 @@ function applyDesignMode(mode: 'light' | 'dark' | 'system') {
 
   let appliedMode: 'light' | 'dark'
   if (mode === 'system') {
-    const prefersLight = window.matchMedia(
-      '(prefers-color-scheme: light)',
-    ).matches
-    appliedMode = prefersLight ? 'light' : 'dark'
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+    appliedMode = prefersDark ? 'dark' : 'light'
   } else {
     appliedMode = mode
   }
 
-  if (appliedMode === 'dark') {
-    root.classList.add('dark')
-    root.style.colorScheme = 'dark'
-  } else {
-    root.classList.remove('dark')
-    root.style.colorScheme = 'light'
-  }
+  root.dataset.theme = appliedMode
+  root.classList.toggle('dark', appliedMode === 'dark')
+  root.style.colorScheme = appliedMode
 
   const themeMeta = document.querySelector('meta[name="theme-color"]')
   if (themeMeta) {
-    themeMeta.setAttribute('content', appliedMode === 'dark' ? '#14161a' : '#ffffff')
+    themeMeta.setAttribute('content', appliedMode === 'dark' ? '#141416' : '#ffffff')
   }
 }
 
@@ -49,28 +46,28 @@ export default function useApplyDesignMode() {
   const mode = useDesignModeStore((s) => s.mode)
   const accentColor = useUserSettingsStore((s) => s.accentColor)
   const reducedMotion = useUserSettingsStore((s) => s.reducedMotion)
-  const prefersLight = useSyncExternalStore(
+  const prefersDark = useSyncExternalStore(
     (onStoreChange) => {
-      if (typeof window === 'undefined' || mode !== 'system') {
+      if (typeof window === 'undefined' || mode !== 'system' || typeof window.matchMedia !== 'function') {
         return () => {}
       }
 
-      const mediaQuery = window.matchMedia('(prefers-color-scheme: light)')
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
       mediaQuery.addEventListener('change', onStoreChange)
       return () => {
         mediaQuery.removeEventListener('change', onStoreChange)
       }
     },
     () => {
-      if (typeof window === 'undefined') return true
-      return window.matchMedia('(prefers-color-scheme: light)').matches
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+      return window.matchMedia('(prefers-color-scheme: dark)').matches
     },
-    () => true,
+    () => false,
   )
 
   useLayoutEffect(() => {
     applyDesignMode(mode)
-  }, [mode, prefersLight])
+  }, [mode, prefersDark])
 
   useLayoutEffect(() => {
     applyAppearancePreferences(accentColor, reducedMotion)

@@ -29,6 +29,7 @@
   - **选配场域、垂直赛道与特定风格包**：高密度效率工作台 `master-design-karri-jobs`、消费级视觉世界与器物温度 `master-design-world-and-delight`、流媒体与实时同步 `master-media-realtime-streaming`、社区协作生态 `master-product-community-soul`、早期网络冷启动 `master-growth-pg-coldstart`，以及按工作区显式挂载的 `style-*` 特定流派包（如 `style-luminous-acrylic-expressive`）；
   - **创作者团队心性与协作偏好层（`creator-craft-ethos`）**：与客观通用技术解耦，专门承载团队为热爱死磕细节的内驱作品精神、主创级全权自治担当、守护作品灵气并果断重塑粗糙底层的审美共情，随协作新默契持续有机生长；
   - **本仓工作流适配层（`kanri-*` 13 项工作流）**：承载当前仓库专属工具链（`extcatalog`、`taskcoord`、`surfacecheck`、`testgate`、`doccheck`、`deploygen`）、扩展叶双资产契约、多文档专题规划与四端清单流转规程。
+  - **斜杠菜单分层与持久化只读复核伙伴（`.agents/agents/`）**：动作与工作流型技能（`kanri-*`、`meta-skill-distiller`、`repo-facade-design`）保留在 `/` 菜单中可见，其余纯背景认知、技术栈心法、交付观念与风格技能通过 `disable-slash-command: true` 隐去菜单入口并继续按需自动激活；多文件改造收尾时，可请 `.agents/agents/` 下的只读复核伙伴 `spi-arch-auditor`（后端三模块依赖、单叶零互导、OpenAPI/存储拓扑与历史保护意图）或 `ui-craft-reviewer`（前端场域气质、交互物理与五语种边界）帮忙做一次独立复核，并在收尾后跑一次 `make -C backend doccheck`。
 
 ## 三、分层验证命令（默认在 Linux 环境执行）
 

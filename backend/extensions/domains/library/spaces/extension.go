@@ -117,6 +117,15 @@ type StoreInputs struct {
 	Enqueuer         jobs.Enqueuer
 	Cipher           secrets.EnvelopeCipher
 	Compliance       compliance.SectionContributorSink
+	LifecycleHooks   *store.NodeLifecycleHooks
+}
+
+func NewNodeLifecycleHooks() *store.NodeLifecycleHooks {
+	return store.NewNodeLifecycleHooks()
+}
+
+func NodeLifecycleHookID(h content.NodeLifecycleHook) string {
+	return store.NodeLifecycleHookID(h)
 }
 
 type StoreOutputs struct {
@@ -151,6 +160,7 @@ func BindStore(in StoreInputs) (out StoreOutputs, err error) {
 		Notifications:    in.Notifications,
 		Enqueuer:         in.Enqueuer,
 		Cipher:           in.Cipher,
+		LifecycleHooks:   in.LifecycleHooks,
 	})
 	in.Router.For(store.OwnerID).OnSwitch(st.PurgeCaches)
 	if in.Compliance != nil {

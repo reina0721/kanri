@@ -94,4 +94,4 @@ make dev-db-down
 - [HTTP 响应信封、鉴权与流式安全规范](backend/docs/specs/http-and-auth.md)
 - [Web 知识工作区架构与交互细节](web/docs/README.md)
 - [管理控制台架构说明](console/docs/README.md)
-- [全仓架构重塑与体验升级分卷计划](project_plan/2026-12-24-dokidoki-paradigm-overhaul/README.md)
+- [飞书 × Notion 云原生办公空间与光学器物实施总契约](project_plan/2026-12-25-feishu-notion-office-paradigm/README.md)

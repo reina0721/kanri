@@ -1,4 +1,4 @@
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@kanri/design-system/office'
 import { useDesignModeStore } from '@/features/designtoggle/designmode'
 import { SearchSnippet } from '@/features/search/SearchSnippet'
 import * as bookmarksAPI from '@/lib/api/bookmarks'

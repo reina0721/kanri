@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
+import { Button } from '@kanri/design-system/office'
+import { Progress } from '@kanri/design-system/office'
 import { mapApiError } from '@/lib/api/errors'
 import { uploadBlobWithDedup } from '@/lib/api/storage'
 import { formatBytes } from '@/lib/config'

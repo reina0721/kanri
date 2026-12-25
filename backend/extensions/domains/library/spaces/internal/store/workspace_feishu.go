@@ -17,7 +17,8 @@ import (
 )
 
 // canHostChildNodes returns true when a node can act as a parent container in the Wiki tree:
-// folders and collaborative text/wiki documents (Markdown, Bitable, Sheet), excluding binaries and shortcuts.
+// folders and all six cloud-native suites (Doc, Form, Bitable, Sheet, Board, MindNote) plus Markdown,
+// excluding raw binary attachments and shortcuts.
 func canHostChildNodes(d nodeDoc) bool {
 	if d.Kind == api.NodeKindFolder {
 		return true
@@ -26,11 +27,12 @@ func canHostChildNodes(d nodeDoc) bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(d.PreviewKind)) {
-	case "markdown", "bitable", "sheet":
+	case "doc", "markdown", "form", "bitable", "sheet", "whiteboard", "mindnote":
 		return true
 	}
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(d.Name)))
-	return ext == ".md" || ext == ".markdown" || ext == ".mdx" || ext == ".kbase" || ext == ".ksheet"
+	return ext == ".kdoc" || ext == ".md" || ext == ".markdown" || ext == ".mdx" ||
+		ext == ".kform" || ext == ".kbase" || ext == ".ksheet" || ext == ".kboard" || ext == ".kmind"
 }
 
 func sortTreeNodes(nodes []api.Node) {
@@ -454,7 +456,7 @@ func (s *Store) TransferNodeToSpace(ctx context.Context, in api.TransferNodeInpu
 	if err != nil {
 		return api.Node{}, err
 	}
-	if srcDoc.Kind != api.NodeKindFile || srcDoc.BlobHash == "" {
+	if srcDoc.Kind != api.NodeKindFile || (srcDoc.BlobHash == "" && !isCloudNativeSyncNode(srcDoc.Kind, srcDoc.Name)) {
 		return api.Node{}, api.ErrNotAFile
 	}
 	if _, err := s.requireVisibleAndCap(ctx, in.SourceSpaceID, srcDoc.NodeID, srcDoc.AncestorIDs, in.Actor, capPreview); err != nil {
@@ -481,6 +483,11 @@ func (s *Store) TransferNodeToSpace(ctx context.Context, in api.TransferNodeInpu
 	})
 	if err != nil {
 		return api.Node{}, err
+	}
+	if s.lifecycleHooks != nil {
+		if cloneErr := s.lifecycleHooks.CloneNodeData(ctx, srcDoc.PreviewKind, srcDoc.Name, in.SourceSpaceID, srcDoc.NodeID, in.TargetSpaceID, created.NodeID, in.Actor.AccountID, now); cloneErr != nil {
+			return api.Node{}, cloneErr
+		}
 	}
 	if srcDoc.Icon != "" || srcDoc.Cover != "" {
 		ic := srcDoc.Icon

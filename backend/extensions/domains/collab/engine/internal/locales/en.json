@@ -8,6 +8,7 @@
   "collab.room_full": "This collaborative room has reached its maximum participant limit.",
   "collab.invalid_ticket": "Collaboration session ticket is invalid or expired.",
   "collab.approval_required": "This folder requires publish approval before editing.",
+  "collab.version_conflict": "Document version advanced concurrently; please retry checkpoint.",
   "collab.origin_denied": "WebSocket origin is not permitted for real-time collaboration.",
   "collab.rate_limited": "Too many collaboration requests; please retry shortly.",
   "collab.unavailable": "Real-time collaboration engine is temporarily unavailable."

@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Button } from '@kanri/design-system/office'
+import { Dialog, DialogContent, DialogTitle } from '@kanri/design-system/office'
 import { useWatermarkProtection } from '@/components/watermarkProtectionContext'
 import { WatermarkShield } from '@/components/WatermarkShield'
 import { diagnoseStreamFailure } from '@/lib/api/errors'

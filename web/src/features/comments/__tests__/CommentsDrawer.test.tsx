@@ -6,7 +6,7 @@ import {
 import * as commentsAPI from '@/lib/api/comments'
 import * as directoryAPI from '@/lib/api/directory'
 import { DEFAULT_PUBLIC_SITE_CONFIG } from '@/lib/api/siteConfig'
-import type { NodeComment, SpaceNode } from '@/lib/api/types'
+import type { NodeComment, SpaceNode } from '@kanri/contracts-sdk'
 import * as versionsAPI from '@/lib/api/versions'
 import i18n from '@/lib/i18n'
 import { useSessionStore } from '@/stores/session'

@@ -1,6 +1,6 @@
 # Kanri Web 用户端功能清单（已实现）
 
-Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite、Zustand、TanStack Query/Virtual、CodeMirror 6、Yjs + `y-codemirror.next`、Radix UI、`pdfjs-dist`、`docx-preview`、`rtf.js`、`postal-mime`、`@kenjiuno/msgreader`、`epubjs`、`rehype-sanitize`、`react-zoom-pan-pinch`、`fflate`、`qrcode.react`、`cmdk`、`hash-wasm`、`papaparse`、`diff`、`p-limit` 与 `lowlight` 构建。界面全程采用面向文档与目录的自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）源码静态用键、词库键集与插值占位符自动校验，所有站点品牌、上传分片、搜索防抖、预览超时/截断阈值、Office 安全浏览策略、分享策略、水印样式与实时推送开关均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
+Web 用户端（`web/`）面向普通员工与团队资料协作，基于 React 19、TypeScript、Vite 8、Zustand、TanStack Query/Virtual、CodeMirror 6、Yjs、`@base-ui/react` + 整建制迁入的 `dokidoki` 光学亚克力设计系统（`@kanri/design-system` / `@kanri/host-ports` / `@kanri/contracts-sdk` / `@kanri/app-shell` 多页签与左右并排分屏壳层 / `@kanri/domains/{cloud-docs,forms-studio,mindnotes}`）、`@silurus/ooxml` 单核高保真 Office 预览、`@univerjs/presets`（五语种 + 暗色联动 + 命令级增量 `univerOps` 协同）、`@excalidraw/excalidraw`（五语种 + 暗色联动 + 元素级 `boardElements` 协同）构建。界面全程采用面向云空间的去后缀自然语言，内置 5 种语言包（`en`、`zh-Hans`、`zh-Hant`、`ja`、`ko`）领域分包与 6 项 `tests/arch` 静态架构守卫，所有站点品牌与动态配置均通过 `GET /api/v1/site/config` 从后端管理控制台动态下发。
 
 ---
 

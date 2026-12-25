@@ -36,7 +36,8 @@ func testSiteSchemas(t *testing.T) *schemas.Schemas {
 		"pats":             {"enabled": true, "maxTokensPerUser": 20, "maxExpiryDays": 365},
 		"preview.renderer": {"enabled": true, "watermarkEnabled": true, "watermarkOpacity": 0.25, "watermarkRotation": -35, "watermarkFontSize": 28, "maxPages": 200, "pollTimeoutSeconds": 120, "zipPreviewMaxMb": 50, "csvPreviewMaxRows": 500},
 		"realtime.gateway": {"heartbeatSeconds": 25},
-		"library.collab":   {"locksEnabled": true, "collabEnabled": true},
+		"collab.engine":    {"enabled": true},
+		"library.collab":   {"locksEnabled": true},
 		"library.spaces":   {"batchMaxItems": 200},
 		"security.dlp":     {"stepUpTtlMinutes": 15},
 		"push.delivery":    {"vapidPublicKey": ""},
@@ -240,4 +241,144 @@ func TestPublicSiteConfigContract(t *testing.T) {
 		t.Fatalf("a missing extension was advertised: %+v", res.Data)
 	}
 
+}
+
+func TestSiteConfigDecouplesCollabEngineFromLibraryLocks(t *testing.T) {
+	renderFeatures := func(t *testing.T, reg *schemas.Schemas, stored map[string]map[string]any) siteFeaturesPolicyDTO {
+		t.Helper()
+		mem := newTestMemBackend()
+		for ns, values := range stored {
+			mem.namespaces[ns] = api.NamespaceRecord{Namespace: ns, Version: 1, Values: values}
+		}
+		svc, err := store.NewService(store.Options{Backend: mem})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := Handlers{Store: svc, Schemas: reg, Responder: fakeResponder{}}
+		w := httptest.NewRecorder()
+		h.getSiteConfig(w, httptest.NewRequest("GET", "/api/v1/site/config", nil), nil)
+		if w.Code != 200 {
+			t.Fatalf("unexpected HTTP %d: %s", w.Code, w.Body.String())
+		}
+		var env struct{ Data siteConfigDTO }
+		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+			t.Fatal(err)
+		}
+		return env.Data.Features
+	}
+
+	mustSchemas := func(t *testing.T, specs ...runtimecfg.SchemaSpec) *schemas.Schemas {
+		t.Helper()
+		reg := schemas.NewSchemas()
+		for _, spec := range specs {
+			if err := reg.AddSchema(spec); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return reg
+	}
+
+	t.Run("collab.engine enabled is authoritative and unaffected by stale library.collab fields", func(t *testing.T) {
+		reg := mustSchemas(t,
+			runtimecfg.SchemaSpec{
+				Namespace: "collab.engine",
+				Owner:     "domains.collab",
+				Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+			runtimecfg.SchemaSpec{
+				Namespace: "library.collab",
+				Owner:     "domains.locks",
+				Fields:    []runtimecfg.FieldSpec{{Key: "locksEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+		)
+
+		gotDefault := renderFeatures(t, reg, nil)
+		if !gotDefault.LocksEnabled || !gotDefault.CollabEnabled {
+			t.Fatalf("expected both locks and collab enabled by default, got %+v", gotDefault)
+		}
+
+		// Disabling collab.engine must turn features.collabEnabled off even if a legacy DB row still has library.collab.collabEnabled=true.
+		gotCollabDisabled := renderFeatures(t, reg, map[string]map[string]any{
+			"collab.engine":  {"enabled": false},
+			"library.collab": {"locksEnabled": true, "collabEnabled": true},
+		})
+		if !gotCollabDisabled.LocksEnabled || gotCollabDisabled.CollabEnabled {
+			t.Fatalf("expected locksEnabled=true and collabEnabled=false when collab.engine is disabled, got %+v", gotCollabDisabled)
+		}
+	})
+
+	t.Run("missing collab.engine is never advertised by legacy library.collab.collabEnabled", func(t *testing.T) {
+		reg := mustSchemas(t,
+			runtimecfg.SchemaSpec{
+				Namespace: "library.collab",
+				Owner:     "domains.locks",
+				Fields: []runtimecfg.FieldSpec{
+					{Key: "locksEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+					{Key: "collabEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true},
+				},
+			},
+		)
+
+		got := renderFeatures(t, reg, map[string]map[string]any{
+			"library.collab": {"locksEnabled": true, "collabEnabled": true},
+		})
+		if !got.LocksEnabled || got.CollabEnabled {
+			t.Fatalf("expected locksEnabled=true and collabEnabled=false when collab.engine is unregistered, got %+v", got)
+		}
+	})
+
+	t.Run("collab.engine operates independently when locks extension is absent", func(t *testing.T) {
+		reg := mustSchemas(t,
+			runtimecfg.SchemaSpec{
+				Namespace: "collab.engine",
+				Owner:     "domains.collab",
+				Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+		)
+
+		got := renderFeatures(t, reg, nil)
+		if got.LocksEnabled || !got.CollabEnabled {
+			t.Fatalf("expected locksEnabled=false and collabEnabled=true without locks schema, got %+v", got)
+		}
+	})
+
+	t.Run("library.locks namespace is supported with locksEnabled or enabled and takes precedence over library.collab", func(t *testing.T) {
+		regLocksEnabledKey := mustSchemas(t,
+			runtimecfg.SchemaSpec{
+				Namespace: "library.locks",
+				Owner:     "domains.locks",
+				Fields:    []runtimecfg.FieldSpec{{Key: "locksEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+			runtimecfg.SchemaSpec{
+				Namespace: "collab.engine",
+				Owner:     "domains.collab",
+				Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+		)
+		if got := renderFeatures(t, regLocksEnabledKey, nil); !got.LocksEnabled || !got.CollabEnabled {
+			t.Fatalf("expected library.locks.locksEnabled default true, got %+v", got)
+		}
+		if got := renderFeatures(t, regLocksEnabledKey, map[string]map[string]any{"library.locks": {"locksEnabled": false}}); got.LocksEnabled || !got.CollabEnabled {
+			t.Fatalf("expected library.locks.locksEnabled=false respected, got %+v", got)
+		}
+
+		regEnabledKey := mustSchemas(t,
+			runtimecfg.SchemaSpec{
+				Namespace: "library.locks",
+				Owner:     "domains.locks",
+				Fields:    []runtimecfg.FieldSpec{{Key: "enabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+			runtimecfg.SchemaSpec{
+				Namespace: "library.collab",
+				Owner:     "domains.locks",
+				Fields:    []runtimecfg.FieldSpec{{Key: "locksEnabled", Type: runtimecfg.TypeBool, Default: true, HotReload: true}},
+			},
+		)
+		if got := renderFeatures(t, regEnabledKey, map[string]map[string]any{
+			"library.locks":  {"enabled": false},
+			"library.collab": {"locksEnabled": true},
+		}); got.LocksEnabled {
+			t.Fatalf("expected library.locks to take precedence over library.collab, got %+v", got)
+		}
+	})
 }

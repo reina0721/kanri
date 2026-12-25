@@ -5,7 +5,7 @@ import {
   type PageMeta,
   type QueryParamValue,
 } from './client'
-import type { BookmarkItem, LifecycleStatus, SpaceNode } from './types'
+import type { BookmarkItem, LifecycleStatus, SpaceNode } from '@kanri/contracts-sdk'
 
 export async function listBookmarks(): Promise<BookmarkItem[]> {
   const data = await apiRequest<BookmarkItem[] | { items?: BookmarkItem[] }>(

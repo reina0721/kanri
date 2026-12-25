@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button'
-import type { DiffLine } from '@/lib/api/types'
+import { Button } from '@kanri/design-system/office'
+import type { DiffLine } from '@kanri/contracts-sdk'
 import { cn } from '@/lib/utils'
 import { AlertTriangle, Eye, EyeOff, FileCode2 } from 'lucide-react'
 import { useMemo, useState } from 'react'

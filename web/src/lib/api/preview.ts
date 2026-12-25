@@ -5,7 +5,7 @@ import type {
   SlidesMeta,
   SpreadsheetMeta,
   SpreadsheetRowsPage,
-} from './types'
+} from '@kanri/contracts-sdk'
 
 export async function getNodePreviewStatus(
   spaceId: string,

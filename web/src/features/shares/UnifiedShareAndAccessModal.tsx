@@ -1,15 +1,15 @@
 import { EmployeePicker } from '@/components/EmployeePicker'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
+import { Avatar, AvatarFallback, AvatarImage } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
+import { Label } from '@kanri/design-system/office'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@kanri/design-system/office'
 import { ShareAttachmentPicker } from './ShareAttachmentPicker'
 import * as aclAPI from '@/lib/api/acl'
 import { resolveApiUrl } from '@/lib/api/client'
@@ -22,7 +22,7 @@ import type {
   DirectoryUserCard,
   ShareLink,
   SpaceNode,
-} from '@/lib/api/types'
+} from '@kanri/contracts-sdk'
 import { hasCapability, isMarkdownFile } from '@/lib/capabilities'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { BASE_PATH } from '@/lib/config'

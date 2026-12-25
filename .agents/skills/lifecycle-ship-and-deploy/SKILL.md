@@ -4,6 +4,7 @@ description: >-
   Use when preparing production deployment topologies, reverse-proxy and TLS configs,
   CDN caching rules, runtime secret injection, zero-downtime rolling upgrades,
   database schema rollouts, or post-release smoke checks.
+disable-slash-command: true
 ---
 
 # 生产部署拓扑、边缘防串号、滚动升级与发布核验

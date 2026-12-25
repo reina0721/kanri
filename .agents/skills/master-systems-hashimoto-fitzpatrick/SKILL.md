@@ -4,6 +4,7 @@ description: >-
   Use when designing or reviewing network servers, worker daemons, CLI operational
   tools, zero-config local startup, timeouts, connection pools, graceful shutdown,
   binary or container packaging, or self-healing rollouts.
+disable-slash-command: true
 ---
 
 # 守护进程、网络边界韧性与开发者工具准则（Hashimoto · Fitzpatrick · Hightower）

@@ -1,0 +1,11 @@
+{
+    "forms.not_found":  "未找到该表单",
+    "forms.forbidden":  "无权操作此表单",
+    "forms.invalid_input":  "表单输入参数无效",
+    "forms.closed":  "该表单当前未开放收集",
+    "forms.submission_limit_reached":  "已达到此表单的提交次数上限",
+    "forms.invalid_password":  "表单访问密码错误",
+    "forms.upload_grant_denied":  "访客附件上传已关闭或未获授权",
+    "forms.conflict":  "表单更新冲突",
+    "forms.internal_error":  "表单服务内部错误"
+}

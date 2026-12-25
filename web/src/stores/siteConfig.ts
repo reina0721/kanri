@@ -1,5 +1,5 @@
 import { DEFAULT_PUBLIC_SITE_CONFIG, getPublicSiteConfig } from '@/lib/api/siteConfig'
-import type { PublicSiteConfig } from '@/lib/api/types'
+import type { PublicSiteConfig } from '@kanri/contracts-sdk'
 import { resolveApiUrl } from '@/lib/api/client'
 import i18next, { detectInitialLocale } from '@/lib/i18n'
 import { useUserSettingsStore } from './userSettings'

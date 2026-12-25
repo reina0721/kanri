@@ -1,4 +1,4 @@
-import type { AttachmentCandidate } from '@/lib/api/types'
+import type { AttachmentCandidate } from '@kanri/contracts-sdk'
 import { useTranslation } from 'react-i18next'
 
 interface Props {

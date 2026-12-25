@@ -1,15 +1,9 @@
 {
-  "locks.invalid_input": "无效的签出锁或协同编辑请求。",
-  "locks.not_found": "未找到对应的锁记录或目标文档。",
-  "locks.forbidden": "您没有权限执行此签出锁或协同编辑操作。",
+  "locks.invalid_input": "无效的签出锁请求。",
+  "locks.not_found": "未找到对应的签出锁或目标文件。",
+  "locks.forbidden": "您没有权限执行此签出锁操作。",
   "locks.conflict": "此文件当前已被其他用户锁定。",
-  "locks.disabled": "文档签出锁或实时协同编辑功能当前已禁用。",
-  "locks.room_full": "此协同编辑房间已达到最大参与人数上限。",
-  "locks.invalid_ticket": "协同编辑会话票据无效或已过期。",
-  "locks.unavailable": "签出锁与协同编辑服务暂时不可用。",
-  "locks.rate_limited": "签出锁或协同请求过于频繁，请稍后重试。",
-  "locks.approval_required": "当前目录已启用发布审批，不允许直接通过协同编辑修改文件。",
-  "locks.origin_denied": "当前 WebSocket 请求来源未被允许接入协同编辑。",
-  "locks.cfg_collab_flush_interval_ms": "实时协同编辑 CRDT 更新异步批量刷盘间隔（毫秒，50–5000）。",
-  "locks.cfg_collab_heartbeat_seconds": "实时协同编辑房间 WebSocket Ping 心跳保活周期（秒，5–120）。"
+  "locks.disabled": "文件签出锁功能当前已禁用。",
+  "locks.unavailable": "签出锁服务暂时不可用。",
+  "locks.rate_limited": "签出锁请求过于频繁，请稍后重试。"
 }

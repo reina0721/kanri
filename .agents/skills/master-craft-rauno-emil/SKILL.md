@@ -5,6 +5,7 @@ description: >-
   choreography, active shadow collapse, recessed track halos, direct pointer drag-follow
   with snap, optical blur-bridged morphs, interruptible transitions, popovers, modals,
   drawers, toasts, keyboard focus stacks, or IME input ergonomics across any UI style.
+disable-slash-command: true
 ---
 
 # 微交互物理、多剧种动效与器物触觉工程准则（Rauno Freiberg · Emil Kowalski）

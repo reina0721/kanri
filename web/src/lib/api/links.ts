@@ -1,5 +1,5 @@
 import { apiRequest, unwrapList } from './client'
-import type { LinkSuggestion, NodeLink } from './types'
+import type { LinkSuggestion, NodeLink } from '@kanri/contracts-sdk'
 
 export async function suggestInternalLinks(params?: {
   q?: string

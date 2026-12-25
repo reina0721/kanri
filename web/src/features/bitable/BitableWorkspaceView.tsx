@@ -1,14 +1,14 @@
 import { EmployeeProfileCard } from '@/components/EmployeeProfileCard'
-import { DockedSidePanel } from '@/components/ui/DockedSidePanel'
-import { Button } from '@/components/ui/button'
+import { DockedSidePanel } from '@kanri/design-system/office'
+import { Button } from '@kanri/design-system/office'
 import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+} from '@kanri/design-system/office'
+import { Input } from '@kanri/design-system/office'
 import { BreadcrumbsBar } from '@/features/workspace/BreadcrumbsBar'
 import * as bitableAPI from '@/lib/api/bitable'
 import type {
@@ -21,7 +21,7 @@ import type {
 import { resolveApiUrl } from '@/lib/api/client'
 import * as nodesAPI from '@/lib/api/nodes'
 import { mapApiError } from '@/lib/api/errors'
-import type { BreadcrumbItem, Space, SpaceNode } from '@/lib/api/types'
+import type { BreadcrumbItem, Space, SpaceNode } from '@kanri/contracts-sdk'
 import { hasCapability } from '@/lib/capabilities'
 import { formatRelativeTime } from '@/lib/dateLocale'
 import { useRealtimeStore } from '@/stores/realtime'
