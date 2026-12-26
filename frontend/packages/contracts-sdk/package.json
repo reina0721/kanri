@@ -1,0 +1,14 @@
+{
+  "name": "@kanri/contracts-sdk",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./generated": "./src/generated/openapi.d.ts",
+    "./site-config": "./src/generated/site-config.d.ts"
+  },
+  "dependencies": {
+    "@kanri/host-ports": "workspace:*"
+  }
+}

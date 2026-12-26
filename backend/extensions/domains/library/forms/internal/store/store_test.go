@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -17,43 +18,47 @@ func openTestFormsStore(t *testing.T) (*Store, datastore.Handle) {
 	return New(Deps{Handle: h}), h
 }
 
-func TestFormsQuizAnswerKeyZeroLeakAndScoringAndCloneIsolation(t *testing.T) {
+func TestFormsSurveyIntakeAndUploadGrantAndCloneIsolation(t *testing.T) {
 	st, h := openTestFormsStore(t)
 	ctx := context.Background()
 	admin := api.Actor{AccountID: "u_admin", SuperAdmin: true}
 
-	// 1. Save a quiz_exam form with answer key, explanation, and an attachment question.
+	// 0. Reject removed quiz_exam mode cleanly.
+	if _, err := st.SaveForm(ctx, "sp1", "n_form1", api.FormDefinition{
+		Title: "Legacy Quiz",
+		Mode:  api.FormMode("quiz_exam"),
+	}, admin, 999); err != api.ErrInvalidInput {
+		t.Fatalf("expected ErrInvalidInput for removed quiz_exam mode, got %v", err)
+	}
+
+	// 1. Save a survey form with NPS, choice, and attachment questions.
 	saved, err := st.SaveForm(ctx, "sp1", "n_form1", api.FormDefinition{
-		Title: "Onboarding Security Quiz",
-		Mode:  api.FormModeQuizExam,
-		ScoringConfig: api.ScoringConfig{
-			Enabled:             true,
-			TotalPoints:         100,
-			PassingScore:        60,
-			RevealScoreOnSubmit: true,
-			RevealAnswers:       true,
-			Bands:               []api.ScoreBand{{MinScore: 60, MaxScore: 100, Label: "Passed", Feedback: "Great job!"}},
-		},
+		Title: "Product Feedback Survey",
+		Mode:  api.FormModeSurvey,
 		Questions: []api.FormQuestion{
 			{
-				QuestionID:        "q1",
-				PageID:            "page_1",
-				Type:              api.QSingleChoice,
-				Title:             "Which protocol encrypts HTTPS?",
-				Required:          true,
-				Points:            100,
-				AnswerExplanation: "TLS encrypts HTTPS traffic.",
+				QuestionID: "q1",
+				PageID:     "page_1",
+				Type:       api.QSingleChoice,
+				Title:      "Favorite workspace feature?",
+				Required:   true,
 				Options: []api.QuestionOption{
-					{OptionID: "opt_a", Label: "TLS", IsCorrect: true, Points: 100},
-					{OptionID: "opt_b", Label: "FTP", IsCorrect: false, Points: 0},
+					{OptionID: "opt_a", Label: "Cloud Docs"},
+					{OptionID: "opt_b", Label: "Kanri Base"},
 				},
 			},
 			{
 				QuestionID: "q2",
 				PageID:     "page_1",
 				Type:       api.QAttachment,
-				Title:      "Upload signed NDA",
-				Validation: api.QuestionValidation{AllowedMIMEs: []string{"application/pdf"}, MaxFileBytes: 1024 * 1024},
+				Title:      "Upload screenshot",
+				Validation: api.QuestionValidation{AllowedMIMEs: []string{"image/png"}, MaxFileBytes: 1024 * 1024},
+			},
+			{
+				QuestionID: "q3",
+				PageID:     "page_1",
+				Type:       api.QNPS,
+				Title:      "How likely are you to recommend Kanri?",
 			},
 		},
 	}, admin, 1000)
@@ -74,18 +79,10 @@ func TestFormsQuizAnswerKeyZeroLeakAndScoringAndCloneIsolation(t *testing.T) {
 		t.Fatalf("UpdatePolicy: %v", err)
 	}
 
-	// 3. Public GET MUST strictly strip answer keys and explanations before submission!
+	// 3. Public GET returns clean schema.
 	pubView, err := st.GetPublicForm(ctx, pol.ShareToken, "", nil)
-	if err != nil {
-		t.Fatalf("GetPublicForm: %v", err)
-	}
-	if pubView.Questions[0].AnswerExplanation != "" {
-		t.Fatalf("expected stripped AnswerExplanation, got %q", pubView.Questions[0].AnswerExplanation)
-	}
-	for _, opt := range pubView.Questions[0].Options {
-		if opt.IsCorrect || opt.Points != 0 {
-			t.Fatalf("answer key leaked in public view: %+v", opt)
-		}
+	if err != nil || pubView.Mode != api.FormModeSurvey || len(pubView.Questions) != 3 {
+		t.Fatalf("GetPublicForm: %+v, %v", pubView, err)
 	}
 
 	// 4. Guest upload grant succeeds ONLY for attachment question, denied for non-attachment question.
@@ -97,25 +94,43 @@ func TestFormsQuizAnswerKeyZeroLeakAndScoringAndCloneIsolation(t *testing.T) {
 		t.Fatalf("expected ErrUploadGrantDenied for non-attachment question, got %v", err)
 	}
 
-	// 5. Submit quiz answer and verify server-side auto-scoring + submission limit enforcement.
-	sub, err := st.SubmitPublicForm(ctx, pol.ShareToken, "", "guest_1", map[string]any{"q1": "opt_a"}, 42, nil, 1004)
+	// 5. Submit response with formula-injection payload & verify anonymous identity stripping + limit.
+	sub, err := st.SubmitPublicForm(ctx, pol.ShareToken, "", "guest_1", map[string]any{
+		"q1": "=cmd|' /C calc'!A0",
+		"q3": float64(10),
+	}, 42, &admin, 1004)
 	if err != nil {
 		t.Fatalf("SubmitPublicForm: %v", err)
 	}
-	if sub.QuizResult == nil || sub.QuizResult.TotalEarned != 100 || !sub.QuizResult.Passed || sub.QuizResult.BandLabel != "Passed" {
-		t.Fatalf("unexpected quiz result: %+v", sub.QuizResult)
+	if sub.SubmitterAccountID != "" {
+		t.Fatalf("expected empty SubmitterAccountID in public_anonymous mode, got %q", sub.SubmitterAccountID)
 	}
 	if _, err := st.SubmitPublicForm(ctx, pol.ShareToken, "", "guest_1", map[string]any{"q1": "opt_b"}, 10, nil, 1005); err != api.ErrSubmissionLimit {
 		t.Fatalf("expected ErrSubmissionLimit on duplicate guest submit, got %v", err)
 	}
 
-	// 6. Lifecycle hook deep-clone creates independent schema with fresh empty submissions & new share token!
+	// 6. Export CSV escapes formula-injection leading characters.
+	csvBytes, _, err := st.ExportSubmissionsCSV(ctx, "sp1", "n_form1", admin)
+	if err != nil {
+		t.Fatalf("ExportSubmissionsCSV: %v", err)
+	}
+	if !strings.Contains(string(csvBytes), "'=cmd") {
+		t.Fatalf("expected CSV formula escaping, got:\n%s", string(csvBytes))
+	}
+
+	// 7. Analytics calculates NPS cleanly.
+	analytics, err := st.GetAnalytics(ctx, "sp1", "n_form1", admin)
+	if err != nil || analytics.TotalSubmissions != 1 {
+		t.Fatalf("GetAnalytics: %+v, %v", analytics, err)
+	}
+
+	// 8. Lifecycle hook deep-clone creates independent schema with fresh empty submissions & new share token.
 	hook := NewNodeLifecycleHook(h)
 	if err := hook.CloneNodeData(ctx, "sp1", "n_form1", "sp1", "n_form2", "u_admin", 1010); err != nil {
 		t.Fatalf("CloneNodeData: %v", err)
 	}
 	clonedDef, err := st.GetForm(ctx, "sp1", "n_form2", admin)
-	if err != nil || clonedDef.FormID == saved.FormID || len(clonedDef.Questions) != 2 {
+	if err != nil || clonedDef.FormID == saved.FormID || len(clonedDef.Questions) != 3 {
 		t.Fatalf("cloned form mismatch: %+v, %v", clonedDef, err)
 	}
 	clonedPol, _ := st.GetPolicy(ctx, "sp1", "n_form2", admin)

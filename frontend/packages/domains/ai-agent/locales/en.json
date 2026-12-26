@@ -1,0 +1,11 @@
+{
+  "ai.title": "AI Assistant & Agent",
+  "ai.subtitle": "ACL-aware cross-space Q&A, #blockId Side Peek citations, and visual MCP tool orchestration",
+  "ai.askPlaceholder": "Ask across your authorized spaces or draft action items...",
+  "ai.send": "Send",
+  "ai.mcpTitle": "External Agent (MCP) Connection Hub",
+  "ai.mcpCopy": "Copy MCP config",
+  "ai.unconfiguredTitle": "AI model provider not configured yet",
+  "ai.unconfiguredDesc": "Once an administrator configures a model provider in Console, cross-space RAG and inline AI become available.",
+  "ai.openConsole": "Configure in Console"
+}

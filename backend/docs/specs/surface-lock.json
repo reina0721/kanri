@@ -1302,6 +1302,11 @@
       "unit": "domains.bitable.http"
     },
     {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc",
+      "leaf": "extensions/domains/library/bitable",
+      "unit": "domains.bitable.http"
+    },
+    {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/breadcrumbs",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -1343,6 +1348,11 @@
     },
     {
       "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
+      "route": "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export",
       "leaf": "extensions/domains/library/forms",
       "unit": "domains.forms.http"
     },
@@ -1743,11 +1753,6 @@
     },
     {
       "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy",
-      "leaf": "extensions/domains/library/forms",
-      "unit": "domains.forms.http"
-    },
-    {
-      "route": "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score",
       "leaf": "extensions/domains/library/forms",
       "unit": "domains.forms.http"
     },
@@ -2802,6 +2807,16 @@
       "unit": "domains.bitable.http"
     },
     {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/batch-patch",
+      "leaf": "extensions/domains/library/bitable",
+      "unit": "domains.bitable.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/query",
+      "leaf": "extensions/domains/library/bitable",
+      "unit": "domains.bitable.http"
+    },
+    {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments",
       "leaf": "extensions/domains/library/bitable",
       "unit": "domains.bitable.http"
@@ -2928,6 +2943,11 @@
     },
     {
       "route": "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/versions/{versionNo}/restore",
+      "leaf": "extensions/domains/library/spaces",
+      "unit": "domains.spaces.http"
+    },
+    {
+      "route": "POST /api/v1/spaces/{spaceId}/offline-mutations/reconcile",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
     },
@@ -3232,6 +3252,11 @@
       "unit": "domains.acl.http"
     },
     {
+      "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc",
+      "leaf": "extensions/domains/library/bitable",
+      "unit": "domains.bitable.http"
+    },
+    {
       "route": "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/content",
       "leaf": "extensions/domains/library/spaces",
       "unit": "domains.spaces.http"
@@ -3363,11 +3388,11 @@
     },
     {
       "leaf": "extensions/domains/library/bitable",
-      "sha256": "2ef1a6d639f276ff9b75fcca26769a2eec501585e1d1900a711381e7d9714eb3"
+      "sha256": "862ec4312f8a397073549e5e3e09f6973c205ec594c5cb59e021edbf1b48013c"
     },
     {
       "leaf": "extensions/domains/library/forms",
-      "sha256": "4c1f7d0c0b34b5e47dfeee0fad4124ddbae0b254c586455b6a55cfc2268e5056"
+      "sha256": "89caf32e6761ce447c198a6df6071ddbf60553f0c893c5da0d8f1fc170ad1078"
     },
     {
       "leaf": "extensions/domains/library/locks",
@@ -3375,7 +3400,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "090c770f3e3647cb556b7eb3af0a82d1f238ae11ac862b9d462dde874f614db9"
+      "sha256": "e7bec6622b448dc45f0a7311df07ddb02e93d394bc100123eabc2ab777bf9cf6"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -5830,6 +5855,9 @@
         "cells",
         "createdAt",
         "createdBy",
+        "docPreviewSnippet",
+        "docUpdatedAt",
+        "hasDocBody",
         "nodeId",
         "pageNodeId",
         "recordId",
@@ -5840,6 +5868,21 @@
         "updatedAt",
         "updatedBy",
         "version"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/bitable",
+      "pkg": "extensions/domains/library/bitable/internal/store",
+      "struct": "recordDocBody",
+      "fields": [
+        "docJson",
+        "nodeId",
+        "plainText",
+        "recordId",
+        "spaceId",
+        "tableId",
+        "updatedAt",
+        "updatedBy"
       ]
     },
     {
@@ -5904,6 +5947,7 @@
         "accentHex",
         "coverSource",
         "coverValue",
+        "focalY",
         "intro",
         "logoHash"
       ]
@@ -5936,7 +5980,6 @@
       "pkg": "extensions/domains/library/forms/api",
       "struct": "FormQuestion",
       "fields": [
-        "answerExplanation",
         "defaultPrefillKey",
         "description",
         "formId",
@@ -5944,7 +5987,6 @@
         "orderIndex",
         "pageId",
         "placeholder",
-        "points",
         "questionId",
         "required",
         "title",
@@ -5987,26 +6029,10 @@
       "pkg": "extensions/domains/library/forms/api",
       "struct": "QuestionOption",
       "fields": [
-        "dimension",
         "imageHash",
-        "isCorrect",
         "isOther",
         "label",
-        "optionId",
-        "points",
-        "weight"
-      ]
-    },
-    {
-      "leaf": "extensions/domains/library/forms",
-      "pkg": "extensions/domains/library/forms/api",
-      "struct": "QuestionScoreDetail",
-      "fields": [
-        "correct",
-        "earned",
-        "explanation",
-        "maxPoints",
-        "questionId"
+        "optionId"
       ]
     },
     {
@@ -6024,44 +6050,6 @@
         "minSelect",
         "minValue",
         "pattern"
-      ]
-    },
-    {
-      "leaf": "extensions/domains/library/forms",
-      "pkg": "extensions/domains/library/forms/api",
-      "struct": "QuizResult",
-      "fields": [
-        "bandFeedback",
-        "bandLabel",
-        "details",
-        "dimensions",
-        "passed",
-        "totalEarned",
-        "totalMax"
-      ]
-    },
-    {
-      "leaf": "extensions/domains/library/forms",
-      "pkg": "extensions/domains/library/forms/api",
-      "struct": "ScoreBand",
-      "fields": [
-        "feedback",
-        "label",
-        "maxScore",
-        "minScore"
-      ]
-    },
-    {
-      "leaf": "extensions/domains/library/forms",
-      "pkg": "extensions/domains/library/forms/api",
-      "struct": "ScoringConfig",
-      "fields": [
-        "bands",
-        "enabled",
-        "passingScore",
-        "revealAnswers",
-        "revealScoreOnSubmit",
-        "totalPoints"
       ]
     },
     {
@@ -6086,7 +6074,6 @@
         "nodeId",
         "pages",
         "schemaVersion",
-        "scoringConfig",
         "spaceId",
         "title",
         "updatedAt"
@@ -6139,7 +6126,6 @@
         "formId",
         "guestTicket",
         "nodeId",
-        "quizResult",
         "spaceId",
         "submissionId",
         "submittedAt",

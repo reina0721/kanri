@@ -114,6 +114,9 @@ type recordDoc struct {
 	SpaceID           string         `ds:"spaceId"`
 	NodeID            string         `ds:"nodeId"`
 	PageNodeID        string         `ds:"pageNodeId,omitempty"`
+	HasDocBody        bool           `ds:"hasDocBody,omitempty"`
+	DocPreviewSnippet string         `ds:"docPreviewSnippet,omitempty"`
+	DocUpdatedAt      int64          `ds:"docUpdatedAt,omitempty"`
 	Cells             map[string]any `ds:"cells"`
 	SortRank          string         `ds:"sortRank,omitempty"`
 	Version           int64          `ds:"version"`
@@ -141,7 +144,7 @@ func Descriptor() storage.DomainDescriptor {
 		Group:       "library",
 		DefaultRole: storage.RoleData,
 		Needs:       []storage.StoreKind{storage.KindDatastore},
-		Collections: []string{colTables, colFields, colViews, colRecords, colComments, colBlobRefs, colRecordLinks, colAutomations, colAutomationRuns},
+		Collections: []string{colTables, colFields, colViews, colRecords, colRecordDocs, colComments, colBlobRefs, colRecordLinks, colAutomations, colAutomationRuns},
 		Order:       48,
 	}.WithSchemas(Schemas(), nil)
 }
@@ -177,6 +180,14 @@ func Schemas() []datastore.SchemaSpec {
 				{Name: "uniq_bitable_record_id", Keys: []datastore.IndexKey{{Field: "recordId"}}, Unique: true},
 				{Name: "idx_bitable_records_table_created", Keys: []datastore.IndexKey{{Field: "tableId"}, {Field: "createdAt"}}},
 				{Name: "idx_bitable_records_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}},
+			},
+		},
+		{
+			Collection: colRecordDocs,
+			Indexes: []datastore.IndexSpec{
+				{Name: "uniq_bitable_record_doc_id", Keys: []datastore.IndexKey{{Field: "recordId"}}, Unique: true},
+				{Name: "idx_bitable_record_docs_node", Keys: []datastore.IndexKey{{Field: "spaceId"}, {Field: "nodeId"}}},
+				{Name: "idx_bitable_record_docs_table", Keys: []datastore.IndexKey{{Field: "tableId"}}},
 			},
 		},
 		{
@@ -407,6 +418,10 @@ func toRecord(d recordDoc) api.BaseRecord {
 		SpaceID:           d.SpaceID,
 		NodeID:            d.NodeID,
 		PageNodeID:        d.PageNodeID,
+		DocRoomKey:        recordDocRoomKey(d.NodeID, d.RecordID),
+		HasDocBody:        d.HasDocBody,
+		DocPreviewSnippet: d.DocPreviewSnippet,
+		DocUpdatedAt:      d.DocUpdatedAt,
 		Cells:             cells,
 		SortRank:          d.SortRank,
 		Version:           d.Version,
@@ -1072,7 +1087,8 @@ func (s *Store) DeleteRecord(ctx context.Context, spaceID, nodeID, tableID, reco
 	if deleted == 0 {
 		return api.ErrNotFound
 	}
-	// Best-effort cleanup of record comments, blob refs, and links after record deletion.
+	// Best-effort cleanup of record docs, comments, blob refs, and links after record deletion.
+	_, _ = st.Collection(colRecordDocs).DeleteMany(ctx, datastore.Eq("recordId", recordID))
 	_, _ = st.Collection(colComments).DeleteMany(ctx, datastore.Eq("recordId", recordID))
 	_, _ = st.Collection(colBlobRefs).DeleteMany(ctx, datastore.Eq("recordId", recordID))
 	_, _ = st.Collection(colRecordLinks).DeleteMany(ctx, datastore.Or(datastore.Eq("sourceRecordId", recordID), datastore.Eq("targetRecordId", recordID)))

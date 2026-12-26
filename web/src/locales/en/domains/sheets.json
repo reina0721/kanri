@@ -1,9 +1,0 @@
-{
-    "sheet":  {
-                  "addRow":  "Row",
-                  "addColumn":  "Column",
-                  "addSheet":  "Sheet",
-                  "savedToast":  "Spreadsheet saved",
-                  "unsavedBadge":  "Unsaved"
-              }
-}

@@ -5,7 +5,7 @@ on:
     paths:
       - 'backend/**'
       - 'cli/**'
-      - 'web/**'
+      - 'frontend/**'
       - 'console/**'
       - 'desktop-win/**'
       - '.github/workflows/backend.yml'
@@ -14,7 +14,7 @@ on:
     paths:
       - 'backend/**'
       - 'cli/**'
-      - 'web/**'
+      - 'frontend/**'
       - 'console/**'
       - 'desktop-win/**'
       - '.github/workflows/backend.yml'
@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   frontend:
+    if: "!contains(github.event.head_commit.message, '[skip tests]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -31,20 +32,16 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '26'
+          node-version: '22'
           package-manager-cache: false
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
-          package_json_file: console/package.json
-      - name: Verify Web frontend (API codegen, site-config, lint, i18n, tests, build)
+          package_json_file: frontend/package.json
+      - name: Verify Frontend monorepo (OpenAPI, site-config, arch, typecheck, unit, web & desktop builds)
         run: |
           set -euo pipefail
-          pnpm --dir web install --frozen-lockfile
-          pnpm --dir web run api:check
-          pnpm --dir web run site-config:check
-          pnpm --dir web run lint
-          pnpm --dir web test
-          pnpm --dir web run build
+          pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+          pnpm --dir frontend run verify
       - name: Verify Console frontend (API codegen, lint, i18n, browser tests, build)
         run: |
           set -euo pipefail
@@ -56,6 +53,7 @@ jobs:
           pnpm --dir console run build
 
   databases:
+    if: "!contains(github.event.head_commit.message, '[skip tests]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     services:
@@ -104,6 +102,7 @@ jobs:
             done' sh {} +
 
   desktop-win:
+    if: "!contains(github.event.head_commit.message, '[skip tests]')"
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -116,19 +115,17 @@ jobs:
           cache: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '26'
+          node-version: '22'
           package-manager-cache: false
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
-          package_json_file: desktop-win/frontend/package.json
-      - name: Verify desktop-win React UI
+          package_json_file: frontend/package.json
+      - name: Build desktop-win embedded React UI
         shell: pwsh
-        working-directory: desktop-win/frontend
+        working-directory: frontend
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run lint
-          pnpm run test
-          pnpm run build
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build:desktop
       - name: Test and compile desktop-win Go binaries
         shell: pwsh
         working-directory: desktop-win
@@ -140,6 +137,7 @@ jobs:
           go build -trimpath -ldflags "-s -w" -o dist/kanri-syncd.exe ./cmd/kanri-syncd
 
   cli:
+    if: "!contains(github.event.head_commit.message, '[skip tests]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

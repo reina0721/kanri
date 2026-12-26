@@ -627,6 +627,158 @@ paths:
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
               schema: { type: string, format: binary }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/query:
+    post:
+      tags: [Bitable]
+      summary: Query records with engine-independent filterGroup, sorts, groupBy, and column aggregations
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                viewId: { type: string }
+                filterGroup: { type: object, additionalProperties: true }
+                sorts: { type: array, items: { type: object, additionalProperties: true } }
+                groupBy: { type: array, items: { type: string } }
+                aggregations: { type: object, additionalProperties: { type: string } }
+                page: { type: integer }
+                pageSize: { type: integer }
+      responses:
+        "200":
+          description: Queried records page with optional groups and aggregations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/BitableRecord" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+                  groups: { type: array, items: { type: object, additionalProperties: true } }
+                  aggregations: { type: object, additionalProperties: true }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/batch-patch:
+    post:
+      tags: [Bitable]
+      summary: Atomically batch-patch multiple records (Excel fill-handle and rectangular paste)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patches]
+              properties:
+                patches:
+                  type: array
+                  items:
+                    type: object
+                    required: [recordId, cells]
+                    properties:
+                      recordId: { type: string }
+                      cells: { type: object, additionalProperties: true }
+                      expectedVersion: { type: integer }
+      responses:
+        "200":
+          description: Updated records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/BitableRecord" } }
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc:
+    get:
+      tags: [Bitable]
+      summary: Get record rich document body and collaborative Yjs room key
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Record rich document body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableRecordDoc" }
+    put:
+      tags: [Bitable]
+      summary: Save record rich document body snapshot
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: tableId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: recordId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                docJson: { type: object, additionalProperties: true }
+                plainText: { type: string }
+      responses:
+        "200":
+          description: Saved record rich document body
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BitableRecordDoc" }
   /api/v1/calendar/events:
     get:
       tags: [Calendar]
@@ -697,6 +849,10 @@ components:
         recordId: { type: string }
         tableId: { type: string }
         pageNodeId: { type: string }
+        docRoomKey: { type: string }
+        hasDocBody: { type: boolean }
+        docPreviewSnippet: { type: string }
+        docUpdatedAt: { type: string, format: date-time }
         cells: { type: object, additionalProperties: true }
         computed: { type: object, additionalProperties: true }
         sortRank: { type: string }
@@ -705,6 +861,19 @@ components:
         createdBy: { type: string }
         updatedBy: { type: string }
         createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BitableRecordDoc:
+      type: object
+      required: [recordId, tableId, spaceId, nodeId, roomKey, docJson]
+      properties:
+        recordId: { type: string }
+        tableId: { type: string }
+        spaceId: { type: string }
+        nodeId: { type: string }
+        roomKey: { type: string }
+        docJson: { type: object, additionalProperties: true }
+        plainText: { type: string }
+        updatedBy: { type: string }
         updatedAt: { type: string, format: date-time }
     BitableRecordComment:
       type: object

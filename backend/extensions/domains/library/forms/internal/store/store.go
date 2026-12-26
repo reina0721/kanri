@@ -75,7 +75,6 @@ type definitionDoc struct {
 	SchemaVersion int                      `ds:"schemaVersion"`
 	HeaderConfig  api.FormHeaderConfig     `ds:"headerConfig"`
 	Pages         []api.FormPage           `ds:"pages"`
-	ScoringConfig api.ScoringConfig        `ds:"scoringConfig"`
 	LinkedBitable *api.LinkedBitableConfig `ds:"linkedBitable,omitempty"`
 	UpdatedAt     int64                    `ds:"updatedAt"`
 }
@@ -104,11 +103,10 @@ type submissionDoc struct {
 	FormID             string          `ds:"formId"`
 	SpaceID            string          `ds:"spaceId"`
 	NodeID             string          `ds:"nodeId"`
-	SubmitterAccountID string          `ds:"submitterAccountId,omitempty"`
-	GuestTicket        string          `ds:"guestTicket,omitempty"`
-	Answers            map[string]any  `ds:"answers"`
-	QuizResult         *api.QuizResult `ds:"quizResult,omitempty"`
-	DurationSeconds    int             `ds:"durationSeconds"`
+	SubmitterAccountID string         `ds:"submitterAccountId,omitempty"`
+	GuestTicket        string         `ds:"guestTicket,omitempty"`
+	Answers            map[string]any `ds:"answers"`
+	DurationSeconds    int            `ds:"durationSeconds"`
 	Version            int64           `ds:"version"`
 	SubmittedAt        int64           `ds:"submittedAt"`
 	UpdatedAt          int64           `ds:"updatedAt"`
@@ -337,7 +335,6 @@ func (s *Store) GetForm(ctx context.Context, spaceID, nodeID string, actor api.A
 		SchemaVersion: def.SchemaVersion,
 		HeaderConfig:  def.HeaderConfig,
 		Pages:         def.Pages,
-		ScoringConfig: def.ScoringConfig,
 		LinkedBitable: def.LinkedBitable,
 		Questions:     qs,
 		LogicRules:    rules,
@@ -366,6 +363,9 @@ func (s *Store) SaveForm(ctx context.Context, spaceID, nodeID string, in api.For
 	if mode == "" {
 		mode = api.FormModeSurvey
 	}
+	if mode != api.FormModeSurvey && mode != api.FormModeIntake {
+		return api.FormDefinition{}, api.ErrInvalidInput
+	}
 	pages := in.Pages
 	if len(pages) == 0 {
 		pages = []api.FormPage{{PageID: "page_1", Title: "Page 1", OrderIndex: 0}}
@@ -380,7 +380,6 @@ func (s *Store) SaveForm(ctx context.Context, spaceID, nodeID string, in api.For
 				Set("schemaVersion", def.SchemaVersion+1).
 				Set("headerConfig", in.HeaderConfig).
 				Set("pages", pages).
-				Set("scoringConfig", in.ScoringConfig).
 				Set("linkedBitable", in.LinkedBitable).
 				Set("updatedAt", ts),
 		); err != nil {
@@ -556,29 +555,6 @@ func (s *Store) RegenerateShareToken(ctx context.Context, spaceID, nodeID string
 	return toPolicyView(updated), nil
 }
 
-// sanitizePublicQuestions strictly strips exam answer keys, points, weights, and explanations
-// before a respondent submits, preventing answer leakage in quiz_exam / weighted_assessment modes.
-func sanitizePublicQuestions(qs []api.FormQuestion) []api.FormQuestion {
-	out := make([]api.FormQuestion, len(qs))
-	for i, q := range qs {
-		cp := q
-		cp.AnswerExplanation = ""
-		if len(q.Options) > 0 {
-			cp.Options = make([]api.QuestionOption, len(q.Options))
-			for j, opt := range q.Options {
-				ocp := opt
-				ocp.IsCorrect = false
-				ocp.Points = 0
-				ocp.Weight = 0
-				ocp.Dimension = ""
-				cp.Options[j] = ocp
-			}
-		}
-		out[i] = cp
-	}
-	return out
-}
-
 func (s *Store) loadPublicPolicyAndDef(ctx context.Context, shareToken, password string, actor *api.Actor, requireCollecting bool, now int64) (definitionDoc, sharePolicyDoc, error) {
 	st, err := s.handle.Store()
 	if err != nil {
@@ -639,97 +615,10 @@ func (s *Store) GetPublicForm(ctx context.Context, shareToken, password string, 
 		RequiresPass: pol.AccessPasswordHash != "",
 		HeaderConfig: def.HeaderConfig,
 		Pages:        def.Pages,
-		Questions:    sanitizePublicQuestions(qs),
+		Questions:    qs,
 		LogicRules:   rules,
 		ThankYou:     pol.ThankYouConfig,
 	}, nil
-}
-
-func evaluateQuizScore(def definitionDoc, qs []api.FormQuestion, answers map[string]any) *api.QuizResult {
-	if !def.ScoringConfig.Enabled && def.Mode != string(api.FormModeQuizExam) && def.Mode != string(api.FormModeWeightedAssessment) {
-		return nil
-	}
-	res := &api.QuizResult{
-		Dimensions: map[string]int{},
-		Details:    make([]api.QuestionScoreDetail, 0, len(qs)),
-	}
-	for _, q := range qs {
-		if len(q.Options) == 0 && q.Points == 0 {
-			continue
-		}
-		maxPts := q.Points
-		if maxPts == 0 {
-			for _, o := range q.Options {
-				if o.IsCorrect && o.Points > 0 {
-					maxPts += o.Points
-				}
-			}
-		}
-		res.TotalMax += maxPts
-		ans := answers[q.QuestionID]
-		selected := map[string]bool{}
-		switch tv := ans.(type) {
-		case string:
-			if tv != "" {
-				selected[tv] = true
-			}
-		case []any:
-			for _, item := range tv {
-				if str, ok := item.(string); ok {
-					selected[str] = true
-				}
-			}
-		case []string:
-			for _, str := range tv {
-				selected[str] = true
-			}
-		}
-		earned := 0
-		allCorrect := true
-		hasCorrectKey := false
-		for _, o := range q.Options {
-			if o.IsCorrect {
-				hasCorrectKey = true
-			}
-			if selected[o.OptionID] || selected[o.Label] {
-				if o.Dimension != "" {
-					res.Dimensions[o.Dimension] += o.Weight
-				}
-				if o.Points > 0 {
-					earned += o.Points
-				}
-			}
-			if o.IsCorrect != (selected[o.OptionID] || selected[o.Label]) {
-				allCorrect = false
-			}
-		}
-		if hasCorrectKey && allCorrect && earned == 0 && q.Points > 0 {
-			earned = q.Points
-		}
-		res.TotalEarned += earned
-		detail := api.QuestionScoreDetail{
-			QuestionID: q.QuestionID,
-			Earned:     earned,
-			MaxPoints:  maxPts,
-			Correct:    hasCorrectKey && allCorrect,
-		}
-		if def.ScoringConfig.RevealAnswers {
-			detail.Explanation = q.AnswerExplanation
-		}
-		res.Details = append(res.Details, detail)
-	}
-	if def.ScoringConfig.TotalPoints > 0 {
-		res.TotalMax = def.ScoringConfig.TotalPoints
-	}
-	res.Passed = res.TotalEarned >= def.ScoringConfig.PassingScore
-	for _, b := range def.ScoringConfig.Bands {
-		if res.TotalEarned >= b.MinScore && res.TotalEarned <= b.MaxScore {
-			res.BandLabel = b.Label
-			res.BandFeedback = b.Feedback
-			break
-		}
-	}
-	return res
 }
 
 func (s *Store) SubmitPublicForm(ctx context.Context, shareToken, password, guestTicket string, answers map[string]any, durationSec int, actor *api.Actor, now int64) (api.FormSubmission, error) {
@@ -774,11 +663,9 @@ func (s *Store) SubmitPublicForm(ctx context.Context, shareToken, password, gues
 			}
 		}
 	}
-	qs, _ := datastore.FindAll[api.FormQuestion](ctx, st.Collection(colQuestions), datastore.Eq("formId", def.FormID), datastore.WithSort(datastore.Asc("orderIndex")), datastore.WithPrimaryRead())
 	if answers == nil {
 		answers = map[string]any{}
 	}
-	quizRes := evaluateQuizScore(def, qs, answers)
 	doc := submissionDoc{
 		SubmissionID:       newID("sub"),
 		FormID:             def.FormID,
@@ -787,7 +674,6 @@ func (s *Store) SubmitPublicForm(ctx context.Context, shareToken, password, gues
 		SubmitterAccountID: submitterID,
 		GuestTicket:        strings.TrimSpace(guestTicket),
 		Answers:            answers,
-		QuizResult:         quizRes,
 		DurationSeconds:    max(durationSec, 0),
 		Version:            1,
 		SubmittedAt:        ts,
@@ -796,11 +682,7 @@ func (s *Store) SubmitPublicForm(ctx context.Context, shareToken, password, gues
 	if err := st.Collection(colSubmissions).Insert(ctx, doc); err != nil {
 		return api.FormSubmission{}, err
 	}
-	out := toSubmissionView(doc)
-	if !def.ScoringConfig.RevealScoreOnSubmit {
-		out.QuizResult = nil
-	}
-	return out, nil
+	return toSubmissionView(doc), nil
 }
 
 func toSubmissionView(d submissionDoc) api.FormSubmission {
@@ -811,7 +693,6 @@ func toSubmissionView(d submissionDoc) api.FormSubmission {
 		NodeID:             d.NodeID,
 		SubmitterAccountID: d.SubmitterAccountID,
 		Answers:            d.Answers,
-		QuizResult:         d.QuizResult,
 		DurationSeconds:    d.DurationSeconds,
 		Version:            d.Version,
 		SubmittedAt:        d.SubmittedAt,
@@ -846,11 +727,7 @@ func (s *Store) ListMyPublicSubmissions(ctx context.Context, shareToken string, 
 	}
 	out := make([]api.FormSubmission, 0, len(rows))
 	for _, r := range rows {
-		view := toSubmissionView(r)
-		if !def.ScoringConfig.RevealScoreOnSubmit {
-			view.QuizResult = nil
-		}
-		out = append(out, view)
+		out = append(out, toSubmissionView(r))
 	}
 	return out, nil
 }
@@ -948,29 +825,76 @@ func (s *Store) ListSubmissions(ctx context.Context, spaceID, nodeID string, act
 	return out, total, nil
 }
 
-func (s *Store) UpdateSubmissionScore(ctx context.Context, spaceID, nodeID, submissionID string, result api.QuizResult, actor api.Actor, now int64) (api.FormSubmission, error) {
-	if err := s.authorizeNode(ctx, spaceID, nodeID, actor, capEdit); err != nil {
-		return api.FormSubmission{}, err
+func escapeCSVFormula(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	default:
+		return s
+	}
+}
+
+func (s *Store) ExportSubmissionsCSV(ctx context.Context, spaceID, nodeID string, actor api.Actor) ([]byte, string, error) {
+	if err := s.authorizeNode(ctx, spaceID, nodeID, actor, capPreview); err != nil {
+		return nil, "", err
 	}
 	st, err := s.handle.Store()
 	if err != nil {
-		return api.FormSubmission{}, err
+		return nil, "", err
 	}
-	var updated submissionDoc
-	found, err := st.Collection(colSubmissions).FindOneAndUpdate(
-		ctx,
-		datastore.And(datastore.Eq("spaceId", spaceID), datastore.Eq("nodeId", nodeID), datastore.Eq("submissionId", submissionID)),
-		datastore.NewUpdate().Set("quizResult", &result).Set("updatedAt", s.nowMs(now)),
-		&updated,
-		datastore.WithReturnAfter(true),
-	)
+	def, _, err := s.ensureForm(ctx, st, spaceID, nodeID, s.nowMs(0))
 	if err != nil {
-		return api.FormSubmission{}, err
+		return nil, "", err
 	}
-	if !found {
-		return api.FormSubmission{}, api.ErrNotFound
+	qs, err := datastore.FindAll[api.FormQuestion](ctx, st.Collection(colQuestions), datastore.Eq("formId", def.FormID), datastore.WithSort(datastore.Asc("orderIndex")), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, "", err
 	}
-	return toSubmissionView(updated), nil
+	subs, err := datastore.FindAll[submissionDoc](ctx, st.Collection(colSubmissions), datastore.Eq("formId", def.FormID), datastore.WithSort(datastore.Desc("submittedAt")), datastore.WithPrimaryRead())
+	if err != nil {
+		return nil, "", err
+	}
+
+	var csvBuf bytes.Buffer
+	cw := csv.NewWriter(&csvBuf)
+	header := []string{"submissionId", "submittedAt"}
+	for _, q := range qs {
+		header = append(header, escapeCSVFormula(q.Title))
+	}
+	if err := cw.Write(header); err != nil {
+		return nil, "", err
+	}
+	for _, sub := range subs {
+		row := []string{sub.SubmissionID, fmt.Sprintf("%d", sub.SubmittedAt)}
+		for _, q := range qs {
+			val := sub.Answers[q.QuestionID]
+			switch tv := val.(type) {
+			case string:
+				row = append(row, escapeCSVFormula(tv))
+			case nil:
+				row = append(row, "")
+			default:
+				raw, _ := json.Marshal(tv)
+				row = append(row, escapeCSVFormula(string(raw)))
+			}
+		}
+		if err := cw.Write(row); err != nil {
+			return nil, "", err
+		}
+	}
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return nil, "", err
+	}
+	fileName := strings.TrimSpace(def.Title)
+	if fileName == "" {
+		fileName = def.FormID
+	}
+	fileName = strings.ReplaceAll(fileName, "/", "_") + "_submissions.csv"
+	return csvBuf.Bytes(), fileName, nil
 }
 
 func (s *Store) DeleteSubmission(ctx context.Context, spaceID, nodeID, submissionID string, actor api.Actor) error {
@@ -1010,26 +934,12 @@ func (s *Store) GetAnalytics(ctx context.Context, spaceID, nodeID string, actor 
 		TotalSubmissions: int64(len(subs)),
 		Questions:        make([]api.QuestionAnalytics, 0, len(qs)),
 	}
-	var totalDur, scoreCount, passCount int64
-	var scoreSum float64
+	var totalDur int64
 	for _, sub := range subs {
 		totalDur += int64(sub.DurationSeconds)
-		if sub.QuizResult != nil {
-			scoreCount++
-			scoreSum += float64(sub.QuizResult.TotalEarned)
-			if sub.QuizResult.Passed {
-				passCount++
-			}
-		}
 	}
 	if len(subs) > 0 {
 		out.AverageDurationSec = float64(totalDur) / float64(len(subs))
-	}
-	if scoreCount > 0 {
-		avg := scoreSum / float64(scoreCount)
-		pr := float64(passCount) / float64(scoreCount)
-		out.AverageScore = &avg
-		out.PassRate = &pr
 	}
 	for _, q := range qs {
 		qa := api.QuestionAnalytics{
@@ -1410,7 +1320,7 @@ func exportFormReadableFiles(ctx context.Context, handle datastore.Handle, space
 	cw := csv.NewWriter(&csvBuf)
 	header := []string{"submissionId", "submittedAt"}
 	for _, q := range qs {
-		header = append(header, q.Title)
+		header = append(header, escapeCSVFormula(q.Title))
 	}
 	_ = cw.Write(header)
 	for _, sub := range subs {
@@ -1419,12 +1329,12 @@ func exportFormReadableFiles(ctx context.Context, handle datastore.Handle, space
 			val := sub.Answers[q.QuestionID]
 			switch tv := val.(type) {
 			case string:
-				row = append(row, tv)
+				row = append(row, escapeCSVFormula(tv))
 			case nil:
 				row = append(row, "")
 			default:
 				raw, _ := json.Marshal(tv)
-				row = append(row, string(raw))
+				row = append(row, escapeCSVFormula(string(raw)))
 			}
 		}
 		_ = cw.Write(row)

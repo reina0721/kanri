@@ -641,10 +641,10 @@
   - 后端 [backend/extensions/domains/library/spaces/api/types.go](../../extensions/domains/library/spaces/api/types.go#L37-L41) 与校验逻辑 [backend/extensions/domains/library/spaces/internal/store/mutations.go](../../extensions/domains/library/spaces/internal/store/mutations.go#L1092-L1109) 定义的合法枚举为：
     - `mode`：`preview_only` | `preview_and_download`
     - `accessScope`：`internal` | `public`
-  - Web 前端此前在 [web/src/features/shares/ShareModal.tsx](../../../web/src/features/shares/ShareModal.tsx)、[web/src/lib/api/shares.ts](../../../web/src/lib/api/shares.ts)、[web/packages/contracts-sdk/src/index.ts](../../../web/packages/contracts-sdk/src/index.ts) 与 [web/src/features/shares/ShareLandingPage.tsx](../../../web/src/features/shares/ShareLandingPage.tsx) 中使用了漂移值 `preview_download` 与 `authenticated`，同时有效分享列表直接拼接了原始英文 `{link.accessScope} · {link.viewCount ?? 0} views`。
+  - Web 前端此前在 web/src/features/shares/ShareModal.tsx、web/src/lib/api/shares.ts、web/packages/contracts-sdk/src/index.ts 与 web/src/features/shares/ShareLandingPage.tsx 中使用了漂移值 `preview_download` 与 `authenticated`，同时有效分享列表直接拼接了原始英文 `{link.accessScope} · {link.viewCount ?? 0} views`。
 - **修复摘要**：
   - 统一 Web 前端 `ShareMode` / `ShareAccessScope` 枚举为 `preview_only` / `preview_and_download` 与 `internal` / `public`，并在 5 语种 locale 中补齐有效分享列表的范围与浏览次数文案。
-  - 新增 [web/src/features/shares/__tests__/ShareModal.test.tsx](../../../web/src/features/shares/__tests__/ShareModal.test.tsx) 覆盖全部 4 种权限与范围组合及负向断言（确保历史漂移枚举不再出现）。
+  - 新增 web/src/features/shares/__tests__/ShareModal.test.tsx 覆盖全部 4 种权限与范围组合及负向断言（确保历史漂移枚举不再出现）。
 - **验收标准**：
   - [x] 统一前端分享枚举为 `preview_only` / `preview_and_download` 与 `internal` / `public`，与后端 OpenAPI 契约完全对齐。
   - [x] 4 种「访问权限 × 访问范围」组合载荷与落地页下载判定均已对齐后端契约。
@@ -665,7 +665,7 @@
   - [console/src/features/acl/index.tsx](../../../console/src/features/acl/index.tsx) 此前直接硬编码英文文案并渲染原始枚举字符串；后端 [backend/extensions/domains/access/acl/internal/engine/engine.go](../../extensions/domains/access/acl/internal/engine/engine.go#L259-L320) 的 `BuiltinPresets` 返回纯领域键（`Name: "online_viewer"`），前端直接拼接 `{p.name} ({p.key})`。
 - **修复摘要**：
   - 新增 [console/src/lib/acl-i18n.ts](../../../console/src/lib/acl-i18n.ts)，提供 12 项原子能力、7 套内置预设、主体类型、允许/拒绝语义及用户/部门/资料空间名称反查辅助函数，并重写 [console/src/features/acl/index.tsx](../../../console/src/features/acl/index.tsx) 全部 3 个标签页与 Explain 面板。
-  - 同步在 Console 5 语种 locale 与 Web [web/src/features/acl/AclDrawer.tsx](../../../web/src/features/acl/AclDrawer.tsx) 中补齐内置预设本地化展示。
+  - 同步在 Console 5 语种 locale 与 Web web/src/features/acl/AclDrawer.tsx 中补齐内置预设本地化展示。
 - **验收标准**：
   - [x] Console 5 语种 locale 补齐精细权限中心全部静态文案、12 项原子能力名称与说明、7 套内置预设名称与说明、Allow/Deny 语义及 Explain 诊断面板文案。
   - [x] 内置权限预设下拉与卡片优先展示本地化人类可读名称（自定义预设则展示用户自定义名称），不再出现 `online_viewer (online_viewer)`。
@@ -683,9 +683,9 @@
 - **复现现象**：
   - 在 Web 用户端进入「个人与桌面同步设置 → 访问令牌 (PAT)」（`/settings`），权限勾选区域直接列出 `profile:read`、`spaces:read`、`files:preview` 等原始作用域字符串，且有效期天数输入框缺少字段标题与单位说明。
 - **根因定位**：
-  - 后端 `GET /api/v1/pats/scopes`（[backend/extensions/domains/identity/pats/internal/http/handler.go](../../extensions/domains/identity/pats/internal/http/handler.go#L301-L336) 与 [zh-Hans.json](../../extensions/domains/identity/pats/internal/locales/zh-Hans.json#L16-L26)）已按请求 `Accept-Language` 返回本地化 `description`，但 [web/src/features/settings/SettingsPage.tsx](../../../web/src/features/settings/SettingsPage.tsx) 此前仅渲染了原始 `sc.scope`。
+  - 后端 `GET /api/v1/pats/scopes`（[backend/extensions/domains/identity/pats/internal/http/handler.go](../../extensions/domains/identity/pats/internal/http/handler.go#L301-L336) 与 [zh-Hans.json](../../extensions/domains/identity/pats/internal/locales/zh-Hans.json#L16-L26)）已按请求 `Accept-Language` 返回本地化 `description`，但 web/src/features/settings/SettingsPage.tsx 此前仅渲染了原始 `sc.scope`。
 - **修复摘要**：
-  - 改造 [web/src/features/settings/SettingsPage.tsx](../../../web/src/features/settings/SettingsPage.tsx) 权限选择区与已签发令牌列表，展示面向普通员工的本地化标题与后端 `sc.description`（技术标识降级为辅助展示），并为令牌名称与有效期补齐 `<Label>`。
+  - 改造 web/src/features/settings/SettingsPage.tsx 权限选择区与已签发令牌列表，展示面向普通员工的本地化标题与后端 `sc.description`（技术标识降级为辅助展示），并为令牌名称与有效期补齐 `<Label>`。
   - 5 语种 `web/src/locales/*/kanri.json` 补齐 `settings.patScopes.*` 及表单标签文案。
 - **验收标准**：
   - [x] 每个 PAT 权限项展示面向普通用户的本地化名称与说明（利用后端返回的 `sc.description` 并在前端 locale 补齐简洁标题，原始 `scope` 仅作为次要辅助标识）。
@@ -803,7 +803,7 @@
 - **修复摘要**：恢复 `--muted` 的表面色语义，使旧表面色别名指向同一变量；文字与边框分别使用前景色和边框色。原扫描的 78 处候选包含名称前缀匹配，实际使用独立背景工具类的有 20 个文件、35 处。
 - **验收**：
   - [x] 浅色和深色下，浏览器实测快捷键与筛选按钮悬停态的对比度分别为 4.81:1 和 5.59:1。
-  - [x] 回归测试以 4.5:1 为下限，覆盖明暗主题及打印样式中的卡片、弹出层和背景。[主题样式](../../../web/src/styles/app.css) · [对比度测试](../../../web/src/theme-tokens.test.ts)
+  - [x] 回归测试以 4.5:1 为下限，覆盖明暗主题及打印样式中的卡片、弹出层和背景。主题样式 · 对比度测试
 
 ---
 
@@ -816,7 +816,7 @@
 - **修复前现象与根因**：PAT 名称中的冒号被 i18next 解释为命名空间分隔符。服务端误把翻译目录返回的语言代码当作权限说明，界面因此显示 `profile:read` 和 `zh-Hans`。
 - **修复摘要**：Web 在 PAT 权限名称查询中按字面量解析冒号，并在语言切换时重新读取说明。服务端返回所选语言的说明文本。用户菜单与设置页采用统一名称。
 - **验收**：
-  - [x] 权限选择卡片与已签发令牌展示本地化权限名称；五种语言均有覆盖。[设置页测试](../../../web/src/features/settings/__tests__/SettingsPage.test.tsx)
+  - [x] 权限选择卡片与已签发令牌展示本地化权限名称；五种语言均有覆盖。设置页测试
   - [x] `GET /api/v1/pats/scopes` 在请求语言下返回权限说明。[HTTP 测试](../../extensions/domains/identity/pats/internal/http/handler_test.go)
 
 ---
@@ -845,7 +845,7 @@
 - **修复前现象与根因**：空间切换器引用了缺失键；日语和韩语仍有英文版本标签、监控术语，Console 的二次验证标签写死为英文。已有语言包键集合校验无法识别所有语种同时遗漏的调用键。
 - **修复摘要**：空间切换器复用已有工作台译文，补齐版本、监控与验证文案。两端测试命令均使用 i18next-cli 核对静态调用，并校验五种语言的键集合。
 - **验收**：
-  - [x] 两端五语资源、静态引用以及 PAT 动态权限名称分别有测试覆盖。[Web 检查配置](../../../web/i18next.config.ts) · [Console 检查配置](../../../console/i18next.config.ts)
+  - [x] 两端五语资源、静态引用以及 PAT 动态权限名称分别有测试覆盖。Web 检查配置 · [Console 检查配置](../../../console/i18next.config.ts)
 
 ---
 
@@ -859,7 +859,7 @@
 - **修复摘要**：以公开接口 OpenAPI 生成两端共用的 TypeScript 类型。Web 的登录、顶栏和公开分享页、Console 的登录和侧边栏，以及浏览器标题和图标，读取同一份配置。无个人语言偏好时使用站点默认语言。Console 保存或回滚后重新读取公开配置，初始化品牌写入失败会提示管理员。
 - **验收**：
   - [x] 两端读取 Go HTTP 处理器验证的公共配置样例，覆盖品牌、公告、认证、存储、PAT、预览、实时连接与功能字段。[OpenAPI](../../extensions/domains/site/runtimeconfig/openapi.yaml) · [服务端响应测试](../../extensions/domains/site/runtimeconfig/internal/http/public_site_test.go)
-  - [x] 页面展示配置的品牌、标语、页脚和支持邮箱。使用真实后端和两个独立浏览器会话，验证了 Console 保存和回滚后，匿名 Web 登录页刷新即显示对应站点名称和标题。[Web 契约测试](../../../web/src/lib/api/siteConfig.test.ts) · [Console 浏览器测试](../../../console/src/lib/site-config.test.tsx)
+  - [x] 页面展示配置的品牌、标语、页脚和支持邮箱。使用真实后端和两个独立浏览器会话，验证了 Console 保存和回滚后，匿名 Web 登录页刷新即显示对应站点名称和标题。Web 契约测试 · [Console 浏览器测试](../../../console/src/lib/site-config.test.tsx)
 
 ---
 
@@ -873,8 +873,8 @@
 - **修复摘要**：内置存储签发相对路径，Web 与桌面按当前服务入口解析。邮件登录继续使用站点公开地址，分享弹窗默认复制当前入口，并在两者不同时提供对外地址。
 - **验收**：
   - [x] 在配置外部公开地址的独立服务上，Markdown 分享、图片预览及原文件下载返回预期字节。真实浏览器在非回环 HTTP 和 HTTPS 代理入口均能读取正文，独立浏览器复用流地址均收到 403。桌面上传 PNG 后可在空间读取同一文件。[独立服务回归](../../tests/compat/kanri_e2e_test.go) · [对象存储驱动测试](../../extensions/integrations/objectstorage/internal/factory/driver_test.go)
-  - [x] 空正文、流请求失败、权限不足和不支持的格式分别展示。图片提供加载、失败与重试反馈。[分享页测试](../../../web/src/features/shares/__tests__/ShareLandingPage.test.tsx)
-  - [x] 初始化向导和品牌表单说明公开地址可留空。分享弹窗区分当前和公开入口，邮件登录链接采用已配置的对外入口。[分享弹窗测试](../../../web/src/features/shares/__tests__/ShareModal.test.tsx) · [邮件登录测试](../../extensions/domains/identity/verification/magic_link_test.go)
+  - [x] 空正文、流请求失败、权限不足和不支持的格式分别展示。图片提供加载、失败与重试反馈。分享页测试
+  - [x] 初始化向导和品牌表单说明公开地址可留空。分享弹窗区分当前和公开入口，邮件登录链接采用已配置的对外入口。分享弹窗测试 · [邮件登录测试](../../extensions/domains/identity/verification/magic_link_test.go)
 
 ---
 
@@ -887,7 +887,7 @@
 - **修复前现象与根因**：Markdown 的 URL 转换和 HTML 清洗丢弃了内部节点引用。上传入口总是生成图片语法，非图片附件和历史文档中的 PDF 因此出现裂图。
 - **修复摘要**：工具栏、粘贴和拖放共用同级目录上传和引用插入逻辑。Markdown URL 转换和 HTML 清洗验证节点引用后，渲染器按文件类型展示图片、PDF 或附件卡片。分享管理员从已保存正文的直接引用中逐项授权，站点管理员可在 Console 控制附件分享和阅读有效期。
 - **验收**：
-  - [x] 在 Chromium 中连接实际 MongoDB 服务，通过工具栏插入图片、粘贴 ZIP、拖入 PDF，验证同级节点、文件命名和保存后的阅读视图。图片采用图片语法，其他文件使用独立链接段落。旧的 PDF 图片语法也可打开预览。[编辑测试](../../../web/src/features/editor/attachmentMarkdown.test.tsx) · [上传测试](../../../web/src/lib/api/assets.test.ts)
+  - [x] 在 Chromium 中连接实际 MongoDB 服务，通过工具栏插入图片、粘贴 ZIP、拖入 PDF，验证同级节点、文件命名和保存后的阅读视图。图片采用图片语法，其他文件使用独立链接段落。旧的 PDF 图片语法也可打开预览。编辑测试 · 上传测试
   - [x] 分享正文和附件共用一次访问计数。撤销分享、移除附件或关闭站点附件开关后，已签发的文件流会重新核验权限。删除正文引用再重新插入后，需要重新授权。MongoDB 与 PostgreSQL 运行同一组 HTTP 回归。[跨库分享测试](../../tests/compat/share_storage_test.go) · [分享契约](../specs/http-and-auth.md)
 
 ---
@@ -902,7 +902,7 @@
 - **修复摘要**：服务端统一提供默认模板、变量目录、示例和最终水印文本。兼容已保存的双花括号模板。IP 变量从可信请求上下文取值，仅在模板选用时显示。
 - **验收**：
   - [x] Console 获取默认值和变量列表，使用示例身份预览。旧空间模板可直接渲染。服务端与 Console 测试覆盖规范变量及历史别名。[模板测试](../../extensions/domains/library/spaces/internal/spaces/watermark_test.go) · [Console 测试](../../../console/src/features/spaces/watermark.test.tsx)
-  - [x] 当前文件、历史版本、目录说明、分享和 PDF 渲染均消费服务端水印。浏览器验证了管理台示例与 Web 阅读效果。[空间集成测试](../../extensions/domains/library/spaces/watermark_integration_test.go) · [Web 水印测试](../../../web/src/components/__tests__/WatermarkShield.test.tsx)
+  - [x] 当前文件、历史版本、目录说明、分享和 PDF 渲染均消费服务端水印。浏览器验证了管理台示例与 Web 阅读效果。[空间集成测试](../../extensions/domains/library/spaces/watermark_integration_test.go) · Web 水印测试
 
 ---
 
@@ -921,4 +921,4 @@
 - **验收**：
   - [x] 默认 `SecureOnly` 策略、明文 HTTP 隔离 Cookie（`kanri_session_http`）、HTTPS 拒绝 `kanri_session_http`、`SERVER_TLS_MODE=direct` 冲突拒绝与全链路 Setup 热切换验证通过。[Cookie 策略测试](../../extensions/platform/sessionguard/internal/cookie/policy_test.go) · [守卫测试](../../extensions/platform/sessionguard/internal/guard/modern_test.go) · [Setup 端到端测试](../../tests/compat/zero_config_setup_test.go)
   - [x] 部署脚本默认阻断非回环 HTTP、禁止直连 TLS 搭配 `false`、显式 `false` 透传变量与前端警告均通过校验。[部署脚本测试](../../tools/deploygen/installer_test.go)
-  - [x] Console 与 Web 前置警示横幅、登录 200 + `/me` 401 诊断提示、五语 `i18next-cli` 键校验与生产构建全部通过。[Console 登录测试](../../../console/src/features/auth/sign-in.test.tsx) · [Web 登录测试](../../../web/src/features/auth/__tests__/LoginForm.test.tsx)
+  - [x] Console 与 Web 前置警示横幅、登录 200 + `/me` 401 诊断提示、五语 `i18next-cli` 键校验与生产构建全部通过。[Console 登录测试](../../../console/src/features/auth/sign-in.test.tsx) · Web 登录测试

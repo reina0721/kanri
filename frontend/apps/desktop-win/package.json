@@ -1,0 +1,39 @@
+{
+  "name": "@kanri/desktop-win",
+  "version": "0.1.0-rc.36",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev --host 127.0.0.1 --port 5175",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@kanri/app-shell": "workspace:*",
+    "@kanri/contracts-sdk": "workspace:*",
+    "@kanri/design-system": "workspace:*",
+    "@kanri/domain-ai-agent": "workspace:*",
+    "@kanri/domain-auth-settings": "workspace:*",
+    "@kanri/domain-bitable": "workspace:*",
+    "@kanri/domain-calendar-tasks": "workspace:*",
+    "@kanri/domain-cloud-docs": "workspace:*",
+    "@kanri/domain-drive": "workspace:*",
+    "@kanri/domain-forms-studio": "workspace:*",
+    "@kanri/domain-inbox": "workspace:*",
+    "@kanri/domain-mindnotes": "workspace:*",
+    "@kanri/domain-office-preview": "workspace:*",
+    "@kanri/domain-presentation": "workspace:*",
+    "@kanri/domain-sheets": "workspace:*",
+    "@kanri/domain-templates": "workspace:*",
+    "@kanri/domain-whiteboard": "workspace:*",
+    "@kanri/host-ports": "workspace:*",
+    "@kanri/i18n": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.5"
+  }
+}

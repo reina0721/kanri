@@ -1,0 +1,96 @@
+{
+  "forbidden": [
+    {
+      "name": "no-circular",
+      "severity": "error",
+      "comment": "Circular dependencies are forbidden across frontend monorepo packages.",
+      "from": {},
+      "to": { "circular": true }
+    },
+    {
+      "name": "packages-no-app-import",
+      "severity": "error",
+      "comment": "Shared packages/* must never reverse-depend on apps/* host shells.",
+      "from": { "path": "^packages/" },
+      "to": { "path": "^apps/" }
+    },
+    {
+      "name": "host-ports-pure-foundation",
+      "severity": "error",
+      "comment": "packages/host-ports must remain React-free and never depend on higher-level packages.",
+      "from": { "path": "^packages/host-ports/" },
+      "to": {
+        "path": "^(?:packages/(?:contracts-sdk|i18n|design-system|app-shell|domains)/|(?:^|.*/node_modules/)(?:react|react-dom|@tanstack|@base-ui)(?:/|$))"
+      }
+    },
+    {
+      "name": "contracts-sdk-pure-ts",
+      "severity": "error",
+      "comment": "packages/contracts-sdk must remain view-framework-free and only depend downward on host-ports.",
+      "from": { "path": "^packages/contracts-sdk/" },
+      "to": {
+        "path": "^(?:packages/(?:i18n|design-system|app-shell|domains)/|(?:^|.*/node_modules/)(?:react|react-dom|@base-ui|lucide-react)(?:/|$))"
+      }
+    },
+    {
+      "name": "i18n-pure-foundation",
+      "severity": "error",
+      "comment": "packages/i18n must stay pure and never depend on UI, SDK, shell, or domains.",
+      "from": { "path": "^packages/i18n/" },
+      "to": {
+        "path": "^packages/(?:contracts-sdk|design-system|app-shell|domains)/"
+      }
+    },
+    {
+      "name": "design-system-no-business-or-sdk",
+      "severity": "error",
+      "comment": "packages/design-system must stay domain-agnostic and transport-agnostic.",
+      "from": { "path": "^packages/design-system/" },
+      "to": {
+        "path": "^packages/(?:contracts-sdk|app-shell|domains)/"
+      }
+    },
+    {
+      "name": "app-shell-no-domain-import",
+      "severity": "error",
+      "comment": "packages/app-shell exposes intents and slots; it must never import business domains.",
+      "from": { "path": "^packages/app-shell/" },
+      "to": { "path": "^packages/domains/" }
+    },
+    {
+      "name": "domains-strict-isolation",
+      "severity": "error",
+      "comment": "packages/domains/<A> must never directly import sibling packages/domains/<B>.",
+      "from": { "path": "^packages/domains/([^/]+)/" },
+      "to": { "path": "^packages/domains/(?!$1/)[^/]+/" }
+    },
+    {
+      "name": "ui-primitives-encapsulated-in-design-system",
+      "severity": "error",
+      "comment": "Consume @base-ui/react exclusively through @kanri/design-system semantic primitives.",
+      "from": { "pathNot": "^packages/design-system/" },
+      "to": { "path": "(?:^|.*/node_modules/)(?:@base-ui/react|@radix-ui|sonner)(?:/|$)" }
+    }
+  ],
+  "options": {
+    "doNotFollow": {
+      "path": ["node_modules", "\\.output", "\\.nitro", "\\.tanstack", "dist"]
+    },
+    "exclude": {
+      "path": [
+        "\\.output",
+        "\\.nitro",
+        "\\.tanstack",
+        "dist",
+        "generated/openapi\\.d\\.ts",
+        "generated/site-config\\.d\\.ts",
+        "routeTree\\.gen\\.ts",
+        "\\.test\\.tsx?$"
+      ]
+    },
+    "tsPreCompilationDeps": true,
+    "enhancedResolveOptions": {
+      "extensions": [".ts", ".tsx", ".js", ".json"]
+    }
+  }
+}

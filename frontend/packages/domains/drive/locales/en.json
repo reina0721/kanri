@@ -1,0 +1,8 @@
+{
+  "drive.title": "Physical Drive",
+  "drive.subtitle": "1:1 raw file storage, .kanriignore preflight, and one-click cloud upgrade",
+  "drive.upload": "Upload files",
+  "drive.openLocalSyncFolder": "Reveal local sync folder",
+  "drive.upgradeToSuite": "Upgrade to Space Suite",
+  "drive.empty": "No physical files here yet. Drop or upload files to begin."
+}

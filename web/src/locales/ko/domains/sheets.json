@@ -1,9 +1,0 @@
-{
-    "sheet":  {
-                  "addRow":  "행 추가",
-                  "addColumn":  "열 추가",
-                  "addSheet":  "시트 추가",
-                  "savedToast":  "스프레드시트를 저장했습니다",
-                  "unsavedBadge":  "저장 안 됨"
-              }
-}

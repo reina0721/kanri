@@ -63,7 +63,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-web --image-tag auto \
   --container-name kanri-web --network kanri --restart unless-stopped \
-  --host-ip 127.0.0.1 --host-port 5173 --listen-host 0.0.0.0 --listen-port 8080 \
+  --host-ip 127.0.0.1 --host-port 5173 --listen-host 0.0.0.0 --listen-port 3000 \
   --health-timeout 60 --tls-mode proxy \
   --tls-cert '' --tls-key '' \
   --api-target http://kanri-backend:30000 \
@@ -91,7 +91,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 | `--host-ip` | IPv4 `127.0.0.1` | 宿主机发布地址。`0.0.0.0` 对所有 IPv4 网卡开放，需配置相应的访问限制 |
 | `--host-port` | 整数 1–65535 | 后端 `30000`、Console `5174`、Web `5173`，用于宿主机端口映射 |
 | `--listen-host` | IPv4 `0.0.0.0` | 容器内部监听地址，须能从容器网卡访问 |
-| `--listen-port` | 整数 1–65535 | 后端 `30000`、Console 和 Web `8080`。同网容器直连使用此端口 |
+| `--listen-port` | 整数 1–65535 | 后端 `30000`、Console `8080`、Web（Nitro SSR）`3000`。同网容器直连使用此端口 |
 | `--restart` | 枚举 `unless-stopped` | 也支持 `no`、`always`、`on-failure` 及 `on-failure:N` |
 | `--health-timeout` | 正整数秒 | 后端 `330`，前端各 `60`。等待新容器可用的时限 |
 | `--tls-mode` | 枚举 `proxy` | 容器提供 HTTP，适用于 localhost 或上游 HTTPS 代理。`direct` 由本容器终止 TLS |
@@ -173,7 +173,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
   --repo reina0721/kanri --version preview --platform auto \
   --release-base '' --image kanri-web --image-tag auto \
   --container-name kanri-web --network kanri --restart unless-stopped \
-  --host-ip 0.0.0.0 --host-port 443 --listen-host 0.0.0.0 --listen-port 8080 \
+  --host-ip 0.0.0.0 --host-port 443 --listen-host 0.0.0.0 --listen-port 3000 \
   --health-timeout 60 --tls-mode direct \
   --tls-cert /etc/kanri/web/fullchain.pem --tls-key /etc/kanri/web/privkey.pem \
   --api-target https://api.example.com \
@@ -188,7 +188,7 @@ set -o pipefail && curl -qfsSL https://raw.githubusercontent.com/reina0721/kanri
 
 重跑对应服务的完整命令。`preview` 和 `stable` 在每条命令执行时各自解析一次。需要严格一致的版本时，三条命令都指定同一完整标签。切回旧版同样只需修改 `--version` 并重跑。保留相同容器名、仓库、数据目录和应用参数。
 
-每次执行都会获取所选版本的 `SHA256SUMS` 和 Dockerfile，校验 Dockerfile 后禁用构建缓存，重新下载并核验归档。后端取 `bundle-linux-<架构>.tar.gz` 中的服务程序，两个前端分别取 `kanri-console.tar.gz` 和 `kanri-web.tar.gz`。校验值来自同一发布源，请仅使用可信仓库和镜像地址。
+每次执行都会获取所选版本的 `SHA256SUMS` 和 Dockerfile，校验 Dockerfile 后禁用构建缓存，重新下载并核验归档。后端取 `bundle-linux-<架构>.tar.gz` 中的服务程序，Console 取 `kanri-console.tar.gz`，Web（Nitro SSR）取 `kanri-web-ssr.tar.gz`。校验值来自同一发布源，请仅使用可信仓库和镜像地址。
 
 - 下载、校验或构建失败时，原容器保持运行。同名容器缺少本服务的归属标记时，脚本拒绝接管。
 - 替换期间会短暂停机。启动或健康检查失败时，脚本移除本次候选容器并恢复原容器。成功后删除旧容器，保留数据目录和旧镜像。

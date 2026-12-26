@@ -1,0 +1,21 @@
+{
+  "base.view.grid": "網格檢視",
+  "base.view.kanban": "看板檢視",
+  "base.view.timeline": "時間線",
+  "base.view.calendar": "日曆檢視",
+  "base.view.gallery": "畫廊檢視",
+  "base.view.list": "列表檢視",
+  "base.view.form": "表單檢視",
+  "base.view.dashboard": "儀表板",
+  "base.toolbar.filter": "篩選",
+  "base.toolbar.sort": "排序",
+  "base.toolbar.group": "分組",
+  "base.toolbar.addRecord": "新增記錄",
+  "base.toolbar.toSheet": "轉為電子試算表",
+  "base.record.openDoc": "展開記錄富文件",
+  "base.record.propsTitle": "結構化屬性",
+  "base.record.docTitle": "記錄協同富文件內文",
+  "base.record.docPlaceholder": "在此協同撰寫本筆記錄的詳細說明、會議紀要或驗收清單...",
+  "base.record.closeDoc": "關閉記錄快覽",
+  "base.field.primaryDefault": "名稱"
+}

@@ -1,0 +1,7 @@
+{
+  "sheet.title": "온라인 스프레드시트",
+  "sheet.syncBadge": "명령 단위 증분 Yjs 실시간 협업 (포커스 유지)",
+  "sheet.importXlsx": ".xlsx / .csv 가져오기",
+  "sheet.exportXlsx": ".xlsx 내보내기",
+  "sheet.toBase": "다차원 테이블로 변환"
+}

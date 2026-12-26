@@ -7,7 +7,7 @@
 | 文档 | 内容 |
 |---|---|
 | [后端架构总览](architecture/overview.md) | 四象限微内核单向依赖、持久领域事件发件箱、实时网关、异构多存储拓扑、CAS 内容寻址、三平面权限与审计哈希链设计。 |
-| [Web 知识工作区文档](../../web/docs/README.md) | `web/` 知识工作区视觉微排版、双模无损编辑器、1C1G 纯前端 Office 预览与活体交互细节不变量。 |
+| [Web 知识工作区文档](../../frontend/docs/README.md) | `web/` 知识工作区视觉微排版、双模无损编辑器、1C1G 纯前端 Office 预览与活体交互细节不变量。 |
 | [管理控制台文档](../../console/docs/README.md) | `console/` 高密度企业治理工作台、OpenAPI 派生契约、Step-Up 提权隔离与多存储拓扑编排架构。 |
 | [桌面同步客户端说明](../../desktop-win/README.md) | `desktop-win/` Wails v3 托盘端、`kanri-syncd` 服务守护进程、CFAPI 按需水合与动态同步治理。 |
 | [命令行工具与生产部署](../../deploy/README.md) | [`kanri-cli`](../../cli/README.md) 自动化客户端、五服务生产镜像、Compose / Helm 编排与一键升级脚本。 |

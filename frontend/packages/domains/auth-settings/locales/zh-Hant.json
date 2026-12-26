@@ -1,0 +1,20 @@
+{
+  "settings.title": "外觀與工作台設定",
+  "settings.paletteTitle": "OKLab 鮮活主題色板",
+  "settings.paletteDesc": "預設清透櫻花粉，支援七套高通透光學色板毫秒級切換",
+  "settings.languageTitle": "介面語言與地區字族",
+  "settings.languageDesc": "五語種與正統地區 CJK 字族首幀對齊",
+  "settings.offlineTitle": "桌面端 Local-First 離線建檔",
+  "settings.offlineClear": "按住清空本機離線快取",
+  "palette.sakura": "清透櫻花粉",
+  "palette.sky": "海天藍",
+  "palette.violet": "紫羅蘭",
+  "palette.mint": "薄荷綠",
+  "palette.amber": "暖琥珀",
+  "palette.cyan": "清透青",
+  "palette.coral": "珊瑚紅",
+  "auth.signInTitle": "登入 Kanri 雲原生辦公空間",
+  "auth.emailPlaceholder": "輸入企業信箱或帳號",
+  "auth.passwordPlaceholder": "輸入密碼",
+  "auth.signInAction": "登入工作台"
+}

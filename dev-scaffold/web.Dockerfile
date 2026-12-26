@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1
-FROM node:26-alpine
+FROM node:22-alpine
 
-WORKDIR /workspace/web
-RUN npm install -g pnpm@12.23.0
+WORKDIR /workspace/frontend
+RUN corepack enable && corepack prepare pnpm@12.26.0 --activate
 
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY package.json pnpm-workspace.yaml tsconfig.base.json tsconfig.json ./
+COPY packages ./packages
+COPY apps ./apps
+COPY internal ./internal
 
-COPY index.html vite.config.ts postcss.config.js tsconfig.json tsconfig.app.json tsconfig.node.json ./
-COPY public ./public
-COPY src ./src
+RUN pnpm install --no-frozen-lockfile --ignore-scripts
 
-CMD ["pnpm", "run", "dev"]
+CMD ["pnpm", "--filter", "@kanri/web", "dev"]

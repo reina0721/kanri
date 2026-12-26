@@ -75,6 +75,7 @@ ready() {
 <%if .Backend%>  "${probe[@]}" "$base/healthz" >/dev/null || return 1
   "${probe[@]}" "$base/readyz" >/dev/null && return 0
   "${probe[@]}" "$base/api/v1/system/setup/status" | grep -Eq '"mode"[[:space:]]*:[[:space:]]*"setup"'
+<%else if .WebSSR%>  "${probe[@]}" "$base/_web/healthz" >/dev/null
 <%else%>  "${probe[@]}" "$base/index.html" | grep -Fq 'name="kanri-<%.Peer%>-url"'
 <%end%>}
 
@@ -202,6 +203,15 @@ deploy() {
     --env "LOG_LEVEL=${opt[log-level]}"
     --env "STORAGE_MAX_FILE_BYTES=${opt[max-file-bytes]}"
     --env "JOBS_GENERAL_WORKER_ENABLED=${opt[general-worker]}" --env "JOBS_HEAVY_ENABLED=${opt[heavy-worker]}")
+<%else if .WebSSR%>  [[ $scheme != https || ${opt[public-url]} == https://* ]] || fail 'direct TLS requires an HTTPS --public-url'
+  if [[ ${opt[public-url]} == http://* ]] && ! is_loopback_origin "${opt[public-url]}"; then
+    printf 'Kanri: warning: non-loopback HTTP --public-url (%s) requires HTTPS or backend --session-cookie-secure false for browser sign-in\n' "${opt[public-url]}" >&2
+  fi
+  extra+=(--env "HOST=${opt[listen-host]}" --env "PORT=${opt[listen-port]}"
+    --env "TLS_MODE=${opt[tls-mode]}" --env "KANRI_API_TARGET=${opt[api-target]}"
+    --env "API_TARGET=${opt[api-target]}"
+    --env "PUBLIC_URL=${opt[public-url]}" --env "WEB_URL=${opt[public-url]}"
+    --env "KANRI_CONSOLE_URL=${opt[console-url]}" --env "CONSOLE_URL=${opt[console-url]}")
 <%else%>  [[ $scheme != https || ${opt[public-url]} == https://* ]] || fail 'direct TLS requires an HTTPS --public-url'
   if [[ ${opt[public-url]} == http://* ]] && ! is_loopback_origin "${opt[public-url]}"; then
     printf 'Kanri: warning: non-loopback HTTP --public-url (%s) requires HTTPS or backend --session-cookie-secure false for browser sign-in\n' "${opt[public-url]}" >&2
@@ -252,7 +262,7 @@ deploy() {
   else
     old=''
   fi
-  local file='<%.Name%>.Dockerfile' asset=<%if .Backend%>"bundle-linux-${platform#linux/}.tar.gz"<%else%>'kanri-<%.Name%>.tar.gz'<%end%>
+  local file='<%.Name%>.Dockerfile' asset=<%if .Backend%>"bundle-linux-${platform#linux/}.tar.gz"<%else if .WebSSR%>'kanri-web-ssr.tar.gz'<%else%>'kanri-<%.Name%>.tar.gz'<%end%>
   local sum id
   fetch "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
   fetch "$release/$file" -o "$tmp/$file"

@@ -1,6 +1,6 @@
 # AGENTS.md — Kanri 工程指南
 
-本文件是仓库根目录版本化跟踪并自动激活的全局工程边界与验证入口路标。Web 知识工作区细则见 [`web/AGENTS.md`](web/AGENTS.md)，管理控制台细则见 [`console/AGENTS.md`](console/AGENTS.md)，Windows 桌面同步端细则见 [`desktop-win/AGENTS.md`](desktop-win/AGENTS.md)。
+本文件是仓库根目录版本化跟踪并自动激活的全局工程边界与验证入口路标。统一前端工作区细则见 [`frontend/AGENTS.md`](frontend/AGENTS.md)，管理控制台细则见 [`console/AGENTS.md`](console/AGENTS.md)，Windows 桌面同步端细则见 [`desktop-win/AGENTS.md`](desktop-win/AGENTS.md)。
 
 **上下文分工（零重复）**：本文件仅陈述代码树无法直接推断的**当前仓库客观架构契约与验证命令**。通用推演认知、创作者团队心性、跨栈第一性原理、技术栈与赛道专项准则、生产交付关卡及本仓工具流，统一由运行时按 `.agents/skills/*/SKILL.md` 顶部的 `description` 按需激活，不在此处重复铺陈。
 

@@ -139,10 +139,10 @@ paths:
       responses:
         '200':
           description: Paginated form submissions
-  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score:
-    patch:
-      summary: Update manual grading score for a submission
-      operationId: updateFormSubmissionScore
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export:
+    get:
+      summary: Export form submissions as CSV with formula-injection protection
+      operationId: exportFormSubmissions
       parameters:
         - name: spaceId
           in: path
@@ -152,13 +152,12 @@ paths:
           in: path
           required: true
           schema: { type: string }
-        - name: submissionId
-          in: path
-          required: true
-          schema: { type: string }
       responses:
         '200':
-          description: Updated submission
+          description: CSV export of form submissions
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}:
     delete:
       summary: Delete a form submission
@@ -181,7 +180,7 @@ paths:
           description: Deleted
   /api/v1/forms/public/{shareToken}:
     get:
-      summary: Fetch public or scoped form view (answer keys stripped)
+      summary: Fetch public or scoped form view
       operationId: getPublicForm
       parameters:
         - name: shareToken
@@ -256,7 +255,7 @@ components:
         title: { type: string }
         mode:
           type: string
-          enum: [survey, intake, quiz_exam, weighted_assessment]
+          enum: [survey, intake]
         schemaVersion: { type: integer }
     FormSharePolicy:
       type: object

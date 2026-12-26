@@ -1,0 +1,20 @@
+{
+  "settings.title": "Appearance & Workspace Settings",
+  "settings.paletteTitle": "OKLab Vibrant Accent Palettes",
+  "settings.paletteDesc": "Sakura Pink default with 7 optical palettes",
+  "settings.languageTitle": "Display Language & CJK Script",
+  "settings.languageDesc": "Five locales with region-authentic CJK typography",
+  "settings.offlineTitle": "Local-First Offline Vault",
+  "settings.offlineClear": "Hold to wipe local offline cache",
+  "palette.sakura": "Sakura Pink",
+  "palette.sky": "Sky Blue",
+  "palette.violet": "Violet",
+  "palette.mint": "Mint Green",
+  "palette.amber": "Warm Amber",
+  "palette.cyan": "Clear Cyan",
+  "palette.coral": "Coral Red",
+  "auth.signInTitle": "Sign in to Kanri Workspace",
+  "auth.emailPlaceholder": "Work email or username",
+  "auth.passwordPlaceholder": "Password",
+  "auth.signInAction": "Sign in"
+}

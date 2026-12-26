@@ -44,15 +44,15 @@ services:
       backend:
         condition: service_healthy
     environment:
-      LISTEN_HOST: 0.0.0.0
-      LISTEN_PORT: "8080"
-      TLS_MODE: proxy
-      API_TARGET: http://backend:30000
+      HOST: 0.0.0.0
+      PORT: "3000"
+      KANRI_API_TARGET: http://backend:30000
       PUBLIC_URL: ${KANRI_WEB_URL:-http://localhost:5173}
       WEB_URL: ${KANRI_WEB_URL:-http://localhost:5173}
+      KANRI_CONSOLE_URL: ${KANRI_CONSOLE_URL:-http://localhost:5174}
       CONSOLE_URL: ${KANRI_CONSOLE_URL:-http://localhost:5174}
     ports:
-      - "${KANRI_WEB_PORT:-5173}:8080"
+      - "${KANRI_WEB_PORT:-5173}:3000"
 
   console:
     image: ${KANRI_IMAGE_REGISTRY:-ghcr.io/reina0721}/kanri-console:${KANRI_VERSION:-latest}

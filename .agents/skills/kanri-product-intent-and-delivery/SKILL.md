@@ -37,7 +37,7 @@ description: >-
 协同与解耦边界：
 1. **单端勾选独立响应**：待建池常态保持未勾选（`- [ ]`）；当某一端待建项被勾选 `[x]` 时，聚焦落地该工作区能力并在收官时附模块路径迁入对应已实现清单、校准统计表。
 2. **缺底座先补接缝**：当上层功能缺少底层共享原语、跨叶窄接口或宿主端口支撑时，联动 [kanri-seam-refactor](../kanri-seam-refactor/SKILL.md) 先夯实底座契约，不在业务视图或巨型 handler 中硬塞特判补丁。
-3. **各客户端场域与架构独立**：`web/`（面向日常阅读、可视化创作与多格式预览的知识舞台，见 [`web/AGENTS.md`](../../../web/AGENTS.md)）、`console/`（面向组织治理与异构多存储编排的高密度工作台，见 [`console/AGENTS.md`](../../../console/AGENTS.md)）与 `desktop-win/`（面向原生文件系统同步与托盘交互，见 [`desktop-win/AGENTS.md`](../../../desktop-win/AGENTS.md)）仅通过机器接口契约衔接，内部架构分层与视觉器物气质各司其职、互不串味。
+3. **各客户端场域与架构独立**：`web/`（面向日常阅读、可视化创作与多格式预览的知识舞台，见 [`frontend/AGENTS.md`](../../../frontend/AGENTS.md)）、`console/`（面向组织治理与异构多存储编排的高密度工作台，见 [`console/AGENTS.md`](../../../console/AGENTS.md)）与 `desktop-win/`（面向原生文件系统同步与托盘交互，见 [`desktop-win/AGENTS.md`](../../../desktop-win/AGENTS.md)）仅通过机器接口契约衔接，内部架构分层与视觉器物气质各司其职、互不串味。
 
 ## 4. 无遗留收口检查
 

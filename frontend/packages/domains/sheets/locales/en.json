@@ -1,0 +1,7 @@
+{
+  "sheet.title": "Online Spreadsheet",
+  "sheet.syncBadge": "Mutation-command incremental Yjs collab (zero focus loss)",
+  "sheet.importXlsx": "Import .xlsx / .csv",
+  "sheet.exportXlsx": "Export .xlsx",
+  "sheet.toBase": "Convert to Base"
+}

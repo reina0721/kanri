@@ -1,0 +1,7 @@
+{
+  "sheet.title": "オンラインスプレッドシート",
+  "sheet.syncBadge": "コマンド単位の増分 Yjs 共同編集（フォーカス維持）",
+  "sheet.importXlsx": ".xlsx / .csv インポート",
+  "sheet.exportXlsx": ".xlsx エクスポート",
+  "sheet.toBase": "多次元テーブルへ変換"
+}

@@ -158,6 +158,10 @@ type BaseRecord struct {
 	SpaceID           string
 	NodeID            string
 	PageNodeID        string
+	DocRoomKey        string
+	HasDocBody        bool
+	DocPreviewSnippet string
+	DocUpdatedAt      int64
 	Cells             map[string]any
 	Computed          map[string]any
 	SortRank          string
@@ -167,6 +171,79 @@ type BaseRecord struct {
 	UpdatedBy         string
 	CreatedAt         int64
 	UpdatedAt         int64
+}
+
+type RecordDoc struct {
+	RecordID  string
+	TableID   string
+	SpaceID   string
+	NodeID    string
+	RoomKey   string
+	DocJSON   map[string]any
+	PlainText string
+	UpdatedBy string
+	UpdatedAt int64
+}
+
+type ViewFilterCondition struct {
+	FieldID  string `json:"fieldId"`
+	Operator string `json:"operator"` // eq, neq, contains, not_contains, is_empty, is_not_empty, gt, gte, lt, lte, before_today, after_today, contains_me, in, not_in, starts_with
+	Value    any    `json:"value,omitempty"`
+}
+
+type ViewFilterGroup struct {
+	Conjunction string                `json:"conjunction"` // and | or
+	Conditions  []ViewFilterCondition `json:"conditions,omitempty"`
+	Groups      []ViewFilterGroup     `json:"groups,omitempty"`
+}
+
+type ViewSortRule struct {
+	FieldID string `json:"fieldId"`
+	Desc    bool   `json:"desc,omitempty"`
+}
+
+type QueryRecordsInput struct {
+	SpaceID      string
+	NodeID       string
+	TableID      string
+	ViewID       string
+	FilterGroup  *ViewFilterGroup
+	Sorts        []ViewSortRule
+	GroupBy      []string
+	Aggregations map[string]string // fieldId -> count|filled|empty_ratio|sum|avg|min|max
+	Page         int
+	PageSize     int
+	Actor        Actor
+}
+
+type RecordGroupSummary struct {
+	Key       string `json:"key"`
+	FieldID   string `json:"fieldId"`
+	Count     int64  `json:"count"`
+	RecordIDs []string `json:"recordIds"`
+}
+
+type QueryRecordsResult struct {
+	Items        []BaseRecord
+	Total        int64
+	Page         int
+	PageSize     int
+	Groups       []RecordGroupSummary
+	Aggregations map[string]any
+}
+
+type RecordCellPatch struct {
+	RecordID        string         `json:"recordId"`
+	Cells           map[string]any `json:"cells"`
+	ExpectedVersion *int64         `json:"expectedVersion,omitempty"`
+}
+
+type BatchPatchRecordsInput struct {
+	SpaceID string
+	NodeID  string
+	TableID string
+	Patches []RecordCellPatch
+	Actor   Actor
 }
 
 type BaseRecordComment struct {
@@ -356,9 +433,13 @@ type Store interface {
 	UpdateView(ctx context.Context, in UpdateViewInput) (BaseView, error)
 	DeleteView(ctx context.Context, spaceID, nodeID, viewID string, actor Actor) error
 	ListRecords(ctx context.Context, spaceID, nodeID, tableID string, actor Actor, page, pageSize int) (RecordsPage, error)
+	QueryRecords(ctx context.Context, in QueryRecordsInput) (QueryRecordsResult, error)
 	CreateRecord(ctx context.Context, in CreateRecordInput) (BaseRecord, error)
 	PatchRecordCells(ctx context.Context, in PatchRecordCellsInput) (BaseRecord, error)
+	BatchPatchRecords(ctx context.Context, in BatchPatchRecordsInput) ([]BaseRecord, error)
 	DeleteRecord(ctx context.Context, spaceID, nodeID, tableID, recordID string, actor Actor) error
+	GetRecordDoc(ctx context.Context, spaceID, nodeID, tableID, recordID string, actor Actor) (RecordDoc, error)
+	SaveRecordDoc(ctx context.Context, spaceID, nodeID, tableID, recordID string, docJSON map[string]any, plainText string, actor Actor) (RecordDoc, error)
 	ListRecordComments(ctx context.Context, spaceID, nodeID, tableID, recordID string, actor Actor) ([]BaseRecordComment, error)
 	AddRecordComment(ctx context.Context, spaceID, nodeID, tableID, recordID, body string, actor Actor) (BaseRecordComment, error)
 	GetFormByToken(ctx context.Context, formToken string, actor *Actor) (FormPublicView, error)

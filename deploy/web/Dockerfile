@@ -7,99 +7,29 @@ ARG ASSET_SHA256
 ARG TARGETARCH
 RUN <<'FETCH'
 set -eu
-asset=kanri-web.tar.gz
+asset=kanri-web-ssr.tar.gz
 curl --fail --silent --show-error --location --retry 3 --max-time 600 \
   --proto '=http,https' --proto-redir '=https' "$RELEASE_URL/$asset" -o /tmp/package
 printf '%s  /tmp/package\n' "$ASSET_SHA256" | sha256sum -c -
 mkdir /out
 tar -xzf /tmp/package -C /out
-test -s /out/index.html
+test -s /out/server/index.mjs
 FETCH
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM node:22-alpine
 LABEL org.opencontainers.image.source="https://github.com/reina0721/kanri" \
       org.opencontainers.image.title="kanri-web" \
       org.opencontainers.image.licenses="Apache-2.0"
-USER root
-RUN mkdir -p /srv/kanri /tmp/kanri && chown -R 101:101 /srv/kanri /tmp/kanri /etc/nginx/conf.d \
-  && if ! grep -Eq '\bmjs\b' /etc/nginx/mime.types; then \
-       sed -i 's/\(application\/javascript[[:space:]]\+js\);/\1 mjs;/' /etc/nginx/mime.types; \
-     fi \
-  && if ! grep -Eq '\bmjs\b' /etc/nginx/mime.types; then \
-       sed -i 's/^}$/    application\/javascript mjs;\n}/' /etc/nginx/mime.types; \
-     fi \
-  && if ! grep -Eq '\bwasm\b' /etc/nginx/mime.types; then \
-       sed -i 's/^}$/    application\/wasm wasm;\n}/' /etc/nginx/mime.types; \
-     fi
-COPY --from=download --chown=101:101 /out/ /srv/kanri/
-COPY --chown=101:101 <<'CONF' /etc/nginx/kanri.conf.template
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    '' '';
-}
-server {
-    listen ${LISTEN_HOST}:${LISTEN_PORT} ${SSL_LISTEN};
-    ${SSL_CONFIG}
-    server_name ${PUBLIC_HOST};
-    absolute_redirect off;
-    root /srv/kanri;
-    client_max_body_size 0;
-    resolver ${DNS_SERVER} valid=5s ipv6=off;
-    location ~ ^/(api|healthz|readyz)(/|$) {
-        set $target "${API_TARGET}";
-        proxy_pass $target;
-        proxy_http_version 1.1;
-        proxy_ssl_server_name on;
-        proxy_ssl_name ${API_HOST};
-        proxy_ssl_verify on;
-        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Forwarded-Host $http_host;
-        proxy_set_header X-Forwarded-Proto ${PUBLIC_SCHEME};
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_buffering off;
-        proxy_request_buffering off;
-        proxy_read_timeout 1h;
-        proxy_send_timeout 1h;
-    }
-    location /static/ {
-        try_files $uri =404;
-        add_header Cache-Control "public, max-age=31536000, immutable";
-    }
-    location ~ ^/(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$ { add_header Cache-Control "no-store"; }
-    location / { try_files $uri $uri/ /index.html; }
-}
-CONF
-COPY --chmod=755 <<'BOOT' /usr/local/bin/start-kanri
-#!/bin/sh
-set -eu
-: "${LISTEN_HOST:?}" "${LISTEN_PORT:?}" "${API_TARGET:?}" "${PUBLIC_URL:?}" "${WEB_URL:?}" "${CONSOLE_URL:?}"
-PUBLIC_SCHEME=${PUBLIC_URL%%:*}
-PUBLIC_HOST=${PUBLIC_URL#*://}
-PUBLIC_HOST=${PUBLIC_HOST%:*}
-API_HOST=${API_TARGET#*://}
-API_HOST=${API_HOST%:*}
-DNS_SERVER=$(awk '$1=="nameserver" {print $2; exit}' /etc/resolv.conf)
-SSL_LISTEN='' SSL_CONFIG=''
-case "$TLS_MODE" in
-  direct)
-    SSL_LISTEN=ssl
-    SSL_CONFIG='ssl_certificate /run/kanri-secrets/SSL_CERT; ssl_certificate_key /run/kanri-secrets/SSL_KEY;' ;;
-  proxy) ;;
-  *) exit 1 ;;
-esac
-export DNS_SERVER SSL_LISTEN SSL_CONFIG PUBLIC_HOST PUBLIC_SCHEME API_HOST
-envsubst '$LISTEN_HOST $LISTEN_PORT $SSL_LISTEN $SSL_CONFIG $PUBLIC_HOST $DNS_SERVER $API_TARGET $API_HOST $PUBLIC_SCHEME' \
-  </etc/nginx/kanri.conf.template >/etc/nginx/conf.d/default.conf
-sed "s|<head>|<head><meta name=\"kanri-console-url\" content=\"$CONSOLE_URL\"><meta name=\"kanri-web-url\" content=\"$WEB_URL\">|" \
-  /etc/nginx/kanri.index >/srv/kanri/index.html
-exec nginx -g 'daemon off;'
-BOOT
-RUN mv /srv/kanri/index.html /etc/nginx/kanri.index && chown 101:101 /etc/nginx/kanri.index
-USER 101:101
+WORKDIR /app
+ENV NODE_ENV=production
+ENV HOST=0.0.0.0
+ENV PORT=3000
+
+COPY --from=download --chown=node:node /out/ ./
+
+USER node
+EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${LISTEN_PORT:-8080}/index.html" >/dev/null 2>&1 || exit 1
-ENTRYPOINT ["/usr/local/bin/start-kanri"]
-CMD []
+  CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/_web/healthz" >/dev/null 2>&1 || exit 1
+
+CMD ["node", "server/index.mjs"]

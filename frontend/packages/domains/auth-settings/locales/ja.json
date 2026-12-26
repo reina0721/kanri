@@ -1,0 +1,20 @@
+{
+  "settings.title": "外観とワークスペース設定",
+  "settings.paletteTitle": "OKLab アクセントカラーパレット",
+  "settings.paletteDesc": "桜ピンクを標準とした 7 色の光学パレット",
+  "settings.languageTitle": "表示言語と CJK フォント",
+  "settings.languageDesc": "5 言語と地域正統 CJK 書体を標準適用",
+  "settings.offlineTitle": "Local-First オフライン保管庫",
+  "settings.offlineClear": "長押しでローカルキャッシュを消去",
+  "palette.sakura": "桜ピンク",
+  "palette.sky": "スカイブルー",
+  "palette.violet": "バイオレット",
+  "palette.mint": "ミントグリーン",
+  "palette.amber": "ウォームアンバー",
+  "palette.cyan": "クリアシアン",
+  "palette.coral": "コーラルレッド",
+  "auth.signInTitle": "Kanri ワークスペースにサインイン",
+  "auth.emailPlaceholder": "メールアドレスまたはアカウント",
+  "auth.passwordPlaceholder": "パスワード",
+  "auth.signInAction": "サインイン"
+}

@@ -18,7 +18,7 @@ var templates embed.FS
 
 type component struct {
 	Name, Peer, Port, ListenPort, Keys, BinaryPrefix string
-	Backend, Installer                               bool
+	Backend, WebSSR, Installer                       bool
 }
 
 func render(root string) (map[string][]byte, error) {
@@ -47,7 +47,7 @@ func render(root string) (map[string][]byte, error) {
 		{Name: "data-maintenance", Port: "30003", ListenPort: "30003", Backend: true, BinaryPrefix: "data-maintenance", Keys: joinedKeys},
 		{Name: "system-updater", Port: "30004", ListenPort: "30004", Backend: true, BinaryPrefix: "system-updater", Keys: joinedKeys},
 		{Name: "console", Peer: "web", Port: "5174", ListenPort: "8080", Installer: true},
-		{Name: "web", Peer: "console", Port: "5173", ListenPort: "8080", Installer: true},
+		{Name: "web", Peer: "console", Port: "5173", ListenPort: "3000", WebSSR: true, Installer: true},
 	}
 	t, err := template.New("deploy").Delims("<%", "%>").ParseFS(templates, "*.tmpl")
 	if err != nil {

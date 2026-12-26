@@ -71,7 +71,7 @@ func run(cfg packConfig) error {
 	}
 
 	if !cfg.skipFrontend {
-		cmd := exec.Command("pnpm", "--dir", "frontend", "run", "build")
+		cmd := exec.Command("pnpm", "--dir", "../frontend", "run", "build:desktop")
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {

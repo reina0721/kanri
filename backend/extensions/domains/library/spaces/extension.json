@@ -465,6 +465,7 @@
             "DELETE /api/v1/spaces/{spaceId}",
             "POST /api/v1/spaces/{spaceId}/unarchive",
             "POST /api/v1/spaces/{spaceId}/shortcuts",
+            "POST /api/v1/spaces/{spaceId}/offline-mutations/reconcile",
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/transfer",
             "POST /api/v1/spaces/{spaceId}/nodes/reorder",
             "PUT /api/v1/spaces/{spaceId}/nodes/{nodeId}/pin",

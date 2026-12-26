@@ -1,0 +1,21 @@
+{
+  "base.view.grid": "グリッド",
+  "base.view.kanban": "カンバン",
+  "base.view.timeline": "タイムライン",
+  "base.view.calendar": "カレンダー",
+  "base.view.gallery": "ギャラリー",
+  "base.view.list": "リスト",
+  "base.view.form": "フォーム",
+  "base.view.dashboard": "ダッシュボード",
+  "base.toolbar.filter": "フィルター",
+  "base.toolbar.sort": "並び替え",
+  "base.toolbar.group": "グループ",
+  "base.toolbar.addRecord": "レコード追加",
+  "base.toolbar.toSheet": "シートへ変換",
+  "base.record.openDoc": "レコード文書を開く",
+  "base.record.propsTitle": "構造化プロパティ",
+  "base.record.docTitle": "レコード共同編集ドキュメント",
+  "base.record.docPlaceholder": "このレコードの詳細仕様や議事録を共同編集...",
+  "base.record.closeDoc": "レコードプレビューを閉じる",
+  "base.field.primaryDefault": "名前"
+}

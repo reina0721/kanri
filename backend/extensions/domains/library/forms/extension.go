@@ -1,4 +1,4 @@
-// Package forms owns standalone cloud-native Forms, Surveys, and Quiz/Assessment (.kform)
+// Package forms owns standalone cloud-native Forms and Surveys (.kform)
 // definitions, conditional logic rules, public/scoped collection policies, submissions, and analytics.
 package forms
 

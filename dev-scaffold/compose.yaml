@@ -75,7 +75,7 @@ services:
 
   web:
     build:
-      context: ../web
+      context: ../frontend
       dockerfile: ../dev-scaffold/web.Dockerfile
     depends_on:
       backend:
@@ -89,39 +89,37 @@ services:
       KANRI_DEV_ALLOWED_HOSTS: ${KANRI_DEV_ALLOWED_HOSTS:-}
       KANRI_VITE_POLL: ${KANRI_VITE_POLL:-0}
       KANRI_API_TARGET: ${BACKEND_INTERNAL_SCHEME:-http}://backend:${BACKEND_INTERNAL_PORT:-30000}
-      VITE_CONSOLE_URL: ${CONSOLE_PUBLIC_ORIGIN:-http://localhost:5174}
+      KANRI_CONSOLE_URL: ${CONSOLE_PUBLIC_ORIGIN:-http://localhost:5174}
     networks:
       - kanri_dev_net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${WEB_INTERNAL_PORT:-5173}/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${WEB_INTERNAL_PORT:-5173}/_web/healthz >/dev/null || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 30
-      start_period: 10s
+      start_period: 15s
     develop:
       watch:
         - action: sync
-          path: ../web
-          target: /workspace/web
+          path: ../frontend
+          target: /workspace/frontend
           initial_sync: true
           ignore:
             - "**/node_modules/"
-            - dist/
+            - "**/.output/"
+            - "**/.nitro/"
+            - "**/.tanstack/"
+            - "**/dist/"
             - .env
             - .env.*
             - "*.tsbuildinfo"
-            - vite.config.ts
-            - postcss.config.js
         - action: sync+restart
-          path: ../web/vite.config.ts
-          target: /workspace/web/vite.config.ts
-        - action: sync+restart
-          path: ../web/postcss.config.js
-          target: /workspace/web/postcss.config.js
+          path: ../frontend/apps/web/vite.config.ts
+          target: /workspace/frontend/apps/web/vite.config.ts
         - action: rebuild
-          path: ../web/package.json
+          path: ../frontend/package.json
         - action: rebuild
-          path: ../web/pnpm-lock.yaml
+          path: ../frontend/pnpm-lock.yaml
 
   console:
     build:

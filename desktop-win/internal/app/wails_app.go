@@ -72,10 +72,11 @@ func Run(opts RunOptions) error {
 	notifySvc := notifications.New()
 
 	var (
-		wailsApp *application.App
-		mainWin  *application.WebviewWindow
-		quitting bool
-		quitMu   sync.Mutex
+		wailsApp     *application.App
+		workspaceWin *application.WebviewWindow
+		mainWin      *application.WebviewWindow
+		quitting     bool
+		quitMu       sync.Mutex
 	)
 
 	requestQuit := func() {
@@ -95,7 +96,11 @@ func Run(opts RunOptions) error {
 		if active := mgr.ActiveEngine(); active != nil {
 			_ = active.HandleDeepLinkURI(rootCtx, trimmed)
 		}
-		if mainWin != nil {
+		if workspaceWin != nil {
+			workspaceWin.Show()
+			workspaceWin.Focus()
+			wailsApp.Event.Emit("kanri:deeplink", trimmed)
+		} else if mainWin != nil {
 			mainWin.Show()
 			mainWin.Focus()
 		}
@@ -181,15 +186,37 @@ func Run(opts RunOptions) error {
 		}
 	})
 
+	workspaceWin = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:      "kanri-main-workspace",
+		Title:     "Kanri",
+		Width:     1360,
+		Height:    860,
+		MinWidth:  960,
+		MinHeight: 640,
+		Frameless: true,
+		Hidden:    opts.StartMinimized,
+		URL:       "/?window=workspace",
+	})
+	workspaceWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		quitMu.Lock()
+		isQuitting := quitting
+		quitMu.Unlock()
+		if !isQuitting {
+			e.Cancel()
+			workspaceWin.Hide()
+		}
+	})
+
 	mainWin = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:      "kanri-tray-panel",
-		Title:     "Kanri Desktop",
+		Name:      "kanri-tray-popover",
+		Title:     "Kanri Sync",
 		Width:     460,
 		Height:    680,
 		MinWidth:  400,
 		MinHeight: 540,
-		Hidden:    opts.StartMinimized,
-		URL:       "/",
+		Frameless: true,
+		Hidden:    true,
+		URL:       "/?window=tray",
 	})
 
 	updateHWND := func() {
@@ -224,7 +251,13 @@ func Run(opts RunOptions) error {
 	tray.AttachWindow(mainWin).WindowOffset(8)
 
 	menu := application.NewMenu()
-	menu.Add("Open Kanri Panel").OnClick(func(_ *application.Context) {
+	menu.Add("Open Kanri Workspace").OnClick(func(_ *application.Context) {
+		if workspaceWin != nil {
+			workspaceWin.Show()
+			workspaceWin.Focus()
+		}
+	})
+	menu.Add("Open Kanri Sync Tray").OnClick(func(_ *application.Context) {
 		tray.ShowWindow()
 		mainWin.Focus()
 	})

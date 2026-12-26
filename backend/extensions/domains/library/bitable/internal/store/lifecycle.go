@@ -61,9 +61,18 @@ func cloneBitableNodeData(ctx context.Context, handle datastore.Handle, srcSpace
 	if err != nil {
 		return err
 	}
+	recordDocs, err := datastore.FindAll[recordDocBody](ctx, st.Collection(colRecordDocs), filter, datastore.WithPrimaryRead())
+	if err != nil {
+		return err
+	}
+	recordDocByRec := make(map[string]recordDocBody, len(recordDocs))
+	for _, rd := range recordDocs {
+		recordDocByRec[rd.RecordID] = rd
+	}
 
 	tableIDMap := make(map[string]string, len(tables))
 	fieldIDMap := make(map[string]string, len(fields))
+	recordIDMap := make(map[string]string, len(records))
 	return st.WithinTx(ctx, func(txCtx context.Context) error {
 		for _, t := range tables {
 			newTID := newID("tbl")
@@ -108,8 +117,10 @@ func cloneBitableNodeData(ctx context.Context, handle datastore.Handle, srcSpace
 			}
 		}
 		for _, r := range records {
+			newRecID := newID("rec")
+			recordIDMap[r.RecordID] = newRecID
 			cp := r
-			cp.RecordID = newID("rec")
+			cp.RecordID = newRecID
 			cp.TableID = tableIDMap[r.TableID]
 			cp.SpaceID = dstSpaceID
 			cp.NodeID = dstNodeID
@@ -132,6 +143,21 @@ func cloneBitableNodeData(ctx context.Context, handle datastore.Handle, srcSpace
 			if err := st.Collection(colRecords).Insert(txCtx, cp); err != nil {
 				return err
 			}
+			if rd, ok := recordDocByRec[r.RecordID]; ok {
+				rdCopy := recordDocBody{
+					RecordID:  newRecID,
+					TableID:   cp.TableID,
+					SpaceID:   dstSpaceID,
+					NodeID:    dstNodeID,
+					DocJSON:   remapDocBlockIDs(rd.DocJSON),
+					PlainText: rd.PlainText,
+					UpdatedBy: actorAccountID,
+					UpdatedAt: now,
+				}
+				if err := st.Collection(colRecordDocs).Insert(txCtx, rdCopy); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
@@ -148,7 +174,7 @@ func moveBitableNodeSpace(ctx context.Context, handle datastore.Handle, srcSpace
 	filter := datastore.And(datastore.Eq("spaceId", srcSpaceID), datastore.Eq("nodeId", nodeID))
 	upd := datastore.NewUpdate().Set("spaceId", dstSpaceID).Set("updatedAt", now)
 	return st.WithinTx(ctx, func(txCtx context.Context) error {
-		for _, col := range []string{colTables, colFields, colViews, colRecords, colComments, colBlobRefs, colAutomations, colAutomationRuns} {
+		for _, col := range []string{colTables, colFields, colViews, colRecords, colRecordDocs, colComments, colBlobRefs, colAutomations, colAutomationRuns} {
 			if _, err := st.Collection(col).UpdateMany(txCtx, filter, upd); err != nil {
 				return err
 			}
@@ -179,7 +205,7 @@ func purgeBitableNodes(ctx context.Context, handle datastore.Handle, spaceID str
 	}
 	filter := datastore.And(datastore.Eq("spaceId", spaceID), datastore.In("nodeId", nodeIDs...))
 	return st.WithinTx(ctx, func(txCtx context.Context) error {
-		for _, col := range []string{colTables, colFields, colViews, colRecords, colComments, colBlobRefs, colAutomations, colAutomationRuns} {
+		for _, col := range []string{colTables, colFields, colViews, colRecords, colRecordDocs, colComments, colBlobRefs, colAutomations, colAutomationRuns} {
 			if _, err := st.Collection(col).DeleteMany(txCtx, filter); err != nil {
 				return err
 			}
@@ -208,6 +234,7 @@ func extractBitableText(ctx context.Context, handle datastore.Handle, spaceID, n
 	}
 	fields, _ := datastore.FindAll[fieldDoc](ctx, st.Collection(colFields), filter, datastore.WithPrimaryRead())
 	records, _ := datastore.FindAll[recordDoc](ctx, st.Collection(colRecords), filter, datastore.WithLimit(500), datastore.WithPrimaryRead())
+	recDocs, _ := datastore.FindAll[recordDocBody](ctx, st.Collection(colRecordDocs), filter, datastore.WithLimit(500), datastore.WithPrimaryRead())
 
 	var parts []string
 	for _, t := range tables {
@@ -237,6 +264,11 @@ func extractBitableText(ctx context.Context, handle datastore.Handle, spaceID, n
 					}
 				}
 			}
+		}
+	}
+	for _, rd := range recDocs {
+		if strings.TrimSpace(rd.PlainText) != "" {
+			parts = append(parts, rd.PlainText)
 		}
 	}
 	return strings.Join(parts, " "), nil

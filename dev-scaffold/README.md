@@ -72,6 +72,6 @@ dev-scaffold/
 |---|---|
 | [仓库总览](../README.md) | 系统功能、整体架构与全部子工程索引 |
 | [后端说明](../backend/README.md) | Go 微内核、三库多存储拓扑与后端分层验证命令 |
-| [Web 用户端说明](../web/README.md) | React 19 用户工作区命令、运行时配置与目录结构 |
+| [Web 用户端说明](../frontend/README.md) | React 19 用户工作区命令、运行时配置与目录结构 |
 | [管理控制台说明](../console/README.md) | React 19 管理控制台本地命令与接入说明 |
 | [生产 Docker 部署](../deploy/README.md) | 与开发脚手架隔离的独立生产镜像与一键部署脚本 |

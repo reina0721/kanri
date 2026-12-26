@@ -1,0 +1,7 @@
+{
+  "sheet.title": "在线电子表格",
+  "sheet.syncBadge": "命令级增量 Yjs 实时协同（零失焦）",
+  "sheet.importXlsx": "导入 .xlsx / .csv",
+  "sheet.exportXlsx": "导出 .xlsx",
+  "sheet.toBase": "转为多维表格"
+}

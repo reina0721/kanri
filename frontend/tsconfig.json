@@ -1,0 +1,54 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@kanri/host-ports": ["./packages/host-ports/src/index.ts"],
+      "@kanri/host-ports/*": ["./packages/host-ports/src/*"],
+      "@kanri/i18n": ["./packages/i18n/src/index.ts"],
+      "@kanri/contracts-sdk": ["./packages/contracts-sdk/src/index.ts"],
+      "@kanri/contracts-sdk/*": ["./packages/contracts-sdk/src/*"],
+      "@kanri/design-system": ["./packages/design-system/src/index.ts"],
+      "@kanri/design-system/*": ["./packages/design-system/src/*"],
+      "@kanri/app-shell": ["./packages/app-shell/src/index.ts"],
+      "@kanri/app-shell/*": ["./packages/app-shell/src/*"],
+      "@kanri/domain-cloud-docs": ["./packages/domains/cloud-docs/src/index.ts"],
+      "@kanri/domain-forms-studio": ["./packages/domains/forms-studio/src/index.ts"],
+      "@kanri/domain-bitable": ["./packages/domains/bitable/src/index.ts"],
+      "@kanri/domain-sheets": ["./packages/domains/sheets/src/index.ts"],
+      "@kanri/domain-whiteboard": ["./packages/domains/whiteboard/src/index.ts"],
+      "@kanri/domain-mindnotes": ["./packages/domains/mindnotes/src/index.ts"],
+      "@kanri/domain-presentation": ["./packages/domains/presentation/src/index.ts"],
+      "@kanri/domain-ai-agent": ["./packages/domains/ai-agent/src/index.ts"],
+      "@kanri/domain-drive": ["./packages/domains/drive/src/index.ts"],
+      "@kanri/domain-office-preview": ["./packages/domains/office-preview/src/index.ts"],
+      "@kanri/domain-calendar-tasks": ["./packages/domains/calendar-tasks/src/index.ts"],
+      "@kanri/domain-inbox": ["./packages/domains/inbox/src/index.ts"],
+      "@kanri/domain-templates": ["./packages/domains/templates/src/index.ts"],
+      "@kanri/domain-auth-settings": ["./packages/domains/auth-settings/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx",
+    "packages/domains/*/src/**/*.ts",
+    "packages/domains/*/src/**/*.tsx",
+    "apps/web/src/**/*.ts",
+    "apps/web/src/**/*.tsx",
+    "apps/web/vite.config.ts",
+    "apps/desktop-win/src/**/*.ts",
+    "apps/desktop-win/src/**/*.tsx",
+    "apps/desktop-win/vite.config.ts",
+    "internal/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/.output/**",
+    "**/dist/**",
+    "**/.nitro/**",
+    "**/.tanstack/**"
+  ]
+}

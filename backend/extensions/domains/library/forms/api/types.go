@@ -19,34 +19,32 @@ var (
 type FormMode string
 
 const (
-	FormModeSurvey             FormMode = "survey"
-	FormModeIntake             FormMode = "intake"
-	FormModeQuizExam           FormMode = "quiz_exam"
-	FormModeWeightedAssessment FormMode = "weighted_assessment"
+	FormModeSurvey FormMode = "survey"
+	FormModeIntake FormMode = "intake"
 )
 
 type QuestionType string
 
 const (
-	QShortText       QuestionType = "short_text"
-	QLongText        QuestionType = "long_text"
-	QNumber          QuestionType = "number"
-	QEmail           QuestionType = "email"
-	QPhone           QuestionType = "phone"
-	QURL             QuestionType = "url"
-	QSingleChoice    QuestionType = "single_choice"
-	QMultiChoice     QuestionType = "multi_choice"
-	QDropdown        QuestionType = "dropdown"
-	QCascade         QuestionType = "cascade"
-	QRating          QuestionType = "rating"
-	QNPS             QuestionType = "nps"
-	QMatrixSingle    QuestionType = "matrix_single"
-	QMatrixScale     QuestionType = "matrix_scale"
-	QDateTime        QuestionType = "datetime"
-	QPersonDept      QuestionType = "person_dept"
-	QAttachment      QuestionType = "attachment"
-	QSignature       QuestionType = "signature"
-	QSectionDivider  QuestionType = "section_divider"
+	QShortText      QuestionType = "short_text"
+	QLongText       QuestionType = "long_text"
+	QNumber         QuestionType = "number"
+	QEmail          QuestionType = "email"
+	QPhone          QuestionType = "phone"
+	QURL            QuestionType = "url"
+	QSingleChoice   QuestionType = "single_choice"
+	QMultiChoice    QuestionType = "multi_choice"
+	QDropdown       QuestionType = "dropdown"
+	QCascade        QuestionType = "cascade"
+	QRating         QuestionType = "rating"
+	QNPS            QuestionType = "nps"
+	QMatrixSingle   QuestionType = "matrix_single"
+	QMatrixScale    QuestionType = "matrix_scale"
+	QDateTime       QuestionType = "datetime"
+	QPersonDept     QuestionType = "person_dept"
+	QAttachment     QuestionType = "attachment"
+	QSignature      QuestionType = "signature"
+	QSectionDivider QuestionType = "section_divider"
 )
 
 type Actor struct {
@@ -56,11 +54,12 @@ type Actor struct {
 }
 
 type FormHeaderConfig struct {
-	CoverSource string `json:"coverSource,omitempty" ds:"coverSource,omitempty"`
-	CoverValue  string `json:"coverValue,omitempty" ds:"coverValue,omitempty"`
-	LogoHash    string `json:"logoHash,omitempty" ds:"logoHash,omitempty"`
-	Intro       string `json:"intro,omitempty" ds:"intro,omitempty"`
-	AccentHex   string `json:"accentHex,omitempty" ds:"accentHex,omitempty"`
+	CoverSource string  `json:"coverSource,omitempty" ds:"coverSource,omitempty"`
+	CoverValue  string  `json:"coverValue,omitempty" ds:"coverValue,omitempty"`
+	FocalY      float64 `json:"focalY,omitempty" ds:"focalY,omitempty"`
+	LogoHash    string  `json:"logoHash,omitempty" ds:"logoHash,omitempty"`
+	Intro       string  `json:"intro,omitempty" ds:"intro,omitempty"`
+	AccentHex   string  `json:"accentHex,omitempty" ds:"accentHex,omitempty"`
 }
 
 type FormPage struct {
@@ -68,22 +67,6 @@ type FormPage struct {
 	Title       string `json:"title" ds:"title"`
 	Description string `json:"description,omitempty" ds:"description,omitempty"`
 	OrderIndex  int    `json:"orderIndex" ds:"orderIndex"`
-}
-
-type ScoreBand struct {
-	MinScore int    `json:"minScore" ds:"minScore"`
-	MaxScore int    `json:"maxScore" ds:"maxScore"`
-	Label    string `json:"label" ds:"label"`
-	Feedback string `json:"feedback,omitempty" ds:"feedback,omitempty"`
-}
-
-type ScoringConfig struct {
-	Enabled             bool        `json:"enabled" ds:"enabled"`
-	TotalPoints         int         `json:"totalPoints" ds:"totalPoints"`
-	PassingScore        int         `json:"passingScore" ds:"passingScore"`
-	RevealScoreOnSubmit bool        `json:"revealScoreOnSubmit" ds:"revealScoreOnSubmit"`
-	RevealAnswers       bool        `json:"revealAnswers" ds:"revealAnswers"`
-	Bands               []ScoreBand `json:"bands,omitempty" ds:"bands,omitempty"`
 }
 
 type LinkedBitableConfig struct {
@@ -98,10 +81,6 @@ type QuestionOption struct {
 	Label     string `json:"label" ds:"label"`
 	ImageHash string `json:"imageHash,omitempty" ds:"imageHash,omitempty"`
 	IsOther   bool   `json:"isOther,omitempty" ds:"isOther,omitempty"`
-	IsCorrect bool   `json:"isCorrect,omitempty" ds:"isCorrect,omitempty"`
-	Points    int    `json:"points,omitempty" ds:"points,omitempty"`
-	Dimension string `json:"dimension,omitempty" ds:"dimension,omitempty"`
-	Weight    int    `json:"weight,omitempty" ds:"weight,omitempty"`
 }
 
 type QuestionValidation struct {
@@ -129,8 +108,6 @@ type FormQuestion struct {
 	Required          bool               `json:"required" ds:"required"`
 	Validation        QuestionValidation `json:"validation,omitempty" ds:"validation,omitempty"`
 	Options           []QuestionOption   `json:"options,omitempty" ds:"options,omitempty"`
-	Points            int                `json:"points,omitempty" ds:"points,omitempty"`
-	AnswerExplanation string             `json:"answerExplanation,omitempty" ds:"answerExplanation,omitempty"`
 	DefaultPrefillKey string             `json:"defaultPrefillKey,omitempty" ds:"defaultPrefillKey,omitempty"`
 }
 
@@ -162,7 +139,6 @@ type FormDefinition struct {
 	SchemaVersion int                  `json:"schemaVersion"`
 	HeaderConfig  FormHeaderConfig     `json:"headerConfig"`
 	Pages         []FormPage           `json:"pages"`
-	ScoringConfig ScoringConfig        `json:"scoringConfig"`
 	LinkedBitable *LinkedBitableConfig `json:"linkedBitable,omitempty"`
 	Questions     []FormQuestion       `json:"questions"`
 	LogicRules    []FormLogicRule      `json:"logicRules"`
@@ -209,24 +185,6 @@ type UpdatePolicyInput struct {
 	ThankYouConfig          *ThankYouConfig `json:"thankYouConfig,omitempty"`
 }
 
-type QuestionScoreDetail struct {
-	QuestionID  string `json:"questionId" ds:"questionId"`
-	Earned      int    `json:"earned" ds:"earned"`
-	MaxPoints   int    `json:"maxPoints" ds:"maxPoints"`
-	Correct     bool   `json:"correct" ds:"correct"`
-	Explanation string `json:"explanation,omitempty" ds:"explanation,omitempty"`
-}
-
-type QuizResult struct {
-	TotalEarned int                   `json:"totalEarned" ds:"totalEarned"`
-	TotalMax    int                   `json:"totalMax" ds:"totalMax"`
-	Passed      bool                  `json:"passed" ds:"passed"`
-	BandLabel   string                `json:"bandLabel,omitempty" ds:"bandLabel,omitempty"`
-	BandFeedback string               `json:"bandFeedback,omitempty" ds:"bandFeedback,omitempty"`
-	Dimensions  map[string]int        `json:"dimensions,omitempty" ds:"dimensions,omitempty"`
-	Details     []QuestionScoreDetail `json:"details,omitempty" ds:"details,omitempty"`
-}
-
 type FormSubmission struct {
 	SubmissionID       string         `json:"submissionId"`
 	FormID             string         `json:"formId"`
@@ -234,7 +192,6 @@ type FormSubmission struct {
 	NodeID             string         `json:"nodeId"`
 	SubmitterAccountID string         `json:"submitterAccountId,omitempty"`
 	Answers            map[string]any `json:"answers"`
-	QuizResult         *QuizResult    `json:"quizResult,omitempty"`
 	DurationSeconds    int            `json:"durationSeconds"`
 	Version            int64          `json:"version"`
 	SubmittedAt        int64          `json:"submittedAt"`
@@ -255,8 +212,6 @@ type FormAnalytics struct {
 	FormID             string              `json:"formId"`
 	TotalSubmissions   int64               `json:"totalSubmissions"`
 	AverageDurationSec float64             `json:"averageDurationSec"`
-	AverageScore       *float64            `json:"averageScore,omitempty"`
-	PassRate           *float64            `json:"passRate,omitempty"`
 	Questions          []QuestionAnalytics `json:"questions"`
 }
 
@@ -271,29 +226,29 @@ type GuestUploadGrant struct {
 }
 
 type PublicFormView struct {
-	FormID        string           `json:"formId"`
-	Title         string           `json:"title"`
-	Mode          FormMode         `json:"mode"`
-	Status        string           `json:"status"`
-	AccessScope   string           `json:"accessScope"`
-	RequiresPass  bool             `json:"requiresPassword"`
-	HeaderConfig  FormHeaderConfig `json:"headerConfig"`
-	Pages         []FormPage       `json:"pages"`
-	Questions     []FormQuestion   `json:"questions"`
-	LogicRules    []FormLogicRule  `json:"logicRules"`
-	ThankYou      ThankYouConfig   `json:"thankYouConfig"`
+	FormID       string           `json:"formId"`
+	Title        string           `json:"title"`
+	Mode         FormMode         `json:"mode"`
+	Status       string           `json:"status"`
+	AccessScope  string           `json:"accessScope"`
+	RequiresPass bool             `json:"requiresPassword"`
+	HeaderConfig FormHeaderConfig `json:"headerConfig"`
+	Pages        []FormPage       `json:"pages"`
+	Questions    []FormQuestion   `json:"questions"`
+	LogicRules   []FormLogicRule  `json:"logicRules"`
+	ThankYou     ThankYouConfig   `json:"thankYouConfig"`
 }
 
 type AdminFormSummary struct {
-	FormID           string `json:"formId"`
-	SpaceID          string `json:"spaceId"`
-	NodeID           string `json:"nodeId"`
-	Title            string `json:"title"`
-	Mode             string `json:"mode"`
-	Status           string `json:"status"`
-	AccessScope      string `json:"accessScope"`
-	SubmissionCount  int64  `json:"submissionCount"`
-	UpdatedAt        int64  `json:"updatedAt"`
+	FormID          string `json:"formId"`
+	SpaceID         string `json:"spaceId"`
+	NodeID          string `json:"nodeId"`
+	Title           string `json:"title"`
+	Mode            string `json:"mode"`
+	Status          string `json:"status"`
+	AccessScope     string `json:"accessScope"`
+	SubmissionCount int64  `json:"submissionCount"`
+	UpdatedAt       int64  `json:"updatedAt"`
 }
 
 type Store interface {
@@ -304,7 +259,7 @@ type Store interface {
 	RegenerateShareToken(ctx context.Context, spaceID, nodeID string, actor Actor, now int64) (FormSharePolicy, error)
 	GetAnalytics(ctx context.Context, spaceID, nodeID string, actor Actor) (FormAnalytics, error)
 	ListSubmissions(ctx context.Context, spaceID, nodeID string, actor Actor, page, pageSize int) ([]FormSubmission, int64, error)
-	UpdateSubmissionScore(ctx context.Context, spaceID, nodeID, submissionID string, result QuizResult, actor Actor, now int64) (FormSubmission, error)
+	ExportSubmissionsCSV(ctx context.Context, spaceID, nodeID string, actor Actor) ([]byte, string, error)
 	DeleteSubmission(ctx context.Context, spaceID, nodeID, submissionID string, actor Actor) error
 	GetPublicForm(ctx context.Context, shareToken, password string, actor *Actor) (PublicFormView, error)
 	SubmitPublicForm(ctx context.Context, shareToken, password, guestTicket string, answers map[string]any, durationSec int, actor *Actor, now int64) (FormSubmission, error)

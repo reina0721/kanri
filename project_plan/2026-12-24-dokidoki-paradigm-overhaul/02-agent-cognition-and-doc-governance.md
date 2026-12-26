@@ -31,7 +31,7 @@
 | 路标文件 | 主导场域与挂载的核心认知组合 | 关键边界契约 |
 |---|---|---|
 | 根级 `AGENTS.md`（Git 直接跟踪、自动激活） | 仓库全局架构契约、Linux 统一运行边界、六维技能索引与五端分层验证入口 | 受 `budgets.json`（`AGENTS.md`: 8,000 字符）门禁约束，不保留 `.agents/templates/` 派生模板，零重复抄写 Skill 正文 |
-| `web/AGENTS.md` | 知识阅读与双模创作舞台：`creator-craft-ethos` + `frontend-system-composition` + `master-craft-rauno-emil` + `frontend-design-mindset` + `master-react-abramov-vercel` + `master-web-roe-harris` + `master-design-world-and-delight` | 零影子 DTO、可视化默认与源码无损往返、1C1G `@silurus/ooxml` 动态分包与 OnlyOffice 离线降级、联动 [`web/docs/architecture/interaction-details-and-invariants.md`](../../web/docs/architecture/interaction-details-and-invariants.md) |
+| `web/AGENTS.md` | 知识阅读与双模创作舞台：`creator-craft-ethos` + `frontend-system-composition` + `master-craft-rauno-emil` + `frontend-design-mindset` + `master-react-abramov-vercel` + `master-web-roe-harris` + `master-design-world-and-delight` | 零影子 DTO、可视化默认与源码无损往返、1C1G `@silurus/ooxml` 动态分包与 OnlyOffice 离线降级、联动 [`frontend/docs/README.md`](../../frontend/docs/README.md) |
 | `console/AGENTS.md` | 高密度企业治理工作台：`creator-craft-ethos` + `master-design-karri-jobs` + `frontend-system-composition` + `master-craft-rauno-emil` + `frontend-design-mindset` | OpenAPI 编译期派生清退 `admin-api.ts` 影子类型、`RequireBearerOnly` Step-Up 提权隔离、URL 可还原远程分页与 `tabular-nums` 稳态 |
 | `desktop-win/AGENTS.md` | 原生桌面双向同步守护进程与托盘：`master-go-pike-cox` + `master-systems-hashimoto-fitzpatrick` + `kanri-arch-lifecycle-review` + `kanri-test-reliability` | `CGO_ENABLED=0` 静态双二进制、跨平台同步状态机与 `winint` Win32/CFAPI 窄接口分离、凭据管理器零明文落盘与句柄停稳回收 |
 

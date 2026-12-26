@@ -381,6 +381,15 @@ components:
           type: string
         pageNodeId:
           type: string
+        docRoomKey:
+          type: string
+        hasDocBody:
+          type: boolean
+        docPreviewSnippet:
+          type: string
+        docUpdatedAt:
+          type: string
+          format: date-time
         cells:
           type: object
           additionalProperties: true
@@ -416,6 +425,30 @@ components:
         body:
           type: string
         createdAt:
+          type: string
+          format: date-time
+    BitableRecordDoc:
+      type: object
+      required: [recordId, tableId, spaceId, nodeId, roomKey, docJson]
+      properties:
+        recordId:
+          type: string
+        tableId:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        roomKey:
+          type: string
+        docJson:
+          type: object
+          additionalProperties: true
+        plainText:
+          type: string
+        updatedBy:
+          type: string
+        updatedAt:
           type: string
           format: date-time
     BitableTable:
@@ -1293,7 +1326,7 @@ components:
           type: string
         mode:
           type: string
-          enum: [survey, intake, quiz_exam, weighted_assessment]
+          enum: [survey, intake]
         schemaVersion:
           type: integer
     FormSharePolicy:
@@ -11603,7 +11636,7 @@ paths:
           $ref: '#/components/responses/Error'
   /api/v1/forms/public/{shareToken}:
     get:
-      summary: Fetch public or scoped form view (answer keys stripped)
+      summary: Fetch public or scoped form view
       operationId: getPublicForm
       parameters:
         - name: shareToken
@@ -15173,6 +15206,136 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BitableRecord"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/batch-patch:
+    post:
+      tags: [Bitable]
+      summary: Atomically batch-patch multiple records (Excel fill-handle and rectangular paste)
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patches]
+              properties:
+                patches:
+                  type: array
+                  items:
+                    type: object
+                    required: [recordId, cells]
+                    properties:
+                      recordId:
+                        type: string
+                      cells:
+                        type: object
+                        additionalProperties: true
+                      expectedVersion:
+                        type: integer
+      responses:
+        "200":
+          description: Updated records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BitableRecord"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/query:
+    post:
+      tags: [Bitable]
+      summary: Query records with engine-independent filterGroup, sorts, groupBy, and column aggregations
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                viewId:
+                  type: string
+                filterGroup:
+                  type: object
+                  additionalProperties: true
+                sorts:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+                groupBy:
+                  type: array
+                  items:
+                    type: string
+                aggregations:
+                  type: object
+                  additionalProperties:
+                    type: string
+                page:
+                  type: integer
+                pageSize:
+                  type: integer
+      responses:
+        "200":
+          description: Queried records page with optional groups and aggregations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, page, pageSize]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BitableRecord"
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  pageSize:
+                    type: integer
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  aggregations:
+                    type: object
+                    additionalProperties: true
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}:
     patch:
       tags: [Bitable]
@@ -15321,6 +15484,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BitableRecordComment"
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc:
+    get:
+      tags: [Bitable]
+      summary: Get record rich document body and collaborative Yjs room key
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Record rich document body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BitableRecordDoc"
+    put:
+      tags: [Bitable]
+      summary: Save record rich document body snapshot
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: tableId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: recordId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                docJson:
+                  type: object
+                  additionalProperties: true
+                plainText:
+                  type: string
+      responses:
+        "200":
+          description: Saved record rich document body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BitableRecordDoc"
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/views:
     post:
       tags: [Bitable]
@@ -16294,6 +16532,29 @@ paths:
       responses:
         '200':
           description: Paginated form submissions
+  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export:
+    get:
+      summary: Export form submissions as CSV with formula-injection protection
+      operationId: exportFormSubmissions
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: nodeId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: CSV export of form submissions
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}:
     delete:
       summary: Delete a form submission
@@ -16317,29 +16578,6 @@ paths:
       responses:
         '200':
           description: Deleted
-  /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score:
-    patch:
-      summary: Update manual grading score for a submission
-      operationId: updateFormSubmissionScore
-      parameters:
-        - name: spaceId
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: nodeId
-          in: path
-          required: true
-          schema:
-            type: string
-        - name: submissionId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Updated submission
   /api/v1/spaces/{spaceId}/nodes/{nodeId}/links:
     get:
       operationId: listNodeOutgoingLinks
@@ -17309,6 +17547,81 @@ paths:
       responses:
         "200":
           description: Restored file node
+  /api/v1/spaces/{spaceId}/offline-mutations/reconcile:
+    post:
+      tags: [Spaces]
+      summary: Reconcile Local-First offline UUIDv7 node creations in topological order with automatic recovery vault fallback
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mutations]
+              properties:
+                mutations:
+                  type: array
+                  items:
+                    type: object
+                    required: [clientNodeId, kind, name]
+                    properties:
+                      clientNodeId:
+                        type: string
+                      parentId:
+                        type: string
+                      kind:
+                        type: string
+                        enum: [folder, file]
+                      name:
+                        type: string
+                      inlineText:
+                        type: string
+                      blobHash:
+                        type: string
+                      mimeType:
+                        type: string
+                      clientUpdatedAt:
+                        type: integer
+      responses:
+        "200":
+          description: Reconciliation outcomes per mutation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaceId, outcomes]
+                properties:
+                  spaceId:
+                    type: string
+                  outcomes:
+                    type: array
+                    items:
+                      type: object
+                      required: [clientNodeId, status, spaceId]
+                      properties:
+                        clientNodeId:
+                          type: string
+                        status:
+                          type: string
+                          enum: [reconciled, already_exists, rescued_to_recovery_vault, rejected]
+                        reason:
+                          type: string
+                        spaceId:
+                          type: string
+                        nodeId:
+                          type: string
+                        parentId:
+                          type: string
+                        rescuedSpaceId:
+                          type: string
+                        rescuedParentId:
+                          type: string
   /api/v1/spaces/{spaceId}/property-schema:
     get:
       operationId: getSpacePropertySchema

@@ -79,7 +79,7 @@ make dev-db-down
 | 目录 | 职责说明 |
 | --- | --- |
 | [`backend/`](backend/README.md) | 纯 Go（`CGO_ENABLED=0`）四象限微内核后端，包含 6 套静态发行选集、5 个独立可执行入口、静态架构守卫与跨存储兼容测试。 |
-| [`web/`](web/README.md) | 面向团队成员的 React 19 知识工作区客户端，涵盖空间目录树、多格式只读预览器、可视化与源码编辑器、分片秒传、历史差异对比、评论签出锁与五语种界面。 |
+| [`web/`](frontend/README.md) | 面向团队成员的 React 19 知识工作区客户端，涵盖空间目录树、多格式只读预览器、可视化与源码编辑器、分片秒传、历史差异对比、评论签出锁与五语种界面。 |
 | [`console/`](console/README.md) | 面向管理员的治理控制台，涵盖建站向导、员工生命周期与五步离职交接、身份联邦、部门树、三平面权限中心、异构多存储拓扑编排（`/storage`）、DLP 隔离区与审计验真。 |
 | [`desktop-win/`](desktop-win/README.md) | 基于 Wails v3 与纯 Go 构建的 Windows 桌面同步客户端及 `kanri-syncd` 后台服务，支持多账号并发、CFAPI 按需水合、Windows Hello 解锁与纯 Go 安装包制作。 |
 | [`cli/`](cli/README.md) | 跨平台命令行工具 `kanri-cli`，支持个人访问令牌与 OAuth 2.0 服务账号认证、CI 文档原子发布、外部知识库导入与运维巡检。 |
@@ -92,6 +92,6 @@ make dev-db-down
 - [后端微内核架构总览](backend/docs/architecture/overview.md)
 - [异构多存储拓扑与持久层规范](backend/docs/specs/storage-topology-and-datastore.md)
 - [HTTP 响应信封、鉴权与流式安全规范](backend/docs/specs/http-and-auth.md)
-- [Web 知识工作区架构与交互细节](web/docs/README.md)
+- [Web 知识工作区架构与交互细节](frontend/docs/README.md)
 - [管理控制台架构说明](console/docs/README.md)
 - [飞书 × Notion 云原生办公空间与光学器物实施总契约](project_plan/2026-12-25-feishu-notion-office-paradigm/README.md)

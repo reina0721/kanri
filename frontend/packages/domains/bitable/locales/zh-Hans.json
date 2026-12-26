@@ -1,0 +1,21 @@
+{
+  "base.view.grid": "网格视图",
+  "base.view.kanban": "看板视图",
+  "base.view.timeline": "时间线",
+  "base.view.calendar": "日历视图",
+  "base.view.gallery": "画廊视图",
+  "base.view.list": "列表视图",
+  "base.view.form": "表单视图",
+  "base.view.dashboard": "仪表盘",
+  "base.toolbar.filter": "筛选",
+  "base.toolbar.sort": "排序",
+  "base.toolbar.group": "分组",
+  "base.toolbar.addRecord": "新增记录",
+  "base.toolbar.toSheet": "转为电子表格",
+  "base.record.openDoc": "展开记录富文档",
+  "base.record.propsTitle": "结构化属性",
+  "base.record.docTitle": "记录协同富文档正文",
+  "base.record.docPlaceholder": "在此协同编写本条记录的详细说明、会议纪要或验收清单...",
+  "base.record.closeDoc": "关闭记录快览",
+  "base.field.primaryDefault": "名称"
+}

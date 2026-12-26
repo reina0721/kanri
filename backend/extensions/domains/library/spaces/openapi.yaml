@@ -1537,6 +1537,63 @@ paths:
       responses:
         "200": { description: Personal space metadata }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/spaces/{spaceId}/offline-mutations/reconcile:
+    post:
+      tags: [Spaces]
+      summary: Reconcile Local-First offline UUIDv7 node creations in topological order with automatic recovery vault fallback
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mutations]
+              properties:
+                mutations:
+                  type: array
+                  items:
+                    type: object
+                    required: [clientNodeId, kind, name]
+                    properties:
+                      clientNodeId: { type: string }
+                      parentId: { type: string }
+                      kind: { type: string, enum: [folder, file] }
+                      name: { type: string }
+                      inlineText: { type: string }
+                      blobHash: { type: string }
+                      mimeType: { type: string }
+                      clientUpdatedAt: { type: integer }
+      responses:
+        "200":
+          description: Reconciliation outcomes per mutation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spaceId, outcomes]
+                properties:
+                  spaceId: { type: string }
+                  outcomes:
+                    type: array
+                    items:
+                      type: object
+                      required: [clientNodeId, status, spaceId]
+                      properties:
+                        clientNodeId: { type: string }
+                        status:
+                          type: string
+                          enum: [reconciled, already_exists, rescued_to_recovery_vault, rejected]
+                        reason: { type: string }
+                        spaceId: { type: string }
+                        nodeId: { type: string }
+                        parentId: { type: string }
+                        rescuedSpaceId: { type: string }
+                        rescuedParentId: { type: string }
   /api/v1/spaces/{spaceId}/shortcuts:
     post:
       operationId: createSpaceShortcut

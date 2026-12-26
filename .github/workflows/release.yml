@@ -44,7 +44,7 @@ jobs:
             git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
             tag=$GITHUB_REF_NAME
           else
-            tag="v$(jq -er '.version' web/package.json)"
+            tag="v$(jq -er '.version' frontend/package.json)"
             test "$tag" = "v$(jq -er '.version' console/package.json)"
           fi
           release_channel=$(channel "$tag") || { echo 'Invalid release tag' >&2; exit 1; }
@@ -56,11 +56,11 @@ jobs:
           cache: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '26'
+          node-version: '22'
           package-manager-cache: false
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
-          package_json_file: console/package.json
+          package_json_file: frontend/package.json
       - name: Package standalone installers
         run: |
           mkdir "$RUNNER_TEMP/assets"
@@ -71,14 +71,18 @@ jobs:
           for svc in realtime-gateway async-worker data-maintenance system-updater; do
             cp "deploy/$svc/Dockerfile" "$RUNNER_TEMP/assets/$svc.Dockerfile"
           done
-      - name: Build static sites
+      - name: Build web SSR and console static sites
         run: |
           set -euo pipefail
-          for app in web console; do
-            pnpm --dir "$app" install --frozen-lockfile
-            pnpm --dir "$app" run build
-            tar -C "$app/dist" -czf "$RUNNER_TEMP/assets/kanri-$app.tar.gz" .
-          done
+          pnpm --dir frontend install --frozen-lockfile --ignore-scripts
+          pnpm --dir frontend run build
+          test -s frontend/apps/web/.output/server/index.mjs
+          tar -C frontend/apps/web/.output -czf "$RUNNER_TEMP/assets/kanri-web-ssr.tar.gz" .
+
+          pnpm --dir console install --frozen-lockfile
+          pnpm --dir console run build
+          test -s console/dist/index.html
+          tar -C console/dist -czf "$RUNNER_TEMP/assets/kanri-console.tar.gz" .
       - name: Build and audit stamped Linux binaries
         working-directory: backend
         run: |
@@ -158,11 +162,11 @@ jobs:
           cache: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
-          node-version: '26'
+          node-version: '22'
           package-manager-cache: false
       - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3
         with:
-          package_json_file: desktop-win/frontend/package.json
+          package_json_file: frontend/package.json
       - name: Ensure NSIS makensis is available
         shell: pwsh
         run: |
@@ -182,8 +186,8 @@ jobs:
           KANRI_DESKTOP_UPDATE_PUBKEY: ${{ secrets.KANRI_DESKTOP_UPDATE_PUBKEY }}
         run: |
           $ErrorActionPreference = 'Stop'
-          pnpm --dir frontend install --frozen-lockfile
-          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { (Get-Content ../web/package.json -Raw | ConvertFrom-Json).version }
+          pnpm --dir ../frontend install --frozen-lockfile --ignore-scripts
+          $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME.TrimStart("v") } else { (Get-Content ../frontend/package.json -Raw | ConvertFrom-Json).version }
           $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "v$ver" }
           $baseUrl = "https://github.com/$($env:GITHUB_REPOSITORY)/releases/download/$tag"
           $out = "$env:RUNNER_TEMP\desktop-win-assets"
@@ -311,8 +315,18 @@ jobs:
           CHANNEL_TAG=$(if [[ "$RELEASE_CHANNEL" == "stable" ]]; then echo "latest"; else echo "preview"; fi)
           RELEASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
           curl -fsSL "${RELEASE_URL}/SHA256SUMS" -o /tmp/SHA256SUMS
-          if [[ "$SVC" == "web" || "$SVC" == "console" ]]; then
-            SHA=$(awk -v f="kanri-${SVC}.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+          if [[ "$SVC" == "web" ]]; then
+            SHA=$(awk -v f="kanri-web-ssr.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+            docker buildx build --push \
+              --platform linux/amd64,linux/arm64 \
+              --file "deploy/${SVC}/Dockerfile" \
+              --build-arg "RELEASE_URL=${RELEASE_URL}" \
+              --build-arg "ASSET_SHA256=${SHA}" \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${TAG}" \
+              --tag "ghcr.io/${OWNER}/kanri-${SVC}:${CHANNEL_TAG}" \
+              "deploy/${SVC}"
+          elif [[ "$SVC" == "console" ]]; then
+            SHA=$(awk -v f="kanri-console.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
             docker buildx build --push \
               --platform linux/amd64,linux/arm64 \
               --file "deploy/${SVC}/Dockerfile" \

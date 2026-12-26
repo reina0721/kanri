@@ -52,6 +52,9 @@ const (
 	SpaceKindTeam     = "team"
 	SpaceKindPersonal = "personal"
 
+	GovernanceCollaborativeLive  = "collaborative_live"
+	GovernanceControlledCheckout = "controlled_checkout_publish"
+
 	SortModeManual  = "manual"
 	SortModeName    = "name"
 	SortModeUpdated = "updated"
@@ -274,6 +277,7 @@ type Space struct {
 	Description               string
 	Icon                      string
 	SpaceKind                 string
+	EditingGovernanceMode     string
 	Cover                     string
 	HomeAnnouncement          string
 	DefaultSortMode           string
@@ -584,6 +588,7 @@ type CreateSpaceInput struct {
 	Name                string
 	Description         string
 	Icon                string
+	EditingGovernanceMode string
 	TrashRetentionDays  int
 	MaxFileSizeBytes    int64
 	WatermarkEnabled          bool
@@ -611,6 +616,7 @@ type UpdateSpaceInput struct {
 	Name                      *string
 	Description               *string
 	Icon                      *string
+	EditingGovernanceMode     *string
 	Cover                     *string
 	HomeAnnouncement          *string
 	DefaultSortMode           *string
@@ -638,6 +644,7 @@ type UpdateSpaceInput struct {
 type CreateFolderInput struct {
 	SpaceID            string
 	ParentID           string
+	ClientNodeID       string
 	Name               string
 	SensitivityLabelID string
 	Actor              Actor
@@ -647,6 +654,7 @@ type CreateFolderInput struct {
 type CreateFileInput struct {
 	SpaceID            string
 	ParentID           string
+	ClientNodeID       string
 	Name               string
 	BlobHash           string
 	InlineText         *string
@@ -902,6 +910,40 @@ type ReorderNodeInput struct {
 	SortRank       string
 	Actor          Actor
 	Now            int64
+}
+
+type OfflineMutationOp struct {
+	ClientNodeID    string  `json:"clientNodeId"`
+	ParentID        string  `json:"parentId,omitempty"`
+	Kind            string  `json:"kind"` // folder | file
+	Name            string  `json:"name"`
+	InlineText      *string `json:"inlineText,omitempty"`
+	BlobHash        string  `json:"blobHash,omitempty"`
+	MIMEType        string  `json:"mimeType,omitempty"`
+	ClientUpdatedAt int64   `json:"clientUpdatedAt,omitempty"`
+}
+
+type OfflineMutationOutcome struct {
+	ClientNodeID    string `json:"clientNodeId"`
+	Status          string `json:"status"` // reconciled | already_exists | rescued_to_recovery_vault | rejected
+	Reason          string `json:"reason,omitempty"`
+	SpaceID         string `json:"spaceId"`
+	NodeID          string `json:"nodeId,omitempty"`
+	ParentID        string `json:"parentId,omitempty"`
+	RescuedSpaceID  string `json:"rescuedSpaceId,omitempty"`
+	RescuedParentID string `json:"rescuedParentId,omitempty"`
+}
+
+type OfflineReconcileInput struct {
+	SpaceID   string
+	Mutations []OfflineMutationOp
+	Actor     Actor
+	Now       int64
+}
+
+type OfflineReconcileResult struct {
+	SpaceID  string                   `json:"spaceId"`
+	Outcomes []OfflineMutationOutcome `json:"outcomes"`
 }
 
 type Store interface {

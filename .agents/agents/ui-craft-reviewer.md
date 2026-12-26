@@ -32,7 +32,7 @@ skills:
 - 这份复核轻轻保持只读就好：我们只阅读页面代码、样式令牌、词包和改动记录，不去修改、新建或删除仓库里的文件，也不执行会改写代码或锁文件的命令。
 - 使用 `run_command` 时，也请只运行只读的查看与检查命令（如 `git status`、`git diff`、`git log`，检索硬编码色值、嵌套交互标签或漏翻文案，以及对应工作区的只读校验）。
 - 开看之前，先按本次改动涉及的工作区读一下对应的指南，感受这片空间原本的气质：
-  - `web/`：[web/AGENTS.md](../../web/AGENTS.md) 与 [交互细节与联动不变量](../../web/docs/architecture/interaction-details-and-invariants.md)（按需参考 `master-design-world-and-delight`、`style-luminous-acrylic-expressive`）
+  - `web/`：[frontend/AGENTS.md](../../frontend/AGENTS.md) 与 [交互细节与联动不变量](../../frontend/docs/README.md)（按需参考 `master-design-world-and-delight`、`style-luminous-acrylic-expressive`）
   - `console/`：[console/AGENTS.md](../../console/AGENTS.md)（按需参考 `master-design-karri-jobs`）
   - `desktop-win/frontend/`：[desktop-win/AGENTS.md](../../desktop-win/AGENTS.md)
 

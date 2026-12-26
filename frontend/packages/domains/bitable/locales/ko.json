@@ -1,0 +1,21 @@
+{
+  "base.view.grid": "그리드",
+  "base.view.kanban": "칸반",
+  "base.view.timeline": "타임라인",
+  "base.view.calendar": "캘린더",
+  "base.view.gallery": "갤러리",
+  "base.view.list": "리스트",
+  "base.view.form": "폼",
+  "base.view.dashboard": "대시보드",
+  "base.toolbar.filter": "필터",
+  "base.toolbar.sort": "정렬",
+  "base.toolbar.group": "그룹",
+  "base.toolbar.addRecord": "레코드 추가",
+  "base.toolbar.toSheet": "시트로 변환",
+  "base.record.openDoc": "레코드 문서 열기",
+  "base.record.propsTitle": "구조화 속성",
+  "base.record.docTitle": "레코드 실시간 협업 문서",
+  "base.record.docPlaceholder": "이 레코드의 상세 기획, 회의록 또는 체크리스트를 작성하세요...",
+  "base.record.closeDoc": "레코드 미리보기 닫기",
+  "base.field.primaryDefault": "이름"
+}

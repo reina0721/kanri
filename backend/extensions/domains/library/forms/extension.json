@@ -129,7 +129,7 @@
             "POST /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics",
             "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions",
-            "PATCH /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score",
+            "GET /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export",
             "DELETE /api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}",
             "GET /api/v1/forms/public/{shareToken}",
             "POST /api/v1/forms/public/{shareToken}",

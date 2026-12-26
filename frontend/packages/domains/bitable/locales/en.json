@@ -1,0 +1,21 @@
+{
+  "base.view.grid": "Grid",
+  "base.view.kanban": "Kanban",
+  "base.view.timeline": "Timeline",
+  "base.view.calendar": "Calendar",
+  "base.view.gallery": "Gallery",
+  "base.view.list": "List",
+  "base.view.form": "Form",
+  "base.view.dashboard": "Dashboard",
+  "base.toolbar.filter": "Filter",
+  "base.toolbar.sort": "Sort",
+  "base.toolbar.group": "Group",
+  "base.toolbar.addRecord": "New record",
+  "base.toolbar.toSheet": "Convert to Sheet",
+  "base.record.openDoc": "Open record rich page",
+  "base.record.propsTitle": "Structured Properties",
+  "base.record.docTitle": "Collaborative Record Document",
+  "base.record.docPlaceholder": "Write rich specs, meeting notes, or checklists for this record...",
+  "base.record.closeDoc": "Close record side peek",
+  "base.field.primaryDefault": "Name"
+}

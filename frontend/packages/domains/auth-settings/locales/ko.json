@@ -1,0 +1,20 @@
+{
+  "settings.title": "테마 및 워크스페이스 설정",
+  "settings.paletteTitle": "OKLab 액센트 팔레트",
+  "settings.paletteDesc": "사쿠라 핑크 기본값 포함 7종 광학 팔레트",
+  "settings.languageTitle": "표시 언어 및 CJK 글꼴",
+  "settings.languageDesc": "5개 언어와 지역 정통 CJK 서체 기본 적용",
+  "settings.offlineTitle": "Local-First 오프라인 보관함",
+  "settings.offlineClear": "길게 눌러 로컬 오프라인 캐시 삭제",
+  "palette.sakura": "사쿠라 핑크",
+  "palette.sky": "스카이 블루",
+  "palette.violet": "바이올렛",
+  "palette.mint": "민트 그린",
+  "palette.amber": "웜 앰버",
+  "palette.cyan": "클리어 시안",
+  "palette.coral": "코랄 레드",
+  "auth.signInTitle": "Kanri 워크스페이스 로그인",
+  "auth.emailPlaceholder": "이메일 또는 계정",
+  "auth.passwordPlaceholder": "비밀번호",
+  "auth.signInAction": "로그인"
+}

@@ -2,7 +2,11 @@
 /.references/
 /.agents/worktrees/
 /.agents/scratch/
+/.pnpm-store/
 .cache/
+.nitro/
+.output/
+.tanstack/
 dist/
 node_modules/
 .zed/

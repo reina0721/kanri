@@ -108,13 +108,25 @@ func (s *Store) CreateFolder(ctx context.Context, in api.CreateFolderInput) (api
 	if !ok {
 		return api.Node{}, api.ErrInvalidName
 	}
+	cid, cidOK := validateClientNodeID(in.ClientNodeID)
+	if !cidOK {
+		return api.Node{}, api.ErrInvalidInput
+	}
+	if cid != "" {
+		if existing, found, fErr := s.findExistingClientNode(ctx, in.SpaceID, cid, in.Actor); fErr == nil && found {
+			return existing, nil
+		}
+	}
 	parentID, ancestors, parentPath, err := s.resolveParentForCreate(ctx, in.SpaceID, in.ParentID, in.Actor)
 	if err != nil {
 		return api.Node{}, err
 	}
-	nodeID, err := spaces.NewID(time.UnixMilli(in.Now))
-	if err != nil {
-		return api.Node{}, err
+	nodeID := cid
+	if nodeID == "" {
+		nodeID, err = spaces.NewID(time.UnixMilli(in.Now))
+		if err != nil {
+			return api.Node{}, err
+		}
 	}
 	st, err := s.store()
 	if err != nil {
@@ -230,6 +242,15 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if in.InlineText == nil && strings.TrimSpace(in.BlobHash) == "" {
 		return api.Node{}, api.ErrInvalidInput
 	}
+	cid, cidOK := validateClientNodeID(in.ClientNodeID)
+	if !cidOK {
+		return api.Node{}, api.ErrInvalidInput
+	}
+	if cid != "" {
+		if existing, found, fErr := s.findExistingClientNode(ctx, in.SpaceID, cid, in.Actor); fErr == nil && found {
+			return existing, nil
+		}
+	}
 	parentID, ancestors, parentPath, err := s.resolveParentForCreate(ctx, in.SpaceID, in.ParentID, in.Actor)
 	if err != nil {
 		return api.Node{}, err
@@ -257,9 +278,12 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	if err := s.checkSpaceQuota(ctx, sp, blobInfo.SizeBytes); err != nil {
 		return api.Node{}, err
 	}
-	nodeID, err := spaces.NewID(time.UnixMilli(in.Now))
-	if err != nil {
-		return api.Node{}, err
+	nodeID := cid
+	if nodeID == "" {
+		nodeID, err = spaces.NewID(time.UnixMilli(in.Now))
+		if err != nil {
+			return api.Node{}, err
+		}
 	}
 	versionID, err := spaces.NewID(time.UnixMilli(in.Now))
 	if err != nil {

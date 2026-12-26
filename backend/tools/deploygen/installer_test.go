@@ -88,6 +88,7 @@ RELEASES
 app=$1; kind=$2; shift 2
 asset="kanri-$app.tar.gz"
 if [[ $app == backend ]]; then asset=bundle-linux-amd64.tar.gz; fi
+if [[ $app == web ]]; then asset=kanri-web-ssr.tar.gz; fi
 version=v0.1.0-rc.1
 case $kind in
   stable|missing) version=stable ;;

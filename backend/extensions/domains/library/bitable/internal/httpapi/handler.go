@@ -45,9 +45,13 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}", Handle: h.Guard.RequireActiveSession(h.updateView)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/views/{viewId}", Handle: h.Guard.RequireActiveSession(h.deleteView)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records", Handle: h.Guard.RequireSession(h.listRecords)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/query", Handle: h.Guard.RequireSession(h.queryRecords)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/batch-patch", Handle: h.Guard.RequireActiveSession(h.batchPatchRecords)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records", Handle: h.Guard.RequireActiveSession(h.createRecord)},
 		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}", Handle: h.Guard.RequireActiveSession(h.patchRecord)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}", Handle: h.Guard.RequireActiveSession(h.deleteRecord)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc", Handle: h.Guard.RequireSession(h.getRecordDoc)},
+		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc", Handle: h.Guard.RequireActiveSession(h.saveRecordDoc)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments", Handle: h.Guard.RequireSession(h.listComments)},
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/comments", Handle: h.Guard.RequireActiveSession(h.addComment)},
 		{Method: http.MethodGet, Path: "/api/v1/bitable/forms/{formToken}", Handle: h.Guard.Optional(h.getForm)},
@@ -172,6 +176,10 @@ type recordDTO struct {
 	RecordID          string         `json:"recordId"`
 	TableID           string         `json:"tableId"`
 	PageNodeID        string         `json:"pageNodeId,omitempty"`
+	DocRoomKey        string         `json:"docRoomKey,omitempty"`
+	HasDocBody        bool           `json:"hasDocBody,omitempty"`
+	DocPreviewSnippet string         `json:"docPreviewSnippet,omitempty"`
+	DocUpdatedAt      string         `json:"docUpdatedAt,omitempty"`
 	Cells             map[string]any `json:"cells"`
 	Computed          map[string]any `json:"computed,omitempty"`
 	SortRank          string         `json:"sortRank,omitempty"`
@@ -241,6 +249,10 @@ func toRecordDTO(rec api.BaseRecord) recordDTO {
 		RecordID:          rec.RecordID,
 		TableID:           rec.TableID,
 		PageNodeID:        rec.PageNodeID,
+		DocRoomKey:        rec.DocRoomKey,
+		HasDocBody:        rec.HasDocBody,
+		DocPreviewSnippet: rec.DocPreviewSnippet,
+		DocUpdatedAt:      fmtTime(rec.DocUpdatedAt),
 		Cells:             rec.Cells,
 		Computed:          rec.Computed,
 		SortRank:          rec.SortRank,
@@ -815,4 +827,134 @@ func (h Handlers) listCalendarEvents(w http.ResponseWriter, r *http.Request, p a
 		})
 	}
 	h.Responder.OK(w, r, map[string]any{"items": out})
+}
+
+func (h Handlers) queryRecords(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	var body struct {
+		ViewID       string               `json:"viewId"`
+		FilterGroup  *api.ViewFilterGroup `json:"filterGroup"`
+		Sorts        []api.ViewSortRule   `json:"sorts"`
+		GroupBy      []string             `json:"groupBy"`
+		Aggregations map[string]string    `json:"aggregations"`
+		Page         int                  `json:"page"`
+		PageSize     int                  `json:"pageSize"`
+	}
+	if !h.Responder.Decode(w, r, &body) {
+		return
+	}
+	res, err := h.Store.QueryRecords(r.Context(), api.QueryRecordsInput{
+		SpaceID:      r.PathValue("spaceId"),
+		NodeID:       r.PathValue("nodeId"),
+		TableID:      r.PathValue("tableId"),
+		ViewID:       body.ViewID,
+		FilterGroup:  body.FilterGroup,
+		Sorts:        body.Sorts,
+		GroupBy:      body.GroupBy,
+		Aggregations: body.Aggregations,
+		Page:         body.Page,
+		PageSize:     body.PageSize,
+		Actor:        h.actor(r.Context(), p),
+	})
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	items := make([]recordDTO, 0, len(res.Items))
+	for _, rec := range res.Items {
+		items = append(items, toRecordDTO(rec))
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"items":        items,
+		"total":        res.Total,
+		"page":         res.Page,
+		"pageSize":     res.PageSize,
+		"groups":       res.Groups,
+		"aggregations": res.Aggregations,
+	})
+}
+
+func (h Handlers) batchPatchRecords(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	var body struct {
+		Patches []api.RecordCellPatch `json:"patches"`
+	}
+	if !h.Responder.Decode(w, r, &body) {
+		return
+	}
+	recs, err := h.Store.BatchPatchRecords(r.Context(), api.BatchPatchRecordsInput{
+		SpaceID: r.PathValue("spaceId"),
+		NodeID:  r.PathValue("nodeId"),
+		TableID: r.PathValue("tableId"),
+		Patches: body.Patches,
+		Actor:   h.actor(r.Context(), p),
+	})
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	items := make([]recordDTO, 0, len(recs))
+	for _, rec := range recs {
+		items = append(items, toRecordDTO(rec))
+	}
+	h.Responder.OK(w, r, map[string]any{"items": items})
+}
+
+func (h Handlers) getRecordDoc(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	doc, err := h.Store.GetRecordDoc(
+		r.Context(),
+		r.PathValue("spaceId"),
+		r.PathValue("nodeId"),
+		r.PathValue("tableId"),
+		r.PathValue("recordId"),
+		h.actor(r.Context(), p),
+	)
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"recordId":  doc.RecordID,
+		"tableId":   doc.TableID,
+		"spaceId":   doc.SpaceID,
+		"nodeId":    doc.NodeID,
+		"roomKey":   doc.RoomKey,
+		"docJson":   doc.DocJSON,
+		"plainText": doc.PlainText,
+		"updatedBy": doc.UpdatedBy,
+		"updatedAt": fmtTime(doc.UpdatedAt),
+	})
+}
+
+func (h Handlers) saveRecordDoc(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	var body struct {
+		DocJSON   map[string]any `json:"docJson"`
+		PlainText string         `json:"plainText"`
+	}
+	if !h.Responder.Decode(w, r, &body) {
+		return
+	}
+	doc, err := h.Store.SaveRecordDoc(
+		r.Context(),
+		r.PathValue("spaceId"),
+		r.PathValue("nodeId"),
+		r.PathValue("tableId"),
+		r.PathValue("recordId"),
+		body.DocJSON,
+		body.PlainText,
+		h.actor(r.Context(), p),
+	)
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, map[string]any{
+		"recordId":  doc.RecordID,
+		"tableId":   doc.TableID,
+		"spaceId":   doc.SpaceID,
+		"nodeId":    doc.NodeID,
+		"roomKey":   doc.RoomKey,
+		"docJson":   doc.DocJSON,
+		"plainText": doc.PlainText,
+		"updatedBy": doc.UpdatedBy,
+		"updatedAt": fmtTime(doc.UpdatedAt),
+	})
 }

@@ -1,0 +1,7 @@
+{
+  "sheet.title": "線上電子試算表",
+  "sheet.syncBadge": "命令級增量 Yjs 即時協同（零失焦）",
+  "sheet.importXlsx": "匯入 .xlsx / .csv",
+  "sheet.exportXlsx": "匯出 .xlsx",
+  "sheet.toBase": "轉為多維表格"
+}

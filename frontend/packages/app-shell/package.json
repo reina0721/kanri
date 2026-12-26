@@ -1,0 +1,20 @@
+{
+  "name": "@kanri/app-shell",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app-shell.css": "./src/chrome/app-shell.css"
+  },
+  "dependencies": {
+    "@kanri/contracts-sdk": "workspace:*",
+    "@kanri/design-system": "workspace:*",
+    "@kanri/host-ports": "workspace:*",
+    "@kanri/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

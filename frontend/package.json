@@ -1,0 +1,54 @@
+{
+  "name": "@kanri/frontend",
+  "version": "0.1.0-rc.36",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "uiEncapsulatedDependencies": [
+    "@base-ui/react",
+    "lucide-react"
+  ],
+  "scripts": {
+    "dev": "pnpm --filter @kanri/web dev",
+    "dev:desktop": "pnpm --filter @kanri/desktop-win dev",
+    "build": "pnpm --filter @kanri/web build",
+    "build:desktop": "node internal/scripts/build-desktop-embed.ts",
+    "preview": "pnpm --filter @kanri/web preview",
+    "sync:openapi": "node internal/scripts/sync-openapi.ts",
+    "sync:openapi:check": "node internal/scripts/sync-openapi.ts --check",
+    "sync:site-config": "node internal/scripts/sync-site-config.ts",
+    "sync:site-config:check": "node internal/scripts/sync-site-config.ts --check",
+    "lint:oxlint": "oxlint -c internal/lint-config/oxlintrc.json packages apps internal tests",
+    "lint:eslint": "eslint -c internal/lint-config/eslint.config.ts packages apps internal tests",
+    "arch:depcruise": "depcruise --config internal/lint-config/depcruise.json --ts-config tsconfig.json packages apps",
+    "arch:check": "pnpm run arch:depcruise && pnpm run lint:oxlint && pnpm run lint:eslint && vitest run --config vitest.config.ts tests/arch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:unit": "vitest run --config vitest.config.ts packages apps",
+    "test:arch": "vitest run --config vitest.config.ts tests/arch",
+    "test:e2e": "playwright test --config playwright.config.ts",
+    "verify": "pnpm run sync:openapi:check && pnpm run sync:site-config:check && pnpm run arch:check && pnpm run typecheck && pnpm run test:unit && pnpm run build && pnpm run build:desktop"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "happy-dom": "^21.0.4",
+    "jiti": "^2.4.2",
+    "openapi-typescript": "^7.13.0",
+    "oxlint": "^1.99.0",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

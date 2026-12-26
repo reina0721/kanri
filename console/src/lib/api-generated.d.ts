@@ -4995,7 +4995,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Fetch public or scoped form view (answer keys stripped) */
+        /** Fetch public or scoped form view */
         get: operations["getPublicForm"];
         put?: never;
         /** Submit public or scoped form response */
@@ -7639,7 +7639,7 @@ export interface paths {
                     "application/json": {
                         name: string;
                         /** @enum {string} */
-                        type: "text" | "number" | "currency" | "percent" | "single_select" | "multi_select" | "date" | "checkbox" | "url" | "email" | "phone" | "person" | "attachment" | "rating" | "progress" | "created_at" | "updated_at" | "created_by" | "auto_number" | "relation" | "rollup" | "lookup" | "formula";
+                        type: "text" | "number" | "single_select" | "multi_select" | "date" | "checkbox" | "url" | "email" | "phone" | "person" | "attachment" | "rating" | "progress" | "created_at" | "updated_at" | "created_by" | "auto_number" | "relation" | "rollup" | "lookup" | "formula";
                         width?: number;
                         orderIndex?: number;
                         config?: {
@@ -7737,6 +7737,129 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["BitableRecord"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/batch-patch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically batch-patch multiple records (Excel fill-handle and rectangular paste) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        patches: {
+                            recordId: string;
+                            cells: {
+                                [key: string]: unknown;
+                            };
+                            expectedVersion?: number;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Updated records */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["BitableRecord"][];
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Query records with engine-independent filterGroup, sorts, groupBy, and column aggregations */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        viewId?: string;
+                        filterGroup?: {
+                            [key: string]: unknown;
+                        };
+                        sorts?: {
+                            [key: string]: unknown;
+                        }[];
+                        groupBy?: string[];
+                        aggregations?: {
+                            [key: string]: string;
+                        };
+                        page?: number;
+                        pageSize?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Queried records page with optional groups and aggregations */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["BitableRecord"][];
+                            total: number;
+                            page: number;
+                            pageSize: number;
+                            groups?: {
+                                [key: string]: unknown;
+                            }[];
+                            aggregations?: {
+                                [key: string]: unknown;
+                            };
+                        };
                     };
                 };
             };
@@ -7887,6 +8010,81 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/bitable/tables/{tableId}/records/{recordId}/doc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get record rich document body and collaborative Yjs room key */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Record rich document body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecordDoc"];
+                    };
+                };
+            };
+        };
+        /** Save record rich document body snapshot */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                    nodeId: string;
+                    tableId: string;
+                    recordId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        docJson?: {
+                            [key: string]: unknown;
+                        };
+                        plainText?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Saved record rich document body */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BitableRecordDoc"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8412,6 +8610,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export form submissions as CSV with formula-injection protection */
+        get: operations["exportFormSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}": {
         parameters: {
             query?: never;
@@ -8427,23 +8642,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update manual grading score for a submission */
-        patch: operations["updateFormSubmissionScore"];
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/nodes/{nodeId}/links": {
@@ -9166,6 +9364,73 @@ export interface paths {
         put?: never;
         /** Non-destructively restore a file back to an older version as a new latest version */
         post: operations["restoreNodeVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/offline-mutations/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reconcile Local-First offline UUIDv7 node creations in topological order with automatic recovery vault fallback */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    spaceId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        mutations: {
+                            clientNodeId: string;
+                            parentId?: string;
+                            /** @enum {string} */
+                            kind: "folder" | "file";
+                            name: string;
+                            inlineText?: string;
+                            blobHash?: string;
+                            mimeType?: string;
+                            clientUpdatedAt?: number;
+                        }[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Reconciliation outcomes per mutation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            spaceId: string;
+                            outcomes: {
+                                clientNodeId: string;
+                                /** @enum {string} */
+                                status: "reconciled" | "already_exists" | "rescued_to_recovery_vault" | "rejected";
+                                reason?: string;
+                                spaceId: string;
+                                nodeId?: string;
+                                parentId?: string;
+                                rescuedSpaceId?: string;
+                                rescuedParentId?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -10798,6 +11063,11 @@ export interface components {
             recordId: string;
             tableId: string;
             pageNodeId?: string;
+            docRoomKey?: string;
+            hasDocBody?: boolean;
+            docPreviewSnippet?: string;
+            /** Format: date-time */
+            docUpdatedAt?: string;
             cells: {
                 [key: string]: unknown;
             };
@@ -10821,6 +11091,20 @@ export interface components {
             body: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        BitableRecordDoc: {
+            recordId: string;
+            tableId: string;
+            spaceId: string;
+            nodeId: string;
+            roomKey: string;
+            docJson: {
+                [key: string]: unknown;
+            };
+            plainText?: string;
+            updatedBy?: string;
+            /** Format: date-time */
+            updatedAt?: string;
         };
         BitableTable: {
             tableId: string;
@@ -11278,7 +11562,7 @@ export interface components {
             nodeId?: string;
             title?: string;
             /** @enum {string} */
-            mode?: "survey" | "intake" | "quiz_exam" | "weighted_assessment";
+            mode?: "survey" | "intake";
             schemaVersion?: number;
         };
         FormSharePolicy: {
@@ -25052,6 +25336,29 @@ export interface operations {
             };
         };
     };
+    exportFormSubmissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: string;
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV export of form submissions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
     deleteFormSubmission: {
         parameters: {
             query?: never;
@@ -25066,28 +25373,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Deleted */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    updateFormSubmissionScore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spaceId: string;
-                nodeId: string;
-                submissionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Updated submission */
             200: {
                 headers: {
                     [name: string]: unknown;

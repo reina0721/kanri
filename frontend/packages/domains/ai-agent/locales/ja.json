@@ -1,0 +1,11 @@
+{
+  "ai.title": "AI アシスタント & Agent",
+  "ai.subtitle": "権限連動クロス空間 Q&A・#blockId サイドピーク出典・MCP 接続管理",
+  "ai.askPlaceholder": "ワークスペース横断で質問するか、議事録の要約を依頼...",
+  "ai.send": "送信",
+  "ai.mcpTitle": "外部 Agent (MCP) 接続ハブ",
+  "ai.mcpCopy": "MCP 設定をコピー",
+  "ai.unconfiguredTitle": "AI モデルが未設定です",
+  "ai.unconfiguredDesc": "管理者がコンソールでモデル API を設定すると、クロス空間検索とインライン AI が有効になります。",
+  "ai.openConsole": "管理コンソールで設定"
+}

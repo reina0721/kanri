@@ -1,0 +1,8 @@
+{
+  "drive.title": "物理云盘",
+  "drive.subtitle": "1:1 原始文件存储、.kanriignore 忽略预检与一键云化升级",
+  "drive.upload": "上传文件",
+  "drive.openLocalSyncFolder": "在资源管理器打开本地同步目录",
+  "drive.upgradeToSuite": "一键升级为空间协同套件",
+  "drive.empty": "当前目录暂无物理文件，拖入或点击上传"
+}

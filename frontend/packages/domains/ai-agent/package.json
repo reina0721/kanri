@@ -1,0 +1,20 @@
+{
+  "name": "@kanri/domain-ai-agent",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@kanri/app-shell": "workspace:*",
+    "@kanri/contracts-sdk": "workspace:*",
+    "@kanri/design-system": "workspace:*",
+    "@kanri/host-ports": "workspace:*",
+    "@kanri/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

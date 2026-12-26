@@ -235,6 +235,7 @@ func (h Handlers) Register(routes transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/reorder", Handle: h.Guard.RequireActiveSession(h.reorderNode)},
 		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/pin", Handle: h.Guard.RequireActiveSession(h.pinNode)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/pin", Handle: h.Guard.RequireActiveSession(h.unpinNode)},
+		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/offline-mutations/reconcile", Handle: h.Guard.RequireActiveSession(h.reconcileOfflineMutations)},
 	} {
 		rt.ID = rt.Method + " " + rt.Path
 		rt.OperationOwner = "spaces"

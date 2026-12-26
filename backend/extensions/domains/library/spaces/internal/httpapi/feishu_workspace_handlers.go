@@ -18,6 +18,7 @@ type feishuWorkspaceStore interface {
 	TransferNodeToSpace(ctx context.Context, in api.TransferNodeInput) (api.Node, error)
 	ReorderNode(ctx context.Context, in api.ReorderNodeInput) (api.Node, error)
 	SetNodePinned(ctx context.Context, spaceID, nodeID string, pinned bool, actor api.Actor, now int64) (api.Node, error)
+	ReconcileOfflineMutations(ctx context.Context, in api.OfflineReconcileInput) (api.OfflineReconcileResult, error)
 }
 
 func (h Handlers) feishuStore() (feishuWorkspaceStore, bool) {
@@ -191,4 +192,36 @@ func (h Handlers) setPinNode(w http.ResponseWriter, r *http.Request, p access.Pr
 		return
 	}
 	h.Responder.OK(w, r, toNodeDTO(node))
+}
+
+type reconcileOfflineMutationsRequest struct {
+	Mutations []api.OfflineMutationOp `json:"mutations"`
+}
+
+func (h Handlers) reconcileOfflineMutations(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	fs, ok := h.feishuStore()
+	if !ok {
+		h.writeErr(w, r, http.StatusServiceUnavailable, "spaces.unavailable", nil)
+		return
+	}
+	release, ok := h.admitWrite(w, r, p.AccountID)
+	if !ok {
+		return
+	}
+	defer release()
+	var req reconcileOfflineMutationsRequest
+	if !h.Responder.Decode(w, r, &req) {
+		return
+	}
+	res, err := fs.ReconcileOfflineMutations(r.Context(), api.OfflineReconcileInput{
+		SpaceID:   strings.TrimSpace(r.PathValue("spaceId")),
+		Mutations: req.Mutations,
+		Actor:     h.actorFor(r.Context(), p),
+		Now:       clock.Now(h.Clock).UnixMilli(),
+	})
+	if err != nil {
+		h.mapErr(w, r, err)
+		return
+	}
+	h.Responder.OK(w, r, res)
 }

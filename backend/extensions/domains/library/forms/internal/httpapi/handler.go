@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
 	"strconv"
 
@@ -40,7 +41,7 @@ func (h Handlers) Register(r transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/policy/regenerate-token", Handle: h.Guard.RequireActiveSession(h.regenerateToken)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/analytics", Handle: h.Guard.RequireActiveSession(h.getAnalytics)},
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions", Handle: h.Guard.RequireActiveSession(h.listSubmissions)},
-		{Method: http.MethodPatch, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}/score", Handle: h.Guard.RequireActiveSession(h.updateSubmissionScore)},
+		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/export", Handle: h.Guard.RequireActiveSession(h.exportSubmissions)},
 		{Method: http.MethodDelete, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form/submissions/{submissionId}", Handle: h.Guard.RequireActiveSession(h.deleteSubmission)},
 		{Method: http.MethodGet, Path: "/api/v1/forms/public/{shareToken}", Handle: h.Guard.Optional(h.getPublicForm)},
 		{Method: http.MethodPost, Path: "/api/v1/forms/public/{shareToken}", Handle: h.Guard.Optional(h.submitPublicForm)},
@@ -177,18 +178,18 @@ func (h Handlers) listSubmissions(w http.ResponseWriter, r *http.Request, p acce
 	h.Responder.OK(w, r, map[string]any{"items": items, "total": total})
 }
 
-func (h Handlers) updateSubmissionScore(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	var body api.QuizResult
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		h.writeErr(w, r, api.ErrInvalidInput)
-		return
-	}
-	sub, err := h.Store.UpdateSubmissionScore(r.Context(), r.PathValue("spaceId"), r.PathValue("nodeId"), r.PathValue("submissionId"), body, h.actorFromPrincipal(r.Context(), p), clock.Now(h.Clock).UnixMilli())
+func (h Handlers) exportSubmissions(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	data, fileName, err := h.Store.ExportSubmissionsCSV(r.Context(), r.PathValue("spaceId"), r.PathValue("nodeId"), h.actorFromPrincipal(r.Context(), p))
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, sub)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	if cd := mime.FormatMediaType("attachment", map[string]string{"filename": fileName}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (h Handlers) deleteSubmission(w http.ResponseWriter, r *http.Request, p access.Principal) {

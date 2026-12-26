@@ -72,7 +72,7 @@ cleanup() {
 ready() {
   local probe=(curl -q --noproxy '*' --connect-timeout 2 --max-time 4 -fs)
   [[ $scheme == http ]] || probe+=(-k)
-  "${probe[@]}" "$base/index.html" | grep -Fq 'name="kanri-console-url"'
+  "${probe[@]}" "$base/_web/healthz" >/dev/null
 }
 
 deploy() {
@@ -80,7 +80,7 @@ deploy() {
     [repo]=reina0721/kanri [version]=preview [platform]=auto [release-base]=''
     [image]=kanri-web [image-tag]=auto [container-name]=kanri-web
     [network]=kanri [host-ip]=127.0.0.1 [host-port]=5173
-    [listen-host]=0.0.0.0 [listen-port]=8080 [restart]=unless-stopped
+    [listen-host]=0.0.0.0 [listen-port]=3000 [restart]=unless-stopped
     [tls-mode]=proxy [tls-cert]='' [tls-key]='' [health-timeout]=60
     [api-target]=http://kanri-backend:30000 [public-url]=http://localhost:5173
     [console-url]=http://localhost:5174
@@ -141,10 +141,11 @@ deploy() {
   if [[ ${opt[public-url]} == http://* ]] && ! is_loopback_origin "${opt[public-url]}"; then
     printf 'Kanri: warning: non-loopback HTTP --public-url (%s) requires HTTPS or backend --session-cookie-secure false for browser sign-in\n' "${opt[public-url]}" >&2
   fi
-  extra+=(--env "LISTEN_HOST=${opt[listen-host]}" --env "LISTEN_PORT=${opt[listen-port]}"
-    --env "TLS_MODE=${opt[tls-mode]}" --env "API_TARGET=${opt[api-target]}"
+  extra+=(--env "HOST=${opt[listen-host]}" --env "PORT=${opt[listen-port]}"
+    --env "TLS_MODE=${opt[tls-mode]}" --env "KANRI_API_TARGET=${opt[api-target]}"
+    --env "API_TARGET=${opt[api-target]}"
     --env "PUBLIC_URL=${opt[public-url]}" --env "WEB_URL=${opt[public-url]}"
-    --env "CONSOLE_URL=${opt[console-url]}")
+    --env "KANRI_CONSOLE_URL=${opt[console-url]}" --env "CONSOLE_URL=${opt[console-url]}")
   local release=${opt[release-base]} number='(0|[1-9][0-9]*)'
   local base_pattern="v$number\.$number\.$number" identifier="($number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
   local suffix_pattern="$identifier(\.$identifier)*"
@@ -184,7 +185,7 @@ deploy() {
   else
     old=''
   fi
-  local file='web.Dockerfile' asset='kanri-web.tar.gz'
+  local file='web.Dockerfile' asset='kanri-web-ssr.tar.gz'
   local sum id
   fetch "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
   fetch "$release/$file" -o "$tmp/$file"

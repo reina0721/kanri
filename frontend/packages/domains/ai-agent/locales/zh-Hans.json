@@ -1,0 +1,11 @@
+{
+  "ai.title": "AI 助手 & Agent",
+  "ai.subtitle": "跨空间三平面权限感知问答、#blockId 原文快览溯源与可视化 MCP 工具编排",
+  "ai.askPlaceholder": "向当前工作区提问，或让 AI 提炼会议纪要与行动项...",
+  "ai.send": "发送",
+  "ai.mcpTitle": "外部 Agent (MCP) 可视化连接中心",
+  "ai.mcpCopy": "一键复制 MCP 配置",
+  "ai.unconfiguredTitle": "尚未配置大模型服务",
+  "ai.unconfiguredDesc": "管理员前往控制台配置模型 API 后，即可启用跨空间问答与行内 AI 创作。",
+  "ai.openConsole": "前往管理控制台配置"
+}

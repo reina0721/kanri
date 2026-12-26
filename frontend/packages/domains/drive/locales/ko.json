@@ -1,0 +1,8 @@
+{
+  "drive.title": "물리 드라이브",
+  "drive.subtitle": "1:1 원본 파일 저장, .kanriignore 사전 검사 및 원클릭 클라우드 변환",
+  "drive.upload": "파일 업로드",
+  "drive.openLocalSyncFolder": "로컬 동기화 폴더 열기",
+  "drive.upgradeToSuite": "공간 스위트로 업그레이드",
+  "drive.empty": "파일이 없습니다. 드래그하거나 업로드하여 시작하세요."
+}
