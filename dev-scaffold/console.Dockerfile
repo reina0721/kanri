@@ -2,7 +2,7 @@
 FROM node:26-alpine
 
 WORKDIR /workspace/console
-RUN npm install -g pnpm@12.23.0
+RUN npm install -g pnpm@12.26.0
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --ignore-scripts

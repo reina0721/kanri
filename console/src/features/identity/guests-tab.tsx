@@ -29,6 +29,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface GuestsTabProps {
   canWrite: boolean
@@ -260,10 +261,18 @@ export function GuestsTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {guests.length === 0 ? (
+                {guestsQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={guestsQ.error}
+                    onRetry={() => void guestsQ.refetch()}
+                    isRetrying={guestsQ.isFetching}
+                    testId='identity-guests-error'
+                  />
+                ) : guests.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-6 text-center text-xs text-muted-foreground'>
-                      {t('common.empty')}
+                      {guestsQ.isLoading ? t('common.loading') : t('common.empty')}
                     </TableCell>
                   </TableRow>
                 ) : (

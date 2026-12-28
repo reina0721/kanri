@@ -578,7 +578,12 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		s.syncNodeLinks(ctx, in.SpaceID, nodeID, dispName, mt, blobInfo.SHA256, nil, now)
 		s.pinIfProtected(ctx, in.SpaceID, nodeID, ancestors, in.ActorAccountID, now, blobInfo.SHA256)
 		s.trackNodeMetric(in.SpaceID, nodeID, 0, 0, 1)
-		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.ActorAccountID, nodeID)
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.ActorAccountID, nodeID, spaceUpdateMeta{
+			versionNo: 1,
+			blobHash:  blobInfo.SHA256,
+			updatedAt: now,
+			updatedBy: in.ActorAccountID,
+		})
 		s.emitDomainEvent(ctx, "node.created", in.SpaceID, nodeID, in.ActorAccountID, map[string]any{
 			"name": dispName, "kind": api.NodeKindFile, "blobHash": blobInfo.SHA256, "versionNo": int64(1), "source": source,
 		})
@@ -628,6 +633,7 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		preloadedShareRefs = refs
 	}
 	var nextVer, revNo int64
+	var conflictDoc *nodeDoc
 	err = st.WithinTx(ctx, func(txCtx context.Context) error {
 		nodesCol := st.Collection(colNodes)
 		var cur nodeDoc
@@ -644,7 +650,9 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 			return api.ErrNotFound
 		}
 		if in.BaseVersionNo > 0 && cur.CurrentVersionNo != in.BaseVersionNo {
-			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
+			curCopy := cur
+			conflictDoc = &curCopy
+			return api.ErrConflict
 		}
 		nextVer = cur.CurrentVersionNo + 1
 		var updated nodeDoc
@@ -676,7 +684,9 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 			return err
 		}
 		if !fauFound {
-			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
+			curCopy := cur
+			conflictDoc = &curCopy
+			return api.ErrConflict
 		}
 		if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
 			return err
@@ -717,12 +727,24 @@ func (s *Store) CommitFileVersion(ctx context.Context, in api.CommitFileInput) (
 		}}, now)
 	})
 	if err != nil {
+		if conflictDoc != nil {
+			exp := in.BaseVersionNo
+			if exp <= 0 {
+				exp = conflictDoc.CurrentVersionNo
+			}
+			return api.CommitFileResult{}, s.buildVersionConflict(ctx, *conflictDoc, exp, in.ActorAccountID, fullPath)
+		}
 		return api.CommitFileResult{}, err
 	}
 	s.syncNodeLinks(ctx, in.SpaceID, doc.NodeID, doc.Name, mt, blobInfo.SHA256, nil, now)
 	s.pinIfProtected(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, blobInfo.SHA256)
 	s.trackNodeMetric(in.SpaceID, doc.NodeID, 0, 0, 1)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.ActorAccountID, doc.NodeID)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.ActorAccountID, doc.NodeID, spaceUpdateMeta{
+		versionNo: nextVer,
+		blobHash:  blobInfo.SHA256,
+		updatedAt: now,
+		updatedBy: in.ActorAccountID,
+	})
 	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, doc.NodeID, in.ActorAccountID, map[string]any{
 		"name": doc.Name, "kind": api.NodeKindFile, "blobHash": blobInfo.SHA256, "versionNo": nextVer, "source": source,
 	})

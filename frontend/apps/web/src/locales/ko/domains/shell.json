@@ -1,0 +1,99 @@
+{
+  "shell": {
+    "rail": {
+      "home": "홈",
+      "inbox": "받은편지함",
+      "spaces": "지식 공간",
+      "drive": "내 드라이브",
+      "bases": "다차원 테이블",
+      "tasks": "협업 작업",
+      "calendar": "캘린더",
+      "templates": "템플릿",
+      "ai": "AI 도우미",
+      "search": "빠른 검색",
+      "feedback": "피드백",
+      "notifications": "알림",
+      "adminConsole": "관리 콘솔",
+      "settings": "개인 설정",
+      "openMenu": "내비게이션 열기",
+      "collapseSidebar": "사이드바 접기",
+      "expandSidebar": "사이드바 펼치기"
+    },
+    "createMenu": {
+      "trigger": "새로 만들기",
+      "cloudDoc": "클라우드 문서",
+      "cloudDocDesc": "실시간 협업 리치 텍스트 및 Markdown 문서",
+      "form": "독립 폼",
+      "formDesc": "설문 수집 및 공개 제출 폼",
+      "bitable": "다차원 테이블",
+      "bitableDesc": "그리드, 칸반, 갤러리 및 자동화",
+      "sheet": "온라인 스프레드시트",
+      "sheetDesc": "수식 계산 및 다중 시트 협업",
+      "whiteboard": "화이트보드",
+      "whiteboardDesc": "다이어그램, 플로우 및 무한 캔버스",
+      "mindnote": "마인드노트",
+      "mindnoteDesc": "구조화된 마인드맵 및 개요",
+      "folder": "새 폴더",
+      "uploadFiles": "파일 업로드",
+      "uploadFolder": "폴더 업로드",
+      "importKb": "지식 베이스 가져오기",
+      "fromTemplate": "템플릿에서 만들기",
+      "creating": "만드는 중...",
+      "createSuccess": "{{name}} 생성됨",
+      "selectSpaceFirst": "먼저 공간을 선택하거나 생성하세요"
+    },
+    "quickLinks": {
+      "overview": "공간 개요",
+      "recent": "최근 항목",
+      "shares": "내 공유",
+      "tags": "태그",
+      "trash": "휴지통",
+      "settings": "공간 설정",
+      "treeTitle": "디렉터리",
+      "personalSpace": "개인 공간",
+      "teamSpaces": "팀 공간",
+      "archivedSpaces": "보관된 공간",
+      "showArchived": "보관된 공간 표시"
+    },
+    "accents": {
+      "blue": "블루",
+      "sakura": "사쿠라 핑크",
+      "violet": "바이올렛",
+      "emerald": "에메랄드",
+      "amber": "앰버"
+    },
+    "workspace": {
+      "loading": "워크스페이스 불러오는 중...",
+      "redirectingLogin": "로그인 페이지로 이동 중...",
+      "setupRequiredTitle": "초기 설정이 완료되지 않았습니다",
+      "setupRequiredDesc": "관리 콘솔에서 스토리지 구성과 관리자 계정 초기화를 완료하세요.",
+      "openAdminSetup": "관리 콘솔 열기",
+      "backendUnavailableTitle": "백엔드 서버에 연결할 수 없습니다",
+      "backendUnavailableDesc": "서버 상태와 네트워크 연결을 확인한 뒤 다시 시도하세요.",
+      "retryConnection": "다시 연결",
+      "comingInWave": "워크스페이스 컨테이너가 연결되었습니다",
+      "allSpaces": "모든 공간",
+      "createFirstSpace": "첫 번째 공간 만들기",
+      "manageSpaces": "전체 공간 보기",
+      "noRecentFiles": "최근 방문한 항목이 없습니다",
+      "noShares": "공유 링크가 없습니다",
+      "noTags": "태그가 없습니다",
+      "noTasks": "진행 중인 작업이 없습니다",
+      "noEvents": "예정된 일정이 없습니다",
+      "noTemplates": "사용 가능한 템플릿이 없습니다",
+      "noBases": "다차원 테이블이 없습니다",
+      "noNotifications": "새 알림이 없습니다",
+      "publicShareTitle": "공유 콘텐츠",
+      "publicFormTitle": "공개 폼",
+      "announcementDismiss": "공지 닫기"
+    },
+    "theme": {
+      "light": "라이트",
+      "dark": "다크",
+      "system": "시스템 설정"
+    },
+    "sidePeek": {
+      "open": "사이드 피크로 열기"
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
@@ -17,6 +17,7 @@ import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminUserOptions } from '@/lib/entity-pickers'
 import { usePublicSiteConfig } from '@/lib/site-config'
+import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -36,6 +37,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 function formatPlatformBadge(platform: string, osVersion?: string, arch?: string): string {
@@ -111,6 +113,7 @@ export function SyncClientsPage({
         page,
         pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const releasesQ = useQuery({
@@ -412,6 +415,26 @@ export function SyncClientsPage({
               {t('syncClients.includeRevoked')}
             </Label>
           </div>
+
+          {(search.trim() || accountFilter || platformFilter || includeRevoked) && (
+            <Button
+              type='button'
+              size='sm'
+              variant='ghost'
+              className='h-9 text-xs'
+              onClick={() => {
+                setSearch('')
+                setAccountFilter('')
+                setAccountFilterLabel('')
+                setPlatformFilter('')
+                setIncludeRevoked(false)
+                setPage(1)
+              }}
+              data-testid='sync-reset-filters-btn'
+            >
+              {t('shares.resetFilters')}
+            </Button>
+          )}
         </div>
 
         <div className='overflow-x-auto rounded-lg border bg-card'>
@@ -426,13 +449,20 @@ export function SyncClientsPage({
                 <TableHead className='text-right'>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody
+              className={cn(
+                'transition-opacity duration-150',
+                clientsQ.isFetching && !clientsQ.isLoading && 'opacity-70',
+              )}
+            >
               {clientsQ.isError ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='py-10 text-center text-destructive'>
-                    {parseAdminError(clientsQ.error).message}
-                  </TableCell>
-                </TableRow>
+                <QueryErrorTableRow
+                  colSpan={6}
+                  error={clientsQ.error}
+                  onRetry={() => void clientsQ.refetch()}
+                  isRetrying={clientsQ.isFetching}
+                  testId='sync-clients-error-row'
+                />
               ) : items.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className='py-10 text-center text-muted-foreground'>

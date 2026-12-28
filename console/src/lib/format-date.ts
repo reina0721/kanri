@@ -17,10 +17,10 @@ function resolveDateLocale(lang?: string): Locale {
   return DATE_FNS_LOCALES[base] ?? enUS
 }
 
-export function formatTimestamp(iso?: string | null, lang?: string): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
+export function formatTimestamp(value?: string | number | null, lang?: string): string {
+  if (value === undefined || value === null || value === '' || value === 0) return '—'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return String(value)
   return format(d, 'yyyy-MM-dd HH:mm', { locale: resolveDateLocale(lang) })
 }
 

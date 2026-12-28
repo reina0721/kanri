@@ -13,5 +13,16 @@
   "runtimeconfig.rate_limited": "Too many requests; please retry shortly.",
   "runtimeconfig.revision_not_found": "Requested configuration revision was not found.",
   "runtimeconfig.service_unavailable": "Runtime configuration service is temporarily unavailable.",
+  "runtimeconfig.site_portal_editor_auto_save_debounce_ms": "Idle delay in milliseconds before the editor automatically saves pending edits (400–10000 ms).",
+  "runtimeconfig.site_portal_editor_auto_save_max_wait_ms": "Maximum interval in milliseconds before forcing an editor auto-save during continuous typing (2000–60000 ms).",
+  "runtimeconfig.site_portal_editor_conflict_policy": "Default conflict resolution strategy when concurrent edits collide (auto_merge_clean, prompt_always, or auto_branch_copy).",
+  "runtimeconfig.site_portal_editor_max_transient_save_retries": "Maximum automatic retry attempts for transient network or gateway errors while saving in the editor (0–5).",
+  "runtimeconfig.site_portal_workspace_auto_collapse_tree_on_focus_routes": "Automatically collapse the space file tree on focused operational views such as Inbox, Tasks, Calendar, AI, and Settings.",
+  "runtimeconfig.site_portal_workspace_default_doc_width": "Default reading width for Cloud Docs (reading, wide, or full) unless overridden by user preferences or document frontmatter.",
+  "runtimeconfig.site_portal_workspace_default_home_modules": "Default visible sections and ordering on the Workbench home page (quick_launch, spaces, bookmarks, recent, reviews, activity).",
+  "runtimeconfig.site_portal_workspace_enabled_suites": "Creation suites enabled across menus, quick launch, and document embeds (doc, sheet, bitable, form, whiteboard, mindnote).",
+  "runtimeconfig.site_portal_workspace_side_peek_enabled": "Allow opening documents, tasks, inbox items, and search results in a floating side peek panel without leaving the current view.",
+  "runtimeconfig.site_portal_workspace_tab_strip_mode": "Workspace tab strip display mode (hidden for single-bar focus, or compact for a lightweight tab strip).",
+  "runtimeconfig.site_portal_workspace_zero_modal_creation": "Create new pages and suite items immediately as untitled drafts with inline title focus instead of showing a naming modal.",
   "runtimeconfig.too_many_keys": "At most {max} feature flag keys may be evaluated per request."
 }

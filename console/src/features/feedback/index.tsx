@@ -234,7 +234,7 @@ export function FeedbackPage({
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiOpen')}</p>
-                <p className='text-2xl font-bold' data-testid='feedback-kpi-open'>
+                <p className='text-2xl font-bold tabular-nums' data-testid='feedback-kpi-open'>
                   {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.open ?? '—')}
                 </p>
               </div>
@@ -250,7 +250,7 @@ export function FeedbackPage({
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.statuses.triaging')}</p>
-                <p className='text-2xl font-bold' data-testid='feedback-kpi-triaging'>
+                <p className='text-2xl font-bold tabular-nums' data-testid='feedback-kpi-triaging'>
                   {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.triaging ?? '—')}
                 </p>
               </div>
@@ -266,7 +266,7 @@ export function FeedbackPage({
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiInProgress')}</p>
-                <p className='text-2xl font-bold' data-testid='feedback-kpi-in-progress'>
+                <p className='text-2xl font-bold tabular-nums' data-testid='feedback-kpi-in-progress'>
                   {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.inProgress ?? '—')}
                 </p>
               </div>
@@ -282,7 +282,7 @@ export function FeedbackPage({
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiResolved')}</p>
-                <p className='text-2xl font-bold' data-testid='feedback-kpi-resolved'>
+                <p className='text-2xl font-bold tabular-nums' data-testid='feedback-kpi-resolved'>
                   {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.resolved ?? '—')}
                 </p>
               </div>
@@ -298,7 +298,7 @@ export function FeedbackPage({
             <CardContent className='flex items-center justify-between p-4'>
               <div>
                 <p className='text-xs text-muted-foreground'>{t('feedback.kpiTotal')}</p>
-                <p className='text-2xl font-bold' data-testid='feedback-kpi-total'>
+                <p className='text-2xl font-bold tabular-nums' data-testid='feedback-kpi-total'>
                   {summaryQ.isError || summaryQ.isPending ? '—' : (summary?.total ?? '—')}
                 </p>
               </div>
@@ -373,6 +373,31 @@ export function FeedbackPage({
             <option value='updatedAt'>{t('feedback.sortUpdated')}</option>
             <option value='priority'>{t('feedback.sortPriority')}</option>
           </select>
+
+          {(status || category || priority || search.trim()) && (
+            <Button
+              type='button'
+              size='sm'
+              variant='ghost'
+              className='h-9 text-xs'
+              onClick={() => {
+                setStatusState('')
+                setCategoryState('')
+                setPriorityState('')
+                setSearchState('')
+                setPage(1)
+                onUrlStateChange?.({
+                  status: undefined,
+                  category: undefined,
+                  priority: undefined,
+                  q: undefined,
+                })
+              }}
+              data-testid='feedback-reset-filters-btn'
+            >
+              {t('shares.resetFilters')}
+            </Button>
+          )}
         </div>
 
         {/* Bulk Action Bar */}

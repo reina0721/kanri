@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { RbacPage } from '@/features/rbac'
 
-export interface RbacSearch {
+interface RbacSearch {
   tab?: 'roles' | 'bindings' | 'perms' | 'explain'
   explainUid?: number
   explainPerm?: string

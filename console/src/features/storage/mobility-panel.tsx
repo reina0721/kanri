@@ -61,6 +61,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 import { isValidStoreId } from './store-utils'
 
 function formatBytes(bytes?: number): string {
@@ -1132,7 +1133,15 @@ export function MobilityPanel({ snapshot }: MobilityPanelProps) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {jobs.length === 0 ? (
+                {jobsQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={jobsQ.error}
+                    onRetry={() => void jobsQ.refetch()}
+                    isRetrying={jobsQ.isFetching}
+                    testId='mobility-jobs-error'
+                  />
+                ) : jobs.length === 0 ? (
                   <TableRow>
                     <TableCell
                       colSpan={5}

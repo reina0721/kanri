@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface ServiceAccountsTabProps {
   canWrite: boolean
@@ -288,10 +289,18 @@ export function ServiceAccountsTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(saQ.data ?? []).length === 0 ? (
+                {saQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={saQ.error}
+                    onRetry={() => void saQ.refetch()}
+                    isRetrying={saQ.isFetching}
+                    testId='identity-sa-error'
+                  />
+                ) : (saQ.data ?? []).length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-6 text-center text-xs text-muted-foreground'>
-                      {t('common.empty')}
+                      {saQ.isLoading ? t('common.loading') : t('common.empty')}
                     </TableCell>
                   </TableRow>
                 ) : (

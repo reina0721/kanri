@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/maypok86/otter/v2"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
 	"github.com/reina0721/kanri/backend/contracts/infra/docpreview"
@@ -25,6 +26,7 @@ import (
 	cfgpkg "github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/config"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/spaces/internal/spaces"
 	"github.com/reina0721/kanri/backend/kernel/host"
+	"golang.org/x/sync/singleflight"
 )
 
 const spacesMetaInvalidChannel = "spaces:meta-invalidated"
@@ -639,6 +641,18 @@ func (l *NodeLookupStore) LookupNode(ctx context.Context, spaceID, nodeID string
 	}, nil
 }
 
+type idempotencyReceipt struct {
+	PayloadSHA256 string
+	Node          api.Node
+}
+
+type spaceUpdateMeta struct {
+	versionNo int64
+	blobHash  string
+	updatedAt int64
+	updatedBy string
+}
+
 type Store struct {
 	sharePolicy      SharePolicyReader
 	shareGrants      ShareGrants
@@ -673,12 +687,41 @@ type Store struct {
 	metricsBuf       *metricsBuffer
 	zipKeyOnce       sync.Once
 	zipHMACKey       []byte
+	idempGroup       singleflight.Group
+	idempOnce        sync.Once
+	idempCache       *otter.Cache[string, idempotencyReceipt]
+}
+
+const (
+	idempCacheMaxSize = 4096
+	idempCacheTTL     = 15 * time.Minute
+)
+
+func (s *Store) ensureIdempCache() *otter.Cache[string, idempotencyReceipt] {
+	s.idempOnce.Do(func() {
+		if s.idempCache != nil {
+			return
+		}
+		c, err := otter.New(&otter.Options[string, idempotencyReceipt]{
+			MaximumSize: idempCacheMaxSize,
+			ExpiryCalculator: otter.ExpiryWritingFunc(func(_ otter.Entry[string, idempotencyReceipt]) time.Duration {
+				return idempCacheTTL
+			}),
+		})
+		if err == nil {
+			s.idempCache = c
+		}
+	})
+	return s.idempCache
 }
 
 // PurgeCaches evicts cached space metadata on live store rebinding.
 func (s *Store) PurgeCaches() {
 	if s != nil && s.spaceCache != nil {
 		s.spaceCache.Purge()
+	}
+	if s != nil && s.idempCache != nil {
+		s.idempCache.InvalidateAll()
 	}
 }
 
@@ -1009,7 +1052,7 @@ func (s *Store) requireVisibleAndCap(ctx context.Context, spaceID, nodeID string
 	return dec, nil
 }
 
-func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisionNo int64, source, actorAccountID, nodeID string) {
+func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisionNo int64, source, actorAccountID, nodeID string, meta ...spaceUpdateMeta) {
 	if s.realtime == nil {
 		return
 	}
@@ -1023,6 +1066,21 @@ func (s *Store) publishSpaceUpdated(ctx context.Context, spaceID string, revisio
 	}
 	if nodeID != "" {
 		msg["nodeId"] = nodeID
+	}
+	if len(meta) > 0 {
+		m := meta[0]
+		if m.versionNo > 0 {
+			msg["versionNo"] = m.versionNo
+		}
+		if m.blobHash != "" {
+			msg["blobHash"] = m.blobHash
+		}
+		if m.updatedAt > 0 {
+			msg["updatedAt"] = time.UnixMilli(m.updatedAt).UTC().Format(time.RFC3339)
+		}
+		if m.updatedBy != "" {
+			msg["updatedBy"] = m.updatedBy
+		}
 	}
 	payload, _ := json.Marshal(msg)
 	_ = realtime.PublishRoom(ctx, s.realtime, "space:"+spaceID, "space.updated", payload)

@@ -63,7 +63,10 @@
     "groupContent": "콘텐츠 및 협업",
     "groupSecurity": "보안 및 컴플라이언스",
     "groupPlatform": "플랫폼 및 인프라",
-    "diagnostics": "런타임 로그 및 진단 콘솔"
+    "diagnostics": "런타임 로그 및 진단 콘솔",
+    "sidebarTitle": "사이드바",
+    "mobileSidebarDesc": "모바일 사이드바를 표시합니다.",
+    "toggleSidebar": "사이드바 전환"
   },
   "common": {
     "create": "생성",
@@ -98,7 +101,8 @@
     "unknown": "알 수 없음",
     "unreachable": "연결 불가",
     "download": "다운로드",
-    "pageSize": "페이지당 행 수"
+    "pageSize": "페이지당 행 수",
+    "noData": "데이터가 없습니다"
   },
   "auth": {
     "signInTitle": "관리자 로그인",
@@ -227,7 +231,8 @@
       "revokeInactiveDesc": "지정한 시간 이상 활동이 없는 모든 세션을 강제 종료합니다.",
       "inactiveHoursLabel": "비활성 기준 시간 (시간)"
     },
-    "openFeedbackCard": "미처리 피드백"
+    "openFeedbackCard": "미처리 피드백",
+    "workspacePoliciesQuickAction": "워크스페이스 경험 정책"
   },
   "users": {
     "title": "직원 및 계정 관리",
@@ -1061,9 +1066,16 @@
       "openBtn": "추가 인증 (Step-Up)",
       "title": "민감 작업 추가 인증 (Step-Up 2FA)",
       "desc": "보호된 ACL 변경을 이 세션에서 잠금 해제하려면 2차 인증을 완료하세요.",
+      "description": "보호된 ACL 변경을 이 세션에서 잠금 해제하려면 2차 인증을 완료하세요.",
+      "method": {
+        "totp": "인증 앱 (TOTP)",
+        "email": "이메일 코드"
+      },
       "emailMethod": "이메일 코드",
       "sendCodeBtn": "이메일 코드 발송",
+      "sendEmail": "이메일 코드 발송",
       "codeLabel": "인증 코드",
+      "codePlaceholder": "6자리 인증 코드를 입력하세요",
       "verifyBtn": "인증 및 잠금 해제",
       "emailSent": "이메일로 추가 인증 코드를 발송했습니다",
       "verified": "이 세션의 Step-Up 2FA 인증이 완료되었습니다"
@@ -1392,7 +1404,10 @@
       "anchorLabel": "체크포인트 앵커 (순번 #{{seq}})",
       "anomaliesTitle": "감지된 이상 항목 ({{count}})",
       "validToast": "{{count}}건의 감사 로그 무결성을 확인했습니다",
-      "invalidToast": "해시 체인 검증에서 {{count}}건의 이상이 발견되었습니다"
+      "invalidToast": "해시 체인 검증에서 {{count}}건의 이상이 발견되었습니다",
+      "colSeq": "순번",
+      "colFactId": "레코드 ID",
+      "colKindDetail": "유형 / 상세"
     },
     "siem": {
       "sinksTitle": "SIEM 전달 싱크 목록",
@@ -2026,7 +2041,13 @@
           "editorMaxFilesPerBatch": "에디터 일괄 업로드 최대 파일 수",
           "editorAttachmentSubfolder": "에디터 기본 첨부 하위 폴더",
           "uploadHashConcurrency": "업로드 해시 계산 동시성",
-          "uploadMaxTransientRetries": "업로드 일시 오류 최대 재시도 횟수"
+          "uploadMaxTransientRetries": "업로드 일시 오류 최대 재시도 횟수",
+          "workspaceEnabledSuites": "활성화된 제작 스위트",
+          "workspaceDefaultHomeModules": "워크벤치 기본 홈 모듈",
+          "workspaceZeroModalCreation": "모달 없는 즉시 페이지 생성",
+          "workspaceDefaultDocWidth": "클라우드 문서 기본 너비",
+          "workspaceSidePeekEnabled": "유니버설 사이드 피크 활성화",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "집중 경로에서 스페이스 트리 자동 접기"
         },
         "storage_mobility": {
           "defaultMaxMBps": "기본 마이그레이션 대역폭 제한(MB/s)",
@@ -2160,7 +2181,13 @@
         },
         "site_portal": {
           "uploadHashConcurrency": "분할 업로드 시 클라이언트 측 SHA-256 해시 계산에 사용할 최대 동시 워커 수입니다.",
-          "uploadMaxTransientRetries": "청크 업로드 중 일시적인 네트워크 또는 5xx 오류 발생 시 최대 자동 재시도 횟수입니다."
+          "uploadMaxTransientRetries": "청크 업로드 중 일시적인 네트워크 또는 5xx 오류 발생 시 최대 자동 재시도 횟수입니다.",
+          "workspaceEnabledSuites": "생성 메뉴, 워크벤치 빠른 실행 및 슬래시 임베드에 표시할 제작 스위트와 표시 순서를 제어합니다.",
+          "workspaceDefaultHomeModules": "사용자 개별 맞춤 설정 이전에 적용되는 홈 화면의 기본 섹션과 표시 순서입니다.",
+          "workspaceZeroModalCreation": "파일 이름 입력 모달 없이 제목 없는 페이지를 즉시 생성하고 인라인 제목에 포커스합니다.",
+          "workspaceDefaultDocWidth": "문서 frontmatter나 사용자 설정으로 재정의되지 않았을 때 사용하는 기본 문서 너비입니다.",
+          "workspaceSidePeekEnabled": "현재 작업 맥락을 벗어나지 않고 문서, 승인, 작업 및 역링크를 플로팅 사이드 피크로 열 수 있습니다.",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "받은 편지함, 작업, 캘린더, AI, 설정 등 집중 경로에서 관련 없는 스페이스 파일 트리를 자동으로 접습니다."
         },
         "security_dlp": {
           "stepUpEmailCooldownSeconds": "동일 사용자에게 추가 인증 이메일을 다시 발송하기 전 최소 대기 시간(초)입니다."
@@ -2378,9 +2405,40 @@
         "defaultPresentationView": {
           "slides": "슬라이드 보기",
           "pdf": "PDF 페이지"
+        },
+        "workspaceEnabledSuites": {
+          "doc": "클라우드 문서",
+          "sheet": "스프레드시트",
+          "bitable": "다차원 테이블",
+          "form": "폼",
+          "whiteboard": "화이트보드",
+          "mindnote": "마인드노트"
+        },
+        "workspaceDefaultHomeModules": {
+          "quick_launch": "빠른 생성",
+          "spaces": "스페이스",
+          "bookmarks": "북마크",
+          "recent": "최근 항목",
+          "reviews": "검토 대기",
+          "activity": "활동 피드"
+        },
+        "workspaceDefaultDocWidth": {
+          "reading": "읽기 폭(기본)",
+          "wide": "와이드 폭",
+          "full": "전체 너비"
         }
       },
-      "invalidJsonFieldError": "JSON 구문이 올바르지 않습니다. 저장하기 전에 수정하세요"
+      "invalidJsonFieldError": "JSON 구문이 올바르지 않습니다. 저장하기 전에 수정하세요",
+      "modifiedBadge": "수정됨",
+      "unsavedChangesBadge": "미저장 {{count}}건",
+      "resetFieldToDefault": "기본값 복원",
+      "discardChanges": "변경 취소",
+      "resetAllToDefaults": "모두 기본값으로 복원",
+      "multiSelectSummary": "{{selected}} / {{total}}개 활성",
+      "multiSelectOrderHint": "적용 순서(위에서 아래로)",
+      "multiSelectEmpty": "선택된 항목 없음",
+      "moveUp": "위로 이동",
+      "moveDown": "아래로 이동"
     },
     "flags": {
       "descPlaceholder": "설명 (선택 사항)",
@@ -2450,7 +2508,9 @@
       "colScanned": "스캔",
       "colRotated": "순환됨",
       "colSkipped": "건너뜀",
-      "colFailed": "실패"
+      "colFailed": "실패",
+      "revealValue": "값 표시",
+      "hideValue": "값 숨기기"
     },
     "infra": {
       "manageTopologyBtn": "스토리지 토폴로지 관리",
@@ -2469,7 +2529,12 @@
       "secretPreservedHint": "비워두면 기존 저장된 비밀키 유지",
       "pathStyleLabel": "Path Style 강제 (MinIO / 자체 S3용)",
       "saveBtn": "연결 확인 및 저장",
-      "savedRestartToast": "인프라 설정이 저장되었습니다. 백엔드를 재시작해 주세요"
+      "savedRestartToast": "인프라 설정이 저장되었습니다. 백엔드를 재시작해 주세요",
+      "s3EndpointLabel": "엔드포인트",
+      "s3BucketLabel": "버킷",
+      "s3RegionLabel": "리전",
+      "s3AccessKeyLabel": "액세스 키 ID",
+      "s3SecretKeyLabel": "시크릿 액세스 키"
     },
     "update": {
       "elevatedDesc": "업데이트 소스 설정, 서명 검증, 사전 다운로드 및 업그레이드/롤백에는 고권한 운영 Bearer 세션이 필요합니다.",
@@ -2642,7 +2707,8 @@
         "verifyFailedToast": "백업 무결성 검증 실패",
         "colArtifacts": "아티팩트",
         "colSize": "전체 크기"
-      }
+      },
+      "colProgressCounts": "검사됨 / 대기 중 / 변경됨 / 무효"
     },
     "diagnosticsTab": "진단 센터",
     "diagnostics": {
@@ -3671,7 +3737,11 @@
   },
   "shares": {
     "title": "전 공간 공유 링크 거버넌스",
-    "subtitle": "모든 지식 공간의 외부 공개 및 내부 공유 링크를 감사하고 노출 위험을 즉시 차단합니다",
+    "subtitle": "모든 공간의 파일 공유 링크와 독립 수집 폼을 감사하고 즉시 일시중지·종료·폐기합니다",
+    "tabs": {
+      "links": "파일 및 폴더 공유",
+      "forms": "수집 폼 거버넌스"
+    },
     "filtersTitle": "거버넌스 필터",
     "filtersDesc": "공간, 생성자, 접근 범위, 비밀번호 보호 여부, 조회수 또는 검색어로 필터링합니다.",
     "filterSpace": "공간",
@@ -3717,7 +3787,43 @@
     "revokeConfirmDesc": "{{name}}의 공유 링크를 즉시 무효화하시겠습니까? 기존 방문자의 접근이 즉시 차단됩니다.",
     "bulkRevokeConfirmTitle": "공유 링크 일괄 긴급 폐기",
     "bulkRevokeConfirmDesc": "선택한 {{count}}개의 공유 링크를 모든 공간에서 즉시 무효화하시겠습니까?",
-    "bulkRevokeConfirmBtn": "선택 항목 모두 폐기"
+    "bulkRevokeConfirmBtn": "선택 항목 모두 폐기",
+    "forms": {
+      "filtersTitle": "폼 거버넌스 필터",
+      "filtersDesc": "공간, 수집 상태, 접근 범위 또는 검색어로 독립 설문 및 접수 폼을 필터링합니다.",
+      "statusAll": "전체 상태",
+      "statusCollecting": "수집 중",
+      "statusPaused": "일시중지됨",
+      "statusClosed": "종료됨",
+      "statusDraft": "초안",
+      "scopePublicAnonymous": "외부 익명 공개",
+      "scopeOrgAuthenticated": "조직 인증 멤버",
+      "scopeOrgScoped": "지정 팀·역할 한정",
+      "searchPlaceholder": "폼 제목, 공간명 또는 ID 검색...",
+      "colForm": "폼 / 공간",
+      "colMode": "유형",
+      "colScope": "접근 범위",
+      "colSubmissions": "제출 수",
+      "colUpdated": "최근 업데이트",
+      "modeSurvey": "설문",
+      "modeIntake": "접수",
+      "untitledForm": "제목 없는 폼",
+      "empty": "생성된 독립 수집 폼이 없습니다.",
+      "emptyFiltered": "현재 필터와 일치하는 폼이 없습니다.",
+      "noPermissionTitle": "폼 거버넌스 접근 권한 필요",
+      "noPermissionDesc": "모든 공간의 수집 폼을 감사하려면 admin.shares.read 권한이 필요합니다.",
+      "pauseBtn": "일시중지",
+      "resumeBtn": "수집 재개",
+      "closeBtn": "종료",
+      "pausedToast": "\"{{title}}\" 폼 수집을 일시중지했습니다",
+      "resumedToast": "\"{{title}}\" 폼 수집을 재개했습니다",
+      "closedToast": "\"{{title}}\" 폼을 종료했습니다",
+      "pauseConfirmTitle": "폼 수집 일시중지",
+      "pauseConfirmDesc": "\"{{title}}\" 폼의 신규 응답 접수를 일시중지하시겠습니까? 기존 응답은 유지되며 언제든 다시 재개할 수 있습니다.",
+      "closeConfirmTitle": "폼 종료",
+      "closeConfirmDesc": "\"{{title}}\" 폼을 즉시 종료하시겠습니까? 관리자가 다시 열기 전까지 신규 응답을 제출할 수 없습니다."
+    },
+    "emptyFiltered": "현재 필터 조건과 일치하는 공유 링크가 없습니다"
   },
   "dlp": {
     "title": "DLP 보안 정책 센터",
@@ -3899,7 +4005,8 @@
       "delegateToPlaceholder": "대체 검토자 선택...",
       "delegateReasonLabel": "재할당 사유",
       "delegateReasonPlaceholder": "예: 기존 검토자 부재로 팀장에게 위임",
-      "delegateConfirmBtn": "재할당 확인"
+      "delegateConfirmBtn": "재할당 확인",
+      "emptyFiltered": "현재 필터 조건과 일치하는 승인 요청이 없습니다"
     },
     "locks": {
       "title": "전 공간 활성 문서 체크아웃 잠금",
@@ -3922,7 +4029,8 @@
       "forceUnlockConfirmDesc": "{{name}}의 활성 잠금을 관리자 권한으로 해제하시겠습니까? 보유자의 미저장 편집과 충돌할 수 있습니다.",
       "forceUnlockReasonLabel": "강제 해제 사유 (선택)",
       "forceUnlockReasonPlaceholder": "예: 편집 세션 비정상 종료로 잠금이 잔류함",
-      "unlockedToast": "문서 잠금이 강제 해제되었습니다"
+      "unlockedToast": "문서 잠금이 강제 해제되었습니다",
+      "emptyFiltered": "현재 필터 조건과 일치하는 문서 잠금이 없습니다"
     }
   },
   "identity": {
@@ -4070,7 +4178,25 @@
     "saveQuizBtn": "문제 은행 저장",
     "quizSaved": "입장 퀴즈 문제 은행이 저장되었습니다",
     "rotateSaTitle": "서비스 계정 시크릿을 교체할까요?",
-    "rotateSaDesc": "\"{{name}}\"의 OAuth 클라이언트 시크릿을 교체할까요? 이전 시크릿을 사용하는 클라이언트는 즉시 인증에 실패합니다."
+    "rotateSaDesc": "\"{{name}}\"의 OAuth 클라이언트 시크릿을 교체할까요? 이전 시크릿을 사용하는 클라이언트는 즉시 인증에 실패합니다.",
+    "issuerUrlLabel": "발급자 URL (Issuer URL)",
+    "clientIdLabel": "클라이언트 ID",
+    "clientSecretLabel": "클라이언트 시크릿",
+    "secretUnchangedPlaceholder": "•••••••• (변경 없음)",
+    "scopesLabel": "스코프 (Scopes)",
+    "redirectUrlLabel": "리디렉션 URL (선택)",
+    "redirectUrlPlaceholder": "원본 주소에서 자동 생성",
+    "samlEntityIdLabel": "IdP 엔티티 ID",
+    "samlSsoUrlLabel": "IdP SSO URL",
+    "samlMetadataUrlLabel": "IdP 메타데이터 URL",
+    "samlIdpCertPemLabel": "IdP 서명 인증서 (PEM)",
+    "samlIdpCertUnchangedPlaceholder": "(변경 없음 — 교체하려면 PEM을 붙여넣으세요)",
+    "ldapUrlLabel": "LDAP URL",
+    "ldapBindDnLabel": "바인드 DN (Bind DN)",
+    "ldapBindPasswordLabel": "바인드 비밀번호",
+    "ldapBaseDnLabel": "기준 DN (Base DN)",
+    "ldapUserFilterLabel": "사용자 필터",
+    "ldapGroupFilterLabel": "그룹 필터"
   },
   "ai": {
     "title": "AI 지식 엔진",
@@ -4276,7 +4402,8 @@
       "snapshotMode": "스냅샷 모드 · {{count}}개 항목",
       "autoScroll": "자동 스크롤",
       "empty": "메모리 버퍼에 일치하는 런타임 로그가 없습니다",
-      "copiedCount": "{{count}}개 로그를 복사했습니다"
+      "copiedCount": "{{count}}개 로그를 복사했습니다",
+      "toggleAttrs": "속성 토글"
     },
     "console": {
       "title": "안전 진단 명령 콘솔",

@@ -63,7 +63,10 @@
     "groupContent": "コンテンツとコラボレーション",
     "groupSecurity": "セキュリティとコンプライアンス",
     "groupPlatform": "プラットフォームとインフラ",
-    "diagnostics": "実行ログと診断コンソール"
+    "diagnostics": "実行ログと診断コンソール",
+    "sidebarTitle": "サイドバー",
+    "mobileSidebarDesc": "モバイル用サイドバーを表示します。",
+    "toggleSidebar": "サイドバーを切り替え"
   },
   "common": {
     "create": "作成",
@@ -98,7 +101,8 @@
     "unknown": "不明",
     "unreachable": "到達不能",
     "download": "ダウンロード",
-    "pageSize": "表示件数"
+    "pageSize": "表示件数",
+    "noData": "データがありません"
   },
   "auth": {
     "signInTitle": "管理者ログイン",
@@ -227,7 +231,8 @@
       "revokeInactiveDesc": "指定した時間以上操作のないセッションを一括で強制終了します。",
       "inactiveHoursLabel": "非アクティブ経過時間 (時間)"
     },
-    "openFeedbackCard": "未対応フィードバック"
+    "openFeedbackCard": "未対応フィードバック",
+    "workspacePoliciesQuickAction": "ワークスペース体験ポリシー"
   },
   "users": {
     "title": "社員とアカウント管理",
@@ -1061,9 +1066,16 @@
       "openBtn": "ステップアップ 2FA",
       "title": "ステップアップ 2FA 認証",
       "desc": "保護された ACL 変更をこのセッションで許可するために追加認証を行います。",
+      "description": "保護された ACL 変更をこのセッションで許可するために追加認証を行います。",
+      "method": {
+        "totp": "認証アプリ (TOTP)",
+        "email": "メールコード"
+      },
       "emailMethod": "メールコード",
       "sendCodeBtn": "メールコードを送信",
+      "sendEmail": "メールコードを送信",
       "codeLabel": "認証コード",
+      "codePlaceholder": "6 桁の認証コードを入力",
       "verifyBtn": "認証して解除",
       "emailSent": "ステップアップ認証コードをメールで送信しました",
       "verified": "このセッションのステップアップ 2FA 認証が完了しました"
@@ -1392,7 +1404,10 @@
       "anchorLabel": "チェックポイントアンカー (連番 #{{seq}})",
       "anomaliesTitle": "検出された異常 ({{count}})",
       "validToast": "{{count}} 件の監査ログの整合性を確認しました",
-      "invalidToast": "ハッシュチェーン検証で {{count}} 件の異常が見つかりました"
+      "invalidToast": "ハッシュチェーン検証で {{count}} 件の異常が見つかりました",
+      "colSeq": "連番",
+      "colFactId": "レコード ID",
+      "colKindDetail": "種別 / 詳細"
     },
     "siem": {
       "sinksTitle": "SIEM 転送先シンク一覧",
@@ -2026,7 +2041,13 @@
           "editorMaxFilesPerBatch": "エディタ 1 回の最大アップロードファイル数",
           "editorAttachmentSubfolder": "エディタ添付デフォルトサブフォルダ",
           "uploadHashConcurrency": "アップロードハッシュ計算並列数",
-          "uploadMaxTransientRetries": "アップロード一時エラー最大リトライ回数"
+          "uploadMaxTransientRetries": "アップロード一時エラー最大リトライ回数",
+          "workspaceEnabledSuites": "有効な作成スイート",
+          "workspaceDefaultHomeModules": "ワークベンチ既定ホームモジュール",
+          "workspaceZeroModalCreation": "モーダルなし即時ページ作成",
+          "workspaceDefaultDocWidth": "クラウドドキュメント既定幅",
+          "workspaceSidePeekEnabled": "ユニバーサル・サイドピークを有効化",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "フォーカス画面でスペースツリーを自動収納"
         },
         "storage_mobility": {
           "defaultMaxMBps": "移行帯域上限（MB/s）",
@@ -2160,7 +2181,13 @@
         },
         "site_portal": {
           "uploadHashConcurrency": "分割アップロード時のクライアント側 SHA-256 ハッシュ計算の最大並列ワーカー数。",
-          "uploadMaxTransientRetries": "分割アップロード中にネットワーク障害や 5xx エラーが発生した際の最大自動リトライ回数。"
+          "uploadMaxTransientRetries": "分割アップロード中にネットワーク障害や 5xx エラーが発生した際の最大自動リトライ回数。",
+          "workspaceEnabledSuites": "新規作成メニュー、ワークベンチ起動バー、スラッシュ埋め込みに表示するスイートと並び順を制御します。",
+          "workspaceDefaultHomeModules": "ユーザー個別設定の前に適用されるホーム画面の既定セクションと表示順です。",
+          "workspaceZeroModalCreation": "ファイル名入力モーダルを出さずに無題ページを即時作成し、タイトル入力へフォーカスします。",
+          "workspaceDefaultDocWidth": "ドキュメントの frontmatter やユーザー設定で上書きされない場合の既定本文幅です。",
+          "workspaceSidePeekEnabled": "現在の画面を離れずに、ドキュメント・承認・タスク・バックリンクをサイドピークで開けます。",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "受信トレイ・タスク・カレンダー・AI・設定などの集中ルートで無関係なスペースツリーを自動収納します。"
         },
         "security_dlp": {
           "stepUpEmailCooldownSeconds": "同一ユーザーへのステップアップ認証メール送信間の最小クールダウン秒数。"
@@ -2378,9 +2405,40 @@
         "defaultPresentationView": {
           "slides": "スライド表示",
           "pdf": "PDF ページ"
+        },
+        "workspaceEnabledSuites": {
+          "doc": "クラウドドキュメント",
+          "sheet": "スプレッドシート",
+          "bitable": "多次元テーブル",
+          "form": "フォーム",
+          "whiteboard": "ホワイトボード",
+          "mindnote": "マインドノート"
+        },
+        "workspaceDefaultHomeModules": {
+          "quick_launch": "クイック作成",
+          "spaces": "スペース",
+          "bookmarks": "ブックマーク",
+          "recent": "最近のアクセス",
+          "reviews": "承認・レビュー待ち",
+          "activity": "アクティビティ"
+        },
+        "workspaceDefaultDocWidth": {
+          "reading": "読書幅（標準）",
+          "wide": "ワイド幅",
+          "full": "全幅"
         }
       },
-      "invalidJsonFieldError": "JSON 構文が無効です。保存前に修正してください"
+      "invalidJsonFieldError": "JSON 構文が無効です。保存前に修正してください",
+      "modifiedBadge": "変更あり",
+      "unsavedChangesBadge": "未保存 {{count}} 件",
+      "resetFieldToDefault": "既定値に戻す",
+      "discardChanges": "変更を破棄",
+      "resetAllToDefaults": "すべて既定値に戻す",
+      "multiSelectSummary": "{{selected}} / {{total}} 件有効",
+      "multiSelectOrderHint": "適用順序（上から順）",
+      "multiSelectEmpty": "選択中の項目はありません",
+      "moveUp": "上へ移動",
+      "moveDown": "下へ移動"
     },
     "flags": {
       "descPlaceholder": "説明（任意）",
@@ -2450,7 +2508,9 @@
       "colScanned": "スキャン数",
       "colRotated": "更新数",
       "colSkipped": "スキップ",
-      "colFailed": "失敗数"
+      "colFailed": "失敗数",
+      "revealValue": "値を表示",
+      "hideValue": "値を隠す"
     },
     "infra": {
       "manageTopologyBtn": "ストレージトポロジ管理",
@@ -2469,7 +2529,12 @@
       "secretPreservedHint": "空欄の場合は既存のシークレットを保持",
       "pathStyleLabel": "パススタイル強制（MinIO / 自前 S3 向け）",
       "saveBtn": "接続確認して保存",
-      "savedRestartToast": "インフラ設定を保存しました（要再起動）"
+      "savedRestartToast": "インフラ設定を保存しました（要再起動）",
+      "s3EndpointLabel": "エンドポイント",
+      "s3BucketLabel": "バケット",
+      "s3RegionLabel": "リージョン",
+      "s3AccessKeyLabel": "アクセスキー ID",
+      "s3SecretKeyLabel": "シークレットアクセスキー"
     },
     "update": {
       "elevatedDesc": "更新ソースの変更・署名検証・ステージング・適用には特権運用 Bearer セッションが必要です。",
@@ -2642,7 +2707,8 @@
         "verifyFailedToast": "バックアップ整合性検証に失敗しました",
         "colArtifacts": "成果物",
         "colSize": "合計サイズ"
-      }
+      },
+      "colProgressCounts": "確認済 / 保留中 / 変更済 / 無効"
     },
     "diagnosticsTab": "診断ツール",
     "diagnostics": {
@@ -3671,7 +3737,11 @@
   },
   "shares": {
     "title": "スペース横断 共有リンク統制",
-    "subtitle": "全スペースの外部公開・社内限定共有リンクを監査し、漏えいリスクを即座に失効させます",
+    "subtitle": "全スペースのファイル共有リンクと独立収集フォームを監査し、一時停止・終了・即時失効を行います",
+    "tabs": {
+      "links": "ファイル・フォルダー共有",
+      "forms": "収集フォーム統制"
+    },
     "filtersTitle": "統制フィルター",
     "filtersDesc": "スペース、作成者、公開範囲、パスワード保護、閲覧数、キーワードで絞り込みます。",
     "filterSpace": "スペース",
@@ -3717,7 +3787,43 @@
     "revokeConfirmDesc": "「{{name}}」の共有リンクを直ちに無効化しますか？閲覧者は即座にアクセスできなくなります。",
     "bulkRevokeConfirmTitle": "選択した共有リンクを一括緊急失効",
     "bulkRevokeConfirmDesc": "選択された {{count}} 件の共有リンクを全スペース横断で直ちに無効化しますか？",
-    "bulkRevokeConfirmBtn": "選択分をすべて失効"
+    "bulkRevokeConfirmBtn": "選択分をすべて失効",
+    "forms": {
+      "filtersTitle": "フォーム統制フィルター",
+      "filtersDesc": "スペース、受付状態、公開範囲、キーワードで独立アンケート・受付フォームを絞り込みます。",
+      "statusAll": "すべて",
+      "statusCollecting": "受付中",
+      "statusPaused": "一時停止",
+      "statusClosed": "受付終了",
+      "statusDraft": "下書き",
+      "scopePublicAnonymous": "外部匿名公開",
+      "scopeOrgAuthenticated": "組織メンバー限定",
+      "scopeOrgScoped": "指定チーム・ロール限定",
+      "searchPlaceholder": "フォーム名・スペース名・ID で検索...",
+      "colForm": "フォーム / スペース",
+      "colMode": "種別",
+      "colScope": "公開範囲",
+      "colSubmissions": "回答数",
+      "colUpdated": "最終更新",
+      "modeSurvey": "アンケート",
+      "modeIntake": "受付フォーム",
+      "untitledForm": "名称未設定フォーム",
+      "empty": "独立収集フォームはまだ作成されていません。",
+      "emptyFiltered": "条件に一致するフォームはありません。",
+      "noPermissionTitle": "フォーム統制の閲覧権限が必要です",
+      "noPermissionDesc": "スペース横断で収集フォームを監査するには admin.shares.read 権限が必要です。",
+      "pauseBtn": "一時停止",
+      "resumeBtn": "受付再開",
+      "closeBtn": "受付終了",
+      "pausedToast": "フォーム「{{title}}」の受付を一時停止しました",
+      "resumedToast": "フォーム「{{title}}」の受付を再開しました",
+      "closedToast": "フォーム「{{title}}」の受付を終了しました",
+      "pauseConfirmTitle": "フォーム受付を一時停止",
+      "pauseConfirmDesc": "「{{title}}」の新規回答受付を一時停止しますか？既存の回答は保持され、いつでも再開できます。",
+      "closeConfirmTitle": "フォーム受付を終了",
+      "closeConfirmDesc": "「{{title}}」を直ちに受付終了にしますか？管理者が再開するまで新規回答は送信できなくなります。"
+    },
+    "emptyFiltered": "現在の絞り込み条件に一致する共有リンクはありません"
   },
   "dlp": {
     "title": "DLP セキュリティポリシーセンター",
@@ -3899,7 +4005,8 @@
       "delegateToPlaceholder": "後任の承認者を選択...",
       "delegateReasonLabel": "変更理由",
       "delegateReasonPlaceholder": "例：元の承認者が不在のため上長へ引き継ぎ",
-      "delegateConfirmBtn": "再割り当てを確定"
+      "delegateConfirmBtn": "再割り当てを確定",
+      "emptyFiltered": "現在の絞り込み条件に一致する承認申請はありません"
     },
     "locks": {
       "title": "スペース横断 アクティブチェックアウトロック",
@@ -3922,7 +4029,8 @@
       "forceUnlockConfirmDesc": "「{{name}}」のアクティブなロックを管理者権限で解除しますか？保持者の未保存編集が競合する可能性があります。",
       "forceUnlockReasonLabel": "強制解除の理由（任意）",
       "forceUnlockReasonPlaceholder": "例：編集セッションが異常終了しロックが残留したため",
-      "unlockedToast": "ドキュメントロックを強制解除しました"
+      "unlockedToast": "ドキュメントロックを強制解除しました",
+      "emptyFiltered": "現在の絞り込み条件に一致するドキュメントロックはありません"
     }
   },
   "identity": {
@@ -4070,7 +4178,25 @@
     "saveQuizBtn": "問題集を保存",
     "quizSaved": "入室クイズ問題集を保存しました",
     "rotateSaTitle": "サービスアカウントのシークレットをローテーションしますか？",
-    "rotateSaDesc": "「{{name}}」の OAuth クライアントシークレットをローテーションしますか？旧シークレットを使用するクライアントは直ちに認証に失敗します。"
+    "rotateSaDesc": "「{{name}}」の OAuth クライアントシークレットをローテーションしますか？旧シークレットを使用するクライアントは直ちに認証に失敗します。",
+    "issuerUrlLabel": "発行者 URL (Issuer URL)",
+    "clientIdLabel": "クライアント ID",
+    "clientSecretLabel": "クライアントシークレット",
+    "secretUnchangedPlaceholder": "••••••••（変更なし）",
+    "scopesLabel": "スコープ (Scopes)",
+    "redirectUrlLabel": "リダイレクト URL（任意）",
+    "redirectUrlPlaceholder": "オリジンから自動生成",
+    "samlEntityIdLabel": "IdP エンティティ ID",
+    "samlSsoUrlLabel": "IdP SSO URL",
+    "samlMetadataUrlLabel": "IdP メタデータ URL",
+    "samlIdpCertPemLabel": "IdP 署名証明書 (PEM)",
+    "samlIdpCertUnchangedPlaceholder": "（変更なし — 置換する場合は PEM を貼り付け）",
+    "ldapUrlLabel": "LDAP URL",
+    "ldapBindDnLabel": "バインド DN (Bind DN)",
+    "ldapBindPasswordLabel": "バインドパスワード",
+    "ldapBaseDnLabel": "ベース DN (Base DN)",
+    "ldapUserFilterLabel": "ユーザーフィルター",
+    "ldapGroupFilterLabel": "グループフィルター"
   },
   "ai": {
     "title": "AI ナレッジエンジン",
@@ -4276,7 +4402,8 @@
       "snapshotMode": "スナップショット · {{count}} 件",
       "autoScroll": "自動スクロール",
       "empty": "一致する実行ログはバッファにありません",
-      "copiedCount": "{{count}} 件のログをコピーしました"
+      "copiedCount": "{{count}} 件のログをコピーしました",
+      "toggleAttrs": "属性を切り替え"
     },
     "console": {
       "title": "安全診断コマンドコンソール",

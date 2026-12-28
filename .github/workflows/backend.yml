@@ -8,7 +8,11 @@ on:
       - 'frontend/**'
       - 'console/**'
       - 'desktop-win/**'
+      - 'deploy/**'
+      - 'dev-scaffold/**'
+      - '.github/actions/**'
       - '.github/workflows/backend.yml'
+      - '.github/workflows/release.yml'
   pull_request:
     branches: [main]
     paths:
@@ -17,7 +21,11 @@ on:
       - 'frontend/**'
       - 'console/**'
       - 'desktop-win/**'
+      - 'deploy/**'
+      - 'dev-scaffold/**'
+      - '.github/actions/**'
       - '.github/workflows/backend.yml'
+      - '.github/workflows/release.yml'
 permissions:
   contents: read
 
@@ -135,6 +143,7 @@ jobs:
           go test -count=1 ./...
           go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/kanri-desktop.exe ./cmd/kanri-desktop
           go build -trimpath -ldflags "-s -w" -o dist/kanri-syncd.exe ./cmd/kanri-syncd
+          go build -trimpath -o dist/kanri-pack.exe ./cmd/kanri-pack
 
   cli:
     if: "!contains(github.event.head_commit.message, '[skip tests]')"
@@ -154,5 +163,8 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           go test -count=1 ./...
-          go build -trimpath -ldflags "-s -w" -o /tmp/kanri-cli ./cmd/kanri-cli
+          go build -buildvcs=false -trimpath -ldflags "-s -w" -o /tmp/kanri-cli ./cmd/kanri-cli
+      - name: Validate dev-scaffold Compose topology
+        working-directory: dev-scaffold
+        run: docker compose --profile full config --quiet
 

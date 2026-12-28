@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"mime"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/access"
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
@@ -14,6 +17,57 @@ import (
 	"github.com/reina0721/kanri/backend/extensions/domains/library/forms/api"
 	"github.com/reina0721/kanri/backend/extensions/domains/library/forms/internal/locales"
 )
+
+type submitRateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string][]int64
+}
+
+func newSubmitRateLimiter() *submitRateLimiter {
+	return &submitRateLimiter{buckets: make(map[string][]int64)}
+}
+
+func (rl *submitRateLimiter) allow(key string, limit int, nowMs int64) bool {
+	if rl == nil || limit <= 0 {
+		return true
+	}
+	const windowMs = int64(60_000)
+	cutoff := nowMs - windowMs
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	ts := rl.buckets[key]
+	kept := ts[:0]
+	for _, t := range ts {
+		if t > cutoff {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= limit {
+		rl.buckets[key] = kept
+		return false
+	}
+	rl.buckets[key] = append(kept, nowMs)
+	return true
+}
+
+func extractClientIP(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if idx := strings.IndexByte(xff, ','); idx >= 0 {
+			xff = xff[:idx]
+		}
+		if ip := strings.TrimSpace(xff); ip != "" {
+			return ip
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-Ip")); xri != "" {
+		return xri
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
 
 type Guard interface {
 	RequireActiveSession(func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc
@@ -30,9 +84,13 @@ type Handlers struct {
 	PermCheck PlatformPermCheck
 	Responder transport.Responder
 	Clock     clock.Source
+	limiter   *submitRateLimiter
 }
 
 func (h Handlers) Register(r transport.Routes) error {
+	if h.limiter == nil {
+		h.limiter = newSubmitRateLimiter()
+	}
 	routes := []transport.Route{
 		{Method: http.MethodGet, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form", Handle: h.Guard.RequireActiveSession(h.getForm)},
 		{Method: http.MethodPut, Path: "/api/v1/spaces/{spaceId}/nodes/{nodeId}/form", Handle: h.Guard.RequireActiveSession(h.saveForm)},
@@ -47,6 +105,7 @@ func (h Handlers) Register(r transport.Routes) error {
 		{Method: http.MethodPost, Path: "/api/v1/forms/public/{shareToken}", Handle: h.Guard.Optional(h.submitPublicForm)},
 		{Method: http.MethodGet, Path: "/api/v1/forms/public/{shareToken}/my-submissions", Handle: h.Guard.RequireActiveSession(h.listMySubmissions)},
 		{Method: http.MethodPost, Path: "/api/v1/forms/public/{shareToken}/upload-grant", Handle: h.Guard.Optional(h.issueUploadGrant)},
+		{Method: http.MethodPost, Path: "/api/v1/forms/public/{shareToken}/attachments", Handle: h.Guard.Optional(h.uploadAttachment)},
 		{Method: http.MethodGet, Path: "/api/v1/admin/forms", Handle: h.Guard.RequireActiveSession(h.adminListForms)},
 		{Method: http.MethodPost, Path: "/api/v1/admin/forms/{formId}/status", Handle: h.Guard.RequireActiveSession(h.adminSetStatus)},
 	}
@@ -75,6 +134,15 @@ func (h Handlers) actorFromPrincipal(ctx context.Context, p access.Principal) ap
 }
 
 func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, err error) {
+	var vce api.VersionConflictError
+	if errors.As(err, &vce) {
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusConflict, "forms.version_conflict", map[string]any{
+			"expectedSchemaVersion": vce.ExpectedSchemaVersion,
+			"currentSchemaVersion":  vce.CurrentSchemaVersion,
+			"currentDefinition":     vce.CurrentDefinition,
+		})
+		return
+	}
 	status := http.StatusInternalServerError
 	code := "forms.internal_error"
 	switch {
@@ -90,12 +158,18 @@ func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, api.ErrSubmissionLimit):
 		status = http.StatusTooManyRequests
 		code = "forms.submission_limit_reached"
+	case errors.Is(err, api.ErrRateLimited):
+		status = http.StatusTooManyRequests
+		code = "forms.rate_limited"
 	case errors.Is(err, api.ErrInvalidPassword):
 		status = http.StatusUnauthorized
 		code = "forms.invalid_password"
 	case errors.Is(err, api.ErrUploadGrantDenied):
 		status = http.StatusForbidden
 		code = "forms.upload_grant_denied"
+	case errors.Is(err, api.ErrConflict):
+		status = http.StatusConflict
+		code = "forms.conflict"
 	case errors.Is(err, api.ErrInvalidInput):
 		status = http.StatusBadRequest
 		code = "forms.invalid_input"
@@ -210,7 +284,9 @@ func (h Handlers) getPublicForm(w http.ResponseWriter, r *http.Request, p *acces
 	if password == "" {
 		password = r.URL.Query().Get("password")
 	}
-	view, err := h.Store.GetPublicForm(r.Context(), r.PathValue("shareToken"), password, actor)
+	previewParam := strings.TrimSpace(r.URL.Query().Get("preview"))
+	preview := previewParam == "1" || strings.EqualFold(previewParam, "true")
+	view, err := h.Store.GetPublicForm(r.Context(), r.PathValue("shareToken"), password, preview, actor)
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
@@ -219,6 +295,18 @@ func (h Handlers) getPublicForm(w http.ResponseWriter, r *http.Request, p *acces
 }
 
 func (h Handlers) submitPublicForm(w http.ResponseWriter, r *http.Request, p *access.Principal) {
+	shareToken := r.PathValue("shareToken")
+	nowMs := clock.Now(h.Clock).UnixMilli()
+	if h.limiter != nil {
+		limit := h.Store.PublicRateLimitPerMinute(r.Context())
+		if limit > 0 {
+			rateKey := shareToken + "|" + extractClientIP(r)
+			if !h.limiter.allow(rateKey, limit, nowMs) {
+				h.writeErr(w, r, api.ErrRateLimited)
+				return
+			}
+		}
+	}
 	var body struct {
 		Password        string         `json:"password"`
 		GuestTicket     string         `json:"guestTicket"`
@@ -229,12 +317,15 @@ func (h Handlers) submitPublicForm(w http.ResponseWriter, r *http.Request, p *ac
 		h.writeErr(w, r, api.ErrInvalidInput)
 		return
 	}
+	if body.Password == "" {
+		body.Password = r.Header.Get("X-Form-Password")
+	}
 	var actor *api.Actor
 	if p != nil {
 		a := h.actorFromPrincipal(r.Context(), *p)
 		actor = &a
 	}
-	sub, err := h.Store.SubmitPublicForm(r.Context(), r.PathValue("shareToken"), body.Password, body.GuestTicket, body.Answers, body.DurationSeconds, actor, clock.Now(h.Clock).UnixMilli())
+	sub, err := h.Store.SubmitPublicForm(r.Context(), shareToken, body.Password, body.GuestTicket, body.Answers, body.DurationSeconds, actor, nowMs)
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
@@ -243,7 +334,11 @@ func (h Handlers) submitPublicForm(w http.ResponseWriter, r *http.Request, p *ac
 }
 
 func (h Handlers) listMySubmissions(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	items, err := h.Store.ListMyPublicSubmissions(r.Context(), r.PathValue("shareToken"), h.actorFromPrincipal(r.Context(), p))
+	password := r.Header.Get("X-Form-Password")
+	if password == "" {
+		password = r.URL.Query().Get("password")
+	}
+	items, err := h.Store.ListMyPublicSubmissions(r.Context(), r.PathValue("shareToken"), password, h.actorFromPrincipal(r.Context(), p))
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
@@ -259,17 +354,66 @@ func (h Handlers) issueUploadGrant(w http.ResponseWriter, r *http.Request, p *ac
 		h.writeErr(w, r, api.ErrInvalidInput)
 		return
 	}
+	password := r.Header.Get("X-Form-Password")
+	if password == "" {
+		password = r.URL.Query().Get("password")
+	}
 	var actor *api.Actor
 	if p != nil {
 		a := h.actorFromPrincipal(r.Context(), *p)
 		actor = &a
 	}
-	grant, err := h.Store.IssueGuestUploadGrant(r.Context(), r.PathValue("shareToken"), body.QuestionID, actor, clock.Now(h.Clock).UnixMilli())
+	grant, err := h.Store.IssueGuestUploadGrant(r.Context(), r.PathValue("shareToken"), password, body.QuestionID, actor, clock.Now(h.Clock).UnixMilli())
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
 	h.Responder.OK(w, r, grant)
+}
+
+func (h Handlers) uploadAttachment(w http.ResponseWriter, r *http.Request, _ *access.Principal) {
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		h.writeErr(w, r, api.ErrInvalidInput)
+		return
+	}
+	grantToken := strings.TrimSpace(r.Header.Get("X-Form-Upload-Grant"))
+	if grantToken == "" {
+		grantToken = strings.TrimSpace(r.Header.Get("X-Upload-Grant"))
+	}
+	if grantToken == "" {
+		grantToken = strings.TrimSpace(r.FormValue("grantToken"))
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		h.writeErr(w, r, api.ErrInvalidInput)
+		return
+	}
+	defer func() { _ = file.Close() }()
+	mimeType := ""
+	if header != nil && header.Header != nil {
+		mimeType = header.Header.Get("Content-Type")
+	}
+	fileName := ""
+	var fileSize int64
+	if header != nil {
+		fileName = header.Filename
+		fileSize = header.Size
+	}
+	res, err := h.Store.UploadGuestAttachment(
+		r.Context(),
+		r.PathValue("shareToken"),
+		grantToken,
+		fileName,
+		mimeType,
+		file,
+		fileSize,
+		clock.Now(h.Clock).UnixMilli(),
+	)
+	if err != nil {
+		h.writeErr(w, r, err)
+		return
+	}
+	h.Responder.Created(w, r, res)
 }
 
 func (h Handlers) requireAdmin(ctx context.Context, p access.Principal, perm string) bool {
@@ -285,14 +429,30 @@ func (h Handlers) adminListForms(w http.ResponseWriter, r *http.Request, p acces
 		h.writeErr(w, r, api.ErrForbidden)
 		return
 	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	pageSize, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
-	items, total, err := h.Store.AdminListForms(r.Context(), r.URL.Query().Get("status"), r.URL.Query().Get("accessScope"), page, pageSize)
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	pageSize, _ := strconv.Atoi(q.Get("pageSize"))
+	res, err := h.Store.AdminListForms(r.Context(), api.AdminListFormsFilter{
+		SpaceID:     q.Get("spaceId"),
+		Query:       q.Get("q"),
+		Status:      q.Get("status"),
+		AccessScope: q.Get("accessScope"),
+		Page:        page,
+		PageSize:    pageSize,
+	})
 	if err != nil {
 		h.writeErr(w, r, err)
 		return
 	}
-	h.Responder.OK(w, r, map[string]any{"items": items, "total": total})
+	meta := &transport.Meta{
+		Page: &transport.PageMeta{
+			Page:     res.Page,
+			PageSize: res.PageSize,
+			Total:    res.Total,
+			HasMore:  int64(res.Page*res.PageSize) < res.Total,
+		},
+	}
+	h.Responder.OK(w, r, res, meta)
 }
 
 func (h Handlers) adminSetStatus(w http.ResponseWriter, r *http.Request, p access.Principal) {

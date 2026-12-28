@@ -30,6 +30,6 @@ COPY --from=download --chown=node:node /out/ ./
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${PORT:-3000}/_web/healthz" >/dev/null 2>&1 || exit 1
+  CMD sh -c 'if [ "${TLS_MODE:-proxy}" = "direct" ]; then wget --no-check-certificate -qO- "https://127.0.0.1:${PORT:-3000}/_web/healthz"; else wget -qO- "http://127.0.0.1:${PORT:-3000}/_web/healthz"; fi >/dev/null 2>&1 || exit 1'
 
 CMD ["node", "server/index.mjs"]

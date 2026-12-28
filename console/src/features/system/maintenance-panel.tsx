@@ -393,7 +393,7 @@ export function MaintenancePanel() {
                   <TableRow>
                     <TableHead>ID</TableHead>
                     <TableHead>{t('common.status')}</TableHead>
-                    <TableHead>Checked / Pending / Changed / Invalid</TableHead>
+                    <TableHead>{t('system.maintenance.colProgressCounts')}</TableHead>
                     <TableHead>{t('system.maintenance.leaseUntil')}</TableHead>
                   </TableRow>
                 </TableHeader>

@@ -14,6 +14,7 @@
   "spaces.create_forbidden": "新しい資料スペースを作成する権限がありません。管理者にお問い合わせください。",
   "spaces.download_ip_denied": "現在のIPアドレスは許可されたダウンロードネットワーク範囲外のため拒否されました。",
   "spaces.forbidden": "この操作を実行する権限がありません。",
+  "spaces.idempotency_mismatch": "この冪等性キーはすでに異なるファイル内容で使用されています。",
   "spaces.import_disabled": "管理者のポリシーにより外部ナレッジベースのインポートは無効化されています。",
   "spaces.ingestion_blocked": "セキュリティまたはDLPポリシーに該当したため、保存がブロックされました。",
   "spaces.invalid_input": "リクエストパラメータまたは入力内容が無効です。",
@@ -22,6 +23,7 @@
   "spaces.invalid_zip_token": "アーカイブのダウンロードリンクが無効か期限切れです。再度作成してください。",
   "spaces.legal_hold_active": "このドキュメントは有効なリーガルホールド（法的保全）により保護されているため、変更または削除できません。",
   "spaces.move_into_self": "フォルダを自身またはそのサブフォルダへ移動することはできません。",
+  "spaces.name_conflict": "移動先または現在のディレクトリに同じ名前のファイルまたはフォルダがすでに存在します。",
   "spaces.node_locked": "このファイルは別のユーザーによって排他チェックアウトされているため変更できません。",
   "spaces.not_a_file": "この操作はファイルにのみ実行できます。",
   "spaces.not_a_folder": "対象はフォルダである必要があります。",
@@ -44,9 +46,11 @@
   "spaces.storage_policy_size_limit": "オブジェクトストレージのサイズ上限ポリシーにより保存が拒否されました。",
   "spaces.storage_throttled": "オブジェクトストレージが混雑しています。しばらくしてから再試行してください。",
   "spaces.storage_timeout": "オブジェクトストレージの応答がタイムアウトしました。再試行してください。",
+  "spaces.sync_conflict": "ローカルの変更と最新のリモートリビジョンとの間で同期競合が検出されました。",
   "spaces.target_account_inactive": "移管先アカウントは停止・削除・匿名化されているためスペース所有権を受け取れません。",
   "spaces.unavailable": "資料スペースサービスは一時的に利用できません。",
   "spaces.user_quota_exceeded": "管理者ポリシーで許可された個人スペース作成数の上限に達しました。",
+  "spaces.version_conflict": "このファイルには新しいバージョンがすでに保存されています。最新の内容を確認または同期してから保存してください。",
   "spaces.worm_protected": "このドキュメントはWORM保持ポリシーでロックされているため、保持期間満了まで変更または完全削除できません。",
   "spaces.zip_limit_exceeded": "選択されたファイル数または合計サイズがZIPアーカイブのダウンロード上限を超えています。"
 }

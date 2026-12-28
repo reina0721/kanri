@@ -44,11 +44,12 @@ func RegisterSchema(in SchemaInputs) error {
 }
 
 type StoreInputs struct {
-	Router     datastore.Router
-	NodeLookup store.NodeLookup
-	ACL        store.ACLEvaluator
-	RuntimeCfg runtimecfg.Reader
-	Clock      clock.Source
+	Router       datastore.Router
+	ObjectRouter objectstore.Router
+	NodeLookup   store.NodeLookup
+	ACL          store.ACLEvaluator
+	RuntimeCfg   runtimecfg.Reader
+	Clock        clock.Source
 }
 
 func BindStore(in StoreInputs) (out api.Store, err error) {
@@ -56,11 +57,12 @@ func BindStore(in StoreInputs) (out api.Store, err error) {
 		return nil, errors.New("domains.forms.store requires datastore router")
 	}
 	return store.New(store.Deps{
-		Handle:     in.Router.For(store.OwnerID),
-		NodeLookup: in.NodeLookup,
-		ACL:        in.ACL,
-		RuntimeCfg: in.RuntimeCfg,
-		Clock:      in.Clock,
+		Handle:       in.Router.For(store.OwnerID),
+		ObjectRouter: in.ObjectRouter,
+		NodeLookup:   in.NodeLookup,
+		ACL:          in.ACL,
+		RuntimeCfg:   in.RuntimeCfg,
+		Clock:        in.Clock,
 	}), nil
 }
 

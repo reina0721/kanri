@@ -1,0 +1,705 @@
+/* Kanri Windows Desktop Sync Client — Dual-Window & Tray Popover Styles
+ * Built strictly on @kanri/design-system semantic --dkf-* tokens:
+ * - Zero-fog #ffffff / #141416 canvas + #f06e8e Sakura Pink accent
+ * - Three-level surface depth cap (L0 canvas -> L1 card -> L2 inset slot)
+ * - Zero-CLS tabular-nums & pointer-fine hover isolation
+ */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--dkf-bg);
+  color: var(--dkf-text-1);
+}
+
+.kdesk-tray-root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  width: 100%;
+  background: var(--dkf-bg);
+  color: var(--dkf-text-1);
+  overflow: hidden;
+}
+
+.kdesk-center-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100dvh;
+  padding: 24px;
+  gap: 12px;
+  text-align: center;
+  background: var(--dkf-bg);
+}
+
+/* Header & Live Telemetry Strip */
+.kdesk-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  background: var(--dkf-surface-elevated);
+  border-bottom: 1px solid var(--dkf-divider);
+  flex-shrink: 0;
+}
+
+.kdesk-header__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdesk-header__identity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.kdesk-header__title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.kdesk-header__profile-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 6px 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--dkf-radius-sm);
+  background: transparent;
+  color: var(--dkf-text-1);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms var(--dkf-ease-out-max);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kdesk-header__profile-trigger:hover {
+    background: var(--dkf-hover-overlay);
+  }
+}
+
+.kdesk-header__subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dkf-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kdesk-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kdesk-header__telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--dkf-radius-card);
+  background: var(--dkf-inset-bg);
+}
+
+.kdesk-speed-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--dkf-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.kdesk-speed-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.kdesk-speed-item--active {
+  color: var(--dkf-accent-text);
+  font-weight: 600;
+}
+
+.kdesk-global-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dkf-text-2);
+}
+
+/* Status Dot & Pill */
+.kdesk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.kdesk-dot--synced {
+  background: var(--dkf-success);
+}
+.kdesk-dot--syncing {
+  background: var(--dkf-accent);
+  animation: kdesk-pulse 1.4s ease-in-out infinite;
+}
+.kdesk-dot--pending {
+  background: var(--dkf-accent);
+}
+.kdesk-dot--attention {
+  background: var(--dkf-warning);
+}
+.kdesk-dot--signed_out {
+  background: var(--dkf-text-3);
+}
+
+.kdesk-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--dkf-radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.kdesk-state-pill--synced {
+  background: var(--dkf-success-soft);
+  color: var(--dkf-success-text);
+}
+.kdesk-state-pill--syncing {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-accent-text);
+}
+.kdesk-state-pill--pending {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-accent-text);
+}
+.kdesk-state-pill--attention {
+  background: var(--dkf-warning-soft);
+  color: var(--dkf-warning-text);
+}
+.kdesk-state-pill--signed_out {
+  background: var(--dkf-inset-bg);
+  color: var(--dkf-text-2);
+}
+
+/* Banners & Transfer Strip */
+.kdesk-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+.kdesk-banner--danger {
+  background: var(--dkf-danger-soft);
+  color: var(--dkf-danger-text);
+}
+.kdesk-banner--warning {
+  background: var(--dkf-warning-soft);
+  color: var(--dkf-warning-text);
+}
+.kdesk-banner--info {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-text-1);
+}
+
+.kdesk-transfers-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--dkf-surface-subtle);
+  border-bottom: 1px solid var(--dkf-divider);
+  flex-shrink: 0;
+}
+
+.kdesk-transfer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.kdesk-transfer-row__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dkf-text-2);
+}
+
+/* Main Scrollable Body */
+.kdesk-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--dkf-surface-subtle);
+}
+
+.kdesk-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.kdesk-section--wide {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px 24px;
+}
+
+.kdesk-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdesk-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--dkf-text-3);
+}
+
+/* L1 Elevated Cards */
+.kdesk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: var(--dkf-radius-card);
+  background: var(--dkf-surface-elevated);
+  box-shadow: var(--dkf-shadow-air);
+}
+
+.kdesk-card__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdesk-card__divider {
+  border-top: 1px solid var(--dkf-divider);
+  padding-top: 9px;
+}
+
+.kdesk-mono {
+  font-family: var(--dkf-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.kdesk-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Space Card Controls */
+.kdesk-space-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kdesk-space-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kdesk-space-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kdesk-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: var(--dkf-radius-pill);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms var(--dkf-ease-out-max), background-color 140ms var(--dkf-ease-out-max);
+}
+.kdesk-pill-btn:active:not(:disabled) {
+  transform: scale(var(--dkf-press-control));
+}
+.kdesk-pill-btn--accent {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-accent-text);
+}
+.kdesk-pill-btn--warning {
+  background: var(--dkf-warning-soft);
+  color: var(--dkf-warning-text);
+}
+.kdesk-pill-btn--neutral {
+  background: var(--dkf-inset-bg);
+  color: var(--dkf-text-2);
+}
+
+/* Bottom Navigation Bar (Tray Mode) */
+.kdesk-bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 6px 8px;
+  gap: 4px;
+  background: var(--dkf-surface-elevated);
+  border-top: 1px solid var(--dkf-divider);
+  flex-shrink: 0;
+}
+
+.kdesk-nav-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: var(--dkf-radius-md);
+  background: transparent;
+  color: var(--dkf-text-3);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--dkf-ease-out-max),
+    color 150ms var(--dkf-ease-out-max),
+    transform 120ms var(--dkf-ease-out-max);
+}
+.kdesk-nav-item:active {
+  transform: scale(var(--dkf-press-control));
+}
+.kdesk-nav-item[data-active='true'] {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-accent-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kdesk-nav-item:not([data-active='true']):hover {
+    background: var(--dkf-hover-overlay);
+    color: var(--dkf-text-1);
+  }
+}
+
+.kdesk-nav-item__badge {
+  position: absolute;
+  top: 3px;
+  right: 12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--dkf-radius-pill);
+  background: var(--dkf-accent);
+  color: var(--dkf-on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Profile Popover */
+.kdesk-profile-menu {
+  width: 268px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kdesk-profile-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: var(--dkf-radius-sm);
+  background: transparent;
+}
+.kdesk-profile-item[data-active='true'] {
+  background: var(--dkf-accent-soft);
+}
+
+.kdesk-profile-item__btn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.kdesk-profile-item__btn:disabled {
+  cursor: default;
+}
+
+/* Diff & Conflict Side-by-Side Comparison */
+.kdesk-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.kdesk-diff-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--dkf-radius-sm);
+  background: var(--dkf-inset-bg);
+  font-size: 12px;
+}
+
+.kdesk-op-symbol {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-family: var(--dkf-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.kdesk-op-symbol--add {
+  background: var(--dkf-success-soft);
+  color: var(--dkf-success-text);
+}
+.kdesk-op-symbol--update {
+  background: var(--dkf-accent-soft);
+  color: var(--dkf-accent-text);
+}
+.kdesk-op-symbol--move {
+  background: var(--dkf-warning-soft);
+  color: var(--dkf-warning-text);
+}
+.kdesk-op-symbol--delete {
+  background: var(--dkf-danger-soft);
+  color: var(--dkf-danger-text);
+}
+
+.kdesk-conflict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--dkf-radius-card);
+  background: var(--dkf-warning-soft);
+}
+
+.kdesk-conflict-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.kdesk-conflict-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: var(--dkf-radius-sm);
+  background: var(--dkf-surface-elevated);
+  font-size: 11px;
+  color: var(--dkf-text-2);
+}
+
+.kdesk-conflict-pane__title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--dkf-text-3);
+}
+
+/* Onboarding */
+.kdesk-onboarding {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 100%;
+  padding: 18px 16px 14px;
+  overflow-y: auto;
+  background: var(--dkf-surface-subtle);
+}
+
+.kdesk-onboarding--workspace {
+  max-width: 480px;
+  margin: 24px auto;
+  min-height: auto;
+  border-radius: var(--dkf-radius-xl);
+}
+
+.kdesk-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--dkf-accent);
+  color: var(--dkf-on-accent);
+  box-shadow: var(--dkf-shadow-accent);
+  flex-shrink: 0;
+}
+
+/* Form helpers */
+.kdesk-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.kdesk-form-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dkf-text-1);
+}
+
+.kdesk-form-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dkf-text-3);
+}
+
+.kdesk-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kdesk-inline-row > .kdesk-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.kdesk-tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Settings disclosure */
+.kdesk-disclosure-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dkf-text-1);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+  text-align: left;
+}
+
+/* Workspace Sync Center Shell */
+.kdesk-workspace-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 24px 36px;
+}
+
+.kdesk-workspace-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--dkf-radius-lg);
+  background: var(--dkf-surface-elevated);
+  box-shadow: var(--dkf-shadow-air);
+}
+
+/* Spin utility & animations */
+@keyframes kdesk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kdesk-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.kdesk-spin {
+  animation: kdesk-spin 0.85s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kdesk-dot--syncing {
+    animation: none;
+  }
+  .kdesk-pill-btn:active:not(:disabled),
+  .kdesk-nav-item:active {
+    transform: none;
+  }
+}

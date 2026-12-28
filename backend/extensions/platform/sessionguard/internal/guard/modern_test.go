@@ -428,6 +428,20 @@ func TestGuardHonorsPlainHTTPCompatibilityCookiePolicy(t *testing.T) {
 	if wHTTPS.Code != http.StatusUnauthorized {
 		t.Fatalf("compat guard must reject kanri_session_http on HTTPS, got %d", wHTTPS.Code)
 	}
+
+	// Plain-HTTP request carrying BOTH a stale kanri_session cookie (e.g. shared across localhost ports/schemes)
+	// and a fresh kanri_session_http cookie must prefer kanri_session_http rather than being shadowed.
+	reqBoth := httptest.NewRequest(http.MethodGet, "http://localhost:5273/api/v1/me", nil)
+	reqBoth.Header.Set("X-Forwarded-Proto", "http")
+	reqBoth.AddCookie(&http.Cookie{Name: cookie.SessionCookieName, Value: "stale-expired-tok"})
+	reqBoth.AddCookie(&http.Cookie{Name: cookie.InsecureSessionCookieName, Value: "plain-tok"})
+	wBoth := httptest.NewRecorder()
+	compatAuth.RequireSession(func(w http.ResponseWriter, _ *http.Request, _ access.Principal) {
+		w.WriteHeader(http.StatusOK)
+	}).ServeHTTP(wBoth, reqBoth)
+	if wBoth.Code != http.StatusOK {
+		t.Fatalf("compat guard must prefer kanri_session_http over stale kanri_session on plain HTTP, got %d", wBoth.Code)
+	}
 }
 
 func TestGuardRejectsSoftDeletedAccount(t *testing.T) {

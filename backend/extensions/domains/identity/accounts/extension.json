@@ -429,6 +429,13 @@
           "range": "1.0",
           "optional": true,
           "fallback": "empty"
+        },
+        {
+          "to": "in.Teams",
+          "name": "teams.membership",
+          "range": "1.0",
+          "optional": true,
+          "fallback": "empty"
         }
       ],
       "contributes": [

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Archive,
@@ -27,6 +27,7 @@ import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchActiveAdminUserOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
+import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -62,6 +63,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 import { RemoteEntityCombobox, RemoteMultiSelect } from '@/components/remote-entity-combobox'
 import { BlueprintsTab } from './blueprints-tab'
 import { PropertySchemaSheet } from './property-schema-sheet'
@@ -95,7 +97,7 @@ export interface SpacesSearchParams {
   page?: number
 }
 
-export interface SpacesPageProps {
+interface SpacesPageProps {
   initialSearch?: SpacesSearchParams
   onSearchChange?: (next: SpacesSearchParams) => void
 }
@@ -183,6 +185,7 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
         page,
         pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const govSummaryQ = useQuery({
@@ -621,16 +624,39 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
                   <option value='warning'>{t('spaces.healthFilters.warning')}</option>
                 </select>
               </div>
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value)
-                  setPage(1)
-                }}
-                placeholder={t('spaces.searchPlaceholder')}
-                className='h-8 max-w-xs text-xs'
-                data-testid='spaces-search-input'
-              />
+              <div className='flex flex-wrap items-center gap-2'>
+                <Input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value)
+                    setPage(1)
+                  }}
+                  placeholder={t('spaces.searchPlaceholder')}
+                  className='h-8 max-w-xs text-xs'
+                  data-testid='spaces-search-input'
+                />
+                {(statusFilter !== 'all' ||
+                  ownershipFilter !== 'all' ||
+                  healthFilter !== 'all' ||
+                  search.trim() !== '') && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    variant='ghost'
+                    className='h-8 text-xs'
+                    onClick={() => {
+                      setStatusFilter('all')
+                      setOwnershipFilter('all')
+                      setHealthFilter('all')
+                      setSearch('')
+                      setPage(1)
+                    }}
+                    data-testid='spaces-reset-filters-btn'
+                  >
+                    {t('shares.resetFilters')}
+                  </Button>
+                )}
+              </div>
             </div>
 
             <div className='overflow-x-auto rounded-lg border bg-card'>
@@ -645,8 +671,21 @@ export function SpacesPage({ initialSearch, onSearchChange }: SpacesPageProps = 
                     <TableHead className='text-right'>{t('common.actions')}</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {spaces.length === 0 ? (
+                <TableBody
+                  className={cn(
+                    'transition-opacity duration-150',
+                    spacesQ.isFetching && !spacesQ.isLoading && 'opacity-70',
+                  )}
+                >
+                  {spacesQ.isError ? (
+                    <QueryErrorTableRow
+                      colSpan={6}
+                      error={spacesQ.error}
+                      onRetry={() => void spacesQ.refetch()}
+                      isRetrying={spacesQ.isFetching}
+                      testId='spaces-error-row'
+                    />
+                  ) : spaces.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} className='py-8 text-center text-muted-foreground'>
                         {spacesQ.isLoading ? t('common.loading') : t('common.empty')}

@@ -28,7 +28,7 @@ interface GuardedNavItem {
   anyOf?: readonly string[]
 }
 
-export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/users': ['admin.users.read', 'admin.users.write', 'admin.users.create', 'admin.accounts.moderate'],
   '/teams': ['admin.teams.read', 'admin.teams.write'],
   '/rbac': [
@@ -40,7 +40,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   '/identity': ['admin.identity.read', 'admin.identity.write'],
   '/spaces': ['admin.spaces.read', 'admin.spaces.write'],
   '/acl': ['admin.spaces.read', 'admin.spaces.write', 'admin.acl.presets.write'],
-  '/shares': ['admin.spaces.read', 'admin.spaces.write'],
+  '/shares': ['admin.spaces.read', 'admin.spaces.write', 'admin.shares.read', 'admin.shares.write'],
   '/governance': ['admin.spaces.read', 'admin.spaces.write'],
   '/feedback': ['admin.feedback.read', 'admin.feedback.write'],
   '/sync-clients': ['admin.sync.clients.read', 'admin.sync.clients.write'],

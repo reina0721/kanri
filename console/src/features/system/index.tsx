@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
 import {
@@ -69,7 +69,7 @@ export type SystemTabId =
   | 'maintenance'
   | 'update'
 
-export interface SystemOpsPageProps {
+interface SystemOpsPageProps {
   onTabChange?: (tab: SystemTabId) => void
   onNamespaceChange?: (namespace: string) => void
 }
@@ -142,6 +142,11 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
 
   // Infrastructure reconfiguration modal
   const [infraOpen, setInfraOpen] = useState(false)
+  const tabsListRef = useRef<HTMLDivElement | null>(null)
+  const [tabScrollState, setTabScrollState] = useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  })
   const resolvedInitialTab: SystemTabId = (() => {
     const requested: SystemTabId = namespace ? 'runtime' : (tab ?? 'runtime')
     if (allowedTabs.length === 0 || allowedTabs.includes(requested)) return requested
@@ -161,6 +166,58 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
   }
   const effectiveActiveTab: SystemTabId =
     allowedTabs.length > 0 && !allowedTabs.includes(activeTab) ? allowedTabs[0] : activeTab
+
+  const updateTabScrollState = useCallback(() => {
+    const el = tabsListRef.current
+    if (!el) return
+    const canScrollLeft = el.scrollLeft > 2
+    const canScrollRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+    setTabScrollState((prev) =>
+      prev.canScrollLeft === canScrollLeft && prev.canScrollRight === canScrollRight
+        ? prev
+        : { canScrollLeft, canScrollRight },
+    )
+  }, [])
+
+  useEffect(() => {
+    const el = tabsListRef.current
+    if (!el) return
+    updateTabScrollState()
+    const handleScroll = () => updateTabScrollState()
+    el.addEventListener('scroll', handleScroll, { passive: true })
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => updateTabScrollState())
+      ro.observe(el)
+    }
+    window.addEventListener('resize', updateTabScrollState)
+    return () => {
+      el.removeEventListener('scroll', handleScroll)
+      ro?.disconnect()
+      window.removeEventListener('resize', updateTabScrollState)
+    }
+  }, [updateTabScrollState, allowedTabs.length])
+
+  useEffect(() => {
+    const el = tabsListRef.current
+    if (!el) return
+    const activeTrigger = el.querySelector<HTMLElement>(
+      `[data-testid="system-tab-${effectiveActiveTab}"]`,
+    )
+    if (activeTrigger && typeof activeTrigger.scrollIntoView === 'function') {
+      activeTrigger.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'nearest',
+      })
+    }
+  }, [effectiveActiveTab])
+
+  const scrollTabsBy = (delta: number) => {
+    const el = tabsListRef.current
+    if (!el) return
+    el.scrollBy({ left: delta, behavior: 'smooth' })
+  }
 
   const setActiveTab = (next: string) => {
     const typed = next as SystemTabId
@@ -450,48 +507,125 @@ export function SystemOpsPage({ onTabChange, onNamespaceChange }: SystemOpsPageP
           onValueChange={setActiveTab}
           className='space-y-4'
         >
-          <TabsList className='inline-flex h-auto max-w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1'>
-            {canReadRuntime && (
-              <TabsTrigger value='runtime' data-testid='system-tab-runtime'>
-                {t('system.runtimeTab')}
-              </TabsTrigger>
+          <div className='relative flex min-w-0 max-w-full items-center' data-testid='system-tabs-bar'>
+            {tabScrollState.canScrollLeft && (
+              <div className='pointer-events-none absolute inset-y-0 left-0 z-10 flex items-center rounded-l-lg bg-gradient-to-r from-muted via-muted/90 to-transparent pr-3 pl-0.5'>
+                <Button
+                  type='button'
+                  size='icon'
+                  variant='ghost'
+                  className='pointer-events-auto size-7 rounded-md bg-background/85 shadow-xs backdrop-blur-xs hover:bg-background'
+                  onClick={() => scrollTabsBy(-220)}
+                  aria-label={t('common.prevPage')}
+                  data-testid='system-tabs-scroll-left'
+                >
+                  <ChevronLeft className='size-4' />
+                </Button>
+              </div>
             )}
-            {canReadDiagnostics && (
-              <TabsTrigger value='diagnostics' data-testid='system-tab-diagnostics'>
-                {t('system.diagnosticsTab')}
-              </TabsTrigger>
+            <TabsList
+              ref={tabsListRef}
+              onFocusCapture={(e) => {
+                const target = e.target as HTMLElement | null
+                if (target?.getAttribute('role') === 'tab' && typeof target.scrollIntoView === 'function') {
+                  target.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                    inline: 'nearest',
+                  })
+                }
+              }}
+              className='inline-flex h-auto w-full max-w-full flex-nowrap justify-start gap-1 overflow-x-auto scroll-smooth p-1 no-scrollbar'
+            >
+              {canReadRuntime && (
+                <TabsTrigger
+                  value='runtime'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-runtime'
+                >
+                  {t('system.runtimeTab')}
+                </TabsTrigger>
+              )}
+              {canReadDiagnostics && (
+                <TabsTrigger
+                  value='diagnostics'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-diagnostics'
+                >
+                  {t('system.diagnosticsTab')}
+                </TabsTrigger>
+              )}
+              {canReadFlags && (
+                <TabsTrigger
+                  value='flags'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-flags'
+                >
+                  {t('system.flagsTab')}
+                </TabsTrigger>
+              )}
+              {canReadInvitations && (
+                <TabsTrigger
+                  value='invitations'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-invitations'
+                >
+                  {t('system.invitationsTab')}
+                </TabsTrigger>
+              )}
+              {canReadSecrets && (
+                <TabsTrigger
+                  value='secrets'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-secrets'
+                >
+                  {t('system.secretsTab')}
+                </TabsTrigger>
+              )}
+              {canReadCluster && (
+                <TabsTrigger
+                  value='cluster'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-cluster'
+                >
+                  {t('system.clusterTab')}
+                </TabsTrigger>
+              )}
+              {canReadMaintenance && (
+                <TabsTrigger
+                  value='maintenance'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-maintenance'
+                >
+                  {t('system.maintenanceTab')}
+                </TabsTrigger>
+              )}
+              {canReadUpdate && (
+                <TabsTrigger
+                  value='update'
+                  className='flex-none shrink-0 whitespace-nowrap'
+                  data-testid='system-tab-update'
+                >
+                  {t('system.updateTab')}
+                </TabsTrigger>
+              )}
+            </TabsList>
+            {tabScrollState.canScrollRight && (
+              <div className='pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center rounded-r-lg bg-gradient-to-l from-muted via-muted/90 to-transparent pr-0.5 pl-3'>
+                <Button
+                  type='button'
+                  size='icon'
+                  variant='ghost'
+                  className='pointer-events-auto size-7 rounded-md bg-background/85 shadow-xs backdrop-blur-xs hover:bg-background'
+                  onClick={() => scrollTabsBy(220)}
+                  aria-label={t('common.nextPage')}
+                  data-testid='system-tabs-scroll-right'
+                >
+                  <ChevronRight className='size-4' />
+                </Button>
+              </div>
             )}
-            {canReadFlags && (
-              <TabsTrigger value='flags' data-testid='system-tab-flags'>
-                {t('system.flagsTab')}
-              </TabsTrigger>
-            )}
-            {canReadInvitations && (
-              <TabsTrigger value='invitations' data-testid='system-tab-invitations'>
-                {t('system.invitationsTab')}
-              </TabsTrigger>
-            )}
-            {canReadSecrets && (
-              <TabsTrigger value='secrets' data-testid='system-tab-secrets'>
-                {t('system.secretsTab')}
-              </TabsTrigger>
-            )}
-            {canReadCluster && (
-              <TabsTrigger value='cluster' data-testid='system-tab-cluster'>
-                {t('system.clusterTab')}
-              </TabsTrigger>
-            )}
-            {canReadMaintenance && (
-              <TabsTrigger value='maintenance' data-testid='system-tab-maintenance'>
-                {t('system.maintenanceTab')}
-              </TabsTrigger>
-            )}
-            {canReadUpdate && (
-              <TabsTrigger value='update' data-testid='system-tab-update'>
-                {t('system.updateTab')}
-              </TabsTrigger>
-            )}
-          </TabsList>
+          </div>
 
           <TabsContent value='runtime'>
             <RuntimeConfigPanel

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 
 const STORAGE_KEY = 'kanri.console.accessModelBannerCollapsed'
 
-export type AccessPlane = 'teams' | 'rbac' | 'acl'
+type AccessPlane = 'teams' | 'rbac' | 'acl'
 
 interface AccessModelBannerProps {
   active: AccessPlane

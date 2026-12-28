@@ -36,6 +36,7 @@ import {
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 export function AiConsolePage() {
   const { t } = useTranslation()
@@ -175,7 +176,7 @@ export function AiConsolePage() {
                 <FileText className='size-3.5' />
                 {t('ai.kpiIndexedDocs')}
               </CardDescription>
-              <CardTitle className='font-mono text-xl'>
+              <CardTitle className='font-mono text-xl tabular-nums'>
                 {statusQ.isLoading || statusQ.isError || !status
                   ? '—'
                   : status.stats.indexedDocuments}
@@ -189,7 +190,7 @@ export function AiConsolePage() {
                 <Database className='size-3.5' />
                 {t('ai.kpiTotalChunks')}
               </CardDescription>
-              <CardTitle className='font-mono text-xl'>
+              <CardTitle className='font-mono text-xl tabular-nums'>
                 {statusQ.isLoading || statusQ.isError || !status ? '—' : status.stats.totalChunks}
               </CardTitle>
             </CardHeader>
@@ -201,7 +202,7 @@ export function AiConsolePage() {
                 <FolderKanban className='size-3.5' />
                 {t('ai.kpiIndexedSpaces')}
               </CardDescription>
-              <CardTitle className='font-mono text-xl'>
+              <CardTitle className='font-mono text-xl tabular-nums'>
                 {statusQ.isLoading || statusQ.isError || !status ? '—' : status.stats.indexedSpaces}
               </CardTitle>
             </CardHeader>
@@ -604,7 +605,7 @@ export function AiConsolePage() {
                     aria-label={t('ai.reindexSpacePlaceholder')}
                     className='h-9 w-56 rounded-md border border-input bg-background px-2.5 text-xs'
                   >
-                    <option value=''>All Spaces</option>
+                    <option value=''>{t('shares.allSpaces')}</option>
                     {(spacesQ.data ?? []).map((sp) => (
                       <option key={sp.spaceId} value={sp.spaceId}>
                         {sp.name} ({sp.slug})
@@ -655,10 +656,10 @@ export function AiConsolePage() {
                     <div className='min-w-0'>
                       <div className='font-medium'>{label}</div>
                       <div
-                        className='break-words text-[11px] text-muted-foreground'
-                        title={ok ? undefined : err || 'error'}
+                        className='break-words text-[11px] text-muted-foreground tabular-nums'
+                        title={ok ? undefined : err || t('common.error')}
                       >
-                        {ok ? `OK (${probeResult.latencyMs} ms)` : err || 'error'}
+                        {ok ? `OK (${probeResult.latencyMs} ms)` : err || t('common.error')}
                       </div>
                     </div>
                   </div>
@@ -694,21 +695,29 @@ export function AiConsolePage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(status?.todayUsage ?? []).length === 0 ? (
+                  {statusQ.isError ? (
+                    <QueryErrorTableRow
+                      colSpan={6}
+                      error={statusQ.error}
+                      onRetry={() => void statusQ.refetch()}
+                      isRetrying={statusQ.isFetching}
+                      testId='ai-usage-error'
+                    />
+                  ) : (status?.todayUsage ?? []).length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} className='py-6 text-center text-xs text-muted-foreground'>
-                        {t('common.empty')}
+                        {statusQ.isLoading ? t('common.loading') : t('common.empty')}
                       </TableCell>
                     </TableRow>
                   ) : (
                     (status?.todayUsage ?? []).map((u) => (
                       <TableRow key={`${u.accountId}-${u.day}`}>
                         <TableCell className='font-mono text-xs'>{u.accountId}</TableCell>
-                        <TableCell className='font-mono text-xs'>{u.day}</TableCell>
-                        <TableCell className='font-mono text-xs'>{u.requests}</TableCell>
-                        <TableCell className='font-mono text-xs'>{u.promptTokens}</TableCell>
-                        <TableCell className='font-mono text-xs'>{u.completionTokens}</TableCell>
-                        <TableCell className='font-mono text-xs font-semibold'>
+                        <TableCell className='font-mono text-xs tabular-nums'>{u.day}</TableCell>
+                        <TableCell className='font-mono text-xs tabular-nums'>{u.requests}</TableCell>
+                        <TableCell className='font-mono text-xs tabular-nums'>{u.promptTokens}</TableCell>
+                        <TableCell className='font-mono text-xs tabular-nums'>{u.completionTokens}</TableCell>
+                        <TableCell className='font-mono text-xs font-semibold tabular-nums'>
                           {u.totalTokens}
                         </TableCell>
                       </TableRow>

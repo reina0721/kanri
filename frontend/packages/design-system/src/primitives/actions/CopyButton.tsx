@@ -9,8 +9,9 @@ import {
 import { Button, type ButtonSeverity, type ButtonVariant } from './Button.tsx'
 
 export interface CopyButtonProps
-  extends Omit<ComponentPropsWithRef<'button'>, 'children' | 'onClick'> {
-  readonly text: string
+  extends Omit<ComponentPropsWithRef<'button'>, 'children' | 'onClick' | 'value'> {
+  readonly text?: string
+  readonly value?: string
   readonly label?: string
   readonly copiedLabel?: string
   readonly size?: ControlSize
@@ -27,6 +28,7 @@ export interface CopyButtonProps
  */
 export function CopyButton({
   text,
+  value,
   label,
   copiedLabel,
   size = 'md',
@@ -36,6 +38,7 @@ export function CopyButton({
   onCopied,
   ...rest
 }: CopyButtonProps) {
+  const payload = text ?? value ?? ''
   const messages = useDesignSystemMessages()
   const resolvedLabel = label ?? messages.copy
   const resolvedCopiedLabel = copiedLabel ?? messages.copied
@@ -52,13 +55,13 @@ export function CopyButton({
   const handleCopy = async () => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text)
+        await navigator.clipboard.writeText(payload)
       }
     } catch {
       // Fallback ignored in restricted sandboxes; still surface UI confirmation callback
     }
     setCopied(true)
-    onCopied?.(text)
+    onCopied?.(payload)
     if (timerRef.current) clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
       setCopied(false)

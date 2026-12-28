@@ -1,0 +1,49 @@
+{
+    "templates":  {
+                      "newFromTemplateButton":  "From Template",
+                      "newFromTemplateTitle":  "New Document from Template",
+                      "newFromTemplateDesc":  "Pick a template and preview variable substitutions before creating.",
+                      "manageButton":  "Manage Templates",
+                      "manageTitle":  "Manage Space Templates",
+                      "manageDesc":  "Create, edit, or remove reusable Markdown templates for this space.",
+                      "empty":  "No templates are available in this space yet.",
+                      "emptySpaceTemplates":  "No space-specific templates yet.",
+                      "createFirstTemplate":  "Create Space Template",
+                      "filterPlaceholder":  "Filter templates...",
+                      "scopeGlobal":  "Global",
+                      "scopeSpace":  "Space",
+                      "docTitleLabel":  "Document Title",
+                      "docTitlePlaceholder":  "e.g. Weekly Sync Notes",
+                      "filenameLabel":  "Filename (optional)",
+                      "livePreviewLabel":  "Rendered Preview",
+                      "untitledPreview":  "Untitled",
+                      "createDocumentBtn":  "Create Document",
+                      "createdFromTemplateToast":  "Created \"{{name}}\" from template",
+                      "spaceTemplatesCount":  "{{count}} space templates",
+                      "newTemplateBtn":  "New",
+                      "nameLabel":  "Template Name",
+                      "namePlaceholder":  "e.g. Architecture Decision Record",
+                      "categoryLabel":  "Category",
+                      "categoryPlaceholder":  "e.g. Engineering",
+                      "defaultFilenameLabel":  "Default Filename",
+                      "defaultTagsLabel":  "Default Tags",
+                      "contentLabel":  "Markdown Body",
+                      "createdToast":  "Template created",
+                      "updatedToast":  "Template updated",
+                      "deletedToast":  "Template deleted",
+                      "deleteConfirmTitle":  "Delete template \"{{name}}\"?",
+                      "deleteConfirmDesc":  "Existing documents created from this template will not be affected."
+                  },
+    "feishuTemplates":  {
+                            "title":  "Template Center",
+                            "subtitle":  "Start faster with ready-made Cloud Doc and Kanri Base templates.",
+                            "useTemplate":  "Use template",
+                            "cat":  {
+                                        "all":  "All",
+                                        "product":  "Product",
+                                        "meetings":  "Meetings",
+                                        "engineering":  "Engineering",
+                                        "team":  "Team"
+                                    }
+                        }
+}

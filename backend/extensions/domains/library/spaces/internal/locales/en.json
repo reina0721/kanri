@@ -14,6 +14,7 @@
   "spaces.create_forbidden": "You do not have permission to create knowledge spaces. Please contact an administrator.",
   "spaces.download_ip_denied": "File download is restricted to allowed network address ranges.",
   "spaces.forbidden": "You do not have permission to perform this action here.",
+  "spaces.idempotency_mismatch": "This idempotency key was already used with different file content.",
   "spaces.import_disabled": "External knowledge base imports are disabled by administrator policy.",
   "spaces.ingestion_blocked": "Saving was blocked because the file content matched a security or DLP policy.",
   "spaces.invalid_input": "The submitted request payload or query parameter is invalid.",
@@ -22,6 +23,7 @@
   "spaces.invalid_zip_token": "The archive download link is invalid or has expired. Please request a new archive.",
   "spaces.legal_hold_active": "This document is protected by an active Legal Hold and cannot be modified or deleted.",
   "spaces.move_into_self": "A folder cannot be moved into itself or one of its own subfolders.",
+  "spaces.name_conflict": "A file or folder with this name already exists in the destination directory.",
   "spaces.node_locked": "This file is currently checked out for exclusive editing by another user.",
   "spaces.not_a_file": "This action can only be performed on a file.",
   "spaces.not_a_folder": "This target must be a folder.",
@@ -44,9 +46,11 @@
   "spaces.storage_policy_size_limit": "Object storage policy rejected this file because it exceeds the storage size limit.",
   "spaces.storage_throttled": "Object storage is temporarily throttling requests. Please try again shortly.",
   "spaces.storage_timeout": "Object storage timed out while processing this file. Please try again.",
+  "spaces.sync_conflict": "Sync conflicts were detected between local changes and the latest remote revisions.",
   "spaces.target_account_inactive": "The target account is banned, soft-deleted, or anonymized and cannot receive space ownership.",
   "spaces.unavailable": "Knowledge space service is temporarily unavailable.",
   "spaces.user_quota_exceeded": "You have reached the maximum number of knowledge spaces allowed by administrator policy.",
+  "spaces.version_conflict": "A newer version of this file was saved before your changes. Review or reload the latest version before saving.",
   "spaces.worm_protected": "This document is locked by an active WORM retention policy and cannot be modified or purged before retention expiry.",
   "spaces.zip_limit_exceeded": "The selected files exceed the maximum file count or total size allowed for ZIP archive download."
 }

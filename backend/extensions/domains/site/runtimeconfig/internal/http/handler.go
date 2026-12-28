@@ -157,8 +157,19 @@ type sitePortalDTO struct {
 	EditorDropUploadEnabled     bool     `json:"editorDropUploadEnabled"`
 	EditorMaxConcurrentUploads  int      `json:"editorMaxConcurrentUploads"`
 	EditorMaxFilesPerBatch      int      `json:"editorMaxFilesPerBatch"`
-	EditorAttachmentSubfolder   string   `json:"editorAttachmentSubfolder,omitempty"`
-	CommentsAllowAttachments    bool     `json:"commentsAllowAttachments"`
+	EditorAttachmentSubfolder              string   `json:"editorAttachmentSubfolder,omitempty"`
+	EditorConflictPolicy                   string   `json:"editorConflictPolicy"`
+	EditorAutoSaveDebounceMs               int      `json:"editorAutoSaveDebounceMs"`
+	EditorAutoSaveMaxWaitMs                int      `json:"editorAutoSaveMaxWaitMs"`
+	EditorMaxTransientSaveRetries          int      `json:"editorMaxTransientSaveRetries"`
+	WorkspaceEnabledSuites                 []string `json:"workspaceEnabledSuites"`
+	WorkspaceDefaultHomeModules            []string `json:"workspaceDefaultHomeModules"`
+	WorkspaceZeroModalCreation             bool     `json:"workspaceZeroModalCreation"`
+	WorkspaceDefaultDocWidth               string   `json:"workspaceDefaultDocWidth"`
+	WorkspaceSidePeekEnabled               bool     `json:"workspaceSidePeekEnabled"`
+	WorkspaceAutoCollapseTreeOnFocusRoutes bool     `json:"workspaceAutoCollapseTreeOnFocusRoutes"`
+	WorkspaceTabStripMode                  string   `json:"workspaceTabStripMode"`
+	CommentsAllowAttachments               bool     `json:"commentsAllowAttachments"`
 	CommentsMaxAttachments      int      `json:"commentsMaxAttachments"`
 	CommentsMaxAttachmentSizeMB int      `json:"commentsMaxAttachmentSizeMb"`
 	CommentsAllowedMIMETypes    []string `json:"commentsAllowedMimeTypes"`
@@ -1326,8 +1337,19 @@ func (h Handlers) BuildSiteConfig(ctx context.Context) (any, error) {
 			EditorDropUploadEnabled:     portal.EditorDropUploadEnabled,
 			EditorMaxConcurrentUploads:  portal.EditorMaxConcurrentUploads,
 			EditorMaxFilesPerBatch:      portal.EditorMaxFilesPerBatch,
-			EditorAttachmentSubfolder:   portal.EditorAttachmentSubfolder,
-			CommentsAllowAttachments:    commentsAllowAtt,
+			EditorAttachmentSubfolder:              portal.EditorAttachmentSubfolder,
+			EditorConflictPolicy:                   portal.EditorConflictPolicy,
+			EditorAutoSaveDebounceMs:               portal.EditorAutoSaveDebounceMs,
+			EditorAutoSaveMaxWaitMs:                portal.EditorAutoSaveMaxWaitMs,
+			EditorMaxTransientSaveRetries:          portal.EditorMaxTransientSaveRetries,
+			WorkspaceEnabledSuites:                 portal.WorkspaceEnabledSuites,
+			WorkspaceDefaultHomeModules:            portal.WorkspaceDefaultHomeModules,
+			WorkspaceZeroModalCreation:             portal.WorkspaceZeroModalCreation,
+			WorkspaceDefaultDocWidth:               portal.WorkspaceDefaultDocWidth,
+			WorkspaceSidePeekEnabled:               portal.WorkspaceSidePeekEnabled,
+			WorkspaceAutoCollapseTreeOnFocusRoutes: portal.WorkspaceAutoCollapseTreeOnFocusRoutes,
+			WorkspaceTabStripMode:                  portal.WorkspaceTabStripMode,
+			CommentsAllowAttachments:               commentsAllowAtt,
 			CommentsMaxAttachments:      commentsMaxAtt,
 			CommentsMaxAttachmentSizeMB: commentsMaxAttMB,
 			CommentsAllowedMIMETypes:    commentsAllowedMimes,

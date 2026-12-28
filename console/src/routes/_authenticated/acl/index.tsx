@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { AclCenterPage } from '@/features/acl'
 
-export interface AclRouteSearch {
+interface AclRouteSearch {
   tab?: 'matrix' | 'presets' | 'audit'
   spaceId?: string
   nodeId?: string

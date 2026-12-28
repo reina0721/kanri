@@ -53,7 +53,9 @@ declare module '@tanstack/react-router' {
 }
 
 const rootElement = document.getElementById('root')!
-if (!rootElement.innerHTML) {
+if (!rootElement.hasAttribute('data-mounted')) {
+  rootElement.setAttribute('data-mounted', 'true')
+  document.documentElement.removeAttribute('data-boot-sidebar')
   // Start single-flight bootstrap before initial render so SiteBranding reuses snap.siteConfig
   // without issuing a duplicate /api/v1/site/config request or triggering Setup Mode 503s.
   void useAuthStore.getState().auth.bootstrap()

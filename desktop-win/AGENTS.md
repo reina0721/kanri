@@ -11,13 +11,13 @@
    - 访问令牌与刷新凭据按账号 Profile 命名空间隔离存储于 Windows Credential Manager，本地 SQLite WAL（`internal/state`）与 `preferences.json` 不落盘明文密钥；
    - 本地同步并发度、带宽限速、分片大小、忽略规则、按需水合与远程擦除策略始终受服务端 `GET /api/v1/site/config`（`sync.clients`）下发的组织上限钳制；
    - 递归目录监听（`ReadDirectoryChangesW`）、Named Pipe 服务、传输协程池与 SQLite WAL 连接在配置重载、账号登出、远程擦除或进程退出时执行有界排空并等待彻底停稳关闭，针对 Windows 文件句柄异步释放延迟（共享冲突 errno `5`/`32`/`33`）执行受控短重试，防止自写回声死循环或卸载残留文件锁。
-3. **托盘浮窗体验与五语种一致性**：
-   - `frontend/` 托盘弹窗聚焦即时状态可读性（同步进度、待决冲突 Diff 决策、空间选择与多账号切换），对齐 `en`、`zh-Hans`、`zh-Hant`、`ja`、`ko` 五语种词条、等宽传输速率数字（`tabular-nums`）与高对比无障碍焦点。详细目录说明见 [`README.md`](README.md)。
+3. **双窗托盘界面与五语种一致性**：
+   - 位于 `frontend/apps/desktop-win`（基于 `@kanri/design-system` 构建并输出至 `desktop-win/internal/webui/dist` 供 Go `//go:embed` 内嵌）的 Wails v3 双窗与 `460×680` 托盘浮窗聚焦即时状态可读性（同步进度、待决冲突 Diff 决策、空间选择与多账号切换），对齐 `en`、`zh-Hans`、`zh-Hant`、`ja`、`ko` 五语种词条、等宽传输速率数字（`tabular-nums`）与高对比无障碍焦点。前端边界见 [`frontend/AGENTS.md`](../frontend/AGENTS.md)，原生目录说明见 [`README.md`](README.md)。
 
 ## 二、验证命令
 
 | 环境与范围 | 命令 |
 |---|---|
-| **嵌入式托盘前端**（Linux 或 Windows 下的 `desktop-win/frontend/`） | `pnpm run lint && pnpm run test && pnpm run build` |
+| **嵌入式双窗与托盘前端**（Linux 环境，产物写入 `desktop-win/internal/webui/dist`） | `pnpm --dir frontend run test:arch && pnpm --dir frontend run typecheck && pnpm --dir frontend run build:desktop` |
 | **Go 同步引擎、IPC 与 Win32 集成单测**（Windows 环境的 `desktop-win/`） | `CGO_ENABLED=0 go test -count=1 ./...` |
 | **双二进制静态构建校验**（Windows 环境的 `desktop-win/`） | `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/kanri-desktop.exe ./cmd/kanri-desktop` 与 `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/kanri-syncd.exe ./cmd/kanri-syncd` |

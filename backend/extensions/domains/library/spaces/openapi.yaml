@@ -350,6 +350,7 @@ paths:
       parameters:
         - { name: spaceId, in: path, required: true, schema: { type: string } }
         - { name: nodeId, in: path, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -362,6 +363,7 @@ paths:
                 content: { type: string }
                 mimeType: { type: string }
                 changeNote: { type: string }
+                idempotencyKey: { type: string }
       responses:
         "200": { description: New file version committed }
         "409": { $ref: "#/components/responses/Error" }
@@ -934,11 +936,21 @@ paths:
     get:
       operationId: getSpaceStorageUsage
       tags: [library, spaces]
-      summary: Inspect logical, trash, history, deduplicated physical storage usage and quota status for a space
+      summary: Inspect logical, trash, history, deduplicated physical storage usage, node counts, and quota status for a space
       security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       parameters: [{ name: spaceId, in: path, required: true, schema: { type: string } }]
       responses:
-        "200": { description: Space storage usage and quota summary }
+        "200":
+          description: Space storage usage and quota summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: "#/components/schemas/SpaceStorageUsage" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/admin/storage/usage:
     get:
       operationId: adminGetGlobalStorageUsage
@@ -1745,3 +1757,39 @@ components:
         watermarkText: { type: string }
         viewToken: { type: string, description: Opaque token for this visit }
         viewExpiresAt: { type: string, format: date-time }
+    SpaceStorageUsage:
+      type: object
+      required:
+        - spaceId
+        - slug
+        - name
+        - quotaBytes
+        - effectiveQuotaBytes
+        - quotaWarningPercent
+        - logicalUsedBytes
+        - trashUsedBytes
+        - historyUsedBytes
+        - uniquePhysicalBytes
+        - totalLogicalBytes
+        - usagePercent
+        - warningTriggered
+        - fileCount
+        - folderCount
+      properties:
+        spaceId: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        ownerTeamId: { type: string }
+        quotaBytes: { type: integer, format: int64 }
+        effectiveQuotaBytes: { type: integer, format: int64 }
+        quotaWarningPercent: { type: integer }
+        logicalUsedBytes: { type: integer, format: int64 }
+        trashUsedBytes: { type: integer, format: int64 }
+        historyUsedBytes: { type: integer, format: int64 }
+        uniquePhysicalBytes: { type: integer, format: int64 }
+        totalLogicalBytes: { type: integer, format: int64 }
+        usagePercent: { type: number, format: double }
+        warningTriggered: { type: boolean }
+        usageReconciledAt: { type: string, format: date-time }
+        fileCount: { type: integer, format: int64 }
+        folderCount: { type: integer, format: int64 }

@@ -1,7 +1,7 @@
 import { createSHA256 } from 'hash-wasm'
 import { apiRequest } from './api-client'
 
-export interface ConsoleBlobMeta {
+interface ConsoleBlobMeta {
   sha256: string
   sizeBytes: number
   mimeType: string
@@ -24,7 +24,7 @@ interface UploadSession {
 
 const HASH_SLICE_BYTES = 4 * 1024 * 1024
 
-export async function computeBlobSHA256(
+async function computeBlobSHA256(
   file: Blob,
   onProgress?: (percent: number) => void,
   signal?: AbortSignal,

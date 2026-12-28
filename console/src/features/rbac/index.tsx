@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
   ChevronLeft,
@@ -41,13 +41,14 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { ExplainTab } from './explain-tab'
 import { RoleAssignmentsSheet } from './role-assignments-sheet'
 import { TeamBindingsTab } from './team-bindings-tab'
 
 type RbacTab = 'roles' | 'bindings' | 'perms' | 'explain'
 
-export interface RbacPageProps {
+interface RbacPageProps {
   initialTab?: RbacTab
   initialExplainUid?: number
   initialExplainPerm?: string
@@ -144,6 +145,7 @@ export function RbacPage({
         page: rolePage,
         pageSize: rolePageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const allRolesQ = useQuery({
@@ -160,6 +162,7 @@ export function RbacPage({
         page: permPage,
         pageSize: permPageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const allPermsQ = useQuery({
@@ -391,14 +394,14 @@ export function RbacPage({
           className='space-y-4'
         >
           <TabsList className='flex-wrap'>
-            <TabsTrigger value='roles' data-testid='rbac-tab-roles'>
-              {t('rbac.rolesTab')} ({rolesPageMeta?.total ?? roles.length})
+            <TabsTrigger value='roles' data-testid='rbac-tab-roles' className='tabular-nums'>
+              {t('rbac.rolesTab')} ({rolesQ.isSuccess ? (rolesPageMeta?.total ?? roles.length) : '—'})
             </TabsTrigger>
             <TabsTrigger value='bindings' data-testid='rbac-tab-bindings'>
               {t('rbac.teamBindingsTab')}
             </TabsTrigger>
-            <TabsTrigger value='perms' data-testid='rbac-tab-perms'>
-              {t('rbac.permsTab')} ({permsPageMeta?.total ?? perms.length})
+            <TabsTrigger value='perms' data-testid='rbac-tab-perms' className='tabular-nums'>
+              {t('rbac.permsTab')} ({permsQ.isSuccess ? (permsPageMeta?.total ?? perms.length) : '—'})
             </TabsTrigger>
             <TabsTrigger value='explain' data-testid='rbac-tab-explain'>
               {t('rbac.explainTab')}
@@ -497,6 +500,15 @@ export function RbacPage({
               />
             </div>
 
+            {rolesQ.isError && (
+              <QueryErrorBanner
+                error={rolesQ.error}
+                onRetry={() => void rolesQ.refetch()}
+                isRetrying={rolesQ.isFetching}
+                testId='rbac-roles-error'
+              />
+            )}
+
             <div className='grid gap-3 md:grid-cols-2'>
               {roles.map((r) => {
                 const isSuperAdmin = r.name === 'super_admin'
@@ -559,6 +571,7 @@ export function RbacPage({
                               variant='ghost'
                               className='h-7 w-7'
                               onClick={() => openRoleMetaDialog(r)}
+                              aria-label={t('common.edit')}
                               title={t('common.edit')}
                               data-testid={`rbac-edit-role-${r.name}`}
                             >
@@ -570,6 +583,7 @@ export function RbacPage({
                                 variant='ghost'
                                 className='h-7 w-7 text-destructive'
                                 onClick={() => setDeleteRoleTarget(r)}
+                                aria-label={t('common.delete')}
                                 title={t('common.delete')}
                               >
                                 <Trash2 className='size-3.5' />
@@ -637,6 +651,8 @@ export function RbacPage({
                     size='icon'
                     variant='outline'
                     className='h-7 w-7'
+                    aria-label={t('common.prevPage')}
+                    title={t('common.prevPage')}
                     disabled={rolePage <= 1}
                     onClick={() => setRolePage((p) => Math.max(1, p - 1))}
                   >
@@ -646,6 +662,8 @@ export function RbacPage({
                     size='icon'
                     variant='outline'
                     className='h-7 w-7'
+                    aria-label={t('common.nextPage')}
+                    title={t('common.nextPage')}
                     disabled={!rolesPageMeta.hasMore}
                     onClick={() => setRolePage((p) => p + 1)}
                   >
@@ -706,6 +724,15 @@ export function RbacPage({
               />
             </div>
 
+            {permsQ.isError && (
+              <QueryErrorBanner
+                error={permsQ.error}
+                onRetry={() => void permsQ.refetch()}
+                isRetrying={permsQ.isFetching}
+                testId='rbac-perms-error'
+              />
+            )}
+
             <div className='space-y-4'>
               {groupedPerms.map(({ groupKey, items }) => (
                 <Card key={groupKey}>
@@ -734,6 +761,7 @@ export function RbacPage({
                             variant='ghost'
                             className='h-7 w-7 shrink-0 text-destructive'
                             onClick={() => setDeletePermTarget(p)}
+                            aria-label={t('common.delete')}
                             title={t('common.delete')}
                           >
                             <Trash2 className='size-3.5' />
@@ -763,6 +791,8 @@ export function RbacPage({
                     size='icon'
                     variant='outline'
                     className='h-7 w-7'
+                    aria-label={t('common.prevPage')}
+                    title={t('common.prevPage')}
                     disabled={permPage <= 1}
                     onClick={() => setPermPage((p) => Math.max(1, p - 1))}
                   >
@@ -772,6 +802,8 @@ export function RbacPage({
                     size='icon'
                     variant='outline'
                     className='h-7 w-7'
+                    aria-label={t('common.nextPage')}
+                    title={t('common.nextPage')}
                     disabled={!permsPageMeta.hasMore}
                     onClick={() => setPermPage((p) => p + 1)}
                   >

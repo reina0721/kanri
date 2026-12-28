@@ -42,6 +42,7 @@ var (
 	ErrTargetAccountInactive           = errors.New("target account is not active")
 	ErrIngestionBlocked                = errors.New("file content blocked by security or DLP policy")
 	ErrQuarantined                     = errors.New("file content quarantined by security scan")
+	ErrIdempotencyMismatch             = errors.New("idempotency key reused with different content")
 )
 
 const (
@@ -205,6 +206,8 @@ type SpaceUsage struct {
 	UsagePercent        float64
 	WarningTriggered    bool
 	UsageReconciledAt   int64
+	FileCount           int64
+	FolderCount         int64
 }
 
 type GlobalStorageUsage struct {
@@ -672,15 +675,16 @@ type CreateFileInput struct {
 }
 
 type UpdateFileContentInput struct {
-	SpaceID       string
-	NodeID        string
-	BaseVersionNo int64
-	BlobHash      string
-	InlineText    *string
-	MIMEType      string
-	ChangeNote    string
-	Actor         Actor
-	Now           int64
+	SpaceID        string
+	NodeID         string
+	BaseVersionNo  int64
+	BlobHash       string
+	InlineText     *string
+	MIMEType       string
+	ChangeNote     string
+	IdempotencyKey string
+	Actor          Actor
+	Now            int64
 }
 
 type UpdateNodeInput struct {
@@ -730,10 +734,16 @@ type CreateShareInput struct {
 }
 
 type ConflictError struct {
-	Reason           string
-	CurrentVersionNo int64
-	CurrentBlobHash  string
-	CurrentPath      string
+	Reason            string
+	ExpectedVersionNo int64
+	CurrentVersionNo  int64
+	CurrentBlobHash   string
+	CurrentPath       string
+	CurrentUpdatedBy  string
+	CurrentUpdatedAt  time.Time
+	CurrentSource     string
+	SameActor         bool
+	CurrentContent    string
 }
 
 func (e ConflictError) Error() string { return "conflict: " + e.Reason }

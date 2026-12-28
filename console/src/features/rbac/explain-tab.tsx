@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { RemoteEntityCombobox, type RemoteEntityOption } from '@/components/remote-entity-combobox'
 
 async function fetchUserUidOptions(params: {
@@ -134,6 +135,13 @@ export function ExplainTab({ initialUid, initialPermission, onTargetChange }: Ex
           </p>
         ) : explainQ.isLoading ? (
           <p className='py-8 text-center text-xs text-muted-foreground'>{t('common.loading')}</p>
+        ) : explainQ.isError ? (
+          <QueryErrorBanner
+            error={explainQ.error}
+            onRetry={() => void explainQ.refetch()}
+            isRetrying={explainQ.isFetching}
+            testId='rbac-explain-error'
+          />
         ) : !data ? null : (
           <div className='space-y-5' data-testid='rbac-explain-result'>
             {data.isSuperAdmin && (

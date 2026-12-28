@@ -493,6 +493,93 @@ func TestSitePortalAndPublicSiteConfigProjection(t *testing.T) {
 	if env.Data.Portal.UploadHashConcurrency != 4 || env.Data.Portal.UploadMaxTransientRetries != 3 {
 		t.Fatalf("expected default upload hash/retry projections (4, 3), got (%d, %d)", env.Data.Portal.UploadHashConcurrency, env.Data.Portal.UploadMaxTransientRetries)
 	}
+	wantSuites := []string{"doc", "sheet", "bitable", "form", "whiteboard", "mindnote"}
+	wantModules := []string{"quick_launch", "spaces", "bookmarks", "recent", "reviews", "activity"}
+	if !slices.Equal(env.Data.Portal.WorkspaceEnabledSuites, wantSuites) ||
+		!slices.Equal(env.Data.Portal.WorkspaceDefaultHomeModules, wantModules) ||
+		!env.Data.Portal.WorkspaceZeroModalCreation ||
+		env.Data.Portal.WorkspaceDefaultDocWidth != "reading" ||
+		!env.Data.Portal.WorkspaceSidePeekEnabled ||
+		!env.Data.Portal.WorkspaceAutoCollapseTreeOnFocusRoutes ||
+		env.Data.Portal.WorkspaceTabStripMode != "hidden" ||
+		env.Data.Portal.EditorConflictPolicy != "auto_merge_clean" ||
+		env.Data.Portal.EditorAutoSaveDebounceMs != 1500 ||
+		env.Data.Portal.EditorAutoSaveMaxWaitMs != 10000 ||
+		env.Data.Portal.EditorMaxTransientSaveRetries != 2 {
+		t.Fatalf("unexpected default workspace/editor portal projection: %+v", env.Data.Portal)
+	}
+
+	// Admin updates the workspace experience policies and verifies hot-reloaded projection.
+	guard.principal = &access.Principal{AccountID: "acc-admin", UID: 1}
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/site.portal", map[string]any{
+		"values": map[string]any{
+			"workspaceDefaultDocWidth": "invalid_width",
+		},
+	}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid workspaceDefaultDocWidth, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/site.portal", map[string]any{
+		"values": map[string]any{
+			"workspaceTabStripMode": "invalid_mode",
+		},
+	}); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 for invalid workspaceTabStripMode, got %d %s", rec.Code, rec.Body.String())
+	}
+	for _, invalid := range []map[string]any{
+		{"editorConflictPolicy": "force_overwrite"},
+		{"editorAutoSaveDebounceMs": 200},
+		{"editorAutoSaveDebounceMs": 12000},
+		{"editorAutoSaveMaxWaitMs": 1500},
+		{"editorAutoSaveMaxWaitMs": 90000},
+		{"editorMaxTransientSaveRetries": -1},
+		{"editorMaxTransientSaveRetries": 6},
+	} {
+		if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/site.portal", map[string]any{
+			"values": invalid,
+		}); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected 422 for invalid editor sync policy %+v, got %d %s", invalid, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := do(http.MethodPut, "/api/v1/admin/runtime-config/site.portal", map[string]any{
+		"values": map[string]any{
+			"workspaceEnabledSuites":                 []string{"doc", "bitable"},
+			"workspaceDefaultHomeModules":            []string{"recent", "spaces"},
+			"workspaceZeroModalCreation":             false,
+			"workspaceDefaultDocWidth":               "full",
+			"workspaceSidePeekEnabled":               false,
+			"workspaceAutoCollapseTreeOnFocusRoutes": false,
+			"workspaceTabStripMode":                  "compact",
+			"editorConflictPolicy":                   "prompt_always",
+			"editorAutoSaveDebounceMs":               2500,
+			"editorAutoSaveMaxWaitMs":                30000,
+			"editorMaxTransientSaveRetries":          4,
+		},
+		"changeNote": "configure workspace and editor sync policies",
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("put workspace/editor policies failed: %d %s", rec.Code, rec.Body.String())
+	}
+	guard.principal = nil
+	rec = do(http.MethodGet, "/api/v1/site/config", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get site config after workspace update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var updatedEnv transport.Envelope[siteConfigDTO]
+	if err := json.Unmarshal(rec.Body.Bytes(), &updatedEnv); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(updatedEnv.Data.Portal.WorkspaceEnabledSuites, []string{"doc", "bitable"}) ||
+		!slices.Equal(updatedEnv.Data.Portal.WorkspaceDefaultHomeModules, []string{"recent", "spaces"}) ||
+		updatedEnv.Data.Portal.WorkspaceZeroModalCreation ||
+		updatedEnv.Data.Portal.WorkspaceDefaultDocWidth != "full" ||
+		updatedEnv.Data.Portal.WorkspaceSidePeekEnabled ||
+		updatedEnv.Data.Portal.WorkspaceAutoCollapseTreeOnFocusRoutes ||
+		updatedEnv.Data.Portal.WorkspaceTabStripMode != "compact" ||
+		updatedEnv.Data.Portal.EditorConflictPolicy != "prompt_always" ||
+		updatedEnv.Data.Portal.EditorAutoSaveDebounceMs != 2500 ||
+		updatedEnv.Data.Portal.EditorAutoSaveMaxWaitMs != 30000 ||
+		updatedEnv.Data.Portal.EditorMaxTransientSaveRetries != 4 {
+		t.Fatalf("unexpected updated workspace/editor portal projection: %+v", updatedEnv.Data.Portal)
+	}
 }
 
 func TestDelegatedDomainAdminPermissionsAndNewSiteConfigProjections(t *testing.T) {

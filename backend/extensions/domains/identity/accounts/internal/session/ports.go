@@ -83,6 +83,18 @@ type ProfileCards interface {
 	BatchByAccountIDs(ctx context.Context, accountIDs []string) (map[string]ProfileCard, error)
 }
 
+// TeamsMembership is the narrow consumer-owned interface for teams.membership@1.0.0.
+type TeamsMembership interface {
+	ResolveAccountTeams(ctx context.Context, accountID string) (direct []string, effective []string, err error)
+	MembershipEpoch(ctx context.Context) (int64, error)
+}
+
+// teamMembersLister is an optional additive extension on teams.membership@1.0.0
+// matching GET /api/v1/admin/users hierarchical team filtering.
+type teamMembersLister interface {
+	ListTeamMemberAccountIDs(ctx context.Context, teamID string, includeDescendants bool) ([]string, error)
+}
+
 // RetentionCheckInput is the consumer-owned structural alias for retention.guard@1.
 type RetentionCheckInput = struct {
 	SpaceID        string
@@ -121,6 +133,7 @@ type Accounts struct {
 	Proofs         Proofs
 	UsernameLookup UsernameLookup
 	ProfileCards   ProfileCards
+	Teams          TeamsMembership
 	MagicLink      MagicLinkVerifier
 	SecurityAlert  SecurityAlerter
 	ActiveRegion   ActiveRegionToucher

@@ -246,6 +246,8 @@ export function BlueprintsTab() {
                         size='icon'
                         variant='ghost'
                         className='h-7 w-7 text-destructive'
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
                         onClick={() => setDeleteTarget(bp)}
                         data-testid={`blueprint-delete-${bp.blueprintId}`}
                       >
@@ -410,6 +412,8 @@ export function BlueprintsTab() {
                       size='icon'
                       variant='ghost'
                       className='h-8 w-8 text-destructive'
+                      aria-label={t('common.delete')}
+                      title={t('common.delete')}
                       onClick={() => setSeedDocs((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       <Trash2 className='size-3.5' />

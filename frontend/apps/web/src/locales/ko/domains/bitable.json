@@ -1,0 +1,33 @@
+{
+    "bitable":  {
+                    "addField":  "필드 추가",
+                    "addRecord":  "레코드 추가",
+                    "addTable":  "새 테이블",
+                    "addView":  "새 뷰",
+                    "fieldName":  "필드 이름",
+                    "fieldType":  "필드 유형",
+                    "selectOptionsHint":  "옵션 (쉼표로 구분)",
+                    "formulaHint":  "수식 ({필드명} 참조)",
+                    "recordDetail":  "레코드 상세",
+                    "recordComments":  "레코드 댓글",
+                    "commentPlaceholder":  "이 레코드에 댓글을 남기세요...",
+                    "searchRecords":  "레코드 검색...",
+                    "tableNamePlaceholder":  "테이블 이름",
+                    "viewNamePlaceholder":  "뷰 이름",
+                    "kanbanNeedsSelectField":  "칸반 보드로 그룹화하려면 단일 선택 필드를 추가하세요.",
+                    "unassignedGroup":  "미지정",
+                    "formPublicToggle":  "익명 제출 허용",
+                    "copyFormLink":  "폼 링크 복사",
+                    "formSubmitBtn":  "제출",
+                    "formSubmittedTitle":  "응답이 기록되었습니다",
+                    "formSubmitAnother":  "다른 응답 제출",
+                    "metricRecords":  "전체 레코드",
+                    "metricFields":  "필드 수",
+                    "metricViews":  "뷰 수",
+                    "csvImportedToast":  "CSV에서 {{count}}개 레코드를 가져왔습니다",
+                    "directoryTitle":  "Kanri Base 센터",
+                    "directorySubtitle":  "구조화된 다차원 표, 칸반 보드, 수집 폼, 대시보드를 한곳에서 관리합니다.",
+                    "directoryEmptyTitle":  "아직 Base가 없습니다",
+                    "directoryEmptyDesc":  "첫 번째 Kanri Base를 만들어 프로젝트와 수집 폼을 관리하세요."
+                }
+}

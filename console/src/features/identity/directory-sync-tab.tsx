@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface DirectorySyncTabProps {
   canWrite: boolean
@@ -294,10 +295,18 @@ export function DirectorySyncTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(tokensQ.data ?? []).length === 0 ? (
+                {tokensQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={tokensQ.error}
+                    onRetry={() => void tokensQ.refetch()}
+                    isRetrying={tokensQ.isFetching}
+                    testId='identity-scim-tokens-error'
+                  />
+                ) : (tokensQ.data ?? []).length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-6 text-center text-xs text-muted-foreground'>
-                      {t('common.empty')}
+                      {tokensQ.isLoading ? t('common.loading') : t('common.empty')}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -368,10 +377,18 @@ export function DirectorySyncTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(logsQ.data ?? []).length === 0 ? (
+                {logsQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={6}
+                    error={logsQ.error}
+                    onRetry={() => void logsQ.refetch()}
+                    isRetrying={logsQ.isFetching}
+                    testId='identity-sync-logs-error'
+                  />
+                ) : (logsQ.data ?? []).length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='py-6 text-center text-xs text-muted-foreground'>
-                      {t('common.empty')}
+                      {logsQ.isLoading ? t('common.loading') : t('common.empty')}
                     </TableCell>
                   </TableRow>
                 ) : (

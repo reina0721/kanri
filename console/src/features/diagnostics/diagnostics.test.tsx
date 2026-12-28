@@ -7,6 +7,8 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { useAuthStore } from '@/stores/auth-store'
 import { DiagnosticsPage } from './index'
 
+vi.mock('@/components/console-header', () => ({ ConsoleHeader: () => null }))
+
 vi.mock('@/lib/admin-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/admin-api')>()
   return {

@@ -45,6 +45,8 @@ jobs:
             tag=$GITHUB_REF_NAME
           else
             tag="v$(jq -er '.version' frontend/package.json)"
+            test "$tag" = "v$(jq -er '.version' frontend/apps/web/package.json)"
+            test "$tag" = "v$(jq -er '.version' frontend/apps/desktop-win/package.json)"
             test "$tag" = "v$(jq -er '.version' console/package.json)"
           fi
           release_channel=$(channel "$tag") || { echo 'Invalid release tag' >&2; exit 1; }
@@ -63,8 +65,10 @@ jobs:
           package_json_file: frontend/package.json
       - name: Package standalone installers
         run: |
+          set -euo pipefail
           mkdir "$RUNNER_TEMP/assets"
           for app in backend console web; do
+            bash -n "deploy/$app/deploy.sh"
             cp "deploy/$app/deploy.sh" "$RUNNER_TEMP/assets/deploy-$app.sh"
             cp "deploy/$app/Dockerfile" "$RUNNER_TEMP/assets/$app.Dockerfile"
           done
@@ -116,14 +120,11 @@ jobs:
             if [[ "$os" == "windows" ]]; then ext=".exe"; fi
             out="$RUNNER_TEMP/cli-stage/kanri-cli-${os}-${arch}${ext}"
             mkdir -p "$RUNNER_TEMP/cli-stage"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -buildvcs=false -trimpath \
               -ldflags "-s -w -X github.com/reina0721/kanri/cli/internal/cmd.Version=${APP_VERSION} -X github.com/reina0721/kanri/cli/internal/cmd.Commit=${GITHUB_SHA}" \
               -o "$out" ./cmd/kanri-cli
             tar -C "$RUNNER_TEMP/cli-stage" -czf "$RUNNER_TEMP/assets/kanri-cli-${os}-${arch}.tar.gz" "kanri-cli-${os}-${arch}${ext}"
           done
-          cd "$RUNNER_TEMP/assets"
-          sha256sum ./*.tar.gz ./*.Dockerfile ./*.sh | sed 's|  \./|  |' > SHA256SUMS
-          sha256sum -c SHA256SUMS
       - name: Build signed Update Feed v1 (when signing key is configured)
         working-directory: backend
         env:
@@ -134,11 +135,16 @@ jobs:
             ./tools/go run ./tools/localrelease -publish-feed -target all \
               -version "${APP_VERSION#v}" -channel "$RELEASE_CHANNEL" \
               -feed-dir "$RUNNER_TEMP/update-feed"
-            mkdir -p "$RUNNER_TEMP/assets/update-feed"
-            cp -r "$RUNNER_TEMP/update-feed"/* "$RUNNER_TEMP/assets/update-feed/"
+            tar -C "$RUNNER_TEMP/update-feed" -czf "$RUNNER_TEMP/assets/kanri-update-feed-${RELEASE_CHANNEL}.tar.gz" .
           else
             echo "KANRI_RELEASE_SIGNING_KEY not configured; skipping signed Update Feed v1 packaging."
           fi
+      - name: Generate and verify release SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          sha256sum ./*.tar.gz ./*.Dockerfile ./*.sh | sed 's|  \./|  |' > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: kanri-${{ env.APP_VERSION }}
@@ -317,6 +323,7 @@ jobs:
           curl -fsSL "${RELEASE_URL}/SHA256SUMS" -o /tmp/SHA256SUMS
           if [[ "$SVC" == "web" ]]; then
             SHA=$(awk -v f="kanri-web-ssr.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+            test -n "$SHA"
             docker buildx build --push \
               --platform linux/amd64,linux/arm64 \
               --file "deploy/${SVC}/Dockerfile" \
@@ -327,6 +334,7 @@ jobs:
               "deploy/${SVC}"
           elif [[ "$SVC" == "console" ]]; then
             SHA=$(awk -v f="kanri-console.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+            test -n "$SHA"
             docker buildx build --push \
               --platform linux/amd64,linux/arm64 \
               --file "deploy/${SVC}/Dockerfile" \
@@ -338,6 +346,7 @@ jobs:
           else
             for arch in amd64 arm64; do
               SHA=$(awk -v f="bundle-linux-${arch}.tar.gz" '$2==f {print $1}' /tmp/SHA256SUMS)
+              test -n "$SHA"
               docker buildx build --push \
                 --platform "linux/${arch}" \
                 --file "deploy/${SVC}/Dockerfile" \

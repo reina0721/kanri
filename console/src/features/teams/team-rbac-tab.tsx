@@ -245,6 +245,7 @@ export function TeamRbacTab({ team }: TeamRbacTabProps) {
                     variant='ghost'
                     className='h-7 w-7 text-destructive'
                     onClick={() => setDeleteTarget(b)}
+                    aria-label={t('common.delete')}
                     title={t('common.delete')}
                     data-testid={`team-unbind-role-${b.roleName}`}
                   >

@@ -59,7 +59,7 @@ export function buildRedirectFromLocation(
   return sanitizeConsoleRedirect(`${pathname}${searchStr || ''}${normalizedHash}`)
 }
 
-export interface PostSignInNavigation {
+interface PostSignInNavigation {
   to: string
   search?: Record<string, string>
   hash?: string

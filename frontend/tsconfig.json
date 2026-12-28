@@ -3,6 +3,7 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@/*": ["./apps/web/src/*"],
       "@kanri/host-ports": ["./packages/host-ports/src/index.ts"],
       "@kanri/host-ports/*": ["./packages/host-ports/src/*"],
       "@kanri/i18n": ["./packages/i18n/src/index.ts"],
@@ -35,6 +36,7 @@
     "packages/domains/*/src/**/*.tsx",
     "apps/web/src/**/*.ts",
     "apps/web/src/**/*.tsx",
+    "apps/web/server/**/*.ts",
     "apps/web/vite.config.ts",
     "apps/desktop-win/src/**/*.ts",
     "apps/desktop-win/src/**/*.tsx",
@@ -46,6 +48,7 @@
   ],
   "exclude": [
     "**/node_modules/**",
+    "**/.next/**",
     "**/.output/**",
     "**/dist/**",
     "**/.nitro/**",

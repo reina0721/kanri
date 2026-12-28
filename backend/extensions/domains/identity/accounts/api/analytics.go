@@ -134,9 +134,15 @@ type BulkUserOpResult struct {
 
 // AdminUserExportFilter scopes administrative CSV export of employee accounts.
 type AdminUserExportFilter struct {
-	Status string
-	Query  string
-	Limit  int
+	Status          string
+	Query           string
+	Role            string
+	Department      string
+	TeamID          string
+	IncludeSubteams bool
+	CreatedAfter    *int64
+	AccountIDs      []string
+	Limit           int
 }
 
 // AdminUserExportRow represents one exported account row in administrative CSV exports.

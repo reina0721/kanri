@@ -1,7 +1,9 @@
 import React from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowRight, Laptop, Moon, Sun } from 'lucide-react'
+import { ArrowRight, ExternalLink, Laptop, Moon, Sun } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { usePublicSiteConfig } from '@/lib/site-config'
+import { resolveWebWorkspaceUrl } from '@/lib/web-url'
 import { useSearch } from '@/context/search-provider'
 import { useTheme } from '@/context/theme-provider'
 import {
@@ -21,6 +23,7 @@ export function CommandMenu() {
   const navigate = useNavigate()
   const { setTheme } = useTheme()
   const { open, setOpen } = useSearch()
+  const site = usePublicSiteConfig()
   const navGroups = useKanriNavGroups()
 
   const runCommand = React.useCallback(
@@ -58,6 +61,21 @@ export function CommandMenu() {
               })}
             </CommandGroup>
           ))}
+          <CommandSeparator />
+          <CommandGroup heading={t('nav.overview')}>
+            <CommandItem
+              value={t('nav.openWeb')}
+              onSelect={() => {
+                runCommand(() => {
+                  const url = resolveWebWorkspaceUrl(site?.publicBaseUrl)
+                  window.open(url, '_blank', 'noopener,noreferrer')
+                })
+              }}
+            >
+              <ExternalLink className='size-4' />
+              <span>{t('nav.openWeb')}</span>
+            </CommandItem>
+          </CommandGroup>
           <CommandSeparator />
           <CommandGroup heading={t('commandMenu.theme')}>
             <CommandItem onSelect={() => runCommand(() => setTheme('light'))}>

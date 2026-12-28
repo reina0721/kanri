@@ -1,6 +1,6 @@
 # Kanri 开发脚手架
 
-Kanri 开发脚手架基于 Docker Compose 与 Compose Watch 编排一端一容器的 Linux 本地联调环境，宿主机无需运行 Go、Node.js 或 pnpm 进程。Go 后端使用 Air 进行增量重编与优雅热重启，Web 用户端与管理控制台使用 Vite HMR 实时渲染源码改动；开发镜像与 `deploy/` 生产镜像物理隔离。
+Kanri 开发脚手架基于 Docker Compose 与 Compose Watch 编排一端一容器的 Linux 本地联调环境，宿主机无需运行 Go、Node.js 或 pnpm 进程。Go 后端（`:30000`）使用 Air 进行增量重编与优雅热重启，Web 用户端（`frontend/apps/web`，`:5173`）与管理控制台（`console/`，`:5174`）均使用 Vite 8 HMR 与 TanStack Router 路由自动生成实时渲染源码改动；开发镜像与 `deploy/` 生产镜像物理隔离。
 
 ## 快速开始
 
@@ -22,7 +22,7 @@ docker compose up --watch
 | 服务 | 监听范围 | 重载机制 |
 |---|---|---|
 | `backend` / `realtime-gateway` / `async-worker` | `backend/` 下 Go 源码、配置及内嵌资源（`.go` / `.json` / `.yaml` / `.yml` / `.toml` / `.html` / `.txt` / `.tmpl`） | Air 执行 `./tools/go --fast build -ldflags="-w"` 增量重编，编译出错时保留旧进程在线，成功后发 `SIGINT` 优雅排空切换；改 `air.toml` 自动重启；改 `go.mod` / `go.sum` 自动重建镜像。模块与编译缓存持久化在 `backend_go_modcache` 与 `backend_go_buildcache` 卷中，各容器 `devgo` 与 `go.work` 相互隔离 |
-| `web` | `web/` 下 React 页面、组件、样式、多语言与静态资源 | Vite 8 HMR 实时热更新并通过容器内网代理 `/api`（含 WebSocket/SSE）、`/healthz`、`/readyz` 到 `backend:30000`；改 `vite.config.ts` / `postcss.config.js` 自动重启；改 `package.json` / `pnpm-lock.yaml` 自动重建 |
+| `web` | `frontend/` 下 `apps/web` 与 `packages/*` 源码、样式、五语种词包与静态资源 | Vite 8（Rolldown/Oxc）HMR 与 TanStack Router 路由自动生成实时更新，暴露 `/_web/healthz` 探针与 `/api/runtime-env`，并通过容器内网代理 `/api/*`（`/api/runtime-env` 除外，含 WebSocket/SSE）、`/collab/*`、`/healthz`、`/readyz` 到 `backend:30000`；改 `apps/web/vite.config.ts` 自动同步并重启；改 `frontend/package.json`、`apps/web/package.json` 或 `pnpm-lock.yaml` 自动重建 |
 | `console` | `console/` 下管理页、组件、路由树、多语言与样式 | Vite 8 HMR 与 TanStack Router 路由自动生成实时更新，内网代理 `/api`（含 WebSocket）到 `backend:30000`；改 `vite.config.ts` 自动重启；改依赖锁文件自动重建 |
 
 ## 常用命令
@@ -48,7 +48,7 @@ docker compose up --watch
 |---|---|---|
 | `KANRI_DEV_PROJECT` | `kanri-dev` | Compose 实例标识；多工作树并行联调时修改此值与宿主机端口即可隔离容器、网络与数据卷 |
 | `KANRI_BIND_ADDR` | `127.0.0.1` | 宿主机端口绑定地址；局域网调试可改为 `0.0.0.0`，并将局域网来源加入 `ALLOWED_BROWSER_ORIGINS` 与 `KANRI_DEV_ALLOWED_HOSTS` |
-| `BACKEND_PORT` / `WEB_PORT` / `CONSOLE_PORT` | `30000` / `5173` / `5174` | 宿主机对外端口，自动同步联动 `web` 与 `console` 的 Vite HMR 客户端端口 |
+| `BACKEND_PORT` / `WEB_PORT` / `CONSOLE_PORT` | `30000` / `5173` / `5174` | 宿主机对外端口（Backend `:30000`、Web `:5173`、Console `:5174`），同步联动 `web`、`console` 的开发服务端口与 Origin 白名单 |
 | `AUTH_SESSION_COOKIE_SECURE` | `false` | 明文 HTTP 本地联调默认开启 `kanri_session_http` 隔离会话；切换自签直连 HTTPS 时改为 `true` |
 | `ALLOWED_BROWSER_ORIGINS` | 本地 `5173` 与 `5174` 来源 | 同步注入 `CORS_ALLOWED_ORIGINS`、`ADMISSION_ALLOWED_ORIGINS` 与 `REALTIME_ALLOWED_ORIGINS` |
 | `DOCCONVERTER_EXTERNAL_URL` | 空（内置纯 Go 转换） | 启用 `--profile office` 时设为 `http://gotenberg:3000` |
@@ -62,7 +62,7 @@ dev-scaffold/
 ├── .env.example                        # 端口、内网协议、Origin 白名单与可选外置依赖接线模板
 ├── air.toml                            # Go 后端跨三模块增量重编（-ldflags="-w"）、出错保活与 SIGINT 排空配置
 ├── backend.Dockerfile                  # Go 1.27.5 + Air 热重启镜像及配套 .dockerignore
-├── web.Dockerfile                      # Node 26 + pnpm 12.23 + Vite 8 Web 用户端 HMR 镜像及配套 .dockerignore
+├── web.Dockerfile                      # Node 22 + pnpm 12.26 + Vite 8 Web 用户端开发镜像（上下文 ../frontend）及配套 .dockerignore
 └── console.Dockerfile                  # Node 26 + pnpm 12.23 + Vite 8 管理控制台 HMR 镜像及配套 .dockerignore
 ```
 
@@ -72,6 +72,6 @@ dev-scaffold/
 |---|---|
 | [仓库总览](../README.md) | 系统功能、整体架构与全部子工程索引 |
 | [后端说明](../backend/README.md) | Go 微内核、三库多存储拓扑与后端分层验证命令 |
-| [Web 用户端说明](../frontend/README.md) | React 19 用户工作区命令、运行时配置与目录结构 |
+| [Web 用户端与统一前端说明](../frontend/README.md) | Vite 8 + TanStack Router 用户工作区与统一前端 Monorepo 命令、契约与目录结构 |
 | [管理控制台说明](../console/README.md) | React 19 管理控制台本地命令与接入说明 |
 | [生产 Docker 部署](../deploy/README.md) | 与开发脚手架隔离的独立生产镜像与一键部署脚本 |

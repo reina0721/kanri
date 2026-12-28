@@ -21,7 +21,7 @@ import (
 type AdminBulkUserOperations interface {
 	BulkRestriction(ctx context.Context, actor access.Principal, in api.BulkRestrictionInput) (api.BulkUserOpResult, error)
 	BulkUnlock(ctx context.Context, actor access.Principal, uids []int64) (api.BulkUserOpResult, error)
-	ExportUsers(ctx context.Context, actor access.Principal, status, query string) ([]api.AdminUserExportRow, error)
+	ExportUsers(ctx context.Context, actor access.Principal, filter api.AdminUserExportFilter) ([]api.AdminUserExportRow, error)
 }
 
 func (e endpoints) bulkRestriction(w stdhttp.ResponseWriter, r *stdhttp.Request, actor access.Principal) {
@@ -105,33 +105,34 @@ func (e endpoints) exportUsersCSV(w stdhttp.ResponseWriter, r *stdhttp.Request, 
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	roleFilter := strings.TrimSpace(r.URL.Query().Get("role"))
-	deptFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("department")))
-	rows, err := ops.ExportUsers(r.Context(), actor, status, query)
+	deptFilter := strings.TrimSpace(r.URL.Query().Get("department"))
+	teamID := strings.TrimSpace(r.URL.Query().Get("teamId"))
+	includeSubteams := true
+	if rawSub := strings.TrimSpace(r.URL.Query().Get("includeSubteams")); rawSub != "" {
+		includeSubteams = !strings.EqualFold(rawSub, "false") && rawSub != "0"
+	}
+	var createdAfter *int64
+	if rawAfter := strings.TrimSpace(r.URL.Query().Get("createdAfter")); rawAfter != "" {
+		ts, parseErr := time.Parse(time.RFC3339, rawAfter)
+		if parseErr != nil {
+			e.writeError(w, r, stdhttp.StatusUnprocessableEntity, "accounts.invalid_input", nil)
+			return
+		}
+		ms := ts.UTC().UnixMilli()
+		createdAfter = &ms
+	}
+	rows, err := ops.ExportUsers(r.Context(), actor, api.AdminUserExportFilter{
+		Status:          status,
+		Query:           query,
+		Role:            roleFilter,
+		Department:      deptFilter,
+		TeamID:          teamID,
+		IncludeSubteams: includeSubteams,
+		CreatedAfter:    createdAfter,
+	})
 	if err != nil {
 		e.writeError(w, r, stdhttp.StatusServiceUnavailable, "accounts.service_unavailable", nil)
 		return
-	}
-	if roleFilter != "" || deptFilter != "" {
-		filtered := make([]api.AdminUserExportRow, 0, len(rows))
-		for _, row := range rows {
-			if roleFilter != "" {
-				hasRole := false
-				for _, rn := range row.Roles {
-					if rn == roleFilter {
-						hasRole = true
-						break
-					}
-				}
-				if !hasRole {
-					continue
-				}
-			}
-			if deptFilter != "" && !strings.Contains(strings.ToLower(row.Department), deptFilter) {
-				continue
-			}
-			filtered = append(filtered, row)
-		}
-		rows = filtered
 	}
 
 	var buf bytes.Buffer

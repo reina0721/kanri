@@ -127,7 +127,7 @@ export function StorageTopologyPage({
                 <p className='text-xs text-muted-foreground'>
                   {t('storage.kpi.totalStores')}
                 </p>
-                <p className='mt-1 text-2xl font-bold' data-testid='kpi-total-stores'>
+                <p className='mt-1 text-2xl font-bold tabular-nums' data-testid='kpi-total-stores'>
                   {kpis ? kpis.totalStores : '—'}
                 </p>
               </div>
@@ -143,7 +143,7 @@ export function StorageTopologyPage({
                 <p className='text-xs text-muted-foreground'>
                   {t('storage.kpi.healthyStores')}
                 </p>
-                <p className='mt-1 text-2xl font-bold' data-testid='kpi-healthy-stores'>
+                <p className='mt-1 text-2xl font-bold tabular-nums' data-testid='kpi-healthy-stores'>
                   {kpis ? `${kpis.healthyStores} / ${kpis.totalStores}` : '—'}
                 </p>
               </div>
@@ -159,7 +159,7 @@ export function StorageTopologyPage({
                 <p className='text-xs text-muted-foreground'>
                   {t('storage.kpi.domainsBound')}
                 </p>
-                <p className='mt-1 text-2xl font-bold' data-testid='kpi-domains-bound'>
+                <p className='mt-1 text-2xl font-bold tabular-nums' data-testid='kpi-domains-bound'>
                   {kpis ? kpis.domainsBound : '—'}
                 </p>
               </div>
@@ -175,7 +175,7 @@ export function StorageTopologyPage({
                 <p className='text-xs text-muted-foreground'>
                   {t('storage.kpi.customOverrides')}
                 </p>
-                <p className='mt-1 text-2xl font-bold' data-testid='kpi-custom-overrides'>
+                <p className='mt-1 text-2xl font-bold tabular-nums' data-testid='kpi-custom-overrides'>
                   {kpis ? kpis.customOverrides : '—'}
                 </p>
               </div>

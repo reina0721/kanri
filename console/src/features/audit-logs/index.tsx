@@ -585,7 +585,7 @@ export function AuditLogsPage({
                         onClick={() => setDetailRow(row)}
                         data-testid={`audit-row-${row.id}`}
                       >
-                        <TableCell className='whitespace-nowrap text-xs text-muted-foreground'>
+                        <TableCell className='whitespace-nowrap text-xs text-muted-foreground tabular-nums'>
                           {new Date(row.occurredAt).toLocaleString()}
                         </TableCell>
                         <TableCell className='font-mono text-xs font-medium'>
@@ -622,7 +622,7 @@ export function AuditLogsPage({
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className='font-mono text-xs text-muted-foreground'>
+                        <TableCell className='font-mono text-xs text-muted-foreground tabular-nums'>
                           {row.chainSeq ? `#${row.chainSeq}` : '—'}
                         </TableCell>
                         <TableCell className='text-right'>
@@ -931,9 +931,9 @@ export function AuditLogsPage({
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead className='text-xs'>Seq</TableHead>
-                              <TableHead className='text-xs'>Fact ID</TableHead>
-                              <TableHead className='text-xs'>Kind / Detail</TableHead>
+                              <TableHead className='text-xs'>{t('auditLogs.verify.colSeq')}</TableHead>
+                              <TableHead className='text-xs'>{t('auditLogs.verify.colFactId')}</TableHead>
+                              <TableHead className='text-xs'>{t('auditLogs.verify.colKindDetail')}</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>

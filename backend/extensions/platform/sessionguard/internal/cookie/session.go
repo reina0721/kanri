@@ -109,13 +109,18 @@ func ReadSession(r *http.Request) string {
 
 // ReadSession extracts the raw opaque session token according to the configured policy.
 // HTTPS requests never accept *_http cookies even when plain-HTTP compatibility is enabled.
+// Plain-HTTP requests under explicit allowInsecureHTTP prefer *_http first so a stale Secure
+// cookie on the same host (e.g., localhost shared across ports/schemes) cannot shadow a fresh
+// plain-HTTP login session.
 func (p CookiePolicy) ReadSession(r *http.Request) string {
 	secureName, httpName := sessionCookieNames(r)
+	if p.allowInsecureHTTP && !isSecureRequest(r) {
+		if tok := strings.TrimSpace(CookieValue(r, httpName)); tok != "" {
+			return tok
+		}
+	}
 	if tok := strings.TrimSpace(CookieValue(r, secureName)); tok != "" {
 		return tok
-	}
-	if p.allowInsecureHTTP && !isSecureRequest(r) {
-		return strings.TrimSpace(CookieValue(r, httpName))
 	}
 	return ""
 }

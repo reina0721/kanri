@@ -7,7 +7,7 @@
 ## 一、系统架构边界与运行因果
 
 1. **Linux 统一开发验证环境（`desktop-win/` 原生层除外）**：
-   - `backend/`、`web/`、`console/`、`cli/` 与 `dev-scaffold/` 的构建、测试、调试与热重载联调统一在 Linux 环境（原生 Linux、WSL、`.devcontainer/` 或 `dev-scaffold/` 容器）内执行，不在 Windows 宿主机直接启动服务端或 Web 构建进程，避免跨平台锁文件污染、路径大小写漂移与原生工具链差异；仅 `desktop-win/` 涉及 Win32 / CFAPI / Wails v3 原生编译与系统集成测试时在 Windows 环境执行。
+   - `backend/`、`frontend/`、`console/`、`cli/` 与 `dev-scaffold/` 的构建、测试、调试与热重载联调统一在 Linux 环境（原生 Linux、WSL、`.devcontainer/` 或 `dev-scaffold/` 容器）内执行，不在 Windows 宿主机直接启动服务端或 Web 构建进程，避免跨平台锁文件污染、路径大小写漂移与原生工具链差异；仅 `desktop-win/` 涉及 Win32 / CFAPI / Wails v3 原生编译与系统集成测试时在 Windows 环境执行。
 2. **后端三模块单向依赖与单叶自治**：
    - `backend/kernel`（纯标准库）← `backend/contracts`（仅标准库 + `kernel`）← `backend`（组合 `system`、`platform`、`domains`、`integrations`、`assemble` 与 `catalog/*`），保持单向无环依赖。
    - 扩展叶之间不直接 `import` 彼此包（含测试）；跨叶协作由消费叶就地声明最小窄接口，经 `extcatalog generate` 静态具名绑定，避免包级 `init()` 隐式自注册、可变全局单例或 `context.WithValue` 暗传业务服务导致的生命周期耦合；`extension.go` 薄入口在注册期保持零 I/O、零读配置、零起协程；进程停机按**先停新请求准入 → 等待在途任务有界排空 → 逆序释放底层资源**顺序收敛。
@@ -15,13 +15,13 @@
    - 业务与平台层不直接耦合具体数据库或中间件驱动，持久化结构体统一使用 `ds:"..."` 标签；空配置启动默认通过 `<dataDir>/topology.json`（Schema v2）建立物理隔离的纯 Go WAL SQLite（`config.db`、`data.db`、`audit.db`）、本地对象存储与内存缓存/总线，支持控制台 `/storage` 在线探测、无重启热切换及跨引擎迁移（PostgreSQL / MongoDB / Redis / S3 / NATS）。
    - 跨扩展叶默认不共享底层数据库事务，采用单叶本地事务配合持久领域事件发件箱（`domainevents.dispatcher@1`）或补偿 Saga 维持解耦（仅声明于 `TxPartners` 的同库伙伴域经 `WithinCoLocatedTx` 受控协作）。
 4. **多工作区机器契约衔接、独立场域气质与专题规划**：
-   - `backend/extensions/catalog/serverfull/openapi.generated.json`（及 `site-config` 生成契约）是 `web/`、`console/`、`desktop-win/` 与 `cli/` 共享的 HTTP 接口结构真源；前端工作区基于机器契约自动生成强类型定义，省去易失步的手写影子 DTO；`dev-scaffold/` 专职容器化热重启联调，与 `deploy/` 生产交付镜像物理隔离。
-   - 各客户端工作区仅通过机器接口契约衔接，内部架构与视觉交互体系按各自产品场域独立演进（`web/` 聚焦温润灵动的知识创作与多格式预览舞台，`console/` 聚焦干净利落的高密度治理工作台，`desktop-win/` 聚焦轻量可靠的原生同步托盘）。
+   - `backend/extensions/catalog/serverfull/openapi.generated.json`（及 `site-config` 生成契约）是 `frontend/`（`apps/web` 与 `apps/desktop-win`）、`console/`、`desktop-win/` 与 `cli/` 共享的 HTTP 接口结构真源；前端工作区基于机器契约自动生成强类型定义，省去易失步的手写影子 DTO；`dev-scaffold/` 专职容器化热重启联调，与 `deploy/` 生产交付镜像物理隔离。
+   - 各客户端工作区仅通过机器接口契约衔接，内部架构与视觉交互体系按各自产品场域独立演进（`frontend/apps/web` 聚焦温润灵动的知识创作与多格式预览舞台，`console/` 聚焦干净利落的高密度治理工作台，`frontend/apps/desktop-win` 与 `desktop-win/` 聚焦轻量可靠的原生同步托盘）。
    - 四端功能清单按 `backend` / `web` / `console` / `desktop-win` 分卷维护于 `backend/docs/plans/*-features-*.md`；跨端或深水区大面积重构方案统一按多文档专题维护于 `project_plan/<topic>/`。
 
 ## 二、并发热点与 `.agents/skills/` 开放式认知体系
 
-- **并发修改热点**：`backend/{kernel,contracts,go.mod}`、`backend/extensions/{assemble,catalog}`、`backend/docs/specs/surface-lock.json`、`backend/tests/compat/*`、`backend/.cache/`（各 Worktree 独立持有 `.cache/go.work`）、`web/src/lib/api/`、`console/src/lib/`。多会话并发修改时加载 `kanri-task-triage`；机器生成文件出现冲突时直接采用基线覆盖后重跑对应生成器。
+- **并发修改热点**：`backend/{kernel,contracts,go.mod}`、`backend/extensions/{assemble,catalog}`、`backend/docs/specs/surface-lock.json`、`backend/tests/compat/*`、`backend/.cache/`（各 Worktree 独立持有 `.cache/go.work`）、`frontend/packages/contracts-sdk/`、`frontend/apps/web/src/lib/api/`、`console/src/lib/`。多会话并发修改时加载 `kanri-task-triage`；机器生成文件出现冲突时直接采用基线覆盖后重跑对应生成器。
 - **`.agents/skills/` 通用认知层与创作者心性层分工**（除 `kanri-*` 外均保持跨仓库可移植、零本仓路径耦合，分类与文件数随认知演进开放生长、不设死板上限）：
   - **跨领域通用认知与蒸馏底座**（保持跨团队客观通用，不混入个人偏好）：顶层推演、一手开源取经与火花捕获 `autonomous-thinking-and-breakthrough`、终局倒推、违和溯源、全链路受影响闭包与活体实跑走查 `systemic-deduction-and-walkthrough`、开放式认知定界与双盲验真 `meta-skill-distiller`、跨栈架构 `architect-design-mindset`、跨画风界面物理与人体工学 `frontend-design-mindset`、复合插槽与空间编排架构 `frontend-system-composition`、`api-contract-and-usage-design`、`context-ripple-and-sync`、`direct-technical-writing`、`repo-facade-design`；
   - **技术栈与系统层专项**（按已选语言、框架或工程层激活）：`master-go-pike-cox`、`master-systems-hashimoto-fitzpatrick`、`master-data-kleppmann-ousterhout`、`master-monolith-dhh-linsley`、`master-web-roe-harris`、`master-vue-evan-you`、`master-react-abramov-vercel`、`master-craft-rauno-emil`；
@@ -48,10 +48,10 @@
 
 | 工作区 | 适用变更面 | 验证命令 |
 |---|---|---|
-| **`web/`** | OpenAPI 与站点配置契约零漂移检查 | `pnpm run api:check`、`pnpm run site-config:check` |
-| **`web/`** | 静态检查、五语种对齐、单测与生产构建 | `pnpm run lint`、`pnpm run test`、`pnpm run build` |
-| **`console/`** | OpenAPI 契约零漂移与死代码/依赖检查 | `pnpm run api:check`、`pnpm run knip` |
-| **`console/`** | 静态检查、五语种与浏览器组件测试、生产构建 | `pnpm run lint`、`pnpm run test`、`pnpm run build` |
-| **`desktop-win/`** | 嵌入式托盘前端（Linux 可跑）与原生同步引擎（Windows 执行） | `cd desktop-win/frontend && pnpm run lint && pnpm run test && pnpm run build`；Windows 原生：`cd desktop-win && CGO_ENABLED=0 go test -count=1 ./...` |
+| **`frontend/`** | OpenAPI 与站点配置契约零漂移检查 | `pnpm --dir frontend run sync:openapi:check`、`pnpm --dir frontend run sync:site-config:check` |
+| **`frontend/`** | 架构边界、五语种对齐、类型检查、Web 独立构建与桌面端内嵌构建 | `pnpm --dir frontend run test:arch`、`pnpm --dir frontend run typecheck`、`pnpm --dir frontend run build`、`pnpm --dir frontend run build:desktop` |
+| **`console/`** | OpenAPI 契约零漂移与死代码/依赖检查 | `pnpm --dir console run api:check`、`pnpm --dir console run knip` |
+| **`console/`** | 静态检查、五语种与浏览器组件测试、生产构建 | `pnpm --dir console run lint`、`pnpm --dir console run test`、`pnpm --dir console run build` |
+| **`desktop-win/`** | 嵌入式托盘前端（Linux 可跑，产物写入 `desktop-win/internal/webui/dist`）与原生同步引擎（Windows 执行） | `pnpm --dir frontend run build:desktop`；Windows 原生：`cd desktop-win && CGO_ENABLED=0 go test -count=1 ./...` |
 | **`cli/`** | 命令行客户端纯静态构建与单测 | `CGO_ENABLED=0 go test -count=1 ./...` |
-| **`dev-scaffold/`** | 容器拓扑校验与全栈热重载联调 | `docker compose --profile full config --quiet`、`docker compose up --watch` |
+| **`dev-scaffold/`** | 容器拓扑校验与全栈热重载联调（默认 Web `:5173`、Console `:5174`、Backend `:30000`） | `docker compose --profile full config --quiet`、`docker compose up --watch` |

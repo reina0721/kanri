@@ -9,7 +9,15 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./theme.css": "./src/styles/theme.css",
+    "./theme.css": {
+      "style": "./src/styles/theme.css",
+      "default": "./src/styles/theme.css"
+    },
+    "./tokens.css": {
+      "style": "./src/styles/tokens-only.css",
+      "default": "./src/styles/tokens-only.css"
+    },
+    "./palette": "./src/tokens/palette.ts",
     "./boot-script": "./src/tokens/boot-script.ts"
   },
   "dependencies": {

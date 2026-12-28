@@ -199,6 +199,8 @@ export function GlobalTemplatesTab() {
                         size='icon'
                         variant='ghost'
                         className='h-7 w-7 text-destructive'
+                        aria-label={t('common.delete')}
+                        title={t('common.delete')}
                         onClick={() => setDeleteTarget(tpl)}
                         data-testid={`template-delete-${tpl.templateId}`}
                       >

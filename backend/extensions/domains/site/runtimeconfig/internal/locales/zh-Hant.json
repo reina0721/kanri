@@ -13,5 +13,16 @@
   "runtimeconfig.rate_limited": "請求過於頻繁，請稍後重試。",
   "runtimeconfig.revision_not_found": "找不到指定的設定歷史版本。",
   "runtimeconfig.service_unavailable": "執行期設定服務暫時不可用。",
+  "runtimeconfig.site_portal_editor_auto_save_debounce_ms": "編輯器在輸入停頓後觸發自動儲存的防抖延遲毫秒數（400–10000 毫秒）。",
+  "runtimeconfig.site_portal_editor_auto_save_max_wait_ms": "編輯器持續輸入期間強制執行自動儲存的最大等待間隔毫秒數（2000–60000 毫秒）。",
+  "runtimeconfig.site_portal_editor_conflict_policy": "並行編輯發生版本衝突時的預設處理策略（auto_merge_clean 自動無衝突合併、prompt_always 一律提示、auto_branch_copy 自動另存衝突副本）。",
+  "runtimeconfig.site_portal_editor_max_transient_save_retries": "編輯器儲存遇到暫時性網路或閘道錯誤時的最大自動重試次數（0–5）。",
+  "runtimeconfig.site_portal_workspace_auto_collapse_tree_on_focus_routes": "在收件匣、任務、行事曆、AI 與設定等專注檢視中自動收合空間目錄樹。",
+  "runtimeconfig.site_portal_workspace_default_doc_width": "雲端文件預設頁面寬度（reading、wide 或 full），未於個人偏好或文件前置屬性中覆寫時生效。",
+  "runtimeconfig.site_portal_workspace_default_home_modules": "工作台首頁預設顯示的模組與順序（quick_launch、spaces、bookmarks、recent、reviews、activity）。",
+  "runtimeconfig.site_portal_workspace_enabled_suites": "於建立選單、快速啟動與文件嵌入中啟用的創作套件（doc、sheet、bitable、form、whiteboard、mindnote）。",
+  "runtimeconfig.site_portal_workspace_side_peek_enabled": "允許在不離開目前脈絡的情況下，以懸浮側邊預覽面板開啟文件、任務、收件匣項目與搜尋結果。",
+  "runtimeconfig.site_portal_workspace_tab_strip_mode": "工作區多分頁列顯示模式（hidden 為單列沉浸模式，compact 為精簡輕量分頁列）。",
+  "runtimeconfig.site_portal_workspace_zero_modal_creation": "建立新頁面與套件時直接產生未命名草稿並自動聚焦標題，略過命名對話框。",
   "runtimeconfig.too_many_keys": "單次請求最多評估 {max} 個功能開關。"
 }

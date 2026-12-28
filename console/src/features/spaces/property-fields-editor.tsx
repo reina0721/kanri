@@ -99,6 +99,7 @@ export function PropertyFieldsEditor({
                     className='h-6 w-6'
                     disabled={idx === 0}
                     onClick={() => moveField(idx, -1)}
+                    aria-label={t('spaces.schema.moveUp')}
                     title={t('spaces.schema.moveUp')}
                   >
                     <ArrowUp className='size-3.5' />
@@ -110,6 +111,7 @@ export function PropertyFieldsEditor({
                     className='h-6 w-6'
                     disabled={idx === fields.length - 1}
                     onClick={() => moveField(idx, 1)}
+                    aria-label={t('spaces.schema.moveDown')}
                     title={t('spaces.schema.moveDown')}
                   >
                     <ArrowDown className='size-3.5' />
@@ -119,6 +121,8 @@ export function PropertyFieldsEditor({
                     size='icon'
                     variant='ghost'
                     className='h-6 w-6 text-destructive'
+                    aria-label={t('common.delete')}
+                    title={t('common.delete')}
                     onClick={() => removeField(idx)}
                     data-testid={`${testIdPrefix}-remove-${idx}`}
                   >

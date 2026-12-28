@@ -9,75 +9,119 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as AiRouteImport } from './routes/ai'
-import { Route as CalendarRouteImport } from './routes/calendar'
-import { Route as DriveRouteImport } from './routes/drive'
-import { Route as InboxRouteImport } from './routes/inbox'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as SettingsRouteImport } from './routes/settings'
-import { Route as TasksRouteImport } from './routes/tasks'
-import { Route as TemplatesRouteImport } from './routes/templates'
-import { Route as Char91_webChar93HealthzRouteImport } from './routes/[_web].healthz'
-import { Route as ApiSplatRouteImport } from './routes/api/$'
-import { Route as FormTokenRouteImport } from './routes/form.$token'
-import { Route as ShareTokenRouteImport } from './routes/share.$token'
-import { Route as SSpaceIdNodeIdRouteImport } from './routes/s.$spaceId.$nodeId'
+import { Route as AuthRouteRouteImport } from './routes/_auth/route'
+import { Route as WorkspaceRouteRouteImport } from './routes/_workspace/route'
+import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
+import { Route as AuthLoginRouteImport } from './routes/_auth/login'
+import { Route as AuthRegisterRouteImport } from './routes/_auth/register'
+import { Route as WorkspaceIndexRouteImport } from './routes/_workspace/index'
+import { Route as WorkspaceAiRouteImport } from './routes/_workspace/ai'
+import { Route as WorkspaceBasesRouteImport } from './routes/_workspace/bases'
+import { Route as WorkspaceCalendarRouteImport } from './routes/_workspace/calendar'
+import { Route as WorkspaceDriveRouteImport } from './routes/_workspace/drive'
+import { Route as WorkspaceInboxRouteImport } from './routes/_workspace/inbox'
+import { Route as WorkspaceRecentRouteImport } from './routes/_workspace/recent'
+import { Route as WorkspaceSettingsRouteImport } from './routes/_workspace/settings'
+import { Route as WorkspaceSharesRouteImport } from './routes/_workspace/shares'
+import { Route as WorkspaceSpacesRouteImport } from './routes/_workspace/spaces'
+import { Route as WorkspaceTagsRouteImport } from './routes/_workspace/tags'
+import { Route as WorkspaceTasksRouteImport } from './routes/_workspace/tasks'
+import { Route as WorkspaceTemplatesRouteImport } from './routes/_workspace/templates'
+import { Route as FormTokenRouteImport } from './routes/form/$token'
+import { Route as ShareTokenRouteImport } from './routes/share/$token'
+import { Route as AuthAuthMagicLinkRouteImport } from './routes/_auth/auth/magic-link'
+import { Route as WorkspaceSSpaceIdIndexRouteImport } from './routes/_workspace/s/$spaceId/index'
+import { Route as WorkspaceSSpaceIdNodeIdRouteImport } from './routes/_workspace/s/$spaceId/$nodeId'
+import { Route as WorkspaceSSpaceIdSettingsRouteImport } from './routes/_workspace/s/$spaceId/settings'
+import { Route as WorkspaceSSpaceIdTrashRouteImport } from './routes/_workspace/s/$spaceId/trash'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthRouteRoute = AuthRouteRouteImport.update({
+  id: '/_auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AiRoute = AiRouteImport.update({
-  id: '/ai',
-  path: '/ai',
+const WorkspaceRouteRoute = WorkspaceRouteRouteImport.update({
+  id: '/_workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CalendarRoute = CalendarRouteImport.update({
-  id: '/calendar',
-  path: '/calendar',
-  getParentRoute: () => rootRouteImport,
+const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => AuthRouteRoute,
 } as any)
-const DriveRoute = DriveRouteImport.update({
-  id: '/drive',
-  path: '/drive',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const InboxRoute = InboxRouteImport.update({
-  id: '/inbox',
-  path: '/inbox',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LoginRoute = LoginRouteImport.update({
+const AuthLoginRoute = AuthLoginRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => AuthRouteRoute,
 } as any)
-const SettingsRoute = SettingsRouteImport.update({
+const AuthRegisterRoute = AuthRegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const WorkspaceIndexRoute = WorkspaceIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceAiRoute = WorkspaceAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceBasesRoute = WorkspaceBasesRouteImport.update({
+  id: '/bases',
+  path: '/bases',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceCalendarRoute = WorkspaceCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceDriveRoute = WorkspaceDriveRouteImport.update({
+  id: '/drive',
+  path: '/drive',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceInboxRoute = WorkspaceInboxRouteImport.update({
+  id: '/inbox',
+  path: '/inbox',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceRecentRoute = WorkspaceRecentRouteImport.update({
+  id: '/recent',
+  path: '/recent',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceSettingsRoute = WorkspaceSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WorkspaceRouteRoute,
 } as any)
-const TasksRoute = TasksRouteImport.update({
+const WorkspaceSharesRoute = WorkspaceSharesRouteImport.update({
+  id: '/shares',
+  path: '/shares',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceSpacesRoute = WorkspaceSpacesRouteImport.update({
+  id: '/spaces',
+  path: '/spaces',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceTagsRoute = WorkspaceTagsRouteImport.update({
+  id: '/tags',
+  path: '/tags',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceTasksRoute = WorkspaceTasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WorkspaceRouteRoute,
 } as any)
-const TemplatesRoute = TemplatesRouteImport.update({
+const WorkspaceTemplatesRoute = WorkspaceTemplatesRouteImport.update({
   id: '/templates',
   path: '/templates',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const Char91_webChar93HealthzRoute = Char91_webChar93HealthzRouteImport.update({
-  id: '/_web/healthz',
-  path: '/_web/healthz',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSplatRoute = ApiSplatRouteImport.update({
-  id: '/api/$',
-  path: '/api/$',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WorkspaceRouteRoute,
 } as any)
 const FormTokenRoute = FormTokenRouteImport.update({
   id: '/form/$token',
@@ -89,207 +133,325 @@ const ShareTokenRoute = ShareTokenRouteImport.update({
   path: '/share/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SSpaceIdNodeIdRoute = SSpaceIdNodeIdRouteImport.update({
+const AuthAuthMagicLinkRoute = AuthAuthMagicLinkRouteImport.update({
+  id: '/auth/magic-link',
+  path: '/auth/magic-link',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
+const WorkspaceSSpaceIdIndexRoute = WorkspaceSSpaceIdIndexRouteImport.update({
+  id: '/s/$spaceId/',
+  path: '/s/$spaceId/',
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceSSpaceIdNodeIdRoute = WorkspaceSSpaceIdNodeIdRouteImport.update({
   id: '/s/$spaceId/$nodeId',
   path: '/s/$spaceId/$nodeId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => WorkspaceRouteRoute,
+} as any)
+const WorkspaceSSpaceIdSettingsRoute =
+  WorkspaceSSpaceIdSettingsRouteImport.update({
+    id: '/s/$spaceId/settings',
+    path: '/s/$spaceId/settings',
+    getParentRoute: () => WorkspaceRouteRoute,
+  } as any)
+const WorkspaceSSpaceIdTrashRoute = WorkspaceSSpaceIdTrashRouteImport.update({
+  id: '/s/$spaceId/trash',
+  path: '/s/$spaceId/trash',
+  getParentRoute: () => WorkspaceRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/ai': typeof AiRoute
-  '/calendar': typeof CalendarRoute
-  '/drive': typeof DriveRoute
-  '/inbox': typeof InboxRoute
-  '/login': typeof LoginRoute
-  '/settings': typeof SettingsRoute
-  '/tasks': typeof TasksRoute
-  '/templates': typeof TemplatesRoute
-  '/_web/healthz': typeof Char91_webChar93HealthzRoute
-  '/api/$': typeof ApiSplatRoute
+  '/': typeof WorkspaceIndexRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/login': typeof AuthLoginRoute
+  '/register': typeof AuthRegisterRoute
+  '/ai': typeof WorkspaceAiRoute
+  '/bases': typeof WorkspaceBasesRoute
+  '/calendar': typeof WorkspaceCalendarRoute
+  '/drive': typeof WorkspaceDriveRoute
+  '/inbox': typeof WorkspaceInboxRoute
+  '/recent': typeof WorkspaceRecentRoute
+  '/settings': typeof WorkspaceSettingsRoute
+  '/shares': typeof WorkspaceSharesRoute
+  '/spaces': typeof WorkspaceSpacesRoute
+  '/tags': typeof WorkspaceTagsRoute
+  '/tasks': typeof WorkspaceTasksRoute
+  '/templates': typeof WorkspaceTemplatesRoute
   '/form/$token': typeof FormTokenRoute
   '/share/$token': typeof ShareTokenRoute
-  '/s/$spaceId/$nodeId': typeof SSpaceIdNodeIdRoute
+  '/auth/magic-link': typeof AuthAuthMagicLinkRoute
+  '/s/$spaceId/$nodeId': typeof WorkspaceSSpaceIdNodeIdRoute
+  '/s/$spaceId/settings': typeof WorkspaceSSpaceIdSettingsRoute
+  '/s/$spaceId/trash': typeof WorkspaceSSpaceIdTrashRoute
+  '/s/$spaceId/': typeof WorkspaceSSpaceIdIndexRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/ai': typeof AiRoute
-  '/calendar': typeof CalendarRoute
-  '/drive': typeof DriveRoute
-  '/inbox': typeof InboxRoute
-  '/login': typeof LoginRoute
-  '/settings': typeof SettingsRoute
-  '/tasks': typeof TasksRoute
-  '/templates': typeof TemplatesRoute
-  '/_web/healthz': typeof Char91_webChar93HealthzRoute
-  '/api/$': typeof ApiSplatRoute
+  '/': typeof WorkspaceIndexRoute
+  '/forgot-password': typeof AuthForgotPasswordRoute
+  '/login': typeof AuthLoginRoute
+  '/register': typeof AuthRegisterRoute
+  '/ai': typeof WorkspaceAiRoute
+  '/bases': typeof WorkspaceBasesRoute
+  '/calendar': typeof WorkspaceCalendarRoute
+  '/drive': typeof WorkspaceDriveRoute
+  '/inbox': typeof WorkspaceInboxRoute
+  '/recent': typeof WorkspaceRecentRoute
+  '/settings': typeof WorkspaceSettingsRoute
+  '/shares': typeof WorkspaceSharesRoute
+  '/spaces': typeof WorkspaceSpacesRoute
+  '/tags': typeof WorkspaceTagsRoute
+  '/tasks': typeof WorkspaceTasksRoute
+  '/templates': typeof WorkspaceTemplatesRoute
   '/form/$token': typeof FormTokenRoute
   '/share/$token': typeof ShareTokenRoute
-  '/s/$spaceId/$nodeId': typeof SSpaceIdNodeIdRoute
+  '/auth/magic-link': typeof AuthAuthMagicLinkRoute
+  '/s/$spaceId/$nodeId': typeof WorkspaceSSpaceIdNodeIdRoute
+  '/s/$spaceId/settings': typeof WorkspaceSSpaceIdSettingsRoute
+  '/s/$spaceId/trash': typeof WorkspaceSSpaceIdTrashRoute
+  '/s/$spaceId': typeof WorkspaceSSpaceIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/ai': typeof AiRoute
-  '/calendar': typeof CalendarRoute
-  '/drive': typeof DriveRoute
-  '/inbox': typeof InboxRoute
-  '/login': typeof LoginRoute
-  '/settings': typeof SettingsRoute
-  '/tasks': typeof TasksRoute
-  '/templates': typeof TemplatesRoute
-  '/_web/healthz': typeof Char91_webChar93HealthzRoute
-  '/api/$': typeof ApiSplatRoute
+  '/_auth': typeof AuthRouteRouteWithChildren
+  '/_workspace': typeof WorkspaceRouteRouteWithChildren
+  '/_auth/forgot-password': typeof AuthForgotPasswordRoute
+  '/_auth/login': typeof AuthLoginRoute
+  '/_auth/register': typeof AuthRegisterRoute
+  '/_workspace/ai': typeof WorkspaceAiRoute
+  '/_workspace/bases': typeof WorkspaceBasesRoute
+  '/_workspace/calendar': typeof WorkspaceCalendarRoute
+  '/_workspace/drive': typeof WorkspaceDriveRoute
+  '/_workspace/inbox': typeof WorkspaceInboxRoute
+  '/_workspace/recent': typeof WorkspaceRecentRoute
+  '/_workspace/settings': typeof WorkspaceSettingsRoute
+  '/_workspace/shares': typeof WorkspaceSharesRoute
+  '/_workspace/spaces': typeof WorkspaceSpacesRoute
+  '/_workspace/tags': typeof WorkspaceTagsRoute
+  '/_workspace/tasks': typeof WorkspaceTasksRoute
+  '/_workspace/templates': typeof WorkspaceTemplatesRoute
   '/form/$token': typeof FormTokenRoute
   '/share/$token': typeof ShareTokenRoute
-  '/s/$spaceId/$nodeId': typeof SSpaceIdNodeIdRoute
+  '/_workspace/': typeof WorkspaceIndexRoute
+  '/_auth/auth/magic-link': typeof AuthAuthMagicLinkRoute
+  '/_workspace/s/$spaceId/$nodeId': typeof WorkspaceSSpaceIdNodeIdRoute
+  '/_workspace/s/$spaceId/settings': typeof WorkspaceSSpaceIdSettingsRoute
+  '/_workspace/s/$spaceId/trash': typeof WorkspaceSSpaceIdTrashRoute
+  '/_workspace/s/$spaceId/': typeof WorkspaceSSpaceIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
+    | '/login'
+    | '/register'
     | '/ai'
+    | '/bases'
     | '/calendar'
     | '/drive'
     | '/inbox'
-    | '/login'
+    | '/recent'
     | '/settings'
+    | '/shares'
+    | '/spaces'
+    | '/tags'
     | '/tasks'
     | '/templates'
-    | '/_web/healthz'
-    | '/api/$'
     | '/form/$token'
     | '/share/$token'
+    | '/auth/magic-link'
     | '/s/$spaceId/$nodeId'
+    | '/s/$spaceId/settings'
+    | '/s/$spaceId/trash'
+    | '/s/$spaceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/forgot-password'
+    | '/login'
+    | '/register'
     | '/ai'
+    | '/bases'
     | '/calendar'
     | '/drive'
     | '/inbox'
-    | '/login'
+    | '/recent'
     | '/settings'
+    | '/shares'
+    | '/spaces'
+    | '/tags'
     | '/tasks'
     | '/templates'
-    | '/_web/healthz'
-    | '/api/$'
     | '/form/$token'
     | '/share/$token'
+    | '/auth/magic-link'
     | '/s/$spaceId/$nodeId'
+    | '/s/$spaceId/settings'
+    | '/s/$spaceId/trash'
+    | '/s/$spaceId'
   id:
     | '__root__'
-    | '/'
-    | '/ai'
-    | '/calendar'
-    | '/drive'
-    | '/inbox'
-    | '/login'
-    | '/settings'
-    | '/tasks'
-    | '/templates'
-    | '/_web/healthz'
-    | '/api/$'
+    | '/_auth'
+    | '/_workspace'
+    | '/_auth/forgot-password'
+    | '/_auth/login'
+    | '/_auth/register'
+    | '/_workspace/ai'
+    | '/_workspace/bases'
+    | '/_workspace/calendar'
+    | '/_workspace/drive'
+    | '/_workspace/inbox'
+    | '/_workspace/recent'
+    | '/_workspace/settings'
+    | '/_workspace/shares'
+    | '/_workspace/spaces'
+    | '/_workspace/tags'
+    | '/_workspace/tasks'
+    | '/_workspace/templates'
     | '/form/$token'
     | '/share/$token'
-    | '/s/$spaceId/$nodeId'
+    | '/_workspace/'
+    | '/_auth/auth/magic-link'
+    | '/_workspace/s/$spaceId/$nodeId'
+    | '/_workspace/s/$spaceId/settings'
+    | '/_workspace/s/$spaceId/trash'
+    | '/_workspace/s/$spaceId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  AiRoute: typeof AiRoute
-  CalendarRoute: typeof CalendarRoute
-  DriveRoute: typeof DriveRoute
-  InboxRoute: typeof InboxRoute
-  LoginRoute: typeof LoginRoute
-  SettingsRoute: typeof SettingsRoute
-  TasksRoute: typeof TasksRoute
-  TemplatesRoute: typeof TemplatesRoute
-  Char91_webChar93HealthzRoute: typeof Char91_webChar93HealthzRoute
-  ApiSplatRoute: typeof ApiSplatRoute
+  AuthRouteRoute: typeof AuthRouteRouteWithChildren
+  WorkspaceRouteRoute: typeof WorkspaceRouteRouteWithChildren
   FormTokenRoute: typeof FormTokenRoute
   ShareTokenRoute: typeof ShareTokenRoute
-  SSpaceIdNodeIdRoute: typeof SSpaceIdNodeIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_auth': {
+      id: '/_auth'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+      preLoaderRoute: typeof AuthRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/ai': {
-      id: '/ai'
-      path: '/ai'
-      fullPath: '/ai'
-      preLoaderRoute: typeof AiRouteImport
+    '/_workspace': {
+      id: '/_workspace'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof WorkspaceRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/calendar': {
-      id: '/calendar'
-      path: '/calendar'
-      fullPath: '/calendar'
-      preLoaderRoute: typeof CalendarRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_auth/forgot-password': {
+      id: '/_auth/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof AuthForgotPasswordRouteImport
+      parentRoute: typeof AuthRouteRoute
     }
-    '/drive': {
-      id: '/drive'
-      path: '/drive'
-      fullPath: '/drive'
-      preLoaderRoute: typeof DriveRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/inbox': {
-      id: '/inbox'
-      path: '/inbox'
-      fullPath: '/inbox'
-      preLoaderRoute: typeof InboxRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
+    '/_auth/login': {
+      id: '/_auth/login'
       path: '/login'
       fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof AuthLoginRouteImport
+      parentRoute: typeof AuthRouteRoute
     }
-    '/settings': {
-      id: '/settings'
+    '/_auth/register': {
+      id: '/_auth/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof AuthRegisterRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_workspace/': {
+      id: '/_workspace/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof WorkspaceIndexRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/ai': {
+      id: '/_workspace/ai'
+      path: '/ai'
+      fullPath: '/ai'
+      preLoaderRoute: typeof WorkspaceAiRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/bases': {
+      id: '/_workspace/bases'
+      path: '/bases'
+      fullPath: '/bases'
+      preLoaderRoute: typeof WorkspaceBasesRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/calendar': {
+      id: '/_workspace/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof WorkspaceCalendarRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/drive': {
+      id: '/_workspace/drive'
+      path: '/drive'
+      fullPath: '/drive'
+      preLoaderRoute: typeof WorkspaceDriveRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/inbox': {
+      id: '/_workspace/inbox'
+      path: '/inbox'
+      fullPath: '/inbox'
+      preLoaderRoute: typeof WorkspaceInboxRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/recent': {
+      id: '/_workspace/recent'
+      path: '/recent'
+      fullPath: '/recent'
+      preLoaderRoute: typeof WorkspaceRecentRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/settings': {
+      id: '/_workspace/settings'
       path: '/settings'
       fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WorkspaceSettingsRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
     }
-    '/tasks': {
-      id: '/tasks'
+    '/_workspace/shares': {
+      id: '/_workspace/shares'
+      path: '/shares'
+      fullPath: '/shares'
+      preLoaderRoute: typeof WorkspaceSharesRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/spaces': {
+      id: '/_workspace/spaces'
+      path: '/spaces'
+      fullPath: '/spaces'
+      preLoaderRoute: typeof WorkspaceSpacesRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/tags': {
+      id: '/_workspace/tags'
+      path: '/tags'
+      fullPath: '/tags'
+      preLoaderRoute: typeof WorkspaceTagsRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/tasks': {
+      id: '/_workspace/tasks'
       path: '/tasks'
       fullPath: '/tasks'
-      preLoaderRoute: typeof TasksRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WorkspaceTasksRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
     }
-    '/templates': {
-      id: '/templates'
+    '/_workspace/templates': {
+      id: '/_workspace/templates'
       path: '/templates'
       fullPath: '/templates'
-      preLoaderRoute: typeof TemplatesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_web/healthz': {
-      id: '/_web/healthz'
-      path: '/_web/healthz'
-      fullPath: '/_web/healthz'
-      preLoaderRoute: typeof Char91_webChar93HealthzRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/$': {
-      id: '/api/$'
-      path: '/api/$'
-      fullPath: '/api/$'
-      preLoaderRoute: typeof ApiSplatRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WorkspaceTemplatesRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
     }
     '/form/$token': {
       id: '/form/$token'
@@ -305,41 +467,112 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShareTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/s/$spaceId/$nodeId': {
-      id: '/s/$spaceId/$nodeId'
+    '/_auth/auth/magic-link': {
+      id: '/_auth/auth/magic-link'
+      path: '/auth/magic-link'
+      fullPath: '/auth/magic-link'
+      preLoaderRoute: typeof AuthAuthMagicLinkRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
+    '/_workspace/s/$spaceId/': {
+      id: '/_workspace/s/$spaceId/'
+      path: '/s/$spaceId'
+      fullPath: '/s/$spaceId/'
+      preLoaderRoute: typeof WorkspaceSSpaceIdIndexRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/s/$spaceId/$nodeId': {
+      id: '/_workspace/s/$spaceId/$nodeId'
       path: '/s/$spaceId/$nodeId'
       fullPath: '/s/$spaceId/$nodeId'
-      preLoaderRoute: typeof SSpaceIdNodeIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof WorkspaceSSpaceIdNodeIdRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/s/$spaceId/settings': {
+      id: '/_workspace/s/$spaceId/settings'
+      path: '/s/$spaceId/settings'
+      fullPath: '/s/$spaceId/settings'
+      preLoaderRoute: typeof WorkspaceSSpaceIdSettingsRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
+    }
+    '/_workspace/s/$spaceId/trash': {
+      id: '/_workspace/s/$spaceId/trash'
+      path: '/s/$spaceId/trash'
+      fullPath: '/s/$spaceId/trash'
+      preLoaderRoute: typeof WorkspaceSSpaceIdTrashRouteImport
+      parentRoute: typeof WorkspaceRouteRoute
     }
   }
 }
 
+interface AuthRouteRouteChildren {
+  AuthForgotPasswordRoute: typeof AuthForgotPasswordRoute
+  AuthLoginRoute: typeof AuthLoginRoute
+  AuthRegisterRoute: typeof AuthRegisterRoute
+  AuthAuthMagicLinkRoute: typeof AuthAuthMagicLinkRoute
+}
+
+const AuthRouteRouteChildren: AuthRouteRouteChildren = {
+  AuthForgotPasswordRoute: AuthForgotPasswordRoute,
+  AuthLoginRoute: AuthLoginRoute,
+  AuthRegisterRoute: AuthRegisterRoute,
+  AuthAuthMagicLinkRoute: AuthAuthMagicLinkRoute,
+}
+
+const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
+  AuthRouteRouteChildren,
+)
+
+interface WorkspaceRouteRouteChildren {
+  WorkspaceAiRoute: typeof WorkspaceAiRoute
+  WorkspaceBasesRoute: typeof WorkspaceBasesRoute
+  WorkspaceCalendarRoute: typeof WorkspaceCalendarRoute
+  WorkspaceDriveRoute: typeof WorkspaceDriveRoute
+  WorkspaceInboxRoute: typeof WorkspaceInboxRoute
+  WorkspaceRecentRoute: typeof WorkspaceRecentRoute
+  WorkspaceSettingsRoute: typeof WorkspaceSettingsRoute
+  WorkspaceSharesRoute: typeof WorkspaceSharesRoute
+  WorkspaceSpacesRoute: typeof WorkspaceSpacesRoute
+  WorkspaceTagsRoute: typeof WorkspaceTagsRoute
+  WorkspaceTasksRoute: typeof WorkspaceTasksRoute
+  WorkspaceTemplatesRoute: typeof WorkspaceTemplatesRoute
+  WorkspaceIndexRoute: typeof WorkspaceIndexRoute
+  WorkspaceSSpaceIdNodeIdRoute: typeof WorkspaceSSpaceIdNodeIdRoute
+  WorkspaceSSpaceIdSettingsRoute: typeof WorkspaceSSpaceIdSettingsRoute
+  WorkspaceSSpaceIdTrashRoute: typeof WorkspaceSSpaceIdTrashRoute
+  WorkspaceSSpaceIdIndexRoute: typeof WorkspaceSSpaceIdIndexRoute
+}
+
+const WorkspaceRouteRouteChildren: WorkspaceRouteRouteChildren = {
+  WorkspaceAiRoute: WorkspaceAiRoute,
+  WorkspaceBasesRoute: WorkspaceBasesRoute,
+  WorkspaceCalendarRoute: WorkspaceCalendarRoute,
+  WorkspaceDriveRoute: WorkspaceDriveRoute,
+  WorkspaceInboxRoute: WorkspaceInboxRoute,
+  WorkspaceRecentRoute: WorkspaceRecentRoute,
+  WorkspaceSettingsRoute: WorkspaceSettingsRoute,
+  WorkspaceSharesRoute: WorkspaceSharesRoute,
+  WorkspaceSpacesRoute: WorkspaceSpacesRoute,
+  WorkspaceTagsRoute: WorkspaceTagsRoute,
+  WorkspaceTasksRoute: WorkspaceTasksRoute,
+  WorkspaceTemplatesRoute: WorkspaceTemplatesRoute,
+  WorkspaceIndexRoute: WorkspaceIndexRoute,
+  WorkspaceSSpaceIdNodeIdRoute: WorkspaceSSpaceIdNodeIdRoute,
+  WorkspaceSSpaceIdSettingsRoute: WorkspaceSSpaceIdSettingsRoute,
+  WorkspaceSSpaceIdTrashRoute: WorkspaceSSpaceIdTrashRoute,
+  WorkspaceSSpaceIdIndexRoute: WorkspaceSSpaceIdIndexRoute,
+}
+
+const WorkspaceRouteRouteWithChildren = WorkspaceRouteRoute._addFileChildren(
+  WorkspaceRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  AiRoute: AiRoute,
-  CalendarRoute: CalendarRoute,
-  DriveRoute: DriveRoute,
-  InboxRoute: InboxRoute,
-  LoginRoute: LoginRoute,
-  SettingsRoute: SettingsRoute,
-  TasksRoute: TasksRoute,
-  TemplatesRoute: TemplatesRoute,
-  Char91_webChar93HealthzRoute: Char91_webChar93HealthzRoute,
-  ApiSplatRoute: ApiSplatRoute,
+  AuthRouteRoute: AuthRouteRouteWithChildren,
+  WorkspaceRouteRoute: WorkspaceRouteRouteWithChildren,
   FormTokenRoute: FormTokenRoute,
   ShareTokenRoute: ShareTokenRoute,
-  SSpaceIdNodeIdRoute: SSpaceIdNodeIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

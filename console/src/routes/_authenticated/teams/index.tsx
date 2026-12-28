@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { TeamsPage } from '@/features/teams'
 
-export interface TeamsSearch {
+interface TeamsSearch {
   teamId?: string
   tab?: 'members' | 'rbac' | 'reporting' | 'acl'
 }

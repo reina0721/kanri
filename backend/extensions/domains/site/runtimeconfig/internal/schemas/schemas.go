@@ -329,6 +329,9 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 	minDebounce, maxDebounce := 100.0, 1000.0
 	minEdConc, maxEdConc := 1.0, 10.0
 	minEdBatch, maxEdBatch := 1.0, 100.0
+	minEdAutoSaveDebounce, maxEdAutoSaveDebounce := 400.0, 10000.0
+	minEdAutoSaveMaxWait, maxEdAutoSaveMaxWait := 2000.0, 60000.0
+	minEdSaveRetries, maxEdSaveRetries := 0.0, 5.0
 	return runtimecfg.SchemaSpec{
 		Namespace: "site.portal",
 		Owner:     "domains.runtimeconfig",
@@ -358,6 +361,17 @@ func DefaultSitePortalSchema() runtimecfg.SchemaSpec {
 			{Key: "editorMaxConcurrentUploads", Type: runtimecfg.TypeInt, Default: def.EditorMaxConcurrentUploads, Min: &minEdConc, Max: &maxEdConc, HotReload: true, DescriptionKey: "site.portal.editor_max_concurrent_uploads"},
 			{Key: "editorMaxFilesPerBatch", Type: runtimecfg.TypeInt, Default: def.EditorMaxFilesPerBatch, Min: &minEdBatch, Max: &maxEdBatch, HotReload: true, DescriptionKey: "site.portal.editor_max_files_per_batch"},
 			{Key: "editorAttachmentSubfolder", Type: runtimecfg.TypeString, Default: def.EditorAttachmentSubfolder, HotReload: true, DescriptionKey: "site.portal.editor_attachment_subfolder"},
+			{Key: "editorConflictPolicy", Type: runtimecfg.TypeString, Default: def.EditorConflictPolicy, Enum: []string{"auto_merge_clean", "prompt_always", "auto_branch_copy"}, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_editor_conflict_policy"},
+			{Key: "editorAutoSaveDebounceMs", Type: runtimecfg.TypeInt, Default: def.EditorAutoSaveDebounceMs, Min: &minEdAutoSaveDebounce, Max: &maxEdAutoSaveDebounce, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_editor_auto_save_debounce_ms"},
+			{Key: "editorAutoSaveMaxWaitMs", Type: runtimecfg.TypeInt, Default: def.EditorAutoSaveMaxWaitMs, Min: &minEdAutoSaveMaxWait, Max: &maxEdAutoSaveMaxWait, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_editor_auto_save_max_wait_ms"},
+			{Key: "editorMaxTransientSaveRetries", Type: runtimecfg.TypeInt, Default: def.EditorMaxTransientSaveRetries, Min: &minEdSaveRetries, Max: &maxEdSaveRetries, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_editor_max_transient_save_retries"},
+			{Key: "workspaceEnabledSuites", Type: runtimecfg.TypeStringList, Default: def.WorkspaceEnabledSuites, Enum: []string{"doc", "sheet", "bitable", "form", "whiteboard", "mindnote"}, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_enabled_suites"},
+			{Key: "workspaceDefaultHomeModules", Type: runtimecfg.TypeStringList, Default: def.WorkspaceDefaultHomeModules, Enum: []string{"quick_launch", "spaces", "bookmarks", "recent", "reviews", "activity"}, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_default_home_modules"},
+			{Key: "workspaceZeroModalCreation", Type: runtimecfg.TypeBool, Default: def.WorkspaceZeroModalCreation, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_zero_modal_creation"},
+			{Key: "workspaceDefaultDocWidth", Type: runtimecfg.TypeString, Default: def.WorkspaceDefaultDocWidth, Enum: []string{"reading", "wide", "full"}, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_default_doc_width"},
+			{Key: "workspaceSidePeekEnabled", Type: runtimecfg.TypeBool, Default: def.WorkspaceSidePeekEnabled, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_side_peek_enabled"},
+			{Key: "workspaceAutoCollapseTreeOnFocusRoutes", Type: runtimecfg.TypeBool, Default: def.WorkspaceAutoCollapseTreeOnFocusRoutes, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_auto_collapse_tree_on_focus_routes"},
+			{Key: "workspaceTabStripMode", Type: runtimecfg.TypeString, Default: def.WorkspaceTabStripMode, Enum: []string{"hidden", "compact"}, HotReload: true, DescriptionKey: "runtimeconfig.site_portal_workspace_tab_strip_mode"},
 		},
 	}
 }
@@ -573,6 +587,17 @@ func validateFieldValue(spec runtimecfg.FieldSpec, raw any) (any, *ValidationIss
 		list, err := asStringList(raw)
 		if err != nil {
 			return nil, &ValidationIssue{Field: fieldPath, Code: "validation.invalid_type"}
+		}
+		if len(spec.Enum) > 0 {
+			for _, item := range list {
+				if !slices.Contains(spec.Enum, item) {
+					return nil, &ValidationIssue{
+						Field:  fieldPath,
+						Code:   "validation.invalid_enum",
+						Params: map[string]any{"allowed": spec.Enum},
+					}
+				}
+			}
 		}
 		return list, nil
 	case runtimecfg.TypeJSON:

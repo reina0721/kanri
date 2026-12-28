@@ -63,7 +63,10 @@
     "groupContent": "内容与协作",
     "groupSecurity": "安全与合规",
     "groupPlatform": "平台与基础设施",
-    "diagnostics": "运行日志与诊断终端"
+    "diagnostics": "运行日志与诊断终端",
+    "sidebarTitle": "侧边栏",
+    "mobileSidebarDesc": "显示移动端侧边导航栏。",
+    "toggleSidebar": "切换侧边栏"
   },
   "common": {
     "create": "新建",
@@ -98,7 +101,8 @@
     "unknown": "未知",
     "unreachable": "不可达",
     "download": "下载",
-    "pageSize": "每页条数"
+    "pageSize": "每页条数",
+    "noData": "暂无数据"
   },
   "auth": {
     "signInTitle": "管理员登录",
@@ -227,7 +231,8 @@
       "revokeInactiveDesc": "强制终止超过指定小时数未活跃的所有会话（保留当前会话）。",
       "inactiveHoursLabel": "不活跃时长阈值（小时）"
     },
-    "openFeedbackCard": "待处理反馈"
+    "openFeedbackCard": "待处理反馈",
+    "workspacePoliciesQuickAction": "工作区体验策略"
   },
   "users": {
     "title": "员工与账号治理",
@@ -1061,9 +1066,16 @@
       "openBtn": "二次验证 (Step-Up)",
       "title": "敏感操作二次验证 (Step-Up 2FA)",
       "desc": "验证 TOTP 或邮箱验证码，为当前会话解锁受保护的 ACL 变更权限。",
+      "description": "验证 TOTP 或邮箱验证码，为当前会话解锁受保护的 ACL 变更权限。",
+      "method": {
+        "totp": "身份验证器 (TOTP)",
+        "email": "邮箱验证码"
+      },
       "emailMethod": "邮箱验证码",
       "sendCodeBtn": "发送邮箱验证码",
+      "sendEmail": "发送邮箱验证码",
       "codeLabel": "验证码",
+      "codePlaceholder": "请输入 6 位验证码",
       "verifyBtn": "验证并解锁",
       "emailSent": "二次验证码已发送至您的邮箱",
       "verified": "当前会话已完成 Step-Up 2FA 验证"
@@ -1392,7 +1404,10 @@
       "anchorLabel": "检查点锚点 (序号 #{{seq}})",
       "anomaliesTitle": "发现异常记录 ({{count}})",
       "validToast": "已成功校验 {{count}} 条审计记录，哈希链完整",
-      "invalidToast": "哈希链校验发现 {{count}} 处异常"
+      "invalidToast": "哈希链校验发现 {{count}} 处异常",
+      "colSeq": "序号",
+      "colFactId": "记录 ID",
+      "colKindDetail": "类型 / 详情"
     },
     "siem": {
       "sinksTitle": "SIEM 转发目标配置",
@@ -2026,7 +2041,13 @@
           "editorMaxFilesPerBatch": "编辑器单次拖拽/粘贴最多文件数",
           "editorAttachmentSubfolder": "编辑器默认附件存放子目录名",
           "uploadHashConcurrency": "上传哈希计算并发数",
-          "uploadMaxTransientRetries": "上传瞬时错误最大重试次数"
+          "uploadMaxTransientRetries": "上传瞬时错误最大重试次数",
+          "workspaceEnabledSuites": "启用的创作套件",
+          "workspaceDefaultHomeModules": "工作台首页默认模块与顺序",
+          "workspaceZeroModalCreation": "零弹窗即时新建页面",
+          "workspaceDefaultDocWidth": "云文档默认阅读宽度",
+          "workspaceSidePeekEnabled": "启用通用侧边速览（Side Peek）",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "专注路由自动收起空间目录树"
         },
         "storage_mobility": {
           "defaultMaxMBps": "数据迁移默认限速（MB/s）",
@@ -2160,7 +2181,13 @@
         },
         "site_portal": {
           "uploadHashConcurrency": "前端分片上传计算 SHA-256 哈希的最大并发工作数。",
-          "uploadMaxTransientRetries": "分片上传遇到网络抖动或 5xx 瞬时错误时的最大自动重试次数。"
+          "uploadMaxTransientRetries": "分片上传遇到网络抖动或 5xx 瞬时错误时的最大自动重试次数。",
+          "workspaceEnabledSuites": "控制新建菜单、工作台快捷入口与斜杠嵌入中展示的创作套件及其排列顺序。",
+          "workspaceDefaultHomeModules": "用户个性化自定义之前，工作台首页默认展示的区块与排列顺序。",
+          "workspaceZeroModalCreation": "点击新建后立即创建无标题页面并聚焦行内标题，不再弹出文件名输入弹窗。",
+          "workspaceDefaultDocWidth": "当文档 frontmatter 与用户偏好均未覆盖时，云文档默认使用的正文宽度。",
+          "workspaceSidePeekEnabled": "允许在不离开当前上下文的情况下，通过悬浮侧边速览抽屉查看文档、审批、任务与反向链接。",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "在收件箱、任务、日历、AI 助手与设置等专注路由下自动收起无关的空间目录树。"
         },
         "security_dlp": {
           "stepUpEmailCooldownSeconds": "同一用户两次发送二次验证邮件之间的最小冷却间隔（秒）。"
@@ -2378,9 +2405,40 @@
         "defaultPresentationView": {
           "slides": "幻灯片视图",
           "pdf": "PDF 分页视图"
+        },
+        "workspaceEnabledSuites": {
+          "doc": "云文档",
+          "sheet": "电子表格",
+          "bitable": "多维表格",
+          "form": "表单",
+          "whiteboard": "白板",
+          "mindnote": "思维笔记"
+        },
+        "workspaceDefaultHomeModules": {
+          "quick_launch": "快捷创作",
+          "spaces": "知识空间",
+          "bookmarks": "收藏夹",
+          "recent": "最近访问",
+          "reviews": "待我审阅",
+          "activity": "动态流"
+        },
+        "workspaceDefaultDocWidth": {
+          "reading": "专注阅读宽度",
+          "wide": "宽屏宽度",
+          "full": "全宽铺满"
         }
       },
-      "invalidJsonFieldError": "JSON 语法无效，请修正后再保存"
+      "invalidJsonFieldError": "JSON 语法无效，请修正后再保存",
+      "modifiedBadge": "已修改",
+      "unsavedChangesBadge": "{{count}} 项未保存",
+      "resetFieldToDefault": "恢复默认",
+      "discardChanges": "放弃更改",
+      "resetAllToDefaults": "全部恢复默认",
+      "multiSelectSummary": "已启用 {{selected}} / {{total}}",
+      "multiSelectOrderHint": "生效顺序（从上到下）",
+      "multiSelectEmpty": "未选择任何选项",
+      "moveUp": "上移",
+      "moveDown": "下移"
     },
     "flags": {
       "descPlaceholder": "开关用途说明（选填）",
@@ -2450,7 +2508,9 @@
       "colScanned": "扫描数",
       "colRotated": "已轮换",
       "colSkipped": "已跳过",
-      "colFailed": "失败数"
+      "colFailed": "失败数",
+      "revealValue": "显示密钥值",
+      "hideValue": "隐藏密钥值"
     },
     "infra": {
       "manageTopologyBtn": "管理存储拓扑",
@@ -2469,7 +2529,12 @@
       "secretPreservedHint": "留空将保留已保存的现有密钥/密码",
       "pathStyleLabel": "强制路径风格（MinIO / 自建 S3 兼容存储开启）",
       "saveBtn": "校验并保存配置",
-      "savedRestartToast": "基础设施配置已保存，请重启后端进程生效"
+      "savedRestartToast": "基础设施配置已保存，请重启后端进程生效",
+      "s3EndpointLabel": "服务端点 (Endpoint)",
+      "s3BucketLabel": "存储桶 (Bucket)",
+      "s3RegionLabel": "区域 (Region)",
+      "s3AccessKeyLabel": "访问密钥 ID (Access Key ID)",
+      "s3SecretKeyLabel": "访问密钥 (Secret Access Key)"
     },
     "update": {
       "elevatedDesc": "自定义更新源、验证签名、预下载安装包以及触发升级/回滚操作需要解锁高危运维 Bearer 凭证。",
@@ -2642,7 +2707,8 @@
         "verifyFailedToast": "备份完整性校验失败，存在缺失或损坏工件",
         "colArtifacts": "工件数",
         "colSize": "总大小"
-      }
+      },
+      "colProgressCounts": "已检查 / 待处理 / 已变更 / 无效"
     },
     "diagnosticsTab": "运行诊断",
     "diagnostics": {
@@ -3671,7 +3737,11 @@
   },
   "shares": {
     "title": "跨空间分享链接治理",
-    "subtitle": "全局审计所有知识空间的外部公开与内部成员分享链接，支持一键紧急吊销",
+    "subtitle": "全局审计所有知识空间的外部与内部文件外链及独立收集表单，支持快速暂停、关闭或紧急吊销",
+    "tabs": {
+      "links": "文件与目录外链",
+      "forms": "收集表单治理"
+    },
     "filtersTitle": "治理筛选条件",
     "filtersDesc": "按空间、创建人、访问范围、密码保护状态、访问量或关键词精准定位高风险分享链接。",
     "filterSpace": "所属空间",
@@ -3717,7 +3787,43 @@
     "revokeConfirmDesc": "确定立即吊销「{{name}}」的分享链接吗？吊销后外部及成员访客将立即失去访问权限。",
     "bulkRevokeConfirmTitle": "批量紧急吊销分享链接",
     "bulkRevokeConfirmDesc": "确定立即吊销已选中的 {{count}} 条跨空间分享链接吗？此操作不可撤销。",
-    "bulkRevokeConfirmBtn": "确认全部吊销"
+    "bulkRevokeConfirmBtn": "确认全部吊销",
+    "forms": {
+      "filtersTitle": "表单治理筛选条件",
+      "filtersDesc": "按空间、收集状态、访问范围或关键词筛选全站独立问卷与信息收集表单。",
+      "statusAll": "全部状态",
+      "statusCollecting": "收集中",
+      "statusPaused": "已暂停",
+      "statusClosed": "已关闭",
+      "statusDraft": "草稿",
+      "scopePublicAnonymous": "公开匿名",
+      "scopeOrgAuthenticated": "组织内登录成员",
+      "scopeOrgScoped": "指定团队与角色",
+      "searchPlaceholder": "搜索表单标题、空间名或 ID...",
+      "colForm": "表单 / 所属空间",
+      "colMode": "表单类型",
+      "colScope": "访问范围",
+      "colSubmissions": "提交数",
+      "colUpdated": "更新时间",
+      "modeSurvey": "问卷调研",
+      "modeIntake": "信息收集",
+      "untitledForm": "未命名表单",
+      "empty": "当前尚未创建任何独立收集表单。",
+      "emptyFiltered": "当前筛选条件下暂无匹配的表单。",
+      "noPermissionTitle": "缺少表单治理访问权限",
+      "noPermissionDesc": "需要 admin.shares.read 权限才可跨空间审计独立收集表单。",
+      "pauseBtn": "暂停收集",
+      "resumeBtn": "恢复收集",
+      "closeBtn": "关闭表单",
+      "pausedToast": "已暂停表单「{{title}}」的收集",
+      "resumedToast": "已恢复表单「{{title}}」的收集",
+      "closedToast": "已关闭表单「{{title}}」",
+      "pauseConfirmTitle": "暂停表单收集",
+      "pauseConfirmDesc": "确定临时暂停表单「{{title}}」的新增提交吗？已有答卷与附件将完整保留，可随时恢复收集。",
+      "closeConfirmTitle": "关闭表单",
+      "closeConfirmDesc": "确定立即关闭表单「{{title}}」吗？关闭后外部及成员访客将无法继续提交，直至管理员重新恢复收集。"
+    },
+    "emptyFiltered": "没有符合当前筛选条件的分享链接"
   },
   "dlp": {
     "title": "DLP 防泄漏策略中心",
@@ -3899,7 +4005,8 @@
       "delegateToPlaceholder": "请选择新审批人...",
       "delegateReasonLabel": "转派原因",
       "delegateReasonPlaceholder": "例如：原审批人休假，由主管代审",
-      "delegateConfirmBtn": "确认转派"
+      "delegateConfirmBtn": "确认转派",
+      "emptyFiltered": "没有符合当前筛选条件的审批单"
     },
     "locks": {
       "title": "跨空间活跃文档签出锁",
@@ -3922,7 +4029,8 @@
       "forceUnlockConfirmDesc": "确定强制释放「{{name}}」的活跃文档锁吗？持锁人尚未保存的修改可能产生冲突。",
       "forceUnlockReasonLabel": "强制解锁原因（可选）",
       "forceUnlockReasonPlaceholder": "例如：编辑会话异常中断导致锁未释放",
-      "unlockedToast": "已强制释放该文档锁"
+      "unlockedToast": "已强制释放该文档锁",
+      "emptyFiltered": "没有符合当前筛选条件的文档锁"
     }
   },
   "identity": {
@@ -4070,7 +4178,25 @@
     "saveQuizBtn": "保存题库",
     "quizSaved": "准入测验题库已保存",
     "rotateSaTitle": "确认轮换服务账号密钥？",
-    "rotateSaDesc": "确认轮换服务账号“{{name}}”的 OAuth 客户端密钥？旧密钥将立即失效，使用旧密钥的客户端将无法认证。"
+    "rotateSaDesc": "确认轮换服务账号“{{name}}”的 OAuth 客户端密钥？旧密钥将立即失效，使用旧密钥的客户端将无法认证。",
+    "issuerUrlLabel": "签发者 URL (Issuer URL)",
+    "clientIdLabel": "客户端 ID (Client ID)",
+    "clientSecretLabel": "客户端密钥 (Client Secret)",
+    "secretUnchangedPlaceholder": "••••••••（保持不变）",
+    "scopesLabel": "授权范围 (Scopes)",
+    "redirectUrlLabel": "回调地址（可选）",
+    "redirectUrlPlaceholder": "默认根据站点源地址自动推导",
+    "samlEntityIdLabel": "IdP 实体 ID (Entity ID)",
+    "samlSsoUrlLabel": "IdP 单点登录地址 (SSO URL)",
+    "samlMetadataUrlLabel": "IdP 元数据地址 (Metadata URL)",
+    "samlIdpCertPemLabel": "IdP 签名证书 (PEM)",
+    "samlIdpCertUnchangedPlaceholder": "（保持不变 — 粘贴新 PEM 证书以替换）",
+    "ldapUrlLabel": "LDAP 服务器地址",
+    "ldapBindDnLabel": "绑定 DN (Bind DN)",
+    "ldapBindPasswordLabel": "绑定密码",
+    "ldapBaseDnLabel": "搜索基准 DN (Base DN)",
+    "ldapUserFilterLabel": "用户筛选器 (User Filter)",
+    "ldapGroupFilterLabel": "用户组筛选器 (Group Filter)"
   },
   "ai": {
     "title": "AI 知识引擎",
@@ -4276,7 +4402,8 @@
       "snapshotMode": "快照模式 · {{count}} 条日志",
       "autoScroll": "自动滚动到底部",
       "empty": "内存缓冲区中暂无匹配的运行日志",
-      "copiedCount": "已复制 {{count}} 条日志"
+      "copiedCount": "已复制 {{count}} 条日志",
+      "toggleAttrs": "展开或收起属性"
     },
     "console": {
       "title": "安全诊断命令终端",

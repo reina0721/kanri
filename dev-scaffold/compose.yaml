@@ -60,7 +60,13 @@ services:
       JOBS_HEAVY_ENABLED: ${BACKEND_JOBS_HEAVY_ENABLED:-true}
       DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-}
       DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
+      AUDIT_DATABASE: ${AUDIT_DATABASE:-kanri_audit}
+      AUDIT_READER_USER: ${AUDIT_READER_USER:-audit_reader}
+      AUDIT_READER_ROLE: ${AUDIT_READER_ROLE:-audit_reader}
+      AUDIT_JOURNAL_PATH: ${AUDIT_JOURNAL_PATH:-/data/audit-journal/audit.journal}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+    command: ["sh", "-c", "mkdir -m 0700 -p /data/audit-journal && exec air -c /etc/kanri/air.toml"]
     volumes: *backend-volumes
     networks:
       - kanri_dev_net
@@ -106,18 +112,23 @@ services:
           initial_sync: true
           ignore:
             - "**/node_modules/"
+            - "**/.next/"
             - "**/.output/"
             - "**/.nitro/"
             - "**/.tanstack/"
             - "**/dist/"
             - .env
             - .env.*
-            - "*.tsbuildinfo"
+            - "**/*.tsbuildinfo"
+            - apps/web/vite.config.ts
+            - apps/web/src/routeTree.gen.ts
         - action: sync+restart
           path: ../frontend/apps/web/vite.config.ts
           target: /workspace/frontend/apps/web/vite.config.ts
         - action: rebuild
           path: ../frontend/package.json
+        - action: rebuild
+          path: ../frontend/apps/web/package.json
         - action: rebuild
           path: ../frontend/pnpm-lock.yaml
 
@@ -235,7 +246,13 @@ services:
       DATABASE_NAME: ${DATABASE_NAME:-}
       DOCCONVERTER_EXTERNAL_URL: ${DOCCONVERTER_EXTERNAL_URL:-}
       DOCCONVERTER_ALLOWED_INTERNAL_CIDRS: ${DOCCONVERTER_ALLOWED_INTERNAL_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1/32,::1/128}
+      AUDIT_DATABASE: ${AUDIT_DATABASE:-kanri_audit}
+      AUDIT_READER_USER: ${AUDIT_READER_USER:-audit_reader}
+      AUDIT_READER_ROLE: ${AUDIT_READER_ROLE:-audit_reader}
+      AUDIT_JOURNAL_PATH: ${AUDIT_JOURNAL_PATH:-/data/audit-journal/audit.journal}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+    command: ["sh", "-c", "mkdir -m 0700 -p /data/audit-journal && exec air -c /etc/kanri/air.toml"]
     volumes: *backend-volumes
     networks:
       - kanri_dev_net

@@ -1,0 +1,99 @@
+{
+  "shell": {
+    "rail": {
+      "home": "Home",
+      "inbox": "Inbox",
+      "spaces": "Spaces",
+      "drive": "My Drive",
+      "bases": "Bases",
+      "tasks": "Tasks",
+      "calendar": "Calendar",
+      "templates": "Templates",
+      "ai": "AI Assistant",
+      "search": "Quick Search",
+      "feedback": "Feedback",
+      "notifications": "Notifications",
+      "adminConsole": "Admin Console",
+      "settings": "Settings",
+      "openMenu": "Open navigation menu",
+      "collapseSidebar": "Collapse sidebar",
+      "expandSidebar": "Expand sidebar"
+    },
+    "createMenu": {
+      "trigger": "New",
+      "cloudDoc": "Cloud Doc",
+      "cloudDocDesc": "Collaborative rich-text & Markdown document",
+      "form": "Form",
+      "formDesc": "Collect responses, surveys & public submissions",
+      "bitable": "Bitable Base",
+      "bitableDesc": "Grid, Kanban, gallery views & automations",
+      "sheet": "Spreadsheet",
+      "sheetDesc": "Formulas & multi-sheet collaboration",
+      "whiteboard": "Whiteboard",
+      "whiteboardDesc": "Diagrams, flows & infinite canvas",
+      "mindnote": "MindNote",
+      "mindnoteDesc": "Structured mind map & outline",
+      "folder": "New Folder",
+      "uploadFiles": "Upload Files",
+      "uploadFolder": "Upload Folder",
+      "importKb": "Import Knowledge Base",
+      "fromTemplate": "From Template",
+      "creating": "Creating...",
+      "createSuccess": "Created {{name}}",
+      "selectSpaceFirst": "Select or create a space first"
+    },
+    "quickLinks": {
+      "overview": "Space Overview",
+      "recent": "Recent",
+      "shares": "My Shares",
+      "tags": "Tags",
+      "trash": "Trash",
+      "settings": "Space Settings",
+      "treeTitle": "Directory",
+      "personalSpace": "Personal Space",
+      "teamSpaces": "Team Spaces",
+      "archivedSpaces": "Archived Spaces",
+      "showArchived": "Show archived spaces"
+    },
+    "accents": {
+      "blue": "Feishu Blue",
+      "sakura": "Sakura Pink",
+      "violet": "Violet",
+      "emerald": "Emerald",
+      "amber": "Amber"
+    },
+    "workspace": {
+      "loading": "Loading workspace...",
+      "redirectingLogin": "Redirecting to sign in...",
+      "setupRequiredTitle": "System Setup Not Completed",
+      "setupRequiredDesc": "Open the Admin Console to initialize storage topology and the root administrator account.",
+      "openAdminSetup": "Open Admin Setup",
+      "backendUnavailableTitle": "Cannot Reach Backend Service",
+      "backendUnavailableDesc": "Check that the backend server is running and try again.",
+      "retryConnection": "Retry Connection",
+      "comingInWave": "Workspace container connected and ready for domain suites",
+      "allSpaces": "All Spaces",
+      "createFirstSpace": "Create your first space",
+      "manageSpaces": "Browse all spaces",
+      "noRecentFiles": "No recent items yet",
+      "noShares": "No share links yet",
+      "noTags": "No tags found",
+      "noTasks": "No open tasks",
+      "noEvents": "No upcoming calendar events",
+      "noTemplates": "No templates available",
+      "noBases": "No Bitable bases yet",
+      "noNotifications": "You're all caught up",
+      "publicShareTitle": "Shared Content",
+      "publicFormTitle": "Public Form",
+      "announcementDismiss": "Dismiss announcement"
+    },
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "sidePeek": {
+      "open": "Open in Side Peek"
+    }
+  }
+}

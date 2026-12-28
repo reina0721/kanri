@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,6 +15,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
+import { formatTimestamp } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
@@ -46,20 +48,15 @@ import {
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface ActiveSessionsSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-function formatDate(iso?: string | null): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
-}
-
 export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const bearerToken = useAuthStore((s) => s.bearerToken)
   const canModerate = useAuthStore((s) => s.hasPermission('admin.accounts.moderate'))
@@ -101,6 +98,7 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
       }),
     enabled: open,
     staleTime: 5_000,
+    placeholderData: keepPreviousData,
   })
 
   const invalidateAll = () => {
@@ -294,7 +292,12 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
                     )}
                   </TableRow>
                 </TableHeader>
-                <TableBody>
+                <TableBody
+                  className={cn(
+                    'transition-opacity duration-150',
+                    sessionsQ.isFetching && !sessionsQ.isLoading && 'opacity-70',
+                  )}
+                >
                   {sessionsQ.isLoading ? (
                     <TableRow>
                       <TableCell
@@ -304,6 +307,13 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
                         <Loader2 className='mx-auto size-4 animate-spin' />
                       </TableCell>
                     </TableRow>
+                  ) : sessionsQ.isError ? (
+                    <QueryErrorTableRow
+                      colSpan={canModerate ? 6 : 4}
+                      error={sessionsQ.error}
+                      onRetry={() => void sessionsQ.refetch()}
+                      isRetrying={sessionsQ.isFetching}
+                    />
                   ) : sessions.length === 0 ? (
                     <TableRow>
                       <TableCell
@@ -375,10 +385,10 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className='whitespace-nowrap text-[11px] text-muted-foreground'>
-                            <div>{formatDate(sess.lastSeenAt)}</div>
+                          <TableCell className='whitespace-nowrap text-[11px] text-muted-foreground tabular-nums'>
+                            <div>{formatTimestamp(sess.lastSeenAt, i18n.language)}</div>
                             <div className='text-[10px]'>
-                              {t('users.detail.expiresAt')}: {formatDate(sess.expiresAt)}
+                              {t('users.detail.expiresAt')}: {formatTimestamp(sess.expiresAt, i18n.language)}
                             </div>
                           </TableCell>
                           {canModerate && (
@@ -406,7 +416,7 @@ export function ActiveSessionsSheet({ open, onOpenChange }: ActiveSessionsSheetP
             </div>
 
             {pageMeta && pageMeta.total > pageSize && (
-              <div className='flex items-center justify-between text-xs text-muted-foreground'>
+              <div className='flex items-center justify-between text-xs text-muted-foreground tabular-nums'>
                 <span>
                   {t('common.paginationSummary', { page: pageMeta.page, total: pageMeta.total })}
                 </span>

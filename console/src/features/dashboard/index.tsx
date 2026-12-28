@@ -21,6 +21,7 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   TrendingUp,
   Users,
   XCircle,
@@ -58,10 +59,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { hasRouteAccess } from '@/components/layout/data/sidebar-data'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner, QueryErrorTableRow } from '@/components/query-error-state'
 import { ActiveSessionsSheet } from './active-sessions-sheet'
 
 function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes)) return '—'
+  if (bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
   const val = bytes / 1024 ** idx
@@ -381,7 +384,7 @@ export function Dashboard() {
                     <Icon className='size-4 text-muted-foreground' />
                   </CardHeader>
                   <CardContent>
-                    <div className='text-2xl font-bold' data-testid={item.testId}>
+                    <div className='text-2xl font-bold tabular-nums' data-testid={item.testId}>
                       {item.value}
                     </div>
                   </CardContent>
@@ -406,7 +409,7 @@ export function Dashboard() {
                 </CardHeader>
                 <CardContent>
                   <div
-                    className={`text-2xl font-bold ${
+                    className={`text-2xl font-bold tabular-nums ${
                       (summary?.openFeedbackCount ?? 0) > 0 ? 'text-primary' : ''
                     }`}
                     data-testid='kpi-open-feedback'
@@ -426,7 +429,7 @@ export function Dashboard() {
                 <Link2 className='size-4 text-muted-foreground' />
               </CardHeader>
               <CardContent>
-                <div className='text-2xl font-bold' data-testid='kpi-public-shares'>
+                <div className='text-2xl font-bold tabular-nums' data-testid='kpi-public-shares'>
                   {summary?.publicSharesCount ?? '—'}
                 </div>
               </CardContent>
@@ -442,11 +445,11 @@ export function Dashboard() {
                 <ShieldCheck className='size-4 text-emerald-600' />
               </CardHeader>
               <CardContent>
-                <div className='text-2xl font-bold' data-testid='kpi-mfa-coverage'>
+                <div className='text-2xl font-bold tabular-nums' data-testid='kpi-mfa-coverage'>
                   {mfaPct !== undefined ? `${mfaPct.toFixed(1)}%` : '—'}
                 </div>
                 {posture && (
-                  <p className='mt-1 text-[11px] text-muted-foreground'>
+                  <p className='mt-1 text-[11px] text-muted-foreground tabular-nums'>
                     {t('dashboard.mfaBreakdown', {
                       totp: posture.mfaTotpCount,
                       email: posture.mfaEmailCount,
@@ -471,7 +474,7 @@ export function Dashboard() {
               <MonitorSmartphone className='size-4 text-blue-600' />
             </CardHeader>
             <CardContent>
-              <div className='text-2xl font-bold' data-testid='kpi-active-sessions'>
+              <div className='text-2xl font-bold tabular-nums' data-testid='kpi-active-sessions'>
                 {summary?.activeSessionsCount ?? activity?.activeSessionsCount ?? '—'}
               </div>
               {canReadUsers && (
@@ -492,7 +495,7 @@ export function Dashboard() {
               </CardHeader>
               <CardContent>
                 <div
-                  className={`text-2xl font-bold ${
+                  className={`text-2xl font-bold tabular-nums ${
                     (summary?.lockedAccountsCount ?? 0) > 0 ? 'text-amber-600 dark:text-amber-400' : ''
                   }`}
                   data-testid='kpi-locked-accounts'
@@ -516,11 +519,11 @@ export function Dashboard() {
               </CardHeader>
               <CardContent>
                 <div className='flex items-baseline gap-2'>
-                  <span className='text-2xl font-bold' data-testid='kpi-approvals-pending'>
+                  <span className='text-2xl font-bold tabular-nums' data-testid='kpi-approvals-pending'>
                     {approvals ? approvals.pendingCount : '—'}
                   </span>
                   {approvals && approvals.escalatedPendingCount > 0 && (
-                    <Badge variant='destructive' className='text-[10px]'>
+                    <Badge variant='destructive' className='text-[10px] tabular-nums'>
                       {t('dashboard.approvalsEscalated', {
                         count: approvals.escalatedPendingCount,
                       })}
@@ -528,7 +531,7 @@ export function Dashboard() {
                   )}
                 </div>
                 {approvals && (
-                  <p className='mt-1 text-[11px] text-muted-foreground'>
+                  <p className='mt-1 text-[11px] text-muted-foreground tabular-nums'>
                     {t('dashboard.approvalsMeta', {
                       overdue: approvals.overduePendingCount,
                       avg: formatDurationMs(approvals.avgTurnaroundMs),
@@ -555,7 +558,13 @@ export function Dashboard() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {storageChartData.length === 0 ? (
+                  {storageHistoryQ.isError ? (
+                    <QueryErrorBanner
+                      error={storageHistoryQ.error}
+                      onRetry={() => void storageHistoryQ.refetch()}
+                      isRetrying={storageHistoryQ.isFetching}
+                    />
+                  ) : storageChartData.length === 0 ? (
                     <p className='py-12 text-center text-xs text-muted-foreground'>
                       {t('dashboard.charts.noData')}
                     </p>
@@ -626,7 +635,13 @@ export function Dashboard() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {activityChartData.length === 0 ? (
+                  {activityQ.isError ? (
+                    <QueryErrorBanner
+                      error={activityQ.error}
+                      onRetry={() => void activityQ.refetch()}
+                      isRetrying={activityQ.isFetching}
+                    />
+                  ) : activityChartData.length === 0 ? (
                     <p className='py-12 text-center text-xs text-muted-foreground'>
                       {t('dashboard.charts.noData')}
                     </p>
@@ -698,7 +713,13 @@ export function Dashboard() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  {postureChartData.length === 0 ? (
+                  {postureQ.isError ? (
+                    <QueryErrorBanner
+                      error={postureQ.error}
+                      onRetry={() => void postureQ.refetch()}
+                      isRetrying={postureQ.isFetching}
+                    />
+                  ) : postureChartData.length === 0 ? (
                     <p className='py-12 text-center text-xs text-muted-foreground'>
                       {t('dashboard.charts.noData')}
                     </p>
@@ -758,11 +779,13 @@ export function Dashboard() {
             <CardContent>
               <Tabs defaultValue='spaces' className='space-y-3'>
                 <TabsList>
-                  <TabsTrigger value='spaces' data-testid='top-tab-spaces'>
-                    {t('dashboard.topAnalytics.spacesTab')} ({topSpacesQ.data?.spaces.length ?? 0})
+                  <TabsTrigger value='spaces' data-testid='top-tab-spaces' className='tabular-nums'>
+                    {t('dashboard.topAnalytics.spacesTab')} (
+                    {topSpacesQ.isSuccess ? (topSpacesQ.data?.spaces.length ?? 0) : '—'})
                   </TabsTrigger>
-                  <TabsTrigger value='docs' data-testid='top-tab-docs'>
-                    {t('dashboard.topAnalytics.docsTab')} ({topSpacesQ.data?.nodes.length ?? 0})
+                  <TabsTrigger value='docs' data-testid='top-tab-docs' className='tabular-nums'>
+                    {t('dashboard.topAnalytics.docsTab')} (
+                    {topSpacesQ.isSuccess ? (topSpacesQ.data?.nodes.length ?? 0) : '—'})
                   </TabsTrigger>
                 </TabsList>
 
@@ -787,29 +810,36 @@ export function Dashboard() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {(topSpacesQ.data?.spaces ?? []).length === 0 ? (
+                        {topSpacesQ.isError ? (
+                          <QueryErrorTableRow
+                            colSpan={5}
+                            error={topSpacesQ.error}
+                            onRetry={() => void topSpacesQ.refetch()}
+                            isRetrying={topSpacesQ.isFetching}
+                          />
+                        ) : (topSpacesQ.data?.spaces ?? []).length === 0 ? (
                           <TableRow>
                             <TableCell
                               colSpan={5}
                               className='py-6 text-center text-xs text-muted-foreground'
                             >
-                              {t('common.empty')}
+                              {topSpacesQ.isLoading ? t('common.loading') : t('common.empty')}
                             </TableCell>
                           </TableRow>
                         ) : (
                           (topSpacesQ.data?.spaces ?? []).map((sp) => (
                             <TableRow key={sp.spaceId}>
                               <TableCell className='text-xs font-medium'>{sp.spaceName}</TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {sp.views}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {sp.downloads}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {sp.edits}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs font-semibold'>
+                              <TableCell className='text-right font-mono text-xs font-semibold tabular-nums'>
                                 {sp.totalHits}
                               </TableCell>
                             </TableRow>
@@ -842,13 +872,20 @@ export function Dashboard() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {(topSpacesQ.data?.nodes ?? []).length === 0 ? (
+                        {topSpacesQ.isError ? (
+                          <QueryErrorTableRow
+                            colSpan={6}
+                            error={topSpacesQ.error}
+                            onRetry={() => void topSpacesQ.refetch()}
+                            isRetrying={topSpacesQ.isFetching}
+                          />
+                        ) : (topSpacesQ.data?.nodes ?? []).length === 0 ? (
                           <TableRow>
                             <TableCell
                               colSpan={6}
                               className='py-6 text-center text-xs text-muted-foreground'
                             >
-                              {t('common.empty')}
+                              {topSpacesQ.isLoading ? t('common.loading') : t('common.empty')}
                             </TableCell>
                           </TableRow>
                         ) : (
@@ -858,16 +895,16 @@ export function Dashboard() {
                               <TableCell className='text-xs text-muted-foreground'>
                                 {nd.spaceName}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {nd.views}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {nd.downloads}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs'>
+                              <TableCell className='text-right font-mono text-xs tabular-nums'>
                                 {nd.edits}
                               </TableCell>
-                              <TableCell className='text-right font-mono text-xs font-semibold'>
+                              <TableCell className='text-right font-mono text-xs font-semibold tabular-nums'>
                                 {nd.totalHits}
                               </TableCell>
                             </TableRow>
@@ -931,19 +968,19 @@ export function Dashboard() {
               <div className='grid grid-cols-3 gap-2 text-xs'>
                 <div className='rounded-lg border p-2.5'>
                   <p className='text-muted-foreground'>{t('storage.capacity.physicalUsed')}</p>
-                  <p className='mt-1 text-base font-bold'>
+                  <p className='mt-1 text-base font-bold tabular-nums'>
                     {storage ? formatBytes(storage.uniquePhysicalBytes) : '—'}
                   </p>
                 </div>
                 <div className='rounded-lg border p-2.5'>
                   <p className='text-muted-foreground'>{t('storage.capacity.logicalUsed')}</p>
-                  <p className='mt-1 text-base font-bold'>
+                  <p className='mt-1 text-base font-bold tabular-nums'>
                     {storage ? formatBytes(storage.logicalUsedBytes) : '—'}
                   </p>
                 </div>
                 <div className='rounded-lg border p-2.5'>
                   <p className='text-muted-foreground'>{t('storage.capacity.dedupRatio')}</p>
-                  <p className='mt-1 text-base font-bold'>
+                  <p className='mt-1 text-base font-bold tabular-nums'>
                     {storage ? `${storage.deduplicationRatio.toFixed(2)}x` : '—'}
                   </p>
                 </div>
@@ -995,6 +1032,20 @@ export function Dashboard() {
             {canAccess('/system') && (
               <Button asChild variant='outline' size='sm'>
                 <Link to='/system'>{t('nav.system')}</Link>
+              </Button>
+            )}
+            {canAccess('/system') && (
+              <Button
+                asChild
+                variant='outline'
+                size='sm'
+                className='gap-1.5'
+                data-testid='dashboard-quick-workspace-policies'
+              >
+                <Link to='/system' search={{ tab: 'runtime', namespace: 'site.portal' }}>
+                  <SlidersHorizontal className='size-3.5 text-primary' />
+                  <span>{t('dashboard.workspacePoliciesQuickAction')}</span>
+                </Link>
               </Button>
             )}
             {canAccess('/rbac') && (

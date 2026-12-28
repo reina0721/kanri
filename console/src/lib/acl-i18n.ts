@@ -58,7 +58,7 @@ export function effectLabel(t: TFunction, effect: string): string {
   return effect
 }
 
-export function principalKindLabel(t: TFunction, kind: string): string {
+function principalKindLabel(t: TFunction, kind: string): string {
   if (kind === 'user') return t('acl.principalKinds.user')
   if (kind === 'team') return t('acl.principalKinds.team')
   if (kind === 'role') return t('acl.principalKinds.role')

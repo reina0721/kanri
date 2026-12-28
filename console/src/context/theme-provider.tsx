@@ -59,6 +59,11 @@ export function ThemeProvider({
     const applyTheme = (currentResolvedTheme: ResolvedTheme) => {
       root.classList.remove('light', 'dark') // Remove existing theme classes
       root.classList.add(currentResolvedTheme) // Add the new theme class
+      root.style.colorScheme = currentResolvedTheme
+      const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+      if (themeMeta) {
+        themeMeta.content = currentResolvedTheme === 'dark' ? '#090d16' : '#ffffff'
+      }
     }
 
     const handleChange = () => {

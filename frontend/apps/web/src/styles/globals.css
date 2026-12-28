@@ -1,0 +1,355 @@
+@import "tailwindcss";
+@source not "../../.output";
+@source not "../../dist";
+@import "tw-animate-css";
+@plugin "@tailwindcss/typography";
+@import "@kanri/design-system/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --shadow-air: var(--dkf-shadow-air);
+  --shadow-card-hover: var(--dkf-shadow-card-hover);
+  --shadow-float: var(--dkf-shadow-float);
+  --shadow-modal: var(--dkf-shadow-modal);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Luminous Optical Acrylic Stationery Bridge — Light Mode (#ffffff pure canvas) */
+:root {
+  --background: var(--dkf-bg);
+  --foreground: var(--dkf-text-1);
+  --card: var(--dkf-surface-elevated);
+  --card-foreground: var(--dkf-text-1);
+  --popover: var(--dkf-acrylic-bg-1);
+  --popover-foreground: var(--dkf-text-1);
+  --primary: #3370ff;
+  --primary-foreground: #ffffff;
+  --secondary: var(--dkf-surface-subtle);
+  --secondary-foreground: var(--dkf-text-1);
+  --muted: var(--dkf-surface-subtle);
+  --muted-foreground: var(--dkf-text-2);
+  --accent: #eef3ff;
+  --accent-foreground: #1d4ed8;
+  --destructive: var(--dkf-danger);
+  --destructive-foreground: var(--dkf-on-danger);
+  --border: var(--dkf-divider);
+  --input: var(--dkf-inset-bg);
+  --ring: #3370ff;
+  --sidebar: #f8f9fb;
+  --sidebar-foreground: var(--dkf-text-1);
+  --sidebar-border: var(--dkf-divider);
+  --sidebar-accent: var(--dkf-hover-overlay);
+  --sidebar-accent-foreground: var(--dkf-text-1);
+  --radius: 0.625rem;
+
+  /* Align optical accent tokens to default Kanri Web cobalt blue */
+  --dkf-accent: #3370ff;
+  --dkf-on-accent: #ffffff;
+  --dkf-accent-hover: #5288ff;
+  --dkf-accent-pressed: #2660eb;
+  --dkf-accent-text: #2b63e6;
+  --dkf-accent-soft: rgb(51 112 255 / 0.10);
+  --dkf-accent-soft-hover: rgb(51 112 255 / 0.16);
+  --dkf-accent-ring: rgb(51 112 255 / 0.32);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(51 112 255 / 0.30);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(51 112 255 / 0.38);
+  --dkf-shadow-air: 0 6px 20px -4px rgb(166 175 190 / 0.24), 0 2px 6px rgb(0 0 0 / 0.03);
+  --dkf-shadow-float: 0 10px 30px -6px rgb(166 175 190 / 0.28), 0 2px 8px rgb(0 0 0 / 0.04);
+  --dkf-shadow-modal: 0 24px 56px -12px rgb(166 175 190 / 0.36), 0 6px 18px -4px rgb(0 0 0 / 0.05);
+}
+
+/* Luminous Optical Acrylic Stationery Bridge — Dark Mode (#141416 obsidian canvas) */
+.dark {
+  --background: var(--dkf-bg);
+  --foreground: var(--dkf-text-1);
+  --card: var(--dkf-surface-elevated);
+  --card-foreground: var(--dkf-text-1);
+  --popover: var(--dkf-acrylic-bg-1);
+  --popover-foreground: var(--dkf-text-1);
+  --primary: #4c82ff;
+  --primary-foreground: #ffffff;
+  --secondary: #22242a;
+  --secondary-foreground: var(--dkf-text-1);
+  --muted: var(--dkf-surface-subtle);
+  --muted-foreground: var(--dkf-text-2);
+  --accent: rgb(76 130 255 / 0.16);
+  --accent-foreground: #93c5fd;
+  --destructive: #f87171;
+  --destructive-foreground: #141416;
+  --border: var(--dkf-divider);
+  --input: var(--dkf-inset-bg);
+  --ring: #4c82ff;
+  --sidebar: #17181c;
+  --sidebar-foreground: var(--dkf-text-1);
+  --sidebar-border: var(--dkf-divider);
+  --sidebar-accent: var(--dkf-hover-overlay);
+  --sidebar-accent-foreground: #ffffff;
+
+  --dkf-accent: #4c82ff;
+  --dkf-on-accent: #ffffff;
+  --dkf-accent-hover: #6998ff;
+  --dkf-accent-pressed: #3b71f0;
+  --dkf-accent-text: #7aa6ff;
+  --dkf-accent-soft: rgb(76 130 255 / 0.16);
+  --dkf-accent-soft-hover: rgb(76 130 255 / 0.24);
+  --dkf-accent-ring: rgb(76 130 255 / 0.38);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(76 130 255 / 0.34);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(76 130 255 / 0.44);
+}
+
+/* Accent color presets — synchronized across Tailwind & optical --dkf-* tokens */
+:root[data-accent="sakura"] {
+  --primary: #e8567f;
+  --ring: #e8567f;
+  --accent: #fff0f4;
+  --accent-foreground: #be185d;
+  --dkf-accent: #e8567f;
+  --dkf-accent-hover: #f06e93;
+  --dkf-accent-pressed: #d6456e;
+  --dkf-accent-text: #d6456e;
+  --dkf-accent-soft: rgb(232 86 127 / 0.10);
+  --dkf-accent-soft-hover: rgb(232 86 127 / 0.16);
+  --dkf-accent-ring: rgb(232 86 127 / 0.32);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(232 86 127 / 0.32);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(232 86 127 / 0.42);
+}
+.dark[data-accent="sakura"] {
+  --primary: #f06e8e;
+  --ring: #f06e8e;
+  --accent: rgb(240 110 142 / 0.16);
+  --accent-foreground: #fbcfe8;
+  --dkf-accent: #f06e8e;
+  --dkf-accent-hover: #f588a3;
+  --dkf-accent-pressed: #d95a7b;
+  --dkf-accent-text: #f588a3;
+  --dkf-accent-soft: rgb(240 110 142 / 0.16);
+  --dkf-accent-soft-hover: rgb(240 110 142 / 0.24);
+  --dkf-accent-ring: rgb(240 110 142 / 0.38);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(240 110 142 / 0.36);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(240 110 142 / 0.46);
+}
+
+:root[data-accent="violet"] {
+  --primary: #7c3aed;
+  --ring: #7c3aed;
+  --accent: #f3eeff;
+  --accent-foreground: #6d28d9;
+  --dkf-accent: #7c3aed;
+  --dkf-accent-hover: #9058f2;
+  --dkf-accent-pressed: #6b28dc;
+  --dkf-accent-text: #6d28d9;
+  --dkf-accent-soft: rgb(124 58 237 / 0.10);
+  --dkf-accent-soft-hover: rgb(124 58 237 / 0.16);
+  --dkf-accent-ring: rgb(124 58 237 / 0.32);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(124 58 237 / 0.30);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(124 58 237 / 0.40);
+}
+.dark[data-accent="violet"] {
+  --primary: #8b5cf6;
+  --ring: #8b5cf6;
+  --accent: rgb(139 92 246 / 0.16);
+  --accent-foreground: #ddd6fe;
+  --dkf-accent: #8b5cf6;
+  --dkf-accent-hover: #a078f8;
+  --dkf-accent-pressed: #7848e8;
+  --dkf-accent-text: #c4b5fd;
+  --dkf-accent-soft: rgb(139 92 246 / 0.16);
+  --dkf-accent-soft-hover: rgb(139 92 246 / 0.24);
+  --dkf-accent-ring: rgb(139 92 246 / 0.38);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(139 92 246 / 0.36);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(139 92 246 / 0.46);
+}
+
+:root[data-accent="emerald"] {
+  --primary: #059669;
+  --ring: #059669;
+  --accent: #ecfdf5;
+  --accent-foreground: #047857;
+  --dkf-accent: #059669;
+  --dkf-accent-hover: #10b981;
+  --dkf-accent-pressed: #047857;
+  --dkf-accent-text: #047857;
+  --dkf-accent-soft: rgb(5 150 105 / 0.10);
+  --dkf-accent-soft-hover: rgb(5 150 105 / 0.16);
+  --dkf-accent-ring: rgb(5 150 105 / 0.32);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(5 150 105 / 0.30);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(5 150 105 / 0.40);
+}
+.dark[data-accent="emerald"] {
+  --primary: #10b981;
+  --ring: #10b981;
+  --accent: rgb(16 185 129 / 0.16);
+  --accent-foreground: #a7f3d0;
+  --dkf-accent: #10b981;
+  --dkf-accent-hover: #34d399;
+  --dkf-accent-pressed: #059669;
+  --dkf-accent-text: #6ee7b7;
+  --dkf-accent-soft: rgb(16 185 129 / 0.16);
+  --dkf-accent-soft-hover: rgb(16 185 129 / 0.24);
+  --dkf-accent-ring: rgb(16 185 129 / 0.38);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(16 185 129 / 0.36);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(16 185 129 / 0.46);
+}
+
+:root[data-accent="amber"] {
+  --primary: #d97706;
+  --ring: #d97706;
+  --accent: #fffbeb;
+  --accent-foreground: #b45309;
+  --dkf-accent: #d97706;
+  --dkf-accent-hover: #f59e0b;
+  --dkf-accent-pressed: #b45309;
+  --dkf-accent-text: #b45309;
+  --dkf-accent-soft: rgb(217 119 6 / 0.10);
+  --dkf-accent-soft-hover: rgb(217 119 6 / 0.16);
+  --dkf-accent-ring: rgb(217 119 6 / 0.32);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(217 119 6 / 0.30);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(217 119 6 / 0.40);
+}
+.dark[data-accent="amber"] {
+  --primary: #f59e0b;
+  --ring: #f59e0b;
+  --accent: rgb(245 158 11 / 0.16);
+  --accent-foreground: #fde68a;
+  --dkf-accent: #f59e0b;
+  --dkf-accent-hover: #fbbf24;
+  --dkf-accent-pressed: #d97706;
+  --dkf-accent-text: #fcd34d;
+  --dkf-accent-soft: rgb(245 158 11 / 0.16);
+  --dkf-accent-soft-hover: rgb(245 158 11 / 0.24);
+  --dkf-accent-ring: rgb(245 158 11 / 0.38);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(245 158 11 / 0.36);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(245 158 11 / 0.46);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    text-autospace: normal;
+  }
+  html,
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--dkf-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* GPU-composited (transform + opacity ONLY) motion keyframes */
+@keyframes kanri-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kanri-side-peek-in {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kanri-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kanri-nav-progress {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(200%, 0, 0);
+    opacity: 0.35;
+  }
+}
+
+.kanri-page-enter {
+  animation: kanri-page-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kanri-side-peek-in {
+  animation: kanri-side-peek-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kanri-backdrop-in {
+  animation: kanri-backdrop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kanri-nav-progress-shimmer {
+  animation: kanri-nav-progress 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduced-motion="false"]) *:not(.animate-spin):not([role="progressbar"]),
+  html:not([data-reduced-motion="false"]) *::before,
+  html:not([data-reduced-motion="false"]) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-reduced-motion="true"] *:not(.animate-spin):not([role="progressbar"]),
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

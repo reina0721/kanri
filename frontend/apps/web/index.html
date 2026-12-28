@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Kanri</title>
+    <meta
+      name="description"
+      content="Collaborative enterprise knowledge space, cloud drive, and creation suite"
+    />
+    <!--KANRI_OG_META-->
+    <style>
+      :root {
+        --boot-bg: #ffffff;
+        --boot-fg: #18181b;
+        --boot-sidebar: #f8f9fb;
+        --boot-surface: #f4f5f7;
+        --boot-muted: #eceef2;
+        --boot-border: #e5e7eb;
+      }
+      html.dark {
+        --boot-bg: #141416;
+        --boot-fg: #f4f4f5;
+        --boot-sidebar: #17181c;
+        --boot-surface: #1e2025;
+        --boot-muted: #272930;
+        --boot-border: rgba(255, 255, 255, 0.08);
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        background-color: var(--boot-bg);
+        color: var(--boot-fg);
+      }
+      .kanri-boot {
+        display: flex;
+        min-height: 100dvh;
+        width: 100%;
+        background-color: var(--boot-bg);
+      }
+      .kanri-boot-rail {
+        display: none;
+        width: 3.5rem;
+        flex-shrink: 0;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.75rem;
+        border-inline-end: 1px solid var(--boot-border);
+        background-color: var(--boot-sidebar);
+        padding: 0.875rem 0.5rem;
+        box-sizing: border-box;
+      }
+      .kanri-boot-sidebar {
+        display: none;
+        width: 15.5rem;
+        flex-shrink: 0;
+        flex-direction: column;
+        gap: 0.75rem;
+        border-inline-end: 1px solid var(--boot-border);
+        background-color: var(--boot-sidebar);
+        padding: 0.875rem 0.75rem;
+        box-sizing: border-box;
+      }
+      @media (min-width: 768px) {
+        .kanri-boot-rail {
+          display: flex;
+        }
+      }
+      @media (min-width: 1024px) {
+        .kanri-boot-sidebar {
+          display: flex;
+        }
+      }
+      .kanri-boot-main {
+        display: flex;
+        min-width: 0;
+        flex: 1;
+        flex-direction: column;
+      }
+      .kanri-boot-header {
+        display: flex;
+        height: 3.25rem;
+        align-items: center;
+        gap: 0.75rem;
+        border-bottom: 1px solid var(--boot-border);
+        padding: 0 1rem;
+        box-sizing: border-box;
+      }
+      .kanri-boot-body {
+        margin: 0 auto;
+        width: 100%;
+        max-width: 64rem;
+        padding: 2rem 1.5rem;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+      }
+      .kanri-boot-grid {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+      }
+      .kanri-boot-card {
+        border: 1px solid var(--boot-border);
+        border-radius: 0.75rem;
+        background-color: var(--boot-surface);
+        padding: 1.125rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.625rem;
+      }
+      .kanri-boot-pulse {
+        border-radius: 0.375rem;
+        background-color: var(--boot-muted);
+        animation: kanri-boot-breathe 1.8s ease-in-out infinite;
+      }
+      @keyframes kanri-boot-breathe {
+        0%,
+        100% {
+          opacity: 0.55;
+        }
+        50% {
+          opacity: 0.92;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .kanri-boot-pulse {
+          animation: none;
+          opacity: 0.72;
+        }
+      }
+    </style>
+    <!--KANRI_ZERO_FOUC_SCRIPT-->
+  </head>
+  <body class="min-h-dvh bg-background text-foreground antialiased">
+    <div id="root">
+      <div class="kanri-boot" aria-busy="true" aria-label="Loading">
+        <aside class="kanri-boot-rail" aria-hidden="true">
+          <div class="kanri-boot-pulse" style="width:2rem;height:2rem;border-radius:0.5rem;"></div>
+          <div class="kanri-boot-pulse" style="width:2rem;height:2rem;border-radius:0.5rem;margin-top:0.5rem;"></div>
+          <div class="kanri-boot-pulse" style="width:2rem;height:2rem;border-radius:0.5rem;"></div>
+          <div class="kanri-boot-pulse" style="width:2rem;height:2rem;border-radius:0.5rem;"></div>
+          <div class="kanri-boot-pulse" style="width:2rem;height:2rem;border-radius:0.5rem;"></div>
+        </aside>
+        <aside class="kanri-boot-sidebar" aria-hidden="true">
+          <div class="kanri-boot-pulse" style="height:2rem;width:100%;border-radius:0.5rem;"></div>
+          <div style="display:flex;flex-direction:column;gap:0.5rem;margin-top:0.5rem;">
+            <div class="kanri-boot-pulse" style="height:1.5rem;width:92%;"></div>
+            <div class="kanri-boot-pulse" style="height:1.5rem;width:84%;"></div>
+            <div class="kanri-boot-pulse" style="height:1.5rem;width:88%;"></div>
+            <div class="kanri-boot-pulse" style="height:1.5rem;width:76%;"></div>
+            <div class="kanri-boot-pulse" style="height:1.5rem;width:80%;"></div>
+          </div>
+        </aside>
+        <div class="kanri-boot-main" aria-hidden="true">
+          <div class="kanri-boot-header">
+            <div class="kanri-boot-pulse" style="width:11rem;height:1.5rem;"></div>
+            <div style="margin-inline-start:auto;display:flex;gap:0.5rem;">
+              <div class="kanri-boot-pulse" style="width:8rem;height:1.75rem;border-radius:0.5rem;"></div>
+              <div class="kanri-boot-pulse" style="width:1.75rem;height:1.75rem;border-radius:9999px;"></div>
+            </div>
+          </div>
+          <div class="kanri-boot-body">
+            <div style="display:flex;flex-direction:column;gap:0.5rem;">
+              <div class="kanri-boot-pulse" style="height:1.75rem;width:15rem;"></div>
+              <div class="kanri-boot-pulse" style="height:0.875rem;width:24rem;max-width:90%;"></div>
+            </div>
+            <div class="kanri-boot-grid">
+              <div class="kanri-boot-card">
+                <div class="kanri-boot-pulse" style="height:0.75rem;width:48%;"></div>
+                <div class="kanri-boot-pulse" style="height:1.375rem;width:65%;"></div>
+              </div>
+              <div class="kanri-boot-card">
+                <div class="kanri-boot-pulse" style="height:0.75rem;width:54%;"></div>
+                <div class="kanri-boot-pulse" style="height:1.375rem;width:58%;"></div>
+              </div>
+              <div class="kanri-boot-card">
+                <div class="kanri-boot-pulse" style="height:0.75rem;width:42%;"></div>
+                <div class="kanri-boot-pulse" style="height:1.375rem;width:62%;"></div>
+              </div>
+            </div>
+            <div class="kanri-boot-card" style="gap:0.75rem;">
+              <div class="kanri-boot-pulse" style="height:1rem;width:9rem;"></div>
+              <div class="kanri-boot-pulse" style="height:2.25rem;width:100%;"></div>
+              <div class="kanri-boot-pulse" style="height:2.25rem;width:100%;"></div>
+              <div class="kanri-boot-pulse" style="height:2.25rem;width:100%;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

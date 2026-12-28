@@ -49,7 +49,8 @@ runs:
         bash "$tmp/web" "${common[@]}" "${frontend[@]}" --container-name workspace --image ci-docs \
           --host-port 17443 --listen-port 8443 --public-url "$web" --console-url "$console"
         request() { curl --cacert "$tmp/cert" --fail-with-body -sS --max-time 60 "$@"; }
-        request "$web/folder/a" | grep -F "name=\"kanri-console-url\" content=\"$console\""
+        request "$web/_web/healthz" | jq -e '.status == "ok"'
+        request "$web/api/runtime-env" | jq -e --arg url "$console" '.consoleUrl == $url'
         request "$console/setup" | grep -F "name=\"kanri-web-url\" content=\"$web\""
         request "$web/api/v1/system/setup/status" | jq -e --arg hint "$console/setup" \
           '.data.mode == "setup" and .data.requiresSetupToken and .data.defaults.consoleUrlHint == $hint'
@@ -111,6 +112,11 @@ runs:
           bash "$tmp/$app" "${common[@]}" "${frontend[@]}" --container-name "$container" --image "$image" \
             --host-port "$host" --listen-port "$port" --public-url "$site" "--$peer-url" "https://$peer.example.org"
           test "$previous" != "$(docker inspect -f '{{.Id}}' "$container")"
-          request "$site/" | grep -F "name=\"kanri-$peer-url\" content=\"https://$peer.example.org\""
+          if [[ $app == web ]]; then
+            request "$site/_web/healthz" | jq -e '.status == "ok"'
+            request "$site/api/runtime-env" | jq -e --arg url "https://$peer.example.org" '.consoleUrl == $url'
+          else
+            request "$site/" | grep -F "name=\"kanri-$peer-url\" content=\"https://$peer.example.org\""
+          fi
           request "$site/readyz"
         done

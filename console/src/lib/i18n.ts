@@ -65,6 +65,12 @@ function getInitialLocale(): ConsoleLocale {
   return 'zh-Hans'
 }
 
+function syncDocumentLang(lang?: string | null) {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = normalizeConsoleLocale(lang)
+  }
+}
+
 export async function changeConsoleLocale(code: ConsoleLocale) {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem('kanri-console-locale', code)
@@ -74,14 +80,17 @@ export async function changeConsoleLocale(code: ConsoleLocale) {
 }
 
 i18next.on('languageChanged', (lang) => {
-  if (typeof document !== 'undefined') document.documentElement.lang = lang
+  syncDocumentLang(lang)
 })
+
+const initialLocale = getInitialLocale()
+syncDocumentLang(initialLocale)
 
 void i18next
   .use(dynamicLocaleBackend)
   .use(initReactI18next)
   .init({
-    lng: getInitialLocale(),
+    lng: initialLocale,
     fallbackLng: 'zh-Hans',
     supportedLngs: ['zh-Hans', 'zh-Hant', 'en', 'ja', 'ko'],
     partialBundledLanguages: true,

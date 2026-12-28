@@ -13,5 +13,16 @@
   "runtimeconfig.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
   "runtimeconfig.revision_not_found": "요청한 설정 리비전을 찾을 수 없습니다.",
   "runtimeconfig.service_unavailable": "런타임 설정 서비스를 일시적으로 사용할 수 없습니다.",
+  "runtimeconfig.site_portal_editor_auto_save_debounce_ms": "에디터 입력 중단 후 자동 저장을 실행하기 전 대기 시간(400~10000밀리초).",
+  "runtimeconfig.site_portal_editor_auto_save_max_wait_ms": "연속 입력 중 에디터 자동 저장을 강제로 실행하기까지의 최대 대기 간격(2000~60000밀리초).",
+  "runtimeconfig.site_portal_editor_conflict_policy": "동시 편집 충돌 시 기본 해결 정책(auto_merge_clean, prompt_always, auto_branch_copy).",
+  "runtimeconfig.site_portal_editor_max_transient_save_retries": "에디터 저장 중 일시적인 네트워크 또는 게이트웨이 오류 발생 시 최대 자동 재시도 횟수(0~5).",
+  "runtimeconfig.site_portal_workspace_auto_collapse_tree_on_focus_routes": "받은편지함, 작업, 캘린더, AI, 설정 등 집중 보기 화면에서 스페이스 파일 트리를 자동으로 접습니다.",
+  "runtimeconfig.site_portal_workspace_default_doc_width": "사용자 설정이나 문서 프런트매터로 재정의되지 않은 경우 적용되는 클라우드 문서 기본 너비(reading, wide, full)입니다.",
+  "runtimeconfig.site_portal_workspace_default_home_modules": "워크벤치 홈 화면에 기본으로 표시할 모듈과 순서(quick_launch, spaces, bookmarks, recent, reviews, activity)입니다.",
+  "runtimeconfig.site_portal_workspace_enabled_suites": "생성 메뉴, 빠른 실행 및 문서 임베드에서 활성화할 스위트(doc, sheet, bitable, form, whiteboard, mindnote)입니다.",
+  "runtimeconfig.site_portal_workspace_side_peek_enabled": "현재 화면을 벗어나지 않고 플로팅 사이드 피크 패널에서 문서, 작업, 받은편지함 항목 및 검색 결과를 열 수 있도록 허용합니다.",
+  "runtimeconfig.site_portal_workspace_tab_strip_mode": "워크스페이스 탭 바 표시 모드(hidden: 단일 바 집중 모드, compact: 경량 탭 바).",
+  "runtimeconfig.site_portal_workspace_zero_modal_creation": "이름 입력 모달 없이 제목 없는 초안으로 즉시 생성하고 제목 입력란에 포커스를 맞춥니다.",
   "runtimeconfig.too_many_keys": "요청당 최대 {max}개의 기능 플래그 키만 평가할 수 있습니다."
 }

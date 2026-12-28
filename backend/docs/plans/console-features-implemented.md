@@ -113,3 +113,6 @@
   - 修复 `/teams` 折叠组织树子节点展开为根节点并排的缺陷并新增多层级浏览器回归测试；补齐 `/system`、`/teams`、`/acl`、`/users` 权限/状态/确认门禁，并完成 401/404/500/503 错误页 5 语种本地化。
 - [x] **退役 OnlyOffice 策略卡片与 1C1G 客户端优先预览治理对齐（`/system`）**：
   - 移除 `OfficeEditorPolicyCard` 与 OnlyOffice 配置单元，在 `OfficePreviewPolicyCard` 中对齐 `client_only` 客户端优先策略默认配置与可选服务端 DLP 栅格治理，并同步更新 OpenAPI 强类型定义与 5 语种翻译。
+- [x] **工作区体验策略治理、表单分页治理与 CSV 筛选对齐（`/`、`/system`、`/shares`、`/users`）**：
+  - 运行时配置引擎新增 Schema 驱动的 `EnumStringListEditor`（多选筹码与顺序重排），用于配置 `site.portal` 6 项工作区体验策略（`workspaceEnabledSuites`、`workspaceDefaultHomeModules`、`workspaceZeroModalCreation`、`workspaceDefaultDocWidth`、`workspaceSidePeekEnabled`、`workspaceAutoCollapseTreeOnFocusRoutes`）；仪表盘首页新增「工作区体验策略」快捷入口，`/system` 顶部 8 标签栏升级为可横向滚动标签条。
+  - `/shares` 支持按权限自动选择默认可见标签页与浏览器 `popstate` 历史同步，并将「表单治理」接入 `GET /api/v1/admin/forms` 服务端筛选与分页；`/users` 员工 CSV 导出补齐 `teamId`、`includeSubteams` 与 `createdAfter` 筛选参数对齐。

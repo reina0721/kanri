@@ -58,6 +58,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner, QueryErrorTableRow } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 const WEBHOOK_EVENT_PATTERNS = [
@@ -185,8 +186,9 @@ export function WebhooksPage({ initialTab = 'global', onTabChange }: WebhooksPag
     enabled: Boolean(deliveriesWebhookId),
   })
 
+  const activeQuery = activeTab === 'global' ? globalQ : spaceQ
   const activeItems = activeTab === 'global' ? (globalQ.data ?? []) : (spaceQ.data ?? [])
-  const activeLoading = activeTab === 'global' ? globalQ.isLoading : spaceQ.isLoading
+  const activeLoading = activeQuery.isLoading
 
   const invalidateCurrent = () => {
     if (activeTab === 'global') {
@@ -385,6 +387,14 @@ export function WebhooksPage({ initialTab = 'global', onTabChange }: WebhooksPag
                 <Loader2 className='mx-auto size-5 animate-spin' />
               </TableCell>
             </TableRow>
+          ) : activeQuery.isError ? (
+            <QueryErrorTableRow
+              colSpan={5}
+              error={activeQuery.error}
+              onRetry={() => void activeQuery.refetch()}
+              isRetrying={activeQuery.isFetching}
+              testId='webhooks-error-row'
+            />
           ) : items.length === 0 ? (
             <TableRow>
               <TableCell colSpan={5} className='py-8 text-center text-sm text-muted-foreground'>
@@ -838,6 +848,13 @@ export function WebhooksPage({ initialTab = 'global', onTabChange }: WebhooksPag
                 <div className='flex justify-center py-8'>
                   <Loader2 className='size-5 animate-spin text-muted-foreground' />
                 </div>
+              ) : deliveriesQ.isError ? (
+                <QueryErrorBanner
+                  error={deliveriesQ.error}
+                  onRetry={() => void deliveriesQ.refetch()}
+                  isRetrying={deliveriesQ.isFetching}
+                  testId='webhook-deliveries-error'
+                />
               ) : deliveries.length === 0 ? (
                 <p className='py-8 text-center text-xs text-muted-foreground'>
                   {t('webhooks.deliveriesEmpty')}

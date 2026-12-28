@@ -88,6 +88,7 @@ type Guard = endpoint.Guard
 type Cookies = endpoint.CookiePolicy
 type UsernameLookup = session.UsernameLookup
 type ProfileCards = session.ProfileCards
+type TeamsMembership = session.TeamsMembership
 type MagicLinkVerifier = session.MagicLinkVerifier
 type SecurityAlerter = session.SecurityAlerter
 type ActiveRegionToucher = session.ActiveRegionToucher
@@ -127,6 +128,7 @@ type HTTPInputs struct {
 	SecurityAlert  SecurityAlerter
 	UsernameLookup UsernameLookup
 	ProfileCards   ProfileCards
+	Teams          TeamsMembership
 	ActiveRegion   ActiveRegionToucher
 	Enqueuer       jobs.Enqueuer
 	RuntimeCfg     runtimecfg.Reader
@@ -136,7 +138,7 @@ func BindHTTPSources(in HTTPInputs) error {
 	sessions := &session.Accounts{
 		Clock: in.Clock, Random: in.Random, Passwords: in.Passwords.accountWork(),
 		Admission: in.Admission, Audit: in.Audit, Store: in.Credentials, Proofs: in.Proofs,
-		UsernameLookup: in.UsernameLookup, ProfileCards: in.ProfileCards, SecurityAlert: in.SecurityAlert,
+		UsernameLookup: in.UsernameLookup, ProfileCards: in.ProfileCards, Teams: in.Teams, SecurityAlert: in.SecurityAlert,
 		ActiveRegion: in.ActiveRegion, Enqueuer: in.Enqueuer, RuntimeCfg: in.RuntimeCfg,
 	}
 	changes := &credentials.Accounts{

@@ -1,0 +1,22 @@
+{
+    "feishuTasks":  {
+                        "title":  "任務中心",
+                        "subtitle":  "統一管理個人待辦與從雲端文件同步的核取清單。",
+                        "quickAddPlaceholder":  "快速新增任務，按 Enter 送出...",
+                        "priorityLabel":  "優先順序",
+                        "tab":  {
+                                    "assigned":  "指派給我",
+                                    "created":  "我建立的",
+                                    "done":  "已完成"
+                                },
+                        "emptyTitle":  "目前沒有任務",
+                        "emptyDesc":  "於上方新增任務，或從雲端文件同步待辦清單。",
+                        "openSourceDoc":  "開啟來源文件",
+                        "createdToast":  "已建立任務",
+                        "completedToast":  "已完成任務",
+                        "reopenedToast":  "已重新開啟任務",
+                        "syncCheckboxesAction":  "同步核取方塊至任務中心",
+                        "noCheckboxesFound":  "此文件中未找到 Markdown 待辦核取方塊 (- [ ])。",
+                        "syncedCheckboxesToast":  "已同步 {{count}} 筆文件待辦至任務中心"
+                    }
+}

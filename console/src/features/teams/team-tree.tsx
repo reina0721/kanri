@@ -183,6 +183,7 @@ function DraggableTeamRow({
               size='icon'
               variant='ghost'
               className='h-6 w-6 text-muted-foreground hover:text-foreground'
+              aria-label={t('common.edit')}
               title={t('common.edit')}
               onClick={(e) => {
                 e.stopPropagation()
@@ -196,6 +197,7 @@ function DraggableTeamRow({
               size='icon'
               variant='ghost'
               className='h-6 w-6 text-muted-foreground hover:text-destructive'
+              aria-label={t('common.delete')}
               title={t('common.delete')}
               onClick={(e) => {
                 e.stopPropagation()

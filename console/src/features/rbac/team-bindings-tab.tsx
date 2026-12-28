@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 const SCOPE_OPTIONS: adminAPI.RbacScopeKind[] = ['global', 'team', 'managed_teams', 'subordinates']
@@ -235,6 +236,13 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
 
         {bindingsQ.isLoading ? (
           <p className='py-8 text-center text-xs text-muted-foreground'>{t('common.loading')}</p>
+        ) : bindingsQ.isError ? (
+          <QueryErrorBanner
+            error={bindingsQ.error}
+            onRetry={() => void bindingsQ.refetch()}
+            isRetrying={bindingsQ.isFetching}
+            testId='rbac-bindings-error'
+          />
         ) : items.length === 0 ? (
           <p className='rounded-md border border-dashed py-10 text-center text-xs text-muted-foreground'>
             {t('common.empty')}
@@ -294,6 +302,7 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
                       variant='ghost'
                       className='h-7 w-7'
                       onClick={() => openEdit(b)}
+                      aria-label={t('common.edit')}
                       title={t('common.edit')}
                     >
                       <Pencil className='size-3.5' />
@@ -303,6 +312,7 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
                       variant='ghost'
                       className='h-7 w-7 text-destructive'
                       onClick={() => setDeleteTarget(b)}
+                      aria-label={t('common.delete')}
                       title={t('common.delete')}
                     >
                       <Trash2 className='size-3.5' />
@@ -328,6 +338,8 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
                 size='icon'
                 variant='outline'
                 className='h-7 w-7'
+                aria-label={t('common.prevPage')}
+                title={t('common.prevPage')}
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
@@ -337,6 +349,8 @@ export function TeamBindingsTab({ roles }: TeamBindingsTabProps) {
                 size='icon'
                 variant='outline'
                 className='h-7 w-7'
+                aria-label={t('common.nextPage')}
+                title={t('common.nextPage')}
                 disabled={!pageMeta.hasMore}
                 onClick={() => setPage((p) => p + 1)}
               >

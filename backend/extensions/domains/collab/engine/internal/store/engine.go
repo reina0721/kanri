@@ -3154,7 +3154,7 @@ func (e *Engine) activeRoomModality(key string) string {
 
 func (e *Engine) storeTicket(ctx context.Context, token string, tkt collabTicket) {
 	if e.cacheRouter != nil {
-		if cs := e.cacheRouter.For(OwnerID); cs != nil {
+		if cs := e.cacheRouter.For(OwnerID); cache.IsActive(cs) {
 			if b, mErr := json.Marshal(tkt); mErr == nil {
 				if err := cs.Set(ctx, ticketCachePrefix+token, b, ticketTTL); err == nil {
 					return
@@ -3180,7 +3180,7 @@ func (e *Engine) consumeTicket(ctx context.Context, token string) (collabTicket,
 		return collabTicket{}, false
 	}
 	if e.cacheRouter != nil {
-		if cs := e.cacheRouter.For(OwnerID); cs != nil {
+		if cs := e.cacheRouter.For(OwnerID); cache.IsActive(cs) {
 			key := ticketCachePrefix + token
 			if raw, ok, gErr := cs.Get(ctx, key); gErr == nil && ok {
 				// Single-use cache ticket delete is best-effort; ticket also expires via TTL.

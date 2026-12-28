@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 )
 
 var (
@@ -11,10 +12,20 @@ var (
 	ErrInvalidInput      = errors.New("forms.invalid_input")
 	ErrFormClosed        = errors.New("forms.closed")
 	ErrSubmissionLimit   = errors.New("forms.submission_limit_reached")
+	ErrRateLimited       = errors.New("forms.rate_limited")
 	ErrInvalidPassword   = errors.New("forms.invalid_password")
 	ErrUploadGrantDenied = errors.New("forms.upload_grant_denied")
 	ErrConflict          = errors.New("forms.conflict")
 )
+
+type VersionConflictError struct {
+	ExpectedSchemaVersion int64
+	CurrentSchemaVersion  int64
+	CurrentDefinition     FormDefinition
+}
+
+func (e VersionConflictError) Error() string        { return "forms.version_conflict" }
+func (e VersionConflictError) Is(target error) bool { return target == ErrConflict }
 
 type FormMode string
 
@@ -131,18 +142,19 @@ type FormLogicRule struct {
 }
 
 type FormDefinition struct {
-	FormID        string               `json:"formId"`
-	SpaceID       string               `json:"spaceId"`
-	NodeID        string               `json:"nodeId"`
-	Title         string               `json:"title"`
-	Mode          FormMode             `json:"mode"`
-	SchemaVersion int                  `json:"schemaVersion"`
-	HeaderConfig  FormHeaderConfig     `json:"headerConfig"`
-	Pages         []FormPage           `json:"pages"`
-	LinkedBitable *LinkedBitableConfig `json:"linkedBitable,omitempty"`
-	Questions     []FormQuestion       `json:"questions"`
-	LogicRules    []FormLogicRule      `json:"logicRules"`
-	UpdatedAt     int64                `json:"updatedAt"`
+	FormID            string               `json:"formId"`
+	SpaceID           string               `json:"spaceId"`
+	NodeID            string               `json:"nodeId"`
+	Title             string               `json:"title"`
+	Mode              FormMode             `json:"mode"`
+	SchemaVersion     int                  `json:"schemaVersion"`
+	BaseSchemaVersion int64                `json:"baseSchemaVersion,omitempty"`
+	HeaderConfig      FormHeaderConfig     `json:"headerConfig"`
+	Pages             []FormPage           `json:"pages"`
+	LinkedBitable     *LinkedBitableConfig `json:"linkedBitable,omitempty"`
+	Questions         []FormQuestion       `json:"questions"`
+	LogicRules        []FormLogicRule      `json:"logicRules"`
+	UpdatedAt         int64                `json:"updatedAt"`
 }
 
 type ThankYouConfig struct {
@@ -225,30 +237,64 @@ type GuestUploadGrant struct {
 	ExpiresAt    int64    `json:"expiresAt"`
 }
 
+type GuestAttachmentUploadResult struct {
+	SHA256     string `json:"sha256"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	Name       string `json:"name"`
+	MimeType   string `json:"mimeType"`
+	StorageKey string `json:"storageKey"`
+}
+
 type PublicFormView struct {
-	FormID       string           `json:"formId"`
-	Title        string           `json:"title"`
-	Mode         FormMode         `json:"mode"`
-	Status       string           `json:"status"`
-	AccessScope  string           `json:"accessScope"`
-	RequiresPass bool             `json:"requiresPassword"`
-	HeaderConfig FormHeaderConfig `json:"headerConfig"`
-	Pages        []FormPage       `json:"pages"`
-	Questions    []FormQuestion   `json:"questions"`
-	LogicRules   []FormLogicRule  `json:"logicRules"`
-	ThankYou     ThankYouConfig   `json:"thankYouConfig"`
+	FormID                string           `json:"formId"`
+	Title                 string           `json:"title"`
+	Mode                  FormMode         `json:"mode"`
+	Status                string           `json:"status"`
+	EffectiveState        string           `json:"effectiveState,omitempty"`
+	IsPreview             bool             `json:"isPreview,omitempty"`
+	AccessScope           string           `json:"accessScope"`
+	RequiresPass          bool             `json:"requiresPassword"`
+	OpensAt               int64            `json:"opensAt,omitempty"`
+	ClosesAt              int64            `json:"closesAt,omitempty"`
+	AllowSubmitterViewOwn bool             `json:"allowSubmitterViewOwn"`
+	AllowSubmitterEditOwn bool             `json:"allowSubmitterEditOwn"`
+	MaxSubmissionsTotal   int              `json:"maxSubmissionsTotal,omitempty"`
+	MaxSubmissionsPerUser int              `json:"maxSubmissionsPerUser,omitempty"`
+	HeaderConfig          FormHeaderConfig `json:"headerConfig"`
+	Pages                 []FormPage       `json:"pages"`
+	Questions             []FormQuestion   `json:"questions"`
+	LogicRules            []FormLogicRule  `json:"logicRules"`
+	ThankYou              ThankYouConfig   `json:"thankYouConfig"`
 }
 
 type AdminFormSummary struct {
-	FormID          string `json:"formId"`
-	SpaceID         string `json:"spaceId"`
-	NodeID          string `json:"nodeId"`
-	Title           string `json:"title"`
-	Mode            string `json:"mode"`
-	Status          string `json:"status"`
-	AccessScope     string `json:"accessScope"`
-	SubmissionCount int64  `json:"submissionCount"`
-	UpdatedAt       int64  `json:"updatedAt"`
+	FormID               string `json:"formId"`
+	SpaceID              string `json:"spaceId"`
+	NodeID               string `json:"nodeId"`
+	Title                string `json:"title"`
+	Mode                 string `json:"mode"`
+	Status               string `json:"status"`
+	AccessScope          string `json:"accessScope"`
+	SubmissionCount      int64  `json:"submissionCount"`
+	GuestAttachmentCount int64  `json:"guestAttachmentCount"`
+	GuestAttachmentBytes int64  `json:"guestAttachmentBytes"`
+	UpdatedAt            int64  `json:"updatedAt"`
+}
+
+type AdminListFormsFilter struct {
+	SpaceID     string
+	Query       string
+	Status      string
+	AccessScope string
+	Page        int
+	PageSize    int
+}
+
+type AdminListFormsResult struct {
+	Items    []AdminFormSummary `json:"items"`
+	Total    int64              `json:"total"`
+	Page     int                `json:"page"`
+	PageSize int                `json:"pageSize"`
 }
 
 type Store interface {
@@ -261,11 +307,13 @@ type Store interface {
 	ListSubmissions(ctx context.Context, spaceID, nodeID string, actor Actor, page, pageSize int) ([]FormSubmission, int64, error)
 	ExportSubmissionsCSV(ctx context.Context, spaceID, nodeID string, actor Actor) ([]byte, string, error)
 	DeleteSubmission(ctx context.Context, spaceID, nodeID, submissionID string, actor Actor) error
-	GetPublicForm(ctx context.Context, shareToken, password string, actor *Actor) (PublicFormView, error)
+	GetPublicForm(ctx context.Context, shareToken, password string, preview bool, actor *Actor) (PublicFormView, error)
 	SubmitPublicForm(ctx context.Context, shareToken, password, guestTicket string, answers map[string]any, durationSec int, actor *Actor, now int64) (FormSubmission, error)
-	ListMyPublicSubmissions(ctx context.Context, shareToken string, actor Actor) ([]FormSubmission, error)
-	IssueGuestUploadGrant(ctx context.Context, shareToken, questionID string, actor *Actor, now int64) (GuestUploadGrant, error)
-	AdminListForms(ctx context.Context, statusFilter, scopeFilter string, page, pageSize int) ([]AdminFormSummary, int64, error)
+	ListMyPublicSubmissions(ctx context.Context, shareToken, password string, actor Actor) ([]FormSubmission, error)
+	IssueGuestUploadGrant(ctx context.Context, shareToken, password, questionID string, actor *Actor, now int64) (GuestUploadGrant, error)
+	UploadGuestAttachment(ctx context.Context, shareToken, grantToken, fileName, mimeType string, body io.Reader, sizeBytes int64, now int64) (GuestAttachmentUploadResult, error)
+	PublicRateLimitPerMinute(ctx context.Context) int
+	AdminListForms(ctx context.Context, filter AdminListFormsFilter) (AdminListFormsResult, error)
 	AdminSetFormStatus(ctx context.Context, formID, status string, now int64) (FormSharePolicy, error)
 	ReferencedBlobHashes(ctx context.Context) (map[string]struct{}, error)
 }

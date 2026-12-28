@@ -36,6 +36,16 @@ func effectiveAccountStatus(cred api.Credentials, now int64) string {
 
 // ExportAccounts returns bounded account rows matching status, enriched with latest session login timestamps.
 func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, now int64) ([]api.AdminUserExportRow, error) {
+	return s.ExportAccountsFiltered(ctx, api.AdminUserExportFilter{
+		Status: status,
+		Limit:  limit,
+	}, now)
+}
+
+// ExportAccountsFiltered returns bounded account rows matching status, createdAfter, and accountIDs,
+// enriched with latest session login timestamps.
+func (s *Store) ExportAccountsFiltered(ctx context.Context, exportFilter api.AdminUserExportFilter, now int64) ([]api.AdminUserExportRow, error) {
+	limit := exportFilter.Limit
 	if limit <= 0 || limit > MaxAdminExportRows {
 		limit = MaxAdminExportRows
 	}
@@ -51,8 +61,14 @@ func (s *Store) ExportAccounts(ctx context.Context, status string, limit int, no
 		return nil, err
 	}
 
-	normalizedStatus := strings.ToLower(strings.TrimSpace(status))
+	normalizedStatus := strings.ToLower(strings.TrimSpace(exportFilter.Status))
 	var clauses []datastore.Filter
+	if exportFilter.CreatedAfter != nil {
+		clauses = append(clauses, datastore.Gte("userCreateDateTime", *exportFilter.CreatedAfter))
+	}
+	if len(exportFilter.AccountIDs) > 0 {
+		clauses = append(clauses, datastore.In("UUID", exportFilter.AccountIDs...))
+	}
 	activeBan := datastore.And(
 		datastore.Eq("restrictionState", "banned"),
 		datastore.Or(

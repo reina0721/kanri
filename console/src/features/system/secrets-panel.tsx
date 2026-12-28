@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
+import { QueryErrorBanner } from '@/components/query-error-state'
 
 export function SecretsPanel() {
   const { t } = useTranslation()
@@ -116,6 +117,15 @@ export function SecretsPanel() {
           if (resource.trim()) void handleInspect(undefined, tok)
         }}
       />
+
+      {overviewQ.isError && (
+        <QueryErrorBanner
+          error={overviewQ.error}
+          onRetry={() => void overviewQ.refetch()}
+          isRetrying={overviewQ.isFetching}
+          testId='secrets-overview-error'
+        />
+      )}
 
       {overview && (
         <Card data-testid='secrets-encryption-card'>
@@ -459,6 +469,12 @@ export function SecretsPanel() {
                         size='icon'
                         variant='ghost'
                         className='h-6 w-6 shrink-0'
+                        aria-label={
+                          revealed ? t('system.secrets.hideValue') : t('system.secrets.revealValue')
+                        }
+                        title={
+                          revealed ? t('system.secrets.hideValue') : t('system.secrets.revealValue')
+                        }
                         onClick={() =>
                           setRevealedKeys((prev) => ({ ...prev, [k]: !prev[k] }))
                         }

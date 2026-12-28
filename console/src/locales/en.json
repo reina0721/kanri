@@ -63,7 +63,10 @@
     "groupContent": "Content & Collaboration",
     "groupSecurity": "Security & Compliance",
     "groupPlatform": "Platform & Infrastructure",
-    "diagnostics": "Runtime Logs & Diagnostics"
+    "diagnostics": "Runtime Logs & Diagnostics",
+    "sidebarTitle": "Sidebar",
+    "mobileSidebarDesc": "Displays the mobile sidebar.",
+    "toggleSidebar": "Toggle Sidebar"
   },
   "common": {
     "create": "Create",
@@ -98,7 +101,8 @@
     "unknown": "Unknown",
     "unreachable": "Unreachable",
     "download": "Download",
-    "pageSize": "Rows per page"
+    "pageSize": "Rows per page",
+    "noData": "No data available"
   },
   "auth": {
     "signInTitle": "Admin Sign In",
@@ -227,7 +231,8 @@
       "revokeInactiveDesc": "Terminate all sessions that have not been active within the specified number of hours.",
       "inactiveHoursLabel": "Inactive for more than (hours)"
     },
-    "openFeedbackCard": "Open Feedback"
+    "openFeedbackCard": "Open Feedback",
+    "workspacePoliciesQuickAction": "Workspace Experience Policies"
   },
   "users": {
     "title": "Employees & Accounts",
@@ -1061,9 +1066,16 @@
       "openBtn": "Step-Up 2FA",
       "title": "Step-Up 2FA Verification",
       "desc": "Verify a second factor to unlock protected ACL changes for this session.",
+      "description": "Verify a second factor to unlock protected ACL changes for this session.",
+      "method": {
+        "totp": "Authenticator App (TOTP)",
+        "email": "Email Code"
+      },
       "emailMethod": "Email Code",
       "sendCodeBtn": "Send Email Code",
+      "sendEmail": "Send Email Code",
       "codeLabel": "Verification Code",
+      "codePlaceholder": "Enter 6-digit verification code",
       "verifyBtn": "Verify & Unlock",
       "emailSent": "Step-up verification code sent to your email",
       "verified": "Step-up 2FA verified for this session"
@@ -1392,7 +1404,10 @@
       "anchorLabel": "Checkpoint anchor (seq #{{seq}})",
       "anomaliesTitle": "Detected Anomalies ({{count}})",
       "validToast": "Verified {{count}} audit record(s) cleanly",
-      "invalidToast": "Hash chain check found {{count}} anomaly(ies)"
+      "invalidToast": "Hash chain check found {{count}} anomaly(ies)",
+      "colSeq": "Seq",
+      "colFactId": "Fact ID",
+      "colKindDetail": "Kind / Detail"
     },
     "siem": {
       "sinksTitle": "SIEM Forwarding Sinks",
@@ -2026,7 +2041,13 @@
           "editorMaxFilesPerBatch": "Max Files per Editor Upload Batch",
           "editorAttachmentSubfolder": "Default Editor Attachment Subfolder",
           "uploadHashConcurrency": "Upload Hash Concurrency",
-          "uploadMaxTransientRetries": "Upload Max Transient Retries"
+          "uploadMaxTransientRetries": "Upload Max Transient Retries",
+          "workspaceEnabledSuites": "Enabled Creation Suites",
+          "workspaceDefaultHomeModules": "Default Workbench Home Modules",
+          "workspaceZeroModalCreation": "Zero-Modal Instant Page Creation",
+          "workspaceDefaultDocWidth": "Default Cloud Doc Stage Width",
+          "workspaceSidePeekEnabled": "Enable Universal Side Peek",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "Auto-Collapse Space Tree on Focus Routes"
         },
         "storage_mobility": {
           "defaultMaxMBps": "Default Migration Bandwidth Limit (MB/s)",
@@ -2160,7 +2181,13 @@
         },
         "site_portal": {
           "uploadHashConcurrency": "Maximum concurrent client-side SHA-256 hashing workers for chunked uploads.",
-          "uploadMaxTransientRetries": "Maximum automatic retries for transient network or 5xx errors during chunk uploads."
+          "uploadMaxTransientRetries": "Maximum automatic retries for transient network or 5xx errors during chunk uploads.",
+          "workspaceEnabledSuites": "Choose which creation suites appear in create menus, workbench launchpads, and slash embeds, and control their display order.",
+          "workspaceDefaultHomeModules": "Default sections and display order for the Workspace Home view before per-user customization.",
+          "workspaceZeroModalCreation": "Create untitled pages immediately with inline title focus instead of prompting with a filename modal.",
+          "workspaceDefaultDocWidth": "Default content width for Cloud Docs when neither document frontmatter nor user preferences override it.",
+          "workspaceSidePeekEnabled": "Allow opening documents, approvals, tasks, and backlinks in a floating side peek drawer without leaving context.",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "Automatically collapse the unrelated space file tree on operational routes such as Inbox, Tasks, Calendar, AI, and Settings."
         },
         "security_dlp": {
           "stepUpEmailCooldownSeconds": "Minimum cooldown seconds between step-up verification email dispatches per user."
@@ -2378,9 +2405,40 @@
         "defaultPresentationView": {
           "slides": "Slide Deck",
           "pdf": "PDF Pages"
+        },
+        "workspaceEnabledSuites": {
+          "doc": "Cloud Docs",
+          "sheet": "Sheets",
+          "bitable": "Bitable",
+          "form": "Forms",
+          "whiteboard": "Whiteboard",
+          "mindnote": "MindNotes"
+        },
+        "workspaceDefaultHomeModules": {
+          "quick_launch": "Quick Launch",
+          "spaces": "Spaces",
+          "bookmarks": "Bookmarks",
+          "recent": "Recent",
+          "reviews": "Pending Reviews",
+          "activity": "Activity"
+        },
+        "workspaceDefaultDocWidth": {
+          "reading": "Reading (Focused)",
+          "wide": "Wide",
+          "full": "Full Width"
         }
       },
-      "invalidJsonFieldError": "Invalid JSON syntax — fix before saving"
+      "invalidJsonFieldError": "Invalid JSON syntax — fix before saving",
+      "modifiedBadge": "Modified",
+      "unsavedChangesBadge": "{{count}} unsaved",
+      "resetFieldToDefault": "Reset",
+      "discardChanges": "Discard",
+      "resetAllToDefaults": "Reset to Defaults",
+      "multiSelectSummary": "{{selected}} / {{total}} enabled",
+      "multiSelectOrderHint": "Active order (top to bottom)",
+      "multiSelectEmpty": "No options selected",
+      "moveUp": "Move up",
+      "moveDown": "Move down"
     },
     "flags": {
       "descPlaceholder": "Description (optional)",
@@ -2450,7 +2508,9 @@
       "colScanned": "Scanned",
       "colRotated": "Rotated",
       "colSkipped": "Skipped",
-      "colFailed": "Failed"
+      "colFailed": "Failed",
+      "revealValue": "Reveal value",
+      "hideValue": "Hide value"
     },
     "infra": {
       "manageTopologyBtn": "Manage Storage Topology",
@@ -2469,7 +2529,12 @@
       "secretPreservedHint": "Leave blank to keep existing stored secret",
       "pathStyleLabel": "Force Path Style (enable for MinIO / self-hosted S3)",
       "saveBtn": "Probe & Save Configuration",
-      "savedRestartToast": "Infrastructure config saved; restart backend to apply"
+      "savedRestartToast": "Infrastructure config saved; restart backend to apply",
+      "s3EndpointLabel": "Endpoint",
+      "s3BucketLabel": "Bucket",
+      "s3RegionLabel": "Region",
+      "s3AccessKeyLabel": "Access Key ID",
+      "s3SecretKeyLabel": "Secret Access Key"
     },
     "update": {
       "elevatedDesc": "Configuring custom update feeds, verifying signatures, staging releases, and applying upgrades/rollbacks require an Elevated Ops Bearer session.",
@@ -2642,7 +2707,8 @@
         "verifyFailedToast": "Backup integrity verification failed",
         "colArtifacts": "Artifacts",
         "colSize": "Total Size"
-      }
+      },
+      "colProgressCounts": "Checked / Pending / Changed / Invalid"
     },
     "diagnosticsTab": "Diagnostics",
     "diagnostics": {
@@ -3671,7 +3737,11 @@
   },
   "shares": {
     "title": "Cross-Space Share Governance",
-    "subtitle": "Audit active external and internal share links across all spaces and revoke exposure immediately",
+    "subtitle": "Audit external and internal share links and standalone collection forms across all spaces",
+    "tabs": {
+      "links": "File & Folder Shares",
+      "forms": "Intake & Survey Forms"
+    },
     "filtersTitle": "Governance Filters",
     "filtersDesc": "Filter share links by space, creator, access scope, password protection, or traffic volume.",
     "filterSpace": "Space",
@@ -3717,7 +3787,43 @@
     "revokeConfirmDesc": "Immediately invalidate the share link for {{name}}? Existing visitors will lose access.",
     "bulkRevokeConfirmTitle": "Bulk Emergency Revoke Share Links",
     "bulkRevokeConfirmDesc": "Immediately invalidate {{count}} selected share link(s) across all spaces?",
-    "bulkRevokeConfirmBtn": "Revoke All Selected"
+    "bulkRevokeConfirmBtn": "Revoke All Selected",
+    "forms": {
+      "filtersTitle": "Form Governance Filters",
+      "filtersDesc": "Filter standalone survey and intake forms by space, collection status, access scope, or keyword.",
+      "statusAll": "All Statuses",
+      "statusCollecting": "Collecting",
+      "statusPaused": "Paused",
+      "statusClosed": "Closed",
+      "statusDraft": "Draft",
+      "scopePublicAnonymous": "Public Anonymous",
+      "scopeOrgAuthenticated": "Org Authenticated",
+      "scopeOrgScoped": "Scoped Teams & Roles",
+      "searchPlaceholder": "Search by form title, space, or ID...",
+      "colForm": "Form / Space",
+      "colMode": "Mode",
+      "colScope": "Access Scope",
+      "colSubmissions": "Submissions",
+      "colUpdated": "Last Updated",
+      "modeSurvey": "Survey",
+      "modeIntake": "Intake",
+      "untitledForm": "Untitled form",
+      "empty": "No standalone forms have been created yet.",
+      "emptyFiltered": "No forms match the current filters.",
+      "noPermissionTitle": "Forms Governance Access Required",
+      "noPermissionDesc": "You need the admin.shares.read permission to audit standalone forms across spaces.",
+      "pauseBtn": "Pause",
+      "resumeBtn": "Resume",
+      "closeBtn": "Close",
+      "pausedToast": "Paused collection for \"{{title}}\"",
+      "resumedToast": "Resumed collection for \"{{title}}\"",
+      "closedToast": "Closed form \"{{title}}\"",
+      "pauseConfirmTitle": "Pause Form Collection",
+      "pauseConfirmDesc": "Temporarily stop accepting new submissions for \"{{title}}\"? Existing submissions remain intact and you can resume collection at any time.",
+      "closeConfirmTitle": "Close Form",
+      "closeConfirmDesc": "Close \"{{title}}\" immediately? New visitors will no longer be able to submit responses until an administrator reopens it."
+    },
+    "emptyFiltered": "No share links match the current filters"
   },
   "dlp": {
     "title": "DLP Security Policy Center",
@@ -3899,7 +4005,8 @@
       "delegateToPlaceholder": "Select replacement reviewer...",
       "delegateReasonLabel": "Reassignment Reason",
       "delegateReasonPlaceholder": "e.g. Original reviewer is out of office",
-      "delegateConfirmBtn": "Confirm Delegation"
+      "delegateConfirmBtn": "Confirm Delegation",
+      "emptyFiltered": "No approval requests match the current filters"
     },
     "locks": {
       "title": "Cross-Space Active Checkout Locks",
@@ -3922,7 +4029,8 @@
       "forceUnlockConfirmDesc": "Administratively release the active lock on {{name}}? Unsaved edits by the holder may conflict.",
       "forceUnlockReasonLabel": "Unlock Reason (optional)",
       "forceUnlockReasonPlaceholder": "e.g. Lock holder left session open overnight",
-      "unlockedToast": "Document lock force-released"
+      "unlockedToast": "Document lock force-released",
+      "emptyFiltered": "No document locks match the current filters"
     }
   },
   "identity": {
@@ -4070,7 +4178,25 @@
     "saveQuizBtn": "Save Question Bank",
     "quizSaved": "Entrance quiz question bank saved",
     "rotateSaTitle": "Rotate Service Account Secret?",
-    "rotateSaDesc": "Rotate the OAuth client secret for \"{{name}}\"? Existing clients using the previous secret will fail authentication immediately."
+    "rotateSaDesc": "Rotate the OAuth client secret for \"{{name}}\"? Existing clients using the previous secret will fail authentication immediately.",
+    "issuerUrlLabel": "Issuer URL",
+    "clientIdLabel": "Client ID",
+    "clientSecretLabel": "Client Secret",
+    "secretUnchangedPlaceholder": "•••••••• (unchanged)",
+    "scopesLabel": "Scopes",
+    "redirectUrlLabel": "Redirect URL (optional)",
+    "redirectUrlPlaceholder": "Auto-derived from origin",
+    "samlEntityIdLabel": "IdP Entity ID",
+    "samlSsoUrlLabel": "IdP SSO URL",
+    "samlMetadataUrlLabel": "IdP Metadata URL",
+    "samlIdpCertPemLabel": "IdP Signing Certificate (PEM)",
+    "samlIdpCertUnchangedPlaceholder": "(unchanged — paste PEM to replace)",
+    "ldapUrlLabel": "LDAP URL",
+    "ldapBindDnLabel": "Bind DN",
+    "ldapBindPasswordLabel": "Bind Password",
+    "ldapBaseDnLabel": "Base DN",
+    "ldapUserFilterLabel": "User Filter",
+    "ldapGroupFilterLabel": "Group Filter"
   },
   "ai": {
     "title": "AI Knowledge Engine",
@@ -4276,7 +4402,8 @@
       "snapshotMode": "Snapshot mode · {{count}} entries",
       "autoScroll": "Auto-scroll",
       "empty": "No matching runtime logs in memory buffer",
-      "copiedCount": "Copied {{count}} log lines"
+      "copiedCount": "Copied {{count}} log lines",
+      "toggleAttrs": "Toggle attributes"
     },
     "console": {
       "title": "Safe Diagnostic Command Console",

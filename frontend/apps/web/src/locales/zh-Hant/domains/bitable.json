@@ -1,0 +1,33 @@
+{
+    "bitable":  {
+                    "addField":  "新增欄位",
+                    "addRecord":  "新增紀錄",
+                    "addTable":  "新建資料表",
+                    "addView":  "新建檢視",
+                    "fieldName":  "欄位名稱",
+                    "fieldType":  "欄位類型",
+                    "selectOptionsHint":  "選項清單（以逗號分隔）",
+                    "formulaHint":  "公式運算式（使用 {欄位名}）",
+                    "recordDetail":  "紀錄詳情",
+                    "recordComments":  "紀錄評論",
+                    "commentPlaceholder":  "針對此筆紀錄發表評論...",
+                    "searchRecords":  "篩選紀錄...",
+                    "tableNamePlaceholder":  "資料表名稱",
+                    "viewNamePlaceholder":  "檢視名稱",
+                    "kanbanNeedsSelectField":  "請先新增單選欄位以啟用看板分組。",
+                    "unassignedGroup":  "未分組",
+                    "formPublicToggle":  "允許匿名填報",
+                    "copyFormLink":  "複製收集表單連結",
+                    "formSubmitBtn":  "送出表單",
+                    "formSubmittedTitle":  "已成功送出",
+                    "formSubmitAnother":  "再填寫一份",
+                    "metricRecords":  "紀錄總數",
+                    "metricFields":  "欄位數量",
+                    "metricViews":  "檢視數量",
+                    "csvImportedToast":  "已從 CSV 匯入 {{count}} 筆紀錄",
+                    "directoryTitle":  "多維表格中心",
+                    "directorySubtitle":  "以結構化表格、看板、收集表單與儀表板管理團隊資料。",
+                    "directoryEmptyTitle":  "尚無多維表格",
+                    "directoryEmptyDesc":  "建立第一個多維表格，輕鬆管理專案排程、需求追蹤與表單收集。"
+                }
+}

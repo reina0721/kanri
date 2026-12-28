@@ -1,0 +1,9 @@
+{
+    "sheet":  {
+                  "addRow":  "行追加",
+                  "addColumn":  "列追加",
+                  "addSheet":  "シート追加",
+                  "savedToast":  "スプレッドシートを保存しました",
+                  "unsavedBadge":  "未保存"
+              }
+}

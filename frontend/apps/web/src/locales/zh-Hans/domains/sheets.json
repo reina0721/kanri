@@ -1,0 +1,9 @@
+{
+    "sheet":  {
+                  "addRow":  "加一行",
+                  "addColumn":  "加一列",
+                  "addSheet":  "新工作表",
+                  "savedToast":  "在线表格已保存",
+                  "unsavedBadge":  "未保存"
+              }
+}

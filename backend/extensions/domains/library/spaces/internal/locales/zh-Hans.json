@@ -14,6 +14,7 @@
   "spaces.create_forbidden": "您没有创建资料空间的权限，请联系管理员开通。",
   "spaces.download_ip_denied": "当前网络 IP 不在允许下载的白名单网段内，已拒绝下载。",
   "spaces.forbidden": "您没有权限在此处执行该操作。",
+  "spaces.idempotency_mismatch": "该幂等键已被用于提交不同的文件内容。",
   "spaces.import_disabled": "管理员已禁用外部知识库导入功能。",
   "spaces.ingestion_blocked": "文件内容触发了安全或 DLP 防泄密策略，保存已被拦截。",
   "spaces.invalid_input": "提交的请求参数或查询条件无效。",
@@ -22,6 +23,7 @@
   "spaces.invalid_zip_token": "打包下载链接无效或已过期，请重新发起打包下载。",
   "spaces.legal_hold_active": "该文档正处于诉讼保全（Legal Hold）保护状态，禁止删除或篡改。",
   "spaces.move_into_self": "不能将文件夹移动到自身或其子目录中。",
+  "spaces.name_conflict": "目标目录下已存在同名文件或文件夹，请更换名称后重试。",
   "spaces.node_locked": "该文件当前正被其他协作者独占签出锁定，暂无法修改。",
   "spaces.not_a_file": "该操作仅适用于文件。",
   "spaces.not_a_folder": "指定的目标位置必须是文件夹。",
@@ -44,9 +46,11 @@
   "spaces.storage_policy_size_limit": "对象存储策略拒绝了该文件：大小超出存储端允许上限。",
   "spaces.storage_throttled": "对象存储当前请求繁忙限流，请稍后重试。",
   "spaces.storage_timeout": "对象存储读写超时，请稍后重试。",
+  "spaces.sync_conflict": "检测到本地修改与云端最新版本存在同步冲突，请先处理冲突。",
   "spaces.target_account_inactive": "目标接收人账号当前处于封禁、软删除或已注销状态，不能接收空间所有权。",
   "spaces.unavailable": "资料空间服务暂时不可用。",
   "spaces.user_quota_exceeded": "您创建的资料空间数量已达到管理员配置的个人上限。",
+  "spaces.version_conflict": "该文件已存在更新的版本，请先对比或同步最新内容后再保存。",
   "spaces.worm_protected": "该文档受 WORM 不可变留存策略保护，在保留期满前禁止修改或彻底清除。",
   "spaces.zip_limit_exceeded": "所选文件总数或总体积超出 ZIP 流式打包下载上限。"
 }

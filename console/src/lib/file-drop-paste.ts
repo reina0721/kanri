@@ -29,7 +29,7 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }
 
-export function formatSemanticClipboardFilename(file: File, index = 0, now = new Date()): File {
+function formatSemanticClipboardFilename(file: File, index = 0, now = new Date()): File {
   const lower = (file.name || '').trim().toLowerCase()
   if (!GENERIC_CLIPBOARD_NAMES.has(lower)) return file
   const mime = (file.type || '').toLowerCase().split(';')[0]?.trim() || ''
@@ -51,7 +51,7 @@ export function formatSemanticClipboardFilename(file: File, index = 0, now = new
   })
 }
 
-export function hasExternalFiles(dt: DataTransfer | null | undefined): boolean {
+function hasExternalFiles(dt: DataTransfer | null | undefined): boolean {
   if (!dt) return false
   if (dt.types && Array.from(dt.types).includes('Files')) return true
   return (dt.files?.length ?? 0) > 0

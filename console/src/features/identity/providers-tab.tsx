@@ -41,6 +41,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface ProvidersTabProps {
   canWrite: boolean
@@ -626,6 +627,14 @@ export function ProvidersTab({
                       <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                     </TableCell>
                   </TableRow>
+                ) : providersQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={providersQ.error}
+                    onRetry={() => void providersQ.refetch()}
+                    isRetrying={providersQ.isFetching}
+                    testId='identity-providers-error'
+                  />
                 ) : providers.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-8 text-center text-xs text-muted-foreground'>
@@ -815,7 +824,7 @@ export function ProvidersTab({
             {form.kind === 'oidc' && (
               <div className='grid gap-3 rounded-lg border p-3 sm:grid-cols-2'>
                 <div className='space-y-1 sm:col-span-2'>
-                  <Label className='text-xs'>Issuer URL</Label>
+                  <Label className='text-xs'>{t('identity.issuerUrlLabel')}</Label>
                   <Input
                     value={form.issuerUrl}
                     onChange={(e) => setForm({ ...form, issuerUrl: e.target.value })}
@@ -824,7 +833,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Client ID</Label>
+                  <Label className='text-xs'>{t('identity.clientIdLabel')}</Label>
                   <Input
                     value={form.clientId}
                     onChange={(e) => setForm({ ...form, clientId: e.target.value })}
@@ -832,17 +841,17 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Client Secret</Label>
+                  <Label className='text-xs'>{t('identity.clientSecretLabel')}</Label>
                   <Input
                     type='password'
                     value={form.clientSecret}
                     onChange={(e) => setForm({ ...form, clientSecret: e.target.value })}
-                    placeholder={form.providerId ? '•••••••• (unchanged)' : ''}
+                    placeholder={form.providerId ? t('identity.secretUnchangedPlaceholder') : ''}
                     className='font-mono text-xs'
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Scopes</Label>
+                  <Label className='text-xs'>{t('identity.scopesLabel')}</Label>
                   <Input
                     value={form.scopesText}
                     onChange={(e) => setForm({ ...form, scopesText: e.target.value })}
@@ -850,11 +859,11 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Redirect URL (optional)</Label>
+                  <Label className='text-xs'>{t('identity.redirectUrlLabel')}</Label>
                   <Input
                     value={form.redirectUrl}
                     onChange={(e) => setForm({ ...form, redirectUrl: e.target.value })}
-                    placeholder='Auto-derived from origin'
+                    placeholder={t('identity.redirectUrlPlaceholder')}
                     className='font-mono text-xs'
                   />
                 </div>
@@ -864,7 +873,7 @@ export function ProvidersTab({
             {form.kind === 'saml' && (
               <div className='grid gap-3 rounded-lg border p-3 sm:grid-cols-2'>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>IdP Entity ID</Label>
+                  <Label className='text-xs'>{t('identity.samlEntityIdLabel')}</Label>
                   <Input
                     value={form.samlEntityId}
                     onChange={(e) => setForm({ ...form, samlEntityId: e.target.value })}
@@ -872,7 +881,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>IdP SSO URL</Label>
+                  <Label className='text-xs'>{t('identity.samlSsoUrlLabel')}</Label>
                   <Input
                     value={form.samlSsoUrl}
                     onChange={(e) => setForm({ ...form, samlSsoUrl: e.target.value })}
@@ -880,7 +889,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1 sm:col-span-2'>
-                  <Label className='text-xs'>IdP Metadata URL</Label>
+                  <Label className='text-xs'>{t('identity.samlMetadataUrlLabel')}</Label>
                   <Input
                     value={form.samlMetadataUrl}
                     onChange={(e) => setForm({ ...form, samlMetadataUrl: e.target.value })}
@@ -889,14 +898,14 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1 sm:col-span-2'>
-                  <Label className='text-xs'>IdP Signing Certificate (PEM)</Label>
+                  <Label className='text-xs'>{t('identity.samlIdpCertPemLabel')}</Label>
                   <textarea
                     rows={4}
                     value={form.samlIdpCertPem}
                     onChange={(e) => setForm({ ...form, samlIdpCertPem: e.target.value })}
                     placeholder={
                       form.providerId
-                        ? '(unchanged — paste PEM to replace)'
+                        ? t('identity.samlIdpCertUnchangedPlaceholder')
                         : '-----BEGIN CERTIFICATE-----'
                     }
                     className='w-full rounded-md border border-input bg-background p-2 font-mono text-xs'
@@ -908,7 +917,7 @@ export function ProvidersTab({
             {form.kind === 'ldap' && (
               <div className='grid gap-3 rounded-lg border p-3 sm:grid-cols-2'>
                 <div className='space-y-1 sm:col-span-2'>
-                  <Label className='text-xs'>LDAP URL</Label>
+                  <Label className='text-xs'>{t('identity.ldapUrlLabel')}</Label>
                   <Input
                     value={form.ldapUrl}
                     onChange={(e) => setForm({ ...form, ldapUrl: e.target.value })}
@@ -917,7 +926,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Bind DN</Label>
+                  <Label className='text-xs'>{t('identity.ldapBindDnLabel')}</Label>
                   <Input
                     value={form.ldapBindDn}
                     onChange={(e) => setForm({ ...form, ldapBindDn: e.target.value })}
@@ -926,17 +935,17 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Bind Password</Label>
+                  <Label className='text-xs'>{t('identity.ldapBindPasswordLabel')}</Label>
                   <Input
                     type='password'
                     value={form.ldapBindPassword}
                     onChange={(e) => setForm({ ...form, ldapBindPassword: e.target.value })}
-                    placeholder={form.providerId ? '•••••••• (unchanged)' : ''}
+                    placeholder={form.providerId ? t('identity.secretUnchangedPlaceholder') : ''}
                     className='font-mono text-xs'
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Base DN</Label>
+                  <Label className='text-xs'>{t('identity.ldapBaseDnLabel')}</Label>
                   <Input
                     value={form.ldapBaseDn}
                     onChange={(e) => setForm({ ...form, ldapBaseDn: e.target.value })}
@@ -945,7 +954,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>User Filter</Label>
+                  <Label className='text-xs'>{t('identity.ldapUserFilterLabel')}</Label>
                   <Input
                     value={form.ldapUserFilter}
                     onChange={(e) => setForm({ ...form, ldapUserFilter: e.target.value })}
@@ -953,7 +962,7 @@ export function ProvidersTab({
                   />
                 </div>
                 <div className='space-y-1'>
-                  <Label className='text-xs'>Group Filter</Label>
+                  <Label className='text-xs'>{t('identity.ldapGroupFilterLabel')}</Label>
                   <Input
                     value={form.ldapGroupFilter}
                     onChange={(e) => setForm({ ...form, ldapGroupFilter: e.target.value })}

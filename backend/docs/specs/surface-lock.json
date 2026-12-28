@@ -2517,6 +2517,11 @@
       "unit": "domains.forms.http"
     },
     {
+      "route": "POST /api/v1/forms/public/{shareToken}/attachments",
+      "leaf": "extensions/domains/library/forms",
+      "unit": "domains.forms.http"
+    },
+    {
       "route": "POST /api/v1/forms/public/{shareToken}/upload-grant",
       "leaf": "extensions/domains/library/forms",
       "unit": "domains.forms.http"
@@ -3348,7 +3353,7 @@
     },
     {
       "leaf": "extensions/domains/identity/accounts",
-      "sha256": "db3216a1deb5e79950cc641a6f4995eb32537aa10162b0353cada9887bd6eac4"
+      "sha256": "669684a14f83c8b5d362ca642e37517d7e05f8429721bf3d4af8e7aa1076b2ff"
     },
     {
       "leaf": "extensions/domains/identity/federation",
@@ -3392,7 +3397,7 @@
     },
     {
       "leaf": "extensions/domains/library/forms",
-      "sha256": "89caf32e6761ce447c198a6df6071ddbf60553f0c893c5da0d8f1fc170ad1078"
+      "sha256": "ed967547af1ae6dbcd3fe10728da96b17b43fad0c1e10fed352df3ee6e4bfe1d"
     },
     {
       "leaf": "extensions/domains/library/locks",
@@ -3400,7 +3405,7 @@
     },
     {
       "leaf": "extensions/domains/library/spaces",
-      "sha256": "e7bec6622b448dc45f0a7311df07ddb02e93d394bc100123eabc2ab777bf9cf6"
+      "sha256": "5cdfb6592a3f6b1addbf112890313936cbe477cebd362f8d54ac93937f736f12"
     },
     {
       "leaf": "extensions/domains/org/teams",
@@ -3444,7 +3449,7 @@
     },
     {
       "leaf": "extensions/domains/site/runtimeconfig",
-      "sha256": "1a2452a788e487f9d7c13764ac1b0294854a3bc4beb15ad406b36a4bd0bf22a0"
+      "sha256": "bec4d2c98e61e37f1e204041188f5f88cffded6e4f2306ec6da60c65a1ba5a48"
     },
     {
       "leaf": "extensions/domains/site/secrets",
@@ -6077,6 +6082,23 @@
         "spaceId",
         "title",
         "updatedAt"
+      ]
+    },
+    {
+      "leaf": "extensions/domains/library/forms",
+      "pkg": "extensions/domains/library/forms/internal/store",
+      "struct": "guestAttachmentDoc",
+      "fields": [
+        "attachmentId",
+        "formId",
+        "grantId",
+        "mimeType",
+        "name",
+        "questionId",
+        "sha256",
+        "sizeBytes",
+        "storageKey",
+        "uploadedAt"
       ]
     },
     {

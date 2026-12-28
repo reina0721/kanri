@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface ContentDlpTabProps {
   canWrite: boolean
@@ -345,6 +346,14 @@ export function ContentDlpTab({
                       <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                     </TableCell>
                   </TableRow>
+                ) : scansQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={scansQ.error}
+                    onRetry={() => void scansQ.refetch()}
+                    isRetrying={scansQ.isFetching}
+                    testId='dlp-scans-error'
+                  />
                 ) : events.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-8 text-center text-xs text-muted-foreground'>

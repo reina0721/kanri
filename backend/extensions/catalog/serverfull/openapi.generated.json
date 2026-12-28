@@ -197,6 +197,57 @@ components:
           enum: [low, medium, high, urgent]
         assigneeAccountId:
           type: string
+    AdminFormSummary:
+      type: object
+      required:
+        - formId
+        - spaceId
+        - nodeId
+        - title
+        - mode
+        - status
+        - accessScope
+        - submissionCount
+        - updatedAt
+      properties:
+        formId:
+          type: string
+        spaceId:
+          type: string
+        nodeId:
+          type: string
+        title:
+          type: string
+        mode:
+          type: string
+          enum: [survey, intake]
+        status:
+          type: string
+          enum: [draft, collecting, paused, closed]
+        accessScope:
+          type: string
+          enum: [org_authenticated, org_scoped_teams_roles, public_anonymous]
+        submissionCount:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+    AdminListFormsResponse:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminFormSummary'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+        pageSize:
+          type: integer
     AdminUpdateFeedbackRequest:
       type: object
       properties:
@@ -2066,6 +2117,25 @@ components:
               type: integer
             editorAttachmentSubfolder:
               type: string
+            workspaceEnabledSuites:
+              type: array
+              items:
+                type: string
+                enum: [doc, sheet, bitable, form, whiteboard, mindnote]
+            workspaceDefaultHomeModules:
+              type: array
+              items:
+                type: string
+                enum: [quick_launch, spaces, bookmarks, recent, reviews, activity]
+            workspaceZeroModalCreation:
+              type: boolean
+            workspaceDefaultDocWidth:
+              type: string
+              enum: [reading, wide, full]
+            workspaceSidePeekEnabled:
+              type: boolean
+            workspaceAutoCollapseTreeOnFocusRoutes:
+              type: boolean
             commentsAllowAttachments:
               type: boolean
             commentsMaxAttachments:
@@ -2364,6 +2434,70 @@ components:
               type: boolean
             mobileOfflineCacheEnabled:
               type: boolean
+    SpaceStorageUsage:
+      type: object
+      required:
+        - spaceId
+        - slug
+        - name
+        - quotaBytes
+        - effectiveQuotaBytes
+        - quotaWarningPercent
+        - logicalUsedBytes
+        - trashUsedBytes
+        - historyUsedBytes
+        - uniquePhysicalBytes
+        - totalLogicalBytes
+        - usagePercent
+        - warningTriggered
+        - fileCount
+        - folderCount
+      properties:
+        spaceId:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        ownerTeamId:
+          type: string
+        quotaBytes:
+          type: integer
+          format: int64
+        effectiveQuotaBytes:
+          type: integer
+          format: int64
+        quotaWarningPercent:
+          type: integer
+        logicalUsedBytes:
+          type: integer
+          format: int64
+        trashUsedBytes:
+          type: integer
+          format: int64
+        historyUsedBytes:
+          type: integer
+          format: int64
+        uniquePhysicalBytes:
+          type: integer
+          format: int64
+        totalLogicalBytes:
+          type: integer
+          format: int64
+        usagePercent:
+          type: number
+          format: double
+        warningTriggered:
+          type: boolean
+        usageReconciledAt:
+          type: string
+          format: date-time
+        fileCount:
+          type: integer
+          format: int64
+        folderCount:
+          type: integer
+          format: int64
     StoreSpec:
       type: object
       required: [kind, driver]
@@ -4888,9 +5022,57 @@ paths:
     get:
       summary: List all forms across spaces for governance auditing
       operationId: adminListForms
+      parameters:
+        - name: spaceId
+          in: query
+          required: false
+          description: Filter forms by exact space ID
+          schema:
+            type: string
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring match on form title, description, or share slug
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Filter forms by collection status
+          schema:
+            type: string
+            enum: [draft, collecting, paused, closed]
+        - name: accessScope
+          in: query
+          required: false
+          description: Filter forms by access scope
+          schema:
+            type: string
+            enum: [org_authenticated, org_scoped_teams_roles, public_anonymous]
+        - name: page
+          in: query
+          required: false
+          description: 1-based page number
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: pageSize
+          in: query
+          required: false
+          description: Maximum items per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
-          description: Admin forms list
+          description: Paginated admin forms list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminListFormsResponse'
   /api/v1/admin/forms/{formId}/status:
     post:
       summary: Emergency pause or close a form
@@ -9709,6 +9891,20 @@ paths:
           in: query
           schema:
             type: string
+        - name: teamId
+          in: query
+          schema:
+            type: string
+        - name: includeSubteams
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: UTF-8 CSV export with X-Export-SHA256 and X-Export-Count headers
@@ -9726,6 +9922,8 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "422":
           $ref: "#/components/responses/Error"
   /api/v1/admin/users/recycle-bin/purge-expired:
     post:
@@ -18175,12 +18373,24 @@ paths:
     get:
       operationId: getSpaceStorageUsage
       tags: [library, spaces]
-      summary: Inspect logical, trash, history, deduplicated physical storage usage and quota status for a space
+      summary: Inspect logical, trash, history, deduplicated physical storage usage, node counts, and quota status for a space
       security: [{sessionCookie: []}, {bearerAuth: []}]
       parameters: [{name: spaceId, in: path, required: true, schema: {type: string}}]
       responses:
         "200":
           description: Space storage usage and quota summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: "#/components/schemas/SpaceStorageUsage"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/webhooks:
     get:
       operationId: listSpaceWebhooks

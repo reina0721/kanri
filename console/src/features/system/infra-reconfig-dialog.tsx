@@ -409,7 +409,7 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
         ) : (
           <div className='grid gap-3 sm:grid-cols-2'>
             <div className='space-y-1 sm:col-span-2'>
-              <Label className='text-xs'>Endpoint</Label>
+              <Label className='text-xs'>{t('system.infra.s3EndpointLabel')}</Label>
               <Input
                 value={s3Endpoint}
                 onChange={(e) => setS3Endpoint(e.target.value)}
@@ -418,19 +418,19 @@ function InfraReconfigForm({ initial, bearerToken, onSaved, onCancel }: InfraRec
               />
             </div>
             <div className='space-y-1'>
-              <Label className='text-xs'>Bucket</Label>
+              <Label className='text-xs'>{t('system.infra.s3BucketLabel')}</Label>
               <Input value={s3Bucket} onChange={(e) => setS3Bucket(e.target.value)} />
             </div>
             <div className='space-y-1'>
-              <Label className='text-xs'>Region</Label>
+              <Label className='text-xs'>{t('system.infra.s3RegionLabel')}</Label>
               <Input value={s3Region} onChange={(e) => setS3Region(e.target.value)} />
             </div>
             <div className='space-y-1'>
-              <Label className='text-xs'>Access Key ID</Label>
+              <Label className='text-xs'>{t('system.infra.s3AccessKeyLabel')}</Label>
               <Input value={s3AccessKey} onChange={(e) => setS3AccessKey(e.target.value)} />
             </div>
             <div className='space-y-1'>
-              <Label className='text-xs'>Secret Access Key</Label>
+              <Label className='text-xs'>{t('system.infra.s3SecretKeyLabel')}</Label>
               <Input
                 type='password'
                 value={s3SecretKey}

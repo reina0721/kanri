@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/reina0721/kanri/backend/contracts/infra/clock"
 	"github.com/reina0721/kanri/backend/contracts/infra/datastore"
@@ -387,12 +388,70 @@ func (s *Store) CreateFile(ctx context.Context, in api.CreateFileInput) (api.Nod
 	s.syncNodeLinks(ctx, in.SpaceID, doc.NodeID, doc.Name, doc.MIMEType, doc.BlobHash, in.InlineText, in.Now)
 	s.pinIfProtected(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, doc.OwnerAccountID, doc.CreatedAt, doc.BlobHash)
 	s.trackNodeMetric(in.SpaceID, doc.NodeID, 0, 0, 1)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, doc.NodeID)
+	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, doc.NodeID, spaceUpdateMeta{
+		versionNo: doc.CurrentVersionNo,
+		blobHash:  doc.BlobHash,
+		updatedAt: doc.UpdatedAt,
+		updatedBy: doc.UpdatedBy,
+	})
 	s.emitDomainEvent(ctx, "node.created", in.SpaceID, doc.NodeID, in.Actor.AccountID, map[string]any{
 		"name": doc.Name, "kind": doc.Kind, "mimeType": doc.MIMEType, "blobHash": doc.BlobHash, "sizeBytes": doc.SizeBytes, "versionNo": doc.CurrentVersionNo, "source": source,
 	})
 	dec, _ := s.evalNode(ctx, in.SpaceID, doc.NodeID, doc.AncestorIDs, in.Actor)
 	return toNode(doc, dec), nil
+}
+
+const maxConflictInlineBytes = 256 * 1024
+
+func isConflictInlineTextMIME(mimeType, previewKind string) bool {
+	switch previewKind {
+	case "markdown", "code", "text", "kanri_doc", "kanri_mindmap", "kanri_board", "kanri_sheet":
+		return true
+	}
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if idx := strings.IndexByte(mt, ';'); idx >= 0 {
+		mt = strings.TrimSpace(mt[:idx])
+	}
+	if strings.HasPrefix(mt, "text/") {
+		return true
+	}
+	switch mt {
+	case "application/json", "application/xml", "application/javascript", "application/yaml", "application/x-yaml":
+		return true
+	}
+	return strings.HasSuffix(mt, "+json") || strings.HasSuffix(mt, "+xml")
+}
+
+func (s *Store) buildVersionConflict(ctx context.Context, cur nodeDoc, expectedVer int64, actorAccountID, currentPath string) api.ConflictError {
+	ce := api.ConflictError{
+		Reason:            "version_mismatch",
+		ExpectedVersionNo: expectedVer,
+		CurrentVersionNo:  cur.CurrentVersionNo,
+		CurrentBlobHash:   cur.BlobHash,
+		CurrentPath:       currentPath,
+		CurrentUpdatedBy:  cur.UpdatedBy,
+		SameActor:         actorAccountID != "" && cur.UpdatedBy == actorAccountID,
+	}
+	if cur.UpdatedAt > 0 {
+		ce.CurrentUpdatedAt = time.UnixMilli(cur.UpdatedAt).UTC()
+	}
+	if st, err := s.store(); err == nil && cur.NodeID != "" && cur.CurrentVersionNo > 0 {
+		var ver versionDoc
+		if found, fErr := st.Collection(colVersions).FindOne(
+			ctx,
+			datastore.And(datastore.Eq("nodeId", cur.NodeID), datastore.Eq("versionNo", cur.CurrentVersionNo)),
+			&ver,
+			datastore.WithOnePrimaryRead(),
+		); fErr == nil && found {
+			ce.CurrentSource = ver.Source
+		}
+	}
+	if s.blobs != nil && cur.BlobHash != "" && cur.SizeBytes >= 0 && cur.SizeBytes <= maxConflictInlineBytes && isConflictInlineTextMIME(cur.MIMEType, cur.PreviewKind) {
+		if raw, _, rErr := s.blobs.ReadBounded(ctx, cur.BlobHash, maxConflictInlineBytes); rErr == nil && utf8.Valid(raw) {
+			ce.CurrentContent = string(raw)
+		}
+	}
+	return ce
 }
 
 func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentInput) (api.Node, error) {
@@ -436,149 +495,208 @@ func (s *Store) UpdateFileContent(ctx context.Context, in api.UpdateFileContentI
 		return api.Node{}, err
 	}
 	blobInfo, mimeType := resolved.info, resolved.mimeType
-	sp, err := s.loadActiveSpace(ctx, in.SpaceID)
-	if err != nil {
-		return api.Node{}, err
-	}
-	if sp.MaxFileSizeBytes > 0 && blobInfo.SizeBytes > sp.MaxFileSizeBytes {
-		return api.Node{}, api.ErrContentTooLarge
-	}
-	if err := s.checkSpaceQuota(ctx, sp, max(blobInfo.SizeBytes-doc.SizeBytes, 0)); err != nil {
-		return api.Node{}, err
-	}
-	versionID, err := spaces.NewID(time.UnixMilli(in.Now))
-	if err != nil {
-		return api.Node{}, err
-	}
-	st, err := s.store()
-	if err != nil {
-		return api.Node{}, err
-	}
-	source := api.SourceWebUpload
-	if in.InlineText != nil {
-		source = api.SourceWebEdit
-	}
-	if in.BaseVersionNo > 0 && doc.CurrentVersionNo != in.BaseVersionNo {
-		return api.Node{}, api.ConflictError{
-			Reason:           "version_mismatch",
-			CurrentVersionNo: doc.CurrentVersionNo,
-			CurrentBlobHash:  doc.BlobHash,
-			CurrentPath:      s.buildNodePath(ctx, in.SpaceID, doc),
+
+	commit := func() (api.Node, error) {
+		// Content-Hash Short-Circuit: identical content + MIME returns 200 OK with zero version burn and zero false 409.
+		if blobInfo.SHA256 == doc.BlobHash && mimeType == doc.MIMEType {
+			return toNode(doc, editDec), nil
 		}
-	}
-	fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
-	expectedVer := doc.CurrentVersionNo
-	nextVer := expectedVer + 1
-	var preloadedShareRefs map[string]bool
-	if doc.AttachmentApprovalSeq > 0 {
-		refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, doc.Name, mimeType, blobInfo.SHA256)
-		if rErr != nil {
-			return api.Node{}, rErr
-		}
-		preloadedShareRefs = refs
-	}
-	var updated nodeDoc
-	var revNo int64
-	err = st.WithinTx(ctx, func(txCtx context.Context) error {
-		nodesCol := st.Collection(colNodes)
-		upd := datastore.NewUpdate().
-			Set("currentVersionNo", nextVer).
-			Set("blobHash", blobInfo.SHA256).
-			Set("sizeBytes", blobInfo.SizeBytes).
-			Set("mimeType", mimeType).
-			Set("etag", blobInfo.SHA256).
-			Set("updatedBy", in.Actor.AccountID).
-			Set("updatedAt", in.Now)
-		if mimeType != doc.MIMEType {
-			upd = upd.Set("previewKind", spaces.ClassifyPreviewKind(doc.Name, mimeType))
-		}
-		fauFound, err := nodesCol.FindOneAndUpdate(
-			txCtx,
-			datastore.And(
-				datastore.Eq("spaceId", in.SpaceID),
-				datastore.Eq("nodeId", in.NodeID),
-				datastore.Eq("currentVersionNo", expectedVer),
-				datastore.Eq("active", true),
-				datastore.Exists("deletedAt", false),
-			),
-			upd,
-			&updated,
-			datastore.WithReturnAfter(true),
-		)
+		sp, err := s.loadActiveSpace(ctx, in.SpaceID)
 		if err != nil {
-			return err
+			return api.Node{}, err
 		}
-		if !fauFound {
-			var cur nodeDoc
-			found, qErr := nodesCol.FindOne(
+		if sp.MaxFileSizeBytes > 0 && blobInfo.SizeBytes > sp.MaxFileSizeBytes {
+			return api.Node{}, api.ErrContentTooLarge
+		}
+		if err := s.checkSpaceQuota(ctx, sp, max(blobInfo.SizeBytes-doc.SizeBytes, 0)); err != nil {
+			return api.Node{}, err
+		}
+		versionID, err := spaces.NewID(time.UnixMilli(in.Now))
+		if err != nil {
+			return api.Node{}, err
+		}
+		st, err := s.store()
+		if err != nil {
+			return api.Node{}, err
+		}
+		source := api.SourceWebUpload
+		if in.InlineText != nil {
+			source = api.SourceWebEdit
+		}
+		if in.BaseVersionNo > 0 && doc.CurrentVersionNo != in.BaseVersionNo {
+			return api.Node{}, s.buildVersionConflict(ctx, doc, in.BaseVersionNo, in.Actor.AccountID, s.buildNodePath(ctx, in.SpaceID, doc))
+		}
+		fullPath := s.buildNodePath(ctx, in.SpaceID, doc)
+		expectedVer := doc.CurrentVersionNo
+		nextVer := expectedVer + 1
+		var preloadedShareRefs map[string]bool
+		if doc.AttachmentApprovalSeq > 0 {
+			refs, rErr := s.preloadShareAttachmentRefs(ctx, in.SpaceID, doc.Name, mimeType, blobInfo.SHA256)
+			if rErr != nil {
+				return api.Node{}, rErr
+			}
+			preloadedShareRefs = refs
+		}
+		var updated nodeDoc
+		var conflictDoc *nodeDoc
+		var revNo int64
+		err = st.WithinTx(ctx, func(txCtx context.Context) error {
+			nodesCol := st.Collection(colNodes)
+			upd := datastore.NewUpdate().
+				Set("currentVersionNo", nextVer).
+				Set("blobHash", blobInfo.SHA256).
+				Set("sizeBytes", blobInfo.SizeBytes).
+				Set("mimeType", mimeType).
+				Set("etag", blobInfo.SHA256).
+				Set("updatedBy", in.Actor.AccountID).
+				Set("updatedAt", in.Now)
+			if mimeType != doc.MIMEType {
+				upd = upd.Set("previewKind", spaces.ClassifyPreviewKind(doc.Name, mimeType))
+			}
+			fauFound, err := nodesCol.FindOneAndUpdate(
 				txCtx,
 				datastore.And(
 					datastore.Eq("spaceId", in.SpaceID),
 					datastore.Eq("nodeId", in.NodeID),
+					datastore.Eq("currentVersionNo", expectedVer),
+					datastore.Eq("active", true),
 					datastore.Exists("deletedAt", false),
 				),
-				&cur,
-				datastore.WithOnePrimaryRead(),
+				upd,
+				&updated,
+				datastore.WithReturnAfter(true),
 			)
-			if qErr != nil {
-				return qErr
+			if err != nil {
+				return err
 			}
-			if !found {
-				return api.ErrNotFound
+			if !fauFound {
+				var cur nodeDoc
+				found, qErr := nodesCol.FindOne(
+					txCtx,
+					datastore.And(
+						datastore.Eq("spaceId", in.SpaceID),
+						datastore.Eq("nodeId", in.NodeID),
+						datastore.Exists("deletedAt", false),
+					),
+					&cur,
+					datastore.WithOnePrimaryRead(),
+				)
+				if qErr != nil {
+					return qErr
+				}
+				if !found {
+					return api.ErrNotFound
+				}
+				curCopy := cur
+				conflictDoc = &curCopy
+				return api.ErrConflict
 			}
-			return api.ConflictError{Reason: "version_mismatch", CurrentVersionNo: cur.CurrentVersionNo, CurrentBlobHash: cur.BlobHash, CurrentPath: fullPath}
-		}
-		if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
-			return err
-		}
-		revNo, err = s.advanceSpaceRevisionAndUsage(txCtx, st, in.SpaceID, in.Now, blobInfo.SizeBytes-doc.SizeBytes, 0, doc.SizeBytes)
+			if err := s.pruneShareAttachments(txCtx, st, updated, preloadedShareRefs); err != nil {
+				return err
+			}
+			revNo, err = s.advanceSpaceRevisionAndUsage(txCtx, st, in.SpaceID, in.Now, blobInfo.SizeBytes-doc.SizeBytes, 0, doc.SizeBytes)
+			if err != nil {
+				return err
+			}
+			if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
+				VersionID:      versionID,
+				SpaceID:        in.SpaceID,
+				NodeID:         doc.NodeID,
+				VersionNo:      nextVer,
+				RevisionNo:     revNo,
+				BlobHash:       blobInfo.SHA256,
+				SizeBytes:      blobInfo.SizeBytes,
+				MIMEType:       mimeType,
+				ActorAccountID: in.Actor.AccountID,
+				Source:         source,
+				ChangeNote:     strings.TrimSpace(in.ChangeNote),
+				CreatedAt:      in.Now,
+			}); err != nil {
+				return err
+			}
+			curPath := fullPath
+			if updated.Name != doc.Name || updated.ParentID != doc.ParentID {
+				curPath = s.buildNodePath(txCtx, in.SpaceID, updated)
+			}
+			return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+updated.Name, []revisionChangeDoc{{
+				Op:          "modify",
+				NodeID:      updated.NodeID,
+				Kind:        api.NodeKindFile,
+				Path:        curPath,
+				ParentID:    updated.ParentID,
+				VersionNo:   nextVer,
+				OldBlobHash: doc.BlobHash,
+				NewBlobHash: blobInfo.SHA256,
+				SizeBytes:   blobInfo.SizeBytes,
+			}}, in.Now)
+		})
 		if err != nil {
-			return err
+			if conflictDoc != nil {
+				exp := expectedVer
+				if in.BaseVersionNo > 0 {
+					exp = in.BaseVersionNo
+				}
+				return api.Node{}, s.buildVersionConflict(ctx, *conflictDoc, exp, in.Actor.AccountID, fullPath)
+			}
+			return api.Node{}, err
 		}
-		if err := st.Collection(colVersions).Insert(txCtx, versionDoc{
-			VersionID:      versionID,
-			SpaceID:        in.SpaceID,
-			NodeID:         doc.NodeID,
-			VersionNo:      nextVer,
-			RevisionNo:     revNo,
-			BlobHash:       blobInfo.SHA256,
-			SizeBytes:      blobInfo.SizeBytes,
-			MIMEType:       mimeType,
-			ActorAccountID: in.Actor.AccountID,
-			Source:         source,
-			ChangeNote:     strings.TrimSpace(in.ChangeNote),
-			CreatedAt:      in.Now,
-		}); err != nil {
-			return err
+		s.syncNodeLinks(ctx, in.SpaceID, updated.NodeID, updated.Name, updated.MIMEType, updated.BlobHash, in.InlineText, in.Now)
+		s.pinIfProtected(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, updated.OwnerAccountID, updated.CreatedAt, updated.BlobHash)
+		s.trackNodeMetric(in.SpaceID, updated.NodeID, 0, 0, 1)
+		s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, updated.NodeID, spaceUpdateMeta{
+			versionNo: updated.CurrentVersionNo,
+			blobHash:  updated.BlobHash,
+			updatedAt: updated.UpdatedAt,
+			updatedBy: updated.UpdatedBy,
+		})
+		s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
+			"name": updated.Name, "kind": updated.Kind, "mimeType": updated.MIMEType, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
+		})
+		dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
+		return toNode(updated, dec), nil
+	}
+
+	idempKey := strings.TrimSpace(in.IdempotencyKey)
+	if idempKey == "" {
+		return commit()
+	}
+	cacheKey := in.Actor.AccountID + ":" + in.SpaceID + ":" + in.NodeID + ":" + idempKey
+	ic := s.ensureIdempCache()
+	if ic != nil {
+		if receipt, ok := ic.GetIfPresent(cacheKey); ok {
+			if receipt.PayloadSHA256 != blobInfo.SHA256 {
+				return api.Node{}, api.ErrIdempotencyMismatch
+			}
+			return receipt.Node, nil
 		}
-		curPath := fullPath
-		if updated.Name != doc.Name || updated.ParentID != doc.ParentID {
-			curPath = s.buildNodePath(txCtx, in.SpaceID, updated)
+	}
+	val, err, shared := s.idempGroup.Do(cacheKey, func() (any, error) {
+		if ic != nil {
+			if receipt, ok := ic.GetIfPresent(cacheKey); ok {
+				return receipt, nil
+			}
 		}
-		return s.recordRevision(txCtx, st, in.SpaceID, revNo, in.Actor.AccountID, source, "", "Update "+updated.Name, []revisionChangeDoc{{
-			Op:          "modify",
-			NodeID:      updated.NodeID,
-			Kind:        api.NodeKindFile,
-			Path:        curPath,
-			ParentID:    updated.ParentID,
-			VersionNo:   nextVer,
-			OldBlobHash: doc.BlobHash,
-			NewBlobHash: blobInfo.SHA256,
-			SizeBytes:   blobInfo.SizeBytes,
-		}}, in.Now)
+		node, cErr := commit()
+		if cErr != nil {
+			return nil, cErr
+		}
+		receipt := idempotencyReceipt{
+			PayloadSHA256: blobInfo.SHA256,
+			Node:          node,
+		}
+		if ic != nil {
+			ic.Set(cacheKey, receipt)
+		}
+		return receipt, nil
 	})
 	if err != nil {
 		return api.Node{}, err
 	}
-	s.syncNodeLinks(ctx, in.SpaceID, updated.NodeID, updated.Name, updated.MIMEType, updated.BlobHash, in.InlineText, in.Now)
-	s.pinIfProtected(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, updated.OwnerAccountID, updated.CreatedAt, updated.BlobHash)
-	s.trackNodeMetric(in.SpaceID, updated.NodeID, 0, 0, 1)
-	s.publishSpaceUpdated(ctx, in.SpaceID, revNo, source, in.Actor.AccountID, updated.NodeID)
-	s.emitDomainEvent(ctx, "node.updated", in.SpaceID, updated.NodeID, in.Actor.AccountID, map[string]any{
-		"name": updated.Name, "kind": updated.Kind, "mimeType": updated.MIMEType, "blobHash": updated.BlobHash, "sizeBytes": updated.SizeBytes, "versionNo": updated.CurrentVersionNo, "source": source,
-	})
-	dec, _ := s.evalNode(ctx, in.SpaceID, updated.NodeID, updated.AncestorIDs, in.Actor)
-	return toNode(updated, dec), nil
+	receipt := val.(idempotencyReceipt)
+	if shared && receipt.PayloadSHA256 != blobInfo.SHA256 {
+		return api.Node{}, api.ErrIdempotencyMismatch
+	}
+	return receipt.Node, nil
 }
 
 func (s *Store) UpdateNode(ctx context.Context, in api.UpdateNodeInput) (api.Node, error) {
@@ -1623,7 +1741,12 @@ func (s *Store) RestoreTrashNode(ctx context.Context, spaceID, nodeID, targetPar
 	if err != nil {
 		return api.Node{}, err
 	}
-	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore, actor.AccountID, restored.NodeID)
+	s.publishSpaceUpdated(ctx, spaceID, revNo, api.SourceRestore, actor.AccountID, restored.NodeID, spaceUpdateMeta{
+		versionNo: restored.CurrentVersionNo,
+		blobHash:  restored.BlobHash,
+		updatedAt: restored.UpdatedAt,
+		updatedBy: restored.UpdatedBy,
+	})
 	if s.lifecycleHooks != nil {
 		restoredIDs := make([]string, 0, len(movedAncestors)+1)
 		restoredIDs = append(restoredIDs, restored.NodeID)

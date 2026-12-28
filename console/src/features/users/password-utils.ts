@@ -1,4 +1,4 @@
-export interface PasswordPolicyHint {
+interface PasswordPolicyHint {
   passwordMinLength?: number
   passwordRequireUppercase?: boolean
   passwordRequireLowercase?: boolean

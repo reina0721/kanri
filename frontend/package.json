@@ -1,6 +1,6 @@
 {
   "name": "@kanri/frontend",
-  "version": "0.1.0-rc.36",
+  "version": "0.1.0-rc.37",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.26.0",
@@ -21,7 +21,7 @@
     "sync:openapi:check": "node internal/scripts/sync-openapi.ts --check",
     "sync:site-config": "node internal/scripts/sync-site-config.ts",
     "sync:site-config:check": "node internal/scripts/sync-site-config.ts --check",
-    "lint:oxlint": "oxlint -c internal/lint-config/oxlintrc.json packages apps internal tests",
+    "lint:oxlint": "oxlint -c internal/lint-config/oxlintrc.json --ignore-pattern '**/node_modules/**' --ignore-pattern '**/.next/**' --ignore-pattern '**/.output/**' --ignore-pattern '**/.nitro/**' --ignore-pattern '**/.tanstack/**' --ignore-pattern '**/dist/**' --ignore-pattern '**/generated/**' --ignore-pattern '**/routeTree.gen.ts' packages apps internal tests",
     "lint:eslint": "eslint -c internal/lint-config/eslint.config.ts packages apps internal tests",
     "arch:depcruise": "depcruise --config internal/lint-config/depcruise.json --ts-config tsconfig.json packages apps",
     "arch:check": "pnpm run arch:depcruise && pnpm run lint:oxlint && pnpm run lint:eslint && vitest run --config vitest.config.ts tests/arch",

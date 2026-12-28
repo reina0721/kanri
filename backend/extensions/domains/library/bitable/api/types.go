@@ -16,6 +16,17 @@ var (
 	ErrFormulaCycle = errors.New("bitable formula cycle detected")
 )
 
+type ConflictError struct {
+	ExpectedVersion int64
+	CurrentVersion  int64
+	CurrentCells    map[string]any
+	UpdatedBy       string
+	UpdatedAt       int64
+}
+
+func (e ConflictError) Error() string        { return ErrConflict.Error() }
+func (e ConflictError) Is(target error) bool { return target == ErrConflict }
+
 const (
 	FieldText         = "text"
 	FieldNumber       = "number"
@@ -235,6 +246,7 @@ type QueryRecordsResult struct {
 type RecordCellPatch struct {
 	RecordID        string         `json:"recordId"`
 	Cells           map[string]any `json:"cells"`
+	BaseCells       map[string]any `json:"baseCells,omitempty"`
 	ExpectedVersion *int64         `json:"expectedVersion,omitempty"`
 }
 
@@ -397,6 +409,7 @@ type PatchRecordCellsInput struct {
 	RecordID        string
 	PageNodeID      *string
 	Cells           map[string]any
+	BaseCells       map[string]any
 	SortRank        *string
 	ExpectedVersion *int64
 	Actor           Actor

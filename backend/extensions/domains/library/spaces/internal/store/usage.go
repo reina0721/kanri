@@ -277,6 +277,13 @@ func (s *Store) GetSpaceUsage(ctx context.Context, spaceID string, actor api.Act
 	if effQuota > 0 {
 		pct = float64(totalLogical) * 100 / float64(effQuota)
 	}
+	var fileCount, folderCount int64
+	if st, stErr := s.store(); stErr == nil {
+		if c, ok := s.spaceNodeCounts(ctx, st, []spaceDoc{sp})[sp.SpaceID]; ok {
+			fileCount = c[0]
+			folderCount = c[1]
+		}
+	}
 	return api.SpaceUsage{
 		SpaceID:             sp.SpaceID,
 		Slug:                sp.Slug,
@@ -293,6 +300,8 @@ func (s *Store) GetSpaceUsage(ctx context.Context, spaceID string, actor api.Act
 		UsagePercent:        pct,
 		WarningTriggered:    effQuota > 0 && pct >= float64(warnPct),
 		UsageReconciledAt:   sp.UsageReconciledAt,
+		FileCount:           fileCount,
+		FolderCount:         folderCount,
 	}, nil
 }
 

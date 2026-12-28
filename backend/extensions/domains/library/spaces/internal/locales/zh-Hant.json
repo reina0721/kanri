@@ -14,6 +14,7 @@
   "spaces.create_forbidden": "您沒有建立資料空間的權限，請聯絡管理員開通。",
   "spaces.download_ip_denied": "目前網路 IP 不在允許下載的白名單網段內，已拒絕下載。",
   "spaces.forbidden": "您沒有權限在此處執行該操作。",
+  "spaces.idempotency_mismatch": "該冪等鍵已被用於提交不同的檔案內容。",
   "spaces.import_disabled": "管理員已停用外部知識庫匯入功能。",
   "spaces.ingestion_blocked": "檔案內容觸發安全或 DLP 防外洩原則，儲存已被攔截。",
   "spaces.invalid_input": "提交的請求參數或查詢條件無效。",
@@ -22,6 +23,7 @@
   "spaces.invalid_zip_token": "打包下載連結無效或已過期，請重新發起打包下載。",
   "spaces.legal_hold_active": "此文件正處於訴訟保全（Legal Hold）保護狀態，禁止刪除或竄改。",
   "spaces.move_into_self": "無法將資料夾移動到自身或其子目錄中。",
+  "spaces.name_conflict": "目標目錄下已存在同名檔案或資料夾，請更換名稱後重試。",
   "spaces.node_locked": "此檔案目前正由其他協作者獨佔簽出鎖定，暫時無法修改。",
   "spaces.not_a_file": "該操作僅適用於檔案。",
   "spaces.not_a_folder": "指定的目標位置必須是資料夾。",
@@ -44,9 +46,11 @@
   "spaces.storage_policy_size_limit": "物件儲存原則拒絕了此檔案：大小超出儲存端上限。",
   "spaces.storage_throttled": "物件儲存目前請求限流中，請稍後再試。",
   "spaces.storage_timeout": "物件儲存讀寫逾時，請稍後再試。",
+  "spaces.sync_conflict": "偵測到本機修改與雲端最新版本存在同步衝突，請先處理衝突。",
   "spaces.target_account_inactive": "目標接收人帳號目前處於封禁、軟刪除或已註銷狀態，不能接收空間所有權。",
   "spaces.unavailable": "資料空間服務暫時無法使用。",
   "spaces.user_quota_exceeded": "您建立的資料空間數量已達管理員設定的個人上限。",
+  "spaces.version_conflict": "此檔案已存在更新的版本，請先比對或同步最新內容後再儲存。",
   "spaces.worm_protected": "此文件受 WORM 不可變留存策略保護，在保留期滿前禁止修改或永久清除。",
   "spaces.zip_limit_exceeded": "所選檔案總數或總體積超出 ZIP 串流打包下載上限。"
 }

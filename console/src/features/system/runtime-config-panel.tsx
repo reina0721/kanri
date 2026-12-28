@@ -3,7 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   Activity,
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
+  Check,
   ChevronLeft,
   ChevronRight,
   Code2,
@@ -20,6 +23,7 @@ import {
   Send,
   ShieldAlert,
   SlidersHorizontal,
+  Undo2,
   X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -101,6 +105,165 @@ function namespaceGroupKey(ns: string): string {
 
 function isMultilineSecretKey(key: string): boolean {
   return /(p8|pem|cert|privatekey|serviceaccountjson|json)$/i.test(key)
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  try {
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  } catch {
+    return false
+  }
+}
+
+function EnumStringListEditor({
+  fieldKey,
+  options,
+  items,
+  onChange,
+  resolveLabel,
+  summaryLabel,
+  orderHintLabel,
+  emptyLabel,
+  moveUpLabel,
+  moveDownLabel,
+}: {
+  fieldKey: string
+  options: string[]
+  items: string[]
+  onChange: (next: string[]) => void
+  resolveLabel: (option: string) => string
+  summaryLabel: string
+  orderHintLabel: string
+  emptyLabel: string
+  moveUpLabel: string
+  moveDownLabel: string
+}) {
+  const selectedSet = new Set(items)
+
+  const toggleOption = (opt: string) => {
+    if (selectedSet.has(opt)) {
+      onChange(items.filter((x) => x !== opt))
+    } else {
+      onChange([...items, opt])
+    }
+  }
+
+  const moveItem = (index: number, delta: -1 | 1) => {
+    const target = index + delta
+    if (target < 0 || target >= items.length) return
+    const next = [...items]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved)
+    onChange(next)
+  }
+
+  return (
+    <div className='space-y-2.5 rounded-lg border bg-muted/15 p-3' data-testid={`rc-enum-list-${fieldKey}`}>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <div className='flex flex-wrap gap-1.5'>
+          {options.map((opt) => {
+            const selected = selectedSet.has(opt)
+            const optLabel = resolveLabel(opt)
+            return (
+              <button
+                key={opt}
+                type='button'
+                aria-pressed={selected}
+                onClick={() => toggleOption(opt)}
+                data-testid={`rc-chip-${fieldKey}-${opt}`}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  selected
+                    ? 'border-primary bg-primary/10 text-primary shadow-2xs'
+                    : 'border-border bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                }`}
+              >
+                <span
+                  className={`inline-flex size-3.5 items-center justify-center rounded-xs border ${
+                    selected
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-muted-foreground/40'
+                  }`}
+                >
+                  {selected && <Check className='size-2.5' />}
+                </span>
+                <span>{optLabel}</span>
+              </button>
+            )
+          })}
+        </div>
+        <Badge variant='outline' className='font-mono text-[10px] tabular-nums'>
+          {summaryLabel}
+        </Badge>
+      </div>
+
+      {items.length === 0 ? (
+        <p className='rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground'>
+          {emptyLabel}
+        </p>
+      ) : (
+        <div className='space-y-1.5'>
+          <p className='text-[11px] font-medium text-muted-foreground'>{orderHintLabel}</p>
+          <div className='space-y-1'>
+            {items.map((item, idx) => (
+              <div
+                key={item}
+                data-testid={`rc-order-item-${fieldKey}-${item}`}
+                className='flex items-center justify-between gap-2 rounded-md border bg-background px-2.5 py-1.5 text-xs'
+              >
+                <div className='flex min-w-0 items-center gap-2'>
+                  <span className='inline-flex size-5 shrink-0 items-center justify-center rounded bg-muted font-mono text-[10px] font-semibold text-muted-foreground tabular-nums'>
+                    {idx + 1}
+                  </span>
+                  <span className='truncate font-medium'>{resolveLabel(item)}</span>
+                  <span className='hidden font-mono text-[10px] text-muted-foreground sm:inline'>
+                    {item}
+                  </span>
+                </div>
+                <div className='flex shrink-0 items-center gap-0.5'>
+                  <Button
+                    type='button'
+                    size='icon'
+                    variant='ghost'
+                    className='size-6'
+                    disabled={idx === 0}
+                    onClick={() => moveItem(idx, -1)}
+                    aria-label={`${moveUpLabel} ${item}`}
+                    data-testid={`rc-move-up-${fieldKey}-${item}`}
+                  >
+                    <ArrowUp className='size-3.5' />
+                  </Button>
+                  <Button
+                    type='button'
+                    size='icon'
+                    variant='ghost'
+                    className='size-6'
+                    disabled={idx === items.length - 1}
+                    onClick={() => moveItem(idx, 1)}
+                    aria-label={`${moveDownLabel} ${item}`}
+                    data-testid={`rc-move-down-${fieldKey}-${item}`}
+                  >
+                    <ArrowDown className='size-3.5' />
+                  </Button>
+                  <Button
+                    type='button'
+                    size='icon'
+                    variant='ghost'
+                    className='size-6 text-muted-foreground hover:text-destructive'
+                    onClick={() => onChange(items.filter((x) => x !== item))}
+                    aria-label={`Remove ${item}`}
+                    data-testid={`rc-remove-${fieldKey}-${item}`}
+                  >
+                    <X className='size-3.5' />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function StringListEditor({
@@ -267,8 +430,72 @@ export function RuntimeConfigPanel({
   const activeSchema =
     nsViewQ.data?.schema ?? schemas.find((s) => s.namespace === selectedNs) ?? null
 
-  const effectiveValues = draftValues ?? nsViewQ.data?.values ?? {}
+  const savedValues = useMemo(() => nsViewQ.data?.values ?? {}, [nsViewQ.data?.values])
+  const effectiveValues = draftValues ?? savedValues
   const effectiveJson = draftJson ?? JSON.stringify(effectiveValues, null, 2)
+
+  const getFieldDefault = (field: adminAPI.RuntimeConfigFieldSchema): unknown => {
+    const nsDefaults = nsViewQ.data?.defaults
+    if (nsDefaults && Object.prototype.hasOwnProperty.call(nsDefaults, field.key)) {
+      return nsDefaults[field.key]
+    }
+    return field.default
+  }
+
+  const dirtyFieldKeys = useMemo(() => {
+    if (!activeSchema || !nsViewQ.data) return new Set<string>()
+    const dirty = new Set<string>()
+    for (const field of activeSchema.fields) {
+      if (!valuesEqual(effectiveValues[field.key], savedValues[field.key])) {
+        dirty.add(field.key)
+      }
+    }
+    return dirty
+  }, [activeSchema, nsViewQ.data, effectiveValues, savedValues])
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!nsViewQ.data) return false
+    if (viewMode === 'json' && draftJson !== null) {
+      return draftJson.trim() !== JSON.stringify(savedValues, null, 2).trim()
+    }
+    return dirtyFieldKeys.size > 0
+  }, [nsViewQ.data, viewMode, draftJson, savedValues, dirtyFieldKeys])
+
+  const hasNonDefaultFields = useMemo(() => {
+    if (!activeSchema || !nsViewQ.data) return false
+    return activeSchema.fields.some((field) => {
+      const nsDefaults = nsViewQ.data?.defaults
+      const defVal =
+        nsDefaults && Object.prototype.hasOwnProperty.call(nsDefaults, field.key)
+          ? nsDefaults[field.key]
+          : field.default
+      return defVal !== undefined && !valuesEqual(effectiveValues[field.key], defVal)
+    })
+  }, [activeSchema, nsViewQ.data, effectiveValues])
+
+  const handleDiscardChanges = () => {
+    setDraftValues(null)
+    setDraftJson(null)
+    setNumericDrafts({})
+    setJsonFieldDrafts({})
+    setJsonFieldErrors({})
+  }
+
+  const handleResetAllToDefaults = () => {
+    if (!activeSchema) return
+    const next: Record<string, unknown> = { ...effectiveValues }
+    for (const field of activeSchema.fields) {
+      const defVal = getFieldDefault(field)
+      if (defVal !== undefined) {
+        next[field.key] = Array.isArray(defVal) ? [...defVal] : defVal
+      }
+    }
+    setDraftValues(next)
+    setDraftJson(JSON.stringify(next, null, 2))
+    setNumericDrafts({})
+    setJsonFieldDrafts({})
+    setJsonFieldErrors({})
+  }
 
   const selectNamespace = (namespace: string) => {
     setSelectedNs(namespace)
@@ -387,6 +614,33 @@ export function RuntimeConfigPanel({
 
   const renderFieldControl = (field: adminAPI.RuntimeConfigFieldSchema) => {
     const val = effectiveValues[field.key]
+    const fieldDefault = getFieldDefault(field)
+    const isDirty = dirtyFieldKeys.has(field.key)
+    const canResetField = fieldDefault !== undefined && !valuesEqual(val, fieldDefault)
+    const resetField = () => {
+      if (fieldDefault === undefined) return
+      const clonedDefault = Array.isArray(fieldDefault) ? [...fieldDefault] : fieldDefault
+      updateFieldValue(field.key, clonedDefault)
+      setNumericDrafts((prev) => {
+        if (!(field.key in prev)) return prev
+        const next = { ...prev }
+        delete next[field.key]
+        return next
+      })
+      setJsonFieldDrafts((prev) => {
+        if (!(field.key in prev)) return prev
+        const next = { ...prev }
+        delete next[field.key]
+        return next
+      })
+      setJsonFieldErrors((prev) => {
+        if (!(field.key in prev)) return prev
+        const next = { ...prev }
+        delete next[field.key]
+        return next
+      })
+    }
+
     const fieldType = field.type.toLowerCase()
     const nsKey = selectedNs.replace(/[.-]/g, '_')
     const fieldTitle = t(`system.runtime.fieldLabels.${nsKey}.${field.key}`, {
@@ -398,15 +652,46 @@ export function RuntimeConfigPanel({
       t(`system.runtime.fieldDescs.${nsKey}.${field.key}`, { defaultValue: '' }) ||
       (fieldTitle ? descFromKey : '')
 
+    const renderFieldStatusActions = () => (
+      <>
+        {isDirty && (
+          <Badge
+            variant='secondary'
+            className='border-amber-500/30 bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300'
+            data-testid={`rc-dirty-${field.key}`}
+          >
+            {t('system.runtime.modifiedBadge')}
+          </Badge>
+        )}
+        {canResetField && (
+          <button
+            type='button'
+            onClick={resetField}
+            data-testid={`rc-reset-field-${field.key}`}
+            className='inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+          >
+            <RotateCcw className='size-3' />
+            <span>{t('system.runtime.resetFieldToDefault')}</span>
+          </button>
+        )}
+      </>
+    )
+
     if (fieldType === 'bool' || fieldType === 'boolean') {
       return (
-        <div className='flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5'>
+        <div
+          className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
+            isDirty ? 'border-amber-500/50 bg-amber-500/[0.03]' : ''
+          }`}
+          data-testid={`rc-field-${field.key}`}
+        >
           <div className='space-y-0.5'>
             <div className='flex flex-wrap items-center gap-2'>
               <p className='text-sm font-medium'>{label}</p>
               {fieldTitle && (
                 <span className='font-mono text-[11px] text-muted-foreground'>{field.key}</span>
               )}
+              {renderFieldStatusActions()}
             </div>
             {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
             <p className='text-[11px] text-muted-foreground'>
@@ -414,8 +699,10 @@ export function RuntimeConfigPanel({
             </p>
           </div>
           <Switch
+            aria-label={label}
             checked={Boolean(val)}
             onCheckedChange={(checked) => updateFieldValue(field.key, checked)}
+            data-testid={`rc-switch-${field.key}`}
           />
         </div>
       )
@@ -489,8 +776,9 @@ export function RuntimeConfigPanel({
       Array.isArray(val)
     ) {
       const list = Array.isArray(val) ? val.map(String) : []
+      const hasEnumChoices = Boolean(field.enum && field.enum.length > 0)
       return (
-        <div className='space-y-1.5'>
+        <div className='space-y-1.5' data-testid={`rc-field-${field.key}`}>
           <Label className='flex flex-wrap items-center gap-2 text-xs'>
             <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
             {fieldTitle && (
@@ -501,20 +789,41 @@ export function RuntimeConfigPanel({
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
             )}
+            {renderFieldStatusActions()}
           </Label>
           {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
-          <StringListEditor
-            items={list}
-            onChange={(next) => updateFieldValue(field.key, next)}
-            placeholder={t('system.runtime.addListItemPlaceholder')}
-          />
+          {hasEnumChoices && field.enum ? (
+            <EnumStringListEditor
+              fieldKey={field.key}
+              options={field.enum}
+              items={list}
+              onChange={(next) => updateFieldValue(field.key, next)}
+              resolveLabel={(opt) =>
+                t(`system.runtime.enumOptions.${field.key}.${opt}`, { defaultValue: opt })
+              }
+              summaryLabel={t('system.runtime.multiSelectSummary', {
+                selected: list.length,
+                total: field.enum.length,
+              })}
+              orderHintLabel={t('system.runtime.multiSelectOrderHint')}
+              emptyLabel={t('system.runtime.multiSelectEmpty')}
+              moveUpLabel={t('system.runtime.moveUp')}
+              moveDownLabel={t('system.runtime.moveDown')}
+            />
+          ) : (
+            <StringListEditor
+              items={list}
+              onChange={(next) => updateFieldValue(field.key, next)}
+              placeholder={t('system.runtime.addListItemPlaceholder')}
+            />
+          )}
         </div>
       )
     }
 
     if (field.enum && field.enum.length > 0) {
       return (
-        <div className='space-y-1.5'>
+        <div className='space-y-1.5' data-testid={`rc-field-${field.key}`}>
           <Label className='flex flex-wrap items-center gap-2 text-xs'>
             <span className={fieldTitle ? 'font-medium' : 'font-mono'}>{label}</span>
             {fieldTitle && (
@@ -525,12 +834,17 @@ export function RuntimeConfigPanel({
                 {t('system.runtime.hotReloadBadge')}
               </Badge>
             )}
+            {renderFieldStatusActions()}
           </Label>
           {fieldDesc && <p className='text-xs text-muted-foreground'>{fieldDesc}</p>}
           <select
+            aria-label={label}
             value={String(val ?? '')}
             onChange={(e) => updateFieldValue(field.key, e.target.value)}
-            className='flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm'
+            data-testid={`rc-select-${field.key}`}
+            className={`flex h-9 w-full rounded-md border bg-background px-3 text-sm ${
+              isDirty ? 'border-amber-500/60' : 'border-input'
+            }`}
           >
             {field.enum.map((opt) => (
               <option key={opt} value={opt}>
@@ -777,9 +1091,22 @@ export function RuntimeConfigPanel({
         <Card>
           <CardHeader className='flex flex-row flex-wrap items-center justify-between gap-2'>
             <div>
-              <CardTitle className='font-mono text-base'>
-                {selectedNs || t('system.runtime.selectNamespace')}
-              </CardTitle>
+              <div className='flex flex-wrap items-center gap-2'>
+                <CardTitle className='font-mono text-base'>
+                  {selectedNs || t('system.runtime.selectNamespace')}
+                </CardTitle>
+                {hasUnsavedChanges && (
+                  <Badge
+                    variant='secondary'
+                    className='border-amber-500/30 bg-amber-500/15 text-[11px] text-amber-700 tabular-nums dark:text-amber-300'
+                    data-testid='rc-dirty-indicator'
+                  >
+                    {t('system.runtime.unsavedChangesBadge', {
+                      count: Math.max(1, dirtyFieldKeys.size),
+                    })}
+                  </Badge>
+                )}
+              </div>
               {nsViewQ.data && (
                 <CardDescription className='text-xs'>
                   {t('system.runtime.currentVersion', {
@@ -876,13 +1203,37 @@ export function RuntimeConfigPanel({
                   />
                 )}
 
-                <div className='flex flex-wrap gap-2 pt-2'>
+                <div className='flex flex-wrap items-center gap-2 pt-2'>
                   <Input
                     value={changeNote}
                     onChange={(e) => setChangeNote(e.target.value)}
                     placeholder={t('system.changeNote')}
-                    className='flex-1'
+                    className='min-w-[180px] flex-1'
                   />
+                  {hasUnsavedChanges && (
+                    <Button
+                      type='button'
+                      variant='outline'
+                      onClick={handleDiscardChanges}
+                      disabled={saving}
+                      data-testid='rc-discard-btn'
+                    >
+                      <Undo2 className='mr-1.5 size-4' />
+                      {t('system.runtime.discardChanges')}
+                    </Button>
+                  )}
+                  {hasNonDefaultFields && (
+                    <Button
+                      type='button'
+                      variant='outline'
+                      onClick={handleResetAllToDefaults}
+                      disabled={saving}
+                      data-testid='rc-reset-defaults-btn'
+                    >
+                      <RotateCcw className='mr-1.5 size-4' />
+                      {t('system.runtime.resetAllToDefaults')}
+                    </Button>
+                  )}
                   <Button
                     onClick={() => void handleSave()}
                     disabled={saving || !nsViewQ.data || nsViewQ.isError || hasJsonFieldErrors}

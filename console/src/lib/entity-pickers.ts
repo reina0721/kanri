@@ -1,7 +1,7 @@
 import * as adminAPI from '@/lib/admin-api'
 import type { RemoteEntityOption, RemotePageResult } from '@/components/remote-entity-combobox'
 
-export function formatUserOptionLabel(user: adminAPI.UserProfile): string {
+function formatUserOptionLabel(user: adminAPI.UserProfile): string {
   const primary = user.nickname?.trim() || user.username?.trim() || user.email?.trim()
   if (primary && user.username && primary !== user.username) {
     return `${primary} (@${user.username})`

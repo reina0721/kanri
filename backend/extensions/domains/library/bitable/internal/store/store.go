@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -847,6 +848,7 @@ func (s *Store) UpdateView(ctx context.Context, in api.UpdateViewInput) (api.Bas
 	if err != nil {
 		return api.BaseView{}, err
 	}
+	filter := datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID), datastore.Eq("viewId", in.ViewID))
 	upd := datastore.NewUpdate().Set("updatedAt", s.nowMillis())
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
@@ -859,12 +861,27 @@ func (s *Store) UpdateView(ctx context.Context, in api.UpdateViewInput) (api.Bas
 		upd = upd.Set("formPublic", *in.FormPublic)
 	}
 	if in.HasConfig {
-		upd = upd.Set("config", in.Config)
+		var existing viewDoc
+		found, fErr := st.Collection(colViews).FindOne(ctx, filter, &existing, datastore.WithOnePrimaryRead())
+		if fErr != nil {
+			return api.BaseView{}, fErr
+		}
+		if !found {
+			return api.BaseView{}, api.ErrNotFound
+		}
+		mergedCfg := make(map[string]any, len(existing.Config)+len(in.Config))
+		for k, v := range existing.Config {
+			mergedCfg[k] = v
+		}
+		for k, v := range in.Config {
+			mergedCfg[k] = v
+		}
+		upd = upd.Set("config", mergedCfg)
 	}
 	var updated viewDoc
 	found, err := st.Collection(colViews).FindOneAndUpdate(
 		ctx,
-		datastore.And(datastore.Eq("spaceId", in.SpaceID), datastore.Eq("nodeId", in.NodeID), datastore.Eq("viewId", in.ViewID)),
+		filter,
 		upd,
 		&updated,
 		datastore.WithReturnAfter(true),
@@ -991,6 +1008,34 @@ func (s *Store) CreateRecord(ctx context.Context, in api.CreateRecordInput) (api
 	return out[0], nil
 }
 
+func canAutoMergeCells(existingCells, baseCells, patchCells map[string]any) bool {
+	if len(baseCells) == 0 {
+		return false
+	}
+	for fid, nextVal := range patchCells {
+		curVal := existingCells[fid]
+		baseVal := baseCells[fid]
+		if !reflect.DeepEqual(curVal, baseVal) && !reflect.DeepEqual(curVal, nextVal) {
+			return false
+		}
+	}
+	return true
+}
+
+func makeRecordConflictError(expectedVersion int64, cur recordDoc) api.ConflictError {
+	cells := cur.Cells
+	if cells == nil {
+		cells = map[string]any{}
+	}
+	return api.ConflictError{
+		ExpectedVersion: expectedVersion,
+		CurrentVersion:  cur.Version,
+		CurrentCells:    cells,
+		UpdatedBy:       cur.UpdatedBy,
+		UpdatedAt:       cur.UpdatedAt,
+	}
+}
+
 func (s *Store) PatchRecordCells(ctx context.Context, in api.PatchRecordCellsInput) (api.BaseRecord, error) {
 	if err := s.requireNodeCap(ctx, in.SpaceID, in.NodeID, in.Actor, capEdit); err != nil {
 		return api.BaseRecord{}, err
@@ -1017,8 +1062,10 @@ func (s *Store) PatchRecordCells(ctx context.Context, in api.PatchRecordCellsInp
 	if !found {
 		return api.BaseRecord{}, api.ErrNotFound
 	}
-	if in.ExpectedVersion != nil && *in.ExpectedVersion != existing.Version {
-		return api.BaseRecord{}, api.ErrConflict
+	if in.ExpectedVersion != nil && *in.ExpectedVersion > 0 && *in.ExpectedVersion != existing.Version {
+		if !canAutoMergeCells(existing.Cells, in.BaseCells, in.Cells) {
+			return api.BaseRecord{}, makeRecordConflictError(*in.ExpectedVersion, existing)
+		}
 	}
 	merged := make(map[string]any, len(existing.Cells)+len(in.Cells))
 	for k, v := range existing.Cells {
@@ -1056,7 +1103,20 @@ func (s *Store) PatchRecordCells(ctx context.Context, in api.PatchRecordCellsInp
 		return api.BaseRecord{}, err
 	}
 	if !matched {
-		return api.BaseRecord{}, api.ErrConflict
+		exp := existing.Version
+		if in.ExpectedVersion != nil && *in.ExpectedVersion > 0 {
+			exp = *in.ExpectedVersion
+		}
+		var cur recordDoc
+		if curFound, qErr := st.Collection(colRecords).FindOne(
+			ctx,
+			datastore.Eq("recordId", in.RecordID),
+			&cur,
+			datastore.WithOnePrimaryRead(),
+		); qErr == nil && curFound {
+			return api.BaseRecord{}, makeRecordConflictError(exp, cur)
+		}
+		return api.BaseRecord{}, makeRecordConflictError(exp, existing)
 	}
 	s.syncRecordBlobRefs(ctx, st, updated)
 	if fDocs, fErr := datastore.FindAll[fieldDoc](ctx, st.Collection(colFields), datastore.Eq("tableId", in.TableID)); fErr == nil {

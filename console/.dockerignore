@@ -1,0 +1,8 @@
+**/node_modules
+dist
+.vitest-attachments
+**/__screenshots__
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example

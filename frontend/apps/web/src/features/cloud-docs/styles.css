@@ -1,0 +1,681 @@
+/* Cloud Docs 2.0 Scoped Editorial Typography, ProseMirror, Code & Print Styles */
+
+.kanri-cloud-prose,
+.kanri-tiptap-editor {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Inter', sans-serif;
+  font-size: 15.5px;
+  line-height: 1.8;
+  color: #1f2329;
+  text-autospace: normal;
+  word-break: break-word;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.dark .kanri-cloud-prose,
+.dark .kanri-tiptap-editor {
+  color: #e8eaed;
+}
+
+.kanri-cloud-prose.ProseMirror,
+.kanri-tiptap-editor.ProseMirror,
+.kanri-cloud-prose .ProseMirror,
+.kanri-tiptap-editor .ProseMirror {
+  outline: none;
+  min-height: 280px;
+}
+
+.kanri-cloud-prose.ProseMirror > :first-child,
+.kanri-tiptap-editor.ProseMirror > :first-child,
+.kanri-cloud-prose .ProseMirror > :first-child,
+.kanri-tiptap-editor .ProseMirror > :first-child,
+.kanri-cloud-prose > :first-child {
+  margin-top: 0;
+}
+
+.kanri-cloud-prose p,
+.kanri-tiptap-editor p {
+  margin: 0.75rem 0;
+  text-wrap: pretty;
+}
+
+.kanri-cloud-prose h1,
+.kanri-tiptap-editor h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.025em;
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+  color: #1f2329;
+  text-wrap: balance;
+}
+
+.dark .kanri-cloud-prose h1,
+.dark .kanri-tiptap-editor h1 {
+  color: #f3f4f6;
+}
+
+.kanri-cloud-prose h2,
+.kanri-tiptap-editor h2 {
+  font-size: 1.45rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  margin-top: 1.75rem;
+  margin-bottom: 0.625rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 1px solid rgba(31, 35, 41, 0.1);
+  color: #1f2329;
+  text-wrap: balance;
+}
+
+.dark .kanri-cloud-prose h2,
+.dark .kanri-tiptap-editor h2 {
+  color: #f1f3f5;
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.kanri-cloud-prose h3,
+.kanri-tiptap-editor h3 {
+  font-size: 1.18rem;
+  font-weight: 600;
+  line-height: 1.42;
+  letter-spacing: -0.01em;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  color: #1f2329;
+}
+
+.dark .kanri-cloud-prose h3,
+.dark .kanri-tiptap-editor h3 {
+  color: #eceff4;
+}
+
+.kanri-cloud-prose h4,
+.kanri-tiptap-editor h4 {
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.48;
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+}
+
+.kanri-cloud-prose strong,
+.kanri-tiptap-editor strong {
+  font-weight: 600;
+  color: #111827;
+}
+
+.dark .kanri-cloud-prose strong,
+.dark .kanri-tiptap-editor strong {
+  color: #f9fafb;
+}
+
+.kanri-cloud-prose a,
+.kanri-tiptap-editor a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 140ms ease;
+}
+
+.kanri-cloud-prose a:hover,
+.kanri-tiptap-editor a:hover {
+  text-decoration-color: var(--primary);
+}
+
+.kanri-cloud-prose ul:not([data-type='taskList']),
+.kanri-tiptap-editor ul:not([data-type='taskList']) {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.65rem 0;
+}
+
+.kanri-cloud-prose ol,
+.kanri-tiptap-editor ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.65rem 0;
+}
+
+.kanri-cloud-prose li,
+.kanri-tiptap-editor li {
+  margin: 0.25rem 0;
+}
+
+.kanri-cloud-prose li > p,
+.kanri-tiptap-editor li > p {
+  margin-top: 0.15rem;
+  margin-bottom: 0.15rem;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'],
+.kanri-tiptap-editor ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.65rem 0;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'] li,
+.kanri-tiptap-editor ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.3rem 0;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'] li > label,
+.kanri-tiptap-editor ul[data-type='taskList'] li > label {
+  flex: 0 0 auto;
+  margin-top: 0.32rem;
+  user-select: none;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'] li > label input[type='checkbox'],
+.kanri-tiptap-editor ul[data-type='taskList'] li > label input[type='checkbox'] {
+  width: 0.95rem;
+  height: 0.95rem;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'] li > div,
+.kanri-tiptap-editor ul[data-type='taskList'] li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kanri-cloud-prose ul[data-type='taskList'] li[data-checked='true'] > div,
+.kanri-tiptap-editor ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: line-through;
+  color: var(--muted-foreground);
+}
+
+/* Refined Blockquote: left accent bar + soft tint background */
+.kanri-cloud-prose blockquote,
+.kanri-tiptap-editor blockquote {
+  border-left: 3.5px solid color-mix(in srgb, var(--primary) 70%, var(--border));
+  background-color: rgba(244, 245, 247, 0.72);
+  border-radius: 0 0.5rem 0.5rem 0;
+  padding: 0.65rem 1rem;
+  color: #4e5969;
+  margin: 1rem 0;
+}
+
+.dark .kanri-cloud-prose blockquote,
+.dark .kanri-tiptap-editor blockquote {
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #b4bcc8;
+}
+
+.kanri-cloud-prose blockquote > :first-child,
+.kanri-tiptap-editor blockquote > :first-child {
+  margin-top: 0;
+}
+
+.kanri-cloud-prose blockquote > :last-child,
+.kanri-tiptap-editor blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.kanri-cloud-prose hr,
+.kanri-tiptap-editor hr {
+  border: 0;
+  border-top: 1px solid rgba(31, 35, 41, 0.1);
+  margin: 1.75rem 0;
+}
+
+.dark .kanri-cloud-prose hr,
+.dark .kanri-tiptap-editor hr {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Inline code pills */
+.kanri-cloud-prose :not(pre) > code,
+.kanri-tiptap-editor :not(pre) > code {
+  font-family:
+    'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
+  font-size: 0.875em;
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.3rem;
+  background-color: color-mix(in srgb, var(--muted) 80%, #e5e7eb);
+  color: #e11d48;
+  font-weight: 500;
+}
+
+.dark .kanri-cloud-prose :not(pre) > code,
+.dark .kanri-tiptap-editor :not(pre) > code {
+  background-color: rgba(255, 255, 255, 0.09);
+  color: #fda4af;
+}
+
+.kanri-cloud-prose mark,
+.kanri-tiptap-editor mark {
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.2rem;
+}
+
+/* Editorial Tables: header tint, clean cell padding, zebra striping & hover */
+.kanri-cloud-prose table,
+.kanri-tiptap-editor table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 1.25rem 0;
+  font-size: 0.92em;
+  line-height: 1.6;
+  overflow: hidden;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(31, 35, 41, 0.12);
+}
+
+.dark .kanri-cloud-prose table,
+.dark .kanri-tiptap-editor table {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.kanri-cloud-prose th,
+.kanri-cloud-prose td,
+.kanri-tiptap-editor th,
+.kanri-tiptap-editor td {
+  border-right: 1px solid rgba(31, 35, 41, 0.09);
+  border-bottom: 1px solid rgba(31, 35, 41, 0.09);
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+  min-width: 4.5rem;
+  position: relative;
+}
+
+.dark .kanri-cloud-prose th,
+.dark .kanri-cloud-prose td,
+.dark .kanri-tiptap-editor th,
+.dark .kanri-tiptap-editor td {
+  border-right-color: rgba(255, 255, 255, 0.09);
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.kanri-cloud-prose th:last-child,
+.kanri-cloud-prose td:last-child,
+.kanri-tiptap-editor th:last-child,
+.kanri-tiptap-editor td:last-child {
+  border-right: 0;
+}
+
+.kanri-cloud-prose tr:last-child td,
+.kanri-tiptap-editor tr:last-child td {
+  border-bottom: 0;
+}
+
+.kanri-cloud-prose th,
+.kanri-tiptap-editor th {
+  background-color: #f5f6f8;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.dark .kanri-cloud-prose th,
+.dark .kanri-tiptap-editor th {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.kanri-cloud-prose tbody tr:nth-child(even),
+.kanri-tiptap-editor tbody tr:nth-child(even) {
+  background-color: rgba(248, 249, 250, 0.65);
+}
+
+.dark .kanri-cloud-prose tbody tr:nth-child(even),
+.dark .kanri-tiptap-editor tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.kanri-cloud-prose tbody tr:hover,
+.kanri-tiptap-editor tbody tr:hover {
+  background-color: color-mix(in srgb, var(--primary) 5%, transparent);
+}
+
+.kanri-cloud-prose .selectedCell::after,
+.kanri-tiptap-editor .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  pointer-events: none;
+}
+
+/* Native <details> / toggle cards in Read mode & Split Live Preview */
+.kanri-cloud-prose details {
+  margin: 1rem 0;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(31, 35, 41, 0.1);
+  background-color: rgba(248, 249, 250, 0.75);
+  padding: 0.65rem 0.9rem;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.dark .kanri-cloud-prose details {
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.kanri-cloud-prose details:hover {
+  border-color: rgba(31, 35, 41, 0.18);
+}
+
+.dark .kanri-cloud-prose details:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.kanri-cloud-prose details > summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+  color: #1f2329;
+  user-select: none;
+}
+
+.dark .kanri-cloud-prose details > summary {
+  color: #f1f3f5;
+}
+
+.kanri-cloud-prose details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Contextual Placeholder styling (TipTap) */
+.kanri-cloud-prose.ProseMirror p.is-editor-empty:first-child::before,
+.kanri-cloud-prose.ProseMirror .is-empty::before,
+.kanri-tiptap-editor.ProseMirror p.is-editor-empty:first-child::before,
+.kanri-tiptap-editor.ProseMirror .is-empty::before,
+.kanri-cloud-prose .ProseMirror p.is-editor-empty:first-child::before,
+.kanri-cloud-prose .ProseMirror .is-empty::before,
+.kanri-tiptap-editor .ProseMirror p.is-editor-empty:first-child::before,
+.kanri-tiptap-editor .ProseMirror .is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: #9aa1ab;
+  pointer-events: none;
+  height: 0;
+}
+
+.dark .kanri-cloud-prose.ProseMirror p.is-editor-empty:first-child::before,
+.dark .kanri-cloud-prose.ProseMirror .is-empty::before,
+.dark .kanri-tiptap-editor.ProseMirror p.is-editor-empty:first-child::before,
+.dark .kanri-tiptap-editor.ProseMirror .is-empty::before,
+.dark .kanri-cloud-prose .ProseMirror p.is-editor-empty:first-child::before,
+.dark .kanri-cloud-prose .ProseMirror .is-empty::before,
+.dark .kanri-tiptap-editor .ProseMirror p.is-editor-empty:first-child::before,
+.dark .kanri-tiptap-editor .ProseMirror .is-empty::before {
+  color: #6b7280;
+}
+
+/* Highlight.js token palette for TipTap lowlight & reading mode */
+.kanri-cloud-prose .hljs-comment,
+.kanri-cloud-prose .hljs-quote {
+  color: #6b7280;
+  font-style: italic;
+}
+
+.kanri-cloud-prose .hljs-keyword,
+.kanri-cloud-prose .hljs-selector-tag,
+.kanri-cloud-prose .hljs-title.function_ {
+  color: #7c3aed;
+}
+
+.kanri-cloud-prose .hljs-string,
+.kanri-cloud-prose .hljs-attr,
+.kanri-cloud-prose .hljs-addition {
+  color: #059669;
+}
+
+.kanri-cloud-prose .hljs-number,
+.kanri-cloud-prose .hljs-literal,
+.kanri-cloud-prose .hljs-built_in {
+  color: #d97706;
+}
+
+.kanri-cloud-prose .hljs-type,
+.kanri-cloud-prose .hljs-class,
+.kanri-cloud-prose .hljs-title {
+  color: #2563eb;
+}
+
+.kanri-cloud-prose .hljs-deletion {
+  color: #dc2626;
+}
+
+.dark .kanri-cloud-prose .hljs-comment,
+.dark .kanri-cloud-prose .hljs-quote {
+  color: #9ca3af;
+}
+
+.dark .kanri-cloud-prose .hljs-keyword,
+.dark .kanri-cloud-prose .hljs-selector-tag,
+.dark .kanri-cloud-prose .hljs-title.function_ {
+  color: #c4b5fd;
+}
+
+.dark .kanri-cloud-prose .hljs-string,
+.dark .kanri-cloud-prose .hljs-attr,
+.dark .kanri-cloud-prose .hljs-addition {
+  color: #6ee7b7;
+}
+
+.dark .kanri-cloud-prose .hljs-number,
+.dark .kanri-cloud-prose .hljs-literal,
+.dark .kanri-cloud-prose .hljs-built_in {
+  color: #fcd34d;
+}
+
+.dark .kanri-cloud-prose .hljs-type,
+.dark .kanri-cloud-prose .hljs-class,
+.dark .kanri-cloud-prose .hljs-title {
+  color: #93c5fd;
+}
+
+.dark .kanri-cloud-prose .hljs-deletion {
+  color: #fca5a5;
+}
+
+/* Yjs Collaboration Caret */
+.collaboration-carets__caret {
+  border-left: 2px solid var(--primary);
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+  position: relative;
+  word-break: normal;
+}
+
+.collaboration-carets__label {
+  border-radius: 4px 4px 4px 0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 6px;
+  position: absolute;
+  top: -1.35em;
+  left: -1px;
+  user-select: none;
+  white-space: nowrap;
+  z-index: 20;
+}
+
+/* Search highlight pulse */
+.kanri-search-hit {
+  background-color: rgba(250, 204, 21, 0.35);
+  border-radius: 0.2rem;
+  padding: 0 0.1rem;
+}
+
+/* Multi-column block layout */
+.kanri-cloud-prose .kanri-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin: 1.15rem 0;
+  align-items: start;
+}
+
+.kanri-cloud-prose .kanri-columns[data-cols='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kanri-cloud-prose .kanri-columns[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kanri-cloud-prose .kanri-columns[data-cols='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.kanri-cloud-prose .kanri-column {
+  min-width: 0;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(31, 35, 41, 0.07);
+  padding: 0.75rem 0.9rem;
+  background-color: rgba(248, 249, 250, 0.65);
+  transition: background-color 160ms ease;
+}
+
+.dark .kanri-cloud-prose .kanri-column {
+  border-color: rgba(255, 255, 255, 0.07);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.kanri-cloud-prose .kanri-column:hover,
+.kanri-cloud-prose .kanri-column:focus-within {
+  background-color: rgba(244, 245, 247, 0.85);
+}
+
+.dark .kanri-cloud-prose .kanri-column:hover,
+.dark .kanri-cloud-prose .kanri-column:focus-within {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.kanri-cloud-prose .kanri-column > :first-child {
+  margin-top: 0;
+}
+
+.kanri-cloud-prose .kanri-column > :last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 639px) {
+  .kanri-cloud-prose .kanri-columns,
+  .kanri-cloud-prose .kanri-columns[data-cols='2'],
+  .kanri-cloud-prose .kanri-columns[data-cols='3'],
+  .kanri-cloud-prose .kanri-columns[data-cols='4'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+}
+
+/* Left-gutter block drag & action handle */
+.kanri-block-gutter {
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  opacity: 0.88;
+  transition:
+    opacity 150ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kanri-block-gutter:hover,
+.kanri-block-gutter:focus-within {
+  opacity: 1;
+}
+
+.kanri-block-gutter-btn {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
+}
+
+.kanri-block-gutter-btn:active {
+  transform: scale(0.94);
+}
+
+/* Inline suggestion insert/delete pills */
+.kanri-cloud-prose .kanri-suggestion-insert {
+  cursor: pointer;
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.24rem;
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.kanri-cloud-prose .kanri-suggestion-insert:hover {
+  background-color: rgba(16, 185, 129, 0.26);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+}
+
+.kanri-cloud-prose .kanri-suggestion-delete {
+  cursor: pointer;
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.24rem;
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.kanri-cloud-prose .kanri-suggestion-delete:hover {
+  background-color: rgba(244, 63, 94, 0.24);
+  box-shadow: 0 0 0 1px rgba(244, 63, 94, 0.35);
+}
+
+/* Block deep-link (#block-<id>) highlight pulse */
+@keyframes kanri-block-anchor-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--primary) 18%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 14%, transparent);
+  }
+  70% {
+    background-color: color-mix(in srgb, var(--primary) 10%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 8%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.kanri-block-anchor-highlight {
+  border-radius: 0.5rem;
+  animation: kanri-block-anchor-pulse 2.4s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kanri-block-gutter,
+  .kanri-block-gutter-btn,
+  .kanri-block-anchor-highlight {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Print optimization */
+@media print {
+  .kanri-cloud-prose,
+  .kanri-tiptap-editor {
+    font-size: 11pt;
+    line-height: 1.6;
+  }
+
+  .kanri-block-gutter {
+    display: none !important;
+  }
+}

@@ -1,0 +1,22 @@
+{
+    "feishuTasks":  {
+                        "title":  "Tasks Center",
+                        "subtitle":  "Track personal to-dos and checklist items synced from Cloud Docs.",
+                        "quickAddPlaceholder":  "Add a task and press Enter...",
+                        "priorityLabel":  "Priority",
+                        "tab":  {
+                                    "assigned":  "Assigned to me",
+                                    "created":  "Created by me",
+                                    "done":  "Completed"
+                                },
+                        "emptyTitle":  "No tasks here",
+                        "emptyDesc":  "Create a task above or sync checkboxes from any Cloud Doc.",
+                        "openSourceDoc":  "Source doc",
+                        "createdToast":  "Task created",
+                        "completedToast":  "Task completed",
+                        "reopenedToast":  "Task reopened",
+                        "syncCheckboxesAction":  "Sync checkboxes to Tasks",
+                        "noCheckboxesFound":  "No Markdown checkboxes (- [ ]) found in this document.",
+                        "syncedCheckboxesToast":  "Synced {{count}} checklist item(s) to Tasks Center"
+                    }
+}

@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 const SINK_KINDS: adminAPI.AuditSIEMSinkKind[] = [
   'syslog_rfc5424',
@@ -297,7 +298,15 @@ export function SiemForwardingPanel() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sinks.length === 0 ? (
+                {sinksQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={6}
+                    error={sinksQ.error}
+                    onRetry={() => void sinksQ.refetch()}
+                    isRetrying={sinksQ.isFetching}
+                    testId='siem-sinks-error'
+                  />
+                ) : sinks.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='py-8 text-center text-xs text-muted-foreground'>
                       {sinksQ.isLoading ? t('common.loading') : t('auditLogs.siem.sinksEmpty')}
@@ -406,6 +415,8 @@ export function SiemForwardingPanel() {
                                 size='icon'
                                 variant='ghost'
                                 className='h-7 w-7 text-destructive'
+                                aria-label={t('common.delete')}
+                                title={t('common.delete')}
                                 onClick={() => setDeleteTarget(sink)}
                                 data-testid={`siem-sink-delete-${sink.sinkId}`}
                               >
@@ -476,7 +487,15 @@ export function SiemForwardingPanel() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {dlqItems.length === 0 ? (
+                {dlqQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={6}
+                    error={dlqQ.error}
+                    onRetry={() => void dlqQ.refetch()}
+                    isRetrying={dlqQ.isFetching}
+                    testId='siem-dlq-error'
+                  />
+                ) : dlqItems.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='py-6 text-center text-xs text-muted-foreground'>
                       {dlqQ.isLoading ? t('common.loading') : t('auditLogs.siem.dlqEmpty')}

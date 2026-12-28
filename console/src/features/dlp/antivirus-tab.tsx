@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 interface AntivirusTabProps {
   canWrite: boolean
@@ -366,6 +367,14 @@ export function AntivirusTab({
                       <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                     </TableCell>
                   </TableRow>
+                ) : quarantineQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={5}
+                    error={quarantineQ.error}
+                    onRetry={() => void quarantineQ.refetch()}
+                    isRetrying={quarantineQ.isFetching}
+                    testId='dlp-quarantine-error'
+                  />
                 ) : quarantined.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={5} className='py-8 text-center text-xs text-muted-foreground'>

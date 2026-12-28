@@ -1,5 +1,6 @@
 import { apiRequest, apiRequestWithMeta, http, parseAdminError, unwrapList, type PageMeta } from './api-client'
 import type { paths as OpenAPIPaths } from './api-generated'
+import type { PublicSiteConfig } from './site-config'
 
 /** Compile-time path validator bound to backend OpenAPI spec (`api-generated.d.ts`). */
 function openapiPath<P extends keyof OpenAPIPaths>(
@@ -91,7 +92,7 @@ export interface UserProfile {
   updatedAt?: string
 }
 
-export interface OnlinePresenceItem {
+interface OnlinePresenceItem {
   accountId: string
   uid?: number
   username?: string
@@ -104,13 +105,13 @@ export interface OnlinePresenceItem {
   lastActivityAt?: string
 }
 
-export interface OnlinePresenceResponse {
+interface OnlinePresenceResponse {
   totalOnlineUsers: number
   totalActiveConnections: number
   items: OnlinePresenceItem[]
 }
 
-export interface UserSessionInfo {
+interface UserSessionInfo {
   sessionId: string
   userAgent?: string
   deviceType?: string
@@ -123,7 +124,7 @@ export interface UserSessionInfo {
   expiresAt: string
 }
 
-export interface UserPATInfo {
+interface UserPATInfo {
   tokenId: string
   name: string
   prefix: string
@@ -134,7 +135,7 @@ export interface UserPATInfo {
   createdAt: string
 }
 
-export interface MyEffectivePermissions {
+interface MyEffectivePermissions {
   accountId: string
   roleNames: string[]
   permissions: string[]
@@ -173,7 +174,7 @@ export interface TeamMember {
   addedAt: string
 }
 
-export interface TeamDeleteImpact {
+interface TeamDeleteImpact {
   teamId: string
   teamName: string
   childTeamCount: number
@@ -187,14 +188,14 @@ export interface TeamDeleteImpact {
   blocks: string[]
 }
 
-export interface TeamACLSummary {
+interface TeamACLSummary {
   teamId: string
   directRules: ACLRule[]
   inheritedRules: ACLRule[]
   spaceIds: string[]
 }
 
-export interface ReportingLine {
+interface ReportingLine {
   accountId: string
   managerAccountId?: string
   manager?: SubordinateItem
@@ -208,7 +209,7 @@ export interface ReportingLine {
   updatedAt?: string
 }
 
-export interface SubordinateItem {
+interface SubordinateItem {
   accountId: string
   managerAccountId?: string
   primaryTeamId?: string
@@ -236,7 +237,7 @@ export interface SpaceGovernanceSummaryStats {
   needsAttention: number
 }
 
-export interface InitialTeamGrantInput {
+interface InitialTeamGrantInput {
   teamId: string
   presetKey: string
   teamRoleScope?: ACLTeamRoleScope
@@ -281,28 +282,10 @@ export interface Space {
   effectiveCapabilities: Capability[]
 }
 
-export interface SpaceBreadcrumb {
+interface SpaceBreadcrumb {
   nodeId: string
   name: string
   traverseOnly?: boolean
-}
-
-export interface SpaceUsage {
-  spaceId: string
-  slug: string
-  name: string
-  ownerTeamId?: string
-  quotaBytes: number
-  effectiveQuotaBytes: number
-  quotaWarningPercent: number
-  logicalUsedBytes: number
-  trashUsedBytes: number
-  historyUsedBytes: number
-  uniquePhysicalBytes: number
-  totalLogicalBytes: number
-  usagePercent: number
-  warningTriggered: boolean
-  usageReconciledAt?: string
 }
 
 export interface GlobalStorageUsage {
@@ -319,7 +302,7 @@ export interface GlobalStorageUsage {
   deduplicationRatio: number
 }
 
-export interface DepartmentStorageUsage {
+interface DepartmentStorageUsage {
   teamId: string
   slug: string
   name: string
@@ -424,13 +407,13 @@ export interface ACLOrgCeilingHit {
   capabilities: Capability[]
 }
 
-export interface RoleACLSummary {
+interface RoleACLSummary {
   roleName: string
   rules: ACLRule[]
   spaceIds: string[]
 }
 
-export interface RbacRoleImpact {
+interface RbacRoleImpact {
   roleId: string
   roleName: string
   assignedUsers: number
@@ -459,7 +442,7 @@ export interface NodeACLPolicy {
   }
 }
 
-export interface DLPStatus {
+interface DLPStatus {
   clientIp: string
   downloadIpAllowed: boolean
   syncIpAllowed: boolean
@@ -552,7 +535,7 @@ export interface RbacRoleTemplate {
   permissions: string[]
 }
 
-export interface UserRoleAssignmentInput {
+interface UserRoleAssignmentInput {
   roleName: string
   scopeKind?: RbacScopeKind
   scopeTeamId?: string
@@ -560,7 +543,7 @@ export interface UserRoleAssignmentInput {
   note?: string
 }
 
-export interface UserRoleAssignment {
+interface UserRoleAssignment {
   roleId: string
   roleName: string
   scopeKind: RbacScopeKind
@@ -571,7 +554,7 @@ export interface UserRoleAssignment {
   updatedAt?: string
 }
 
-export interface UserRolesDetail {
+interface UserRolesDetail {
   accountId: string
   uid: number
   email?: string
@@ -600,7 +583,7 @@ export interface TeamRoleBinding {
   inherited?: boolean
 }
 
-export interface TeamEffectiveRoles {
+interface TeamEffectiveRoles {
   teamId: string
   teamName?: string
   directBindings: TeamRoleBinding[]
@@ -608,7 +591,7 @@ export interface TeamEffectiveRoles {
   roleBoundProtected: boolean
 }
 
-export interface RoleUserAssignee {
+interface RoleUserAssignee {
   accountId: string
   uid: number
   email: string
@@ -619,7 +602,7 @@ export interface RoleUserAssignee {
   updatedAt?: string
 }
 
-export interface RoleAssignments {
+interface RoleAssignments {
   roleId: string
   roleName: string
   users: RoleUserAssignee[]
@@ -628,7 +611,7 @@ export interface RoleAssignments {
   teamsTotal: number
 }
 
-export interface RbacPermissionSource {
+interface RbacPermissionSource {
   sourceKind: 'direct' | 'team' | 'role_inherit' | 'builtin' | string
   roleName: string
   viaRoleName?: string
@@ -640,7 +623,7 @@ export interface RbacPermissionSource {
   expiresAt?: string | null
 }
 
-export interface RbacExplainResult {
+interface RbacExplainResult {
   accountId: string
   uid: number
   email?: string
@@ -782,7 +765,7 @@ export interface AuditSIEMSink {
   updatedAt: string
 }
 
-export interface CreateAuditSIEMSinkInput {
+interface CreateAuditSIEMSinkInput {
   name: string
   kind: AuditSIEMSinkKind
   enabled?: boolean
@@ -795,7 +778,7 @@ export interface CreateAuditSIEMSinkInput {
   actionPrefixes?: string[]
 }
 
-export interface UpdateAuditSIEMSinkInput {
+interface UpdateAuditSIEMSinkInput {
   name?: string
   enabled?: boolean
   endpoint?: string
@@ -851,7 +834,7 @@ export interface RuntimeConfigNamespaceView {
   updatedAt?: string
 }
 
-export interface RuntimeConfigRevision {
+interface RuntimeConfigRevision {
   namespace: string
   version: number
   values: Record<string, unknown>
@@ -877,7 +860,7 @@ export interface FeatureFlag {
   updatedAt: string
 }
 
-export interface SystemUpdateStatus {
+interface SystemUpdateStatus {
   mode: string
   activeVersion: string
   activeMinRollback?: string
@@ -953,7 +936,7 @@ export interface SystemUpdateCheckResult {
   releases: SystemUpdateCandidate[]
 }
 
-export interface SystemUpdateStageResult {
+interface SystemUpdateStageResult {
   version: string
   channel: string
   targetPlatform: string
@@ -962,7 +945,7 @@ export interface SystemUpdateStageResult {
   binaryCount: number
 }
 
-export interface SystemUpdateOperation {
+interface SystemUpdateOperation {
   operationId: string
   action: string
   fromVersion: string
@@ -1523,7 +1506,7 @@ export const bulkPurgeUsers = (
     headers: { Authorization: `Bearer ${bearerToken}` },
   })
 
-export interface RecycleBinSummary {
+interface RecycleBinSummary {
   totalSoftDeleted: number
   expiredReadyToPurge: number
   expiringWithin7Days: number
@@ -1540,7 +1523,7 @@ export const getRecycleBinSummary = () =>
     url: '/api/v1/admin/users/recycle-bin/summary',
   })
 
-export interface PurgeExpiredRecycleBinResult {
+interface PurgeExpiredRecycleBinResult {
   purgedUids: number[]
   skippedLegalHoldUids: number[]
   failed: BulkUserOpFailure[]
@@ -1753,27 +1736,25 @@ export async function exportAdminUsersCsv(
   params?: {
     status?: string
     q?: string
-    teamId?: string
-    includeSubteams?: boolean
     role?: string
     department?: string
+    teamId?: string
+    includeSubteams?: boolean
     createdAfter?: string
-    createdBefore?: string
   },
 ): Promise<{ blob: Blob; filename: string; sha256: string; count: number }> {
   try {
     const res = await http.request<Blob>({
       method: 'GET',
-      url: '/api/v1/admin/users/export',
+      url: openapiPath('/api/v1/admin/users/export'),
       params: {
         status: params?.status || undefined,
         q: params?.q || undefined,
-        teamId: params?.teamId || undefined,
-        includeSubteams: params?.includeSubteams ? 'true' : undefined,
         role: params?.role || undefined,
         department: params?.department || undefined,
+        teamId: params?.teamId || undefined,
+        includeSubteams: params?.includeSubteams ? true : undefined,
         createdAfter: params?.createdAfter || undefined,
-        createdBefore: params?.createdBefore || undefined,
       },
       responseType: 'blob',
       headers: {
@@ -1884,15 +1865,6 @@ export const setUserReportingLine = (
     data: body,
   })
 
-export const listUserSubordinates = async (
-  accountId: string,
-  _directOnly = false,
-): Promise<SubordinateItem[]> => {
-  void _directOnly
-  const line = await getUserReportingLine(accountId)
-  return Array.isArray(line?.directReports) ? line.directReports : []
-}
-
 export const transferDirectReports = (accountId: string, toManagerAccountId: string) =>
   apiRequest<{ fromManagerAccountId: string; toManagerAccountId: string; transferredCount: number }>({
     method: 'POST',
@@ -1967,7 +1939,7 @@ export const removeTeamMember = (teamId: string, accountId: string) =>
   })
 
 // --- Spaces ---
-export interface WatermarkPreview {
+interface WatermarkPreview {
   defaultTemplate: string
   variables: string[]
   text: string
@@ -2244,12 +2216,6 @@ export const unarchiveSpace = (spaceId: string) =>
   apiRequest<Space>({
     method: 'POST',
     url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/unarchive`,
-  })
-
-export const getSpaceUsage = (spaceId: string) =>
-  apiRequest<SpaceUsage>({
-    method: 'GET',
-    url: `/api/v1/spaces/${encodeURIComponent(spaceId)}/usage`,
   })
 
 export async function getNodeBreadcrumbs(spaceId: string, nodeId: string): Promise<SpaceBreadcrumb[]> {
@@ -2879,7 +2845,7 @@ export const retryAuditSIEMDLQ = (bearerToken: string, dlqId: string) =>
 
 // Re-verify current password (Sudo Mode) to mint a short-lived (15m) session Bearer token
 // for RequireBearerOnly compliance/ops endpoints (audit logs, system update writes, secrets, infra).
-export interface ElevatedBearerResponse {
+interface ElevatedBearerResponse {
   token: string
   sessionId: string
   expiresAt: string
@@ -3293,7 +3259,7 @@ export const getGlobalStorageUsage = () =>
     url: '/api/v1/admin/storage/usage',
   })
 
-export interface StorageUsageHistoryPoint {
+interface StorageUsageHistoryPoint {
   date: string
   totalSpaces: number
   logicalUsedBytes: number
@@ -3366,12 +3332,6 @@ export const triggerJobSchedule = (scheduleId: string) =>
   apiRequest<{ scheduleId: string; jobId: string; queued: boolean }>({
     method: 'POST',
     url: `/api/v1/admin/jobs/schedules/${encodeURIComponent(scheduleId)}/trigger`,
-  })
-
-export const getAdminJob = (jobId: string) =>
-  apiRequest<AdminJobRecord>({
-    method: 'GET',
-    url: `/api/v1/admin/jobs/${encodeURIComponent(jobId)}`,
   })
 
 export const cancelAdminJob = (jobId: string) =>
@@ -3620,7 +3580,7 @@ export interface LegalHold {
   releaseReason?: string
 }
 
-export interface CreateLegalHoldInput {
+interface CreateLegalHoldInput {
   caseNumber?: string
   name: string
   reason?: string
@@ -3648,7 +3608,7 @@ export interface WORMPolicy {
   updatedAt: string
 }
 
-export interface CreateWORMPolicyInput {
+interface CreateWORMPolicyInput {
   name: string
   description?: string
   scopeType: 'space' | 'folder'
@@ -3660,7 +3620,7 @@ export interface CreateWORMPolicyInput {
   enabled?: boolean
 }
 
-export interface UpdateWORMPolicyInput {
+interface UpdateWORMPolicyInput {
   name?: string
   description?: string
   retentionDays?: number
@@ -3972,7 +3932,7 @@ export const runMaintenanceAction = (
     data: body ?? {},
   })
 
-export interface BackupStoreArtifact {
+interface BackupStoreArtifact {
   roles: string[]
   storeId: string
   driver: string
@@ -3984,7 +3944,7 @@ export interface BackupStoreArtifact {
   docCount: number
 }
 
-export interface BackupRecord {
+interface BackupRecord {
   backupId: string
   status: 'completed' | 'failed' | string
   targetBlobStoreId: string
@@ -4438,14 +4398,6 @@ export const getAdminStorageTopology = () =>
     url: '/api/v1/admin/storage/topology',
   })
 
-export async function listAdminStorageDrivers(): Promise<DriverMeta[]> {
-  const data = await apiRequest<DriverMeta[] | { items?: DriverMeta[] }>({
-    method: 'GET',
-    url: '/api/v1/admin/storage/drivers',
-  })
-  return unwrapList(data)
-}
-
 export const probeAdminStorageStore = (
   bearerToken: string,
   body: { storeId?: string; spec: StoreSpec },
@@ -4544,14 +4496,6 @@ export const cleanupAdminStorageStoreOrphans = (bearerToken: string, storeId: st
     bearerToken,
   })
 
-export async function listAdminStorageBlobGroups(): Promise<Record<string, BlobGroupSpec>> {
-  const res = await apiRequest<{ items?: Record<string, BlobGroupSpec> }>({
-    method: 'GET',
-    url: '/api/v1/admin/storage/blob-groups',
-  })
-  return res.items ?? {}
-}
-
 export const upsertAdminStorageBlobGroup = (
   bearerToken: string,
   groupId: string,
@@ -4570,14 +4514,6 @@ export const deleteAdminStorageBlobGroup = (bearerToken: string, groupId: string
     url: `/api/v1/admin/storage/blob-groups/${encodeURIComponent(groupId)}`,
     bearerToken,
   })
-
-export async function listDatastoreGroups(): Promise<Record<string, DatastoreGroupSpec>> {
-  const res = await apiRequest<{ items?: Record<string, DatastoreGroupSpec> }>({
-    method: 'GET',
-    url: openapiPath('/api/v1/admin/storage/datastore-groups'),
-  })
-  return res.items ?? {}
-}
 
 export const upsertDatastoreGroup = (
   bearerToken: string,
@@ -4649,12 +4585,6 @@ export async function listAdminStorageMobilityJobs(params?: {
   const total = !Array.isArray(res) && typeof res?.total === 'number' ? res.total : items.length
   return { items, total }
 }
-
-export const getAdminStorageMobilityJob = (jobId: string) =>
-  apiRequest<MobilityJobRecord>({
-    method: 'GET',
-    url: `/api/v1/admin/storage/mobility/jobs/${encodeURIComponent(jobId)}`,
-  })
 
 export const pauseAdminStorageMobilityJob = (bearerToken: string, jobId: string) =>
   apiRequest<MobilityJobRecord>({
@@ -4769,7 +4699,7 @@ export interface SetupObjectStorageConfig {
   publicBaseUrl?: string
 }
 
-export interface SetupApplyPayload {
+interface SetupApplyPayload {
   timeoutSeconds?: number
   database?: SetupDatabaseConfig
   cache?: SetupCacheConfig
@@ -4783,7 +4713,7 @@ export interface SetupApplyPayload {
   }
 }
 
-export interface SetupApplyResult {
+interface SetupApplyResult {
   applied: boolean
   mode: 'running'
   adminCreated: boolean
@@ -4799,10 +4729,10 @@ function setupHeaders(setupToken?: string): Record<string, string> | undefined {
   return trimmed ? { 'X-Kanri-Setup-Token': trimmed } : undefined
 }
 
-export interface BootstrapSnapshot {
+interface BootstrapSnapshot {
   setup: SetupStatus
   bootstrapped: boolean
-  siteConfig: import('./site-config').PublicSiteConfig | null
+  siteConfig: PublicSiteConfig | null
   session: {
     authenticated: boolean
     accountId?: string
@@ -4851,30 +4781,6 @@ export const probeSetupStorageStore = (body: { setupToken?: string; spec: StoreS
       setupToken: body.setupToken?.trim() || undefined,
       spec: body.spec,
     },
-  })
-
-export const testSetupDatabase = (database: SetupDatabaseConfig, setupToken?: string) =>
-  apiRequest<SetupProbeResult>({
-    method: 'POST',
-    url: '/api/v1/system/setup/test-database',
-    headers: setupHeaders(setupToken),
-    data: { database },
-  })
-
-export const testSetupCache = (cache: SetupCacheConfig, setupToken?: string) =>
-  apiRequest<SetupProbeResult>({
-    method: 'POST',
-    url: '/api/v1/system/setup/test-cache',
-    headers: setupHeaders(setupToken),
-    data: { cache },
-  })
-
-export const testSetupStorage = (objectStorage: SetupObjectStorageConfig, setupToken?: string) =>
-  apiRequest<SetupProbeResult>({
-    method: 'POST',
-    url: '/api/v1/system/setup/test-storage',
-    headers: setupHeaders(setupToken),
-    data: { objectStorage },
   })
 
 export const applySetup = (payload: SetupApplyPayload, setupToken?: string) =>
@@ -5173,6 +5079,121 @@ export const bulkRevokeAdminShares = (shareIds: string[]) =>
     data: { shareIds },
   })
 
+// ---------- Cross-Space Standalone Forms Governance ----------
+type OpenAPIJsonContent<T, Fallback> = [T] extends [never]
+  ? Fallback
+  : T extends { content: { 'application/json': infer Body } }
+    ? Body
+    : Fallback
+
+type AdminListFormsOp = OpenAPIPaths['/api/v1/admin/forms']['get']
+type AdminSetFormStatusOp = OpenAPIPaths['/api/v1/admin/forms/{formId}/status']['post']
+type AdminSetFormStatusPathParams = AdminSetFormStatusOp['parameters']['path']
+
+export type AdminFormStatus = 'draft' | 'collecting' | 'paused' | 'closed'
+
+export type AdminFormAccessScope =
+  | 'public_anonymous'
+  | 'org_authenticated'
+  | 'org_scoped_teams_roles'
+
+export interface AdminFormSummary {
+  formId: string
+  spaceId: string
+  spaceName?: string
+  nodeId: string
+  title: string
+  mode: 'survey' | 'intake' | (string & {})
+  status: AdminFormStatus | (string & {})
+  accessScope: AdminFormAccessScope | (string & {})
+  submissionCount: number
+  guestAttachmentCount?: number
+  guestAttachmentBytes?: number
+  createdAt?: number | string
+  updatedAt: number | string
+}
+
+interface AdminFormSharePolicy {
+  formId: string
+  spaceId: string
+  nodeId: string
+  shareToken: string
+  status: AdminFormStatus | (string & {})
+  accessScope: AdminFormAccessScope | (string & {})
+  hasPassword: boolean
+  maxSubmissionsTotal: number
+  maxSubmissionsPerUser: number
+  opensAt?: number
+  closesAt?: number
+  allowSubmitterViewOwn: boolean
+  allowSubmitterEditOwn: boolean
+  recordSubmitterIdentity: boolean
+  thankYouConfig?: {
+    title?: string
+    message?: string
+    redirectUrl?: string
+  }
+  updatedAt: number | string
+}
+
+type AdminListFormsResponse = OpenAPIJsonContent<
+  AdminListFormsOp['responses'][200],
+  { items: AdminFormSummary[]; total: number }
+>
+
+type AdminSetFormStatusRequest = OpenAPIJsonContent<
+  NonNullable<AdminSetFormStatusOp['requestBody']>,
+  { status: AdminFormStatus }
+>
+
+type AdminSetFormStatusResponse = OpenAPIJsonContent<
+  AdminSetFormStatusOp['responses'][200],
+  AdminFormSharePolicy
+>
+
+export async function listAdminForms(params?: {
+  spaceId?: string
+  status?: AdminFormStatus | 'all' | ''
+  accessScope?: AdminFormAccessScope | ''
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<{ items: AdminFormSummary[]; total: number; page?: PageMeta }> {
+  const statusParam = params?.status && params.status !== 'all' ? params.status : undefined
+  const res = await apiRequestWithMeta<AdminListFormsResponse | AdminFormSummary[]>({
+    method: 'GET',
+    url: openapiPath('/api/v1/admin/forms'),
+    params: {
+      spaceId: params?.spaceId || undefined,
+      status: statusParam,
+      accessScope: params?.accessScope || undefined,
+      q: params?.q || undefined,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 25,
+    },
+  })
+  const items = unwrapList(res.data)
+  const dataTotal =
+    !Array.isArray(res.data) && typeof res.data?.total === 'number' ? res.data.total : undefined
+  const total =
+    typeof res.page?.total === 'number'
+      ? res.page.total
+      : dataTotal !== undefined
+        ? dataTotal
+        : items.length
+  return { items, total, page: res.page }
+}
+
+export const setAdminFormStatus = (
+  formId: AdminSetFormStatusPathParams['formId'],
+  status: AdminSetFormStatusRequest['status'],
+) =>
+  apiRequest<AdminSetFormStatusResponse>({
+    method: 'POST',
+    url: openapiPath('/api/v1/admin/forms/{formId}/status', { formId }),
+    data: { status } satisfies AdminSetFormStatusRequest,
+  })
+
 // ---------- DLP IP Tester & Protected Nodes ----------
 export interface DlpIpTestResult {
   clientIp: string
@@ -5460,7 +5481,7 @@ export interface AdminPreviewExternalProbeResult {
   submodules?: Record<string, string>
 }
 
-export interface AdminPreviewFailedItem {
+interface AdminPreviewFailedItem {
   sourceSha256: string
   status: string
   converterEngine?: string
@@ -5471,16 +5492,16 @@ export interface AdminPreviewFailedItem {
   updatedAt?: string
 }
 
-export interface AdminPreviewFailedPage {
+interface AdminPreviewFailedPage {
   items: AdminPreviewFailedItem[]
   total: number
 }
 
-export interface AdminPreviewPurgeResult {
+interface AdminPreviewPurgeResult {
   deletedCount: number
 }
 
-export interface AdminPreviewRetryResult {
+interface AdminPreviewRetryResult {
   retriedCount: number
 }
 
@@ -5849,12 +5870,12 @@ export interface IdentityProviderTestResult {
   errorCode?: string
 }
 
-export interface LDAPSyncResult {
+interface LDAPSyncResult {
   usersSynced: number
   groupsSynced: number
 }
 
-export interface IdentitySyncLog {
+interface IdentitySyncLog {
   logId: string
   source: string
   action: string
@@ -5913,22 +5934,22 @@ export interface ServiceAccount {
   revokedAt?: number
 }
 
-export interface CreatedServiceAccount extends ServiceAccount {
+interface CreatedServiceAccount extends ServiceAccount {
   clientSecret: string
 }
 
-export interface RotatedServiceAccountSecret {
+interface RotatedServiceAccountSecret {
   serviceAccountId: string
   secretPrefix: string
   clientSecret: string
 }
 
-export interface RegistrationPolicyView {
+interface RegistrationPolicyView {
   mode: 'open' | 'invite_only' | 'quiz_pass' | 'closed' | string
   updatedAt?: string
 }
 
-export interface EntranceQuizQuestion {
+interface EntranceQuizQuestion {
   questionId: string
   prompt: string
   options: string[]
@@ -5936,7 +5957,7 @@ export interface EntranceQuizQuestion {
   active?: boolean
 }
 
-export interface MemorializeResult {
+interface MemorializeResult {
   accountId: string
   uid: number
   lifecycleState: string
@@ -6266,7 +6287,7 @@ export interface AdminAIProbeResult {
   latencyMs: number
 }
 
-export interface AdminAIReindexResult {
+interface AdminAIReindexResult {
   queued: boolean
   jobId?: string
   indexedDocuments?: number
@@ -6373,7 +6394,7 @@ export interface AdminFeedbackSummary {
   unassigned?: number
 }
 
-export interface FeedbackStreamGrant {
+interface FeedbackStreamGrant {
   url: string
   method: string
   headers?: Record<string, string>
@@ -6502,7 +6523,7 @@ export const createAdminFeedbackAttachmentDownloadSession = (
     url: `/api/v1/admin/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(blobHash)}/download-session`,
   })
 
-export interface DesktopReleaseArtifact {
+interface DesktopReleaseArtifact {
   os: string
   arch: string
   kind?: string
@@ -6512,7 +6533,7 @@ export interface DesktopReleaseArtifact {
   sizeBytes?: number
 }
 
-export interface DesktopReleaseSummary {
+interface DesktopReleaseSummary {
   tag: string
   version: string
   name: string
@@ -6523,7 +6544,7 @@ export interface DesktopReleaseSummary {
   artifacts: DesktopReleaseArtifact[]
 }
 
-export interface AdminDesktopReleasesResponse {
+interface AdminDesktopReleasesResponse {
   sourceMode: string
   channel: string
   githubRepo: string
@@ -6563,7 +6584,7 @@ export interface DiagnosticLogEntry {
   attrs?: Record<string, unknown>
 }
 
-export interface DiagnosticLogBufferStats {
+interface DiagnosticLogBufferStats {
   capacity: number
   buffered: number
   totalCaptured: number
@@ -6574,13 +6595,13 @@ export interface DiagnosticLogBufferStats {
   levelExpiresAt?: string
 }
 
-export interface DiagnosticLogsResponse {
+interface DiagnosticLogsResponse {
   items: DiagnosticLogEntry[]
   latestSeq: number
   stats: DiagnosticLogBufferStats
 }
 
-export interface DiagnosticCommandDescriptor {
+interface DiagnosticCommandDescriptor {
   name: string
   usage: string
   description: string
@@ -6588,13 +6609,13 @@ export interface DiagnosticCommandDescriptor {
   mutating: boolean
 }
 
-export interface DiagnosticCommandsResponse {
+interface DiagnosticCommandsResponse {
   enabled: boolean
   allowMutatingCommands: boolean
   commands: DiagnosticCommandDescriptor[]
 }
 
-export interface DiagnosticCommandResult {
+interface DiagnosticCommandResult {
   command: string
   ok: boolean
   output: string
@@ -6610,7 +6631,7 @@ export interface DiagnosticBundleResponse {
   snapshot: Record<string, unknown>
 }
 
-export interface DiagnosticLogQueryParams {
+interface DiagnosticLogQueryParams {
   level?: string
   q?: string
   category?: string
@@ -6626,12 +6647,6 @@ export const listAdminDiagnosticLogs = (params?: DiagnosticLogQueryParams) =>
     method: 'GET',
     url: openapiPath('/api/v1/admin/diagnostics/logs'),
     params,
-  })
-
-export const getAdminDiagnosticLogLevel = () =>
-  apiRequest<DiagnosticLogBufferStats>({
-    method: 'GET',
-    url: openapiPath('/api/v1/admin/diagnostics/logs/level'),
   })
 
 export const setAdminDiagnosticLogLevel = (payload: {

@@ -44,9 +44,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorBanner, QueryErrorTableRow } from '@/components/query-error-state'
 
 function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes)) return '—'
+  if (bytes <= 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
   const val = bytes / 1024 ** idx
@@ -242,12 +244,12 @@ export function CapacityGcPanel() {
               </span>
               <HardDrive className='size-4 text-primary' />
             </div>
-            <p className='mt-2 text-2xl font-bold' data-testid='capacity-physical-bytes'>
+            <p className='mt-2 text-2xl font-bold tabular-nums' data-testid='capacity-physical-bytes'>
               {globalQ.isLoading || globalQ.isError || !global
                 ? '—'
                 : formatBytes(global.uniquePhysicalBytes)}
             </p>
-            <p className='mt-1 text-xs text-muted-foreground'>
+            <p className='mt-1 text-xs text-muted-foreground tabular-nums'>
               {globalQ.isLoading || globalQ.isError || !global
                 ? '—'
                 : t('storage.capacity.blobCountMeta', { count: global.blobCount })}
@@ -263,10 +265,10 @@ export function CapacityGcPanel() {
               </span>
               <Layers className='size-4 text-blue-600' />
             </div>
-            <p className='mt-2 text-2xl font-bold'>
+            <p className='mt-2 text-2xl font-bold tabular-nums'>
               {globalQ.isLoading || globalQ.isError || !global ? '—' : formatBytes(totalLogical)}
             </p>
-            <p className='mt-1 text-xs text-muted-foreground'>
+            <p className='mt-1 text-xs text-muted-foreground tabular-nums'>
               {globalQ.isLoading || globalQ.isError || !global
                 ? '—'
                 : t('storage.capacity.trashHistoryMeta', {
@@ -285,14 +287,14 @@ export function CapacityGcPanel() {
               </span>
               <Database className='size-4 text-emerald-600' />
             </div>
-            <p className='mt-2 text-2xl font-bold'>
+            <p className='mt-2 text-2xl font-bold tabular-nums'>
               {globalQ.isLoading || globalQ.isError || !global
                 ? '—'
                 : global.deduplicationRatio
                   ? `${global.deduplicationRatio.toFixed(2)}x`
                   : '1.00x'}
             </p>
-            <p className='mt-1 text-xs text-muted-foreground'>
+            <p className='mt-1 text-xs text-muted-foreground tabular-nums'>
               {globalQ.isLoading || globalQ.isError || !global
                 ? '—'
                 : global.globalQuotaBytes
@@ -310,10 +312,10 @@ export function CapacityGcPanel() {
               </span>
               <Trash2 className='size-4 text-amber-600' />
             </div>
-            <p className='mt-2 text-2xl font-bold' data-testid='capacity-gc-pending'>
+            <p className='mt-2 text-2xl font-bold tabular-nums' data-testid='capacity-gc-pending'>
               {gcStatsQ.isLoading || gcStatsQ.isError || !gc ? '—' : gc.pendingGcCount}
             </p>
-            <p className='mt-1 text-xs text-muted-foreground'>
+            <p className='mt-1 text-xs text-muted-foreground tabular-nums'>
               {gcStatsQ.isLoading || gcStatsQ.isError || !gc
                 ? '—'
                 : `${formatBytes(gc.pendingGcBytes)} · ${t('storage.capacity.gcGraceMeta', {
@@ -351,7 +353,13 @@ export function CapacityGcPanel() {
           </div>
         </CardHeader>
         <CardContent>
-          {historyChartData.length === 0 ? (
+          {historyQ.isError ? (
+            <QueryErrorBanner
+              error={historyQ.error}
+              onRetry={() => void historyQ.refetch()}
+              isRetrying={historyQ.isFetching}
+            />
+          ) : historyChartData.length === 0 ? (
             <p className='py-8 text-center text-xs text-muted-foreground'>
               {t('storage.capacity.historyChartEmpty')}
             </p>
@@ -424,7 +432,13 @@ export function CapacityGcPanel() {
           )}
         </CardHeader>
         <CardContent>
-          {deptChartData.length === 0 ? (
+          {deptQ.isError ? (
+            <QueryErrorBanner
+              error={deptQ.error}
+              onRetry={() => void deptQ.refetch()}
+              isRetrying={deptQ.isFetching}
+            />
+          ) : deptChartData.length === 0 ? (
             <p className='py-8 text-center text-xs text-muted-foreground'>
               {t('storage.capacity.deptChartEmpty')}
             </p>
@@ -482,10 +496,17 @@ export function CapacityGcPanel() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {spaces.length === 0 ? (
+                {spacesQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={6}
+                    error={spacesQ.error}
+                    onRetry={() => void spacesQ.refetch()}
+                    isRetrying={spacesQ.isFetching}
+                  />
+                ) : spaces.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='py-6 text-center text-xs text-muted-foreground'>
-                      {t('common.empty')}
+                      {spacesQ.isLoading ? t('common.loading') : t('common.empty')}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -495,19 +516,19 @@ export function CapacityGcPanel() {
                         <div>{sp.name}</div>
                         <div className='font-mono text-[10px] text-muted-foreground'>/{sp.slug}</div>
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>
+                      <TableCell className='font-mono text-xs tabular-nums'>
                         {formatBytes(sp.logicalUsedBytes)}
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>
+                      <TableCell className='font-mono text-xs tabular-nums'>
                         {formatBytes(sp.trashUsedBytes)}
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>
+                      <TableCell className='font-mono text-xs tabular-nums'>
                         {formatBytes(sp.historyUsedBytes)}
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>
+                      <TableCell className='font-mono text-xs tabular-nums'>
                         {formatBytes(sp.uniquePhysicalBytes)}
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>
+                      <TableCell className='font-mono text-xs tabular-nums'>
                         {sp.quotaBytes && sp.quotaBytes > 0 ? formatBytes(sp.quotaBytes) : '∞'}
                       </TableCell>
                     </TableRow>
@@ -545,7 +566,13 @@ export function CapacityGcPanel() {
           </Button>
         </CardHeader>
         <CardContent className='space-y-4'>
-          {schedules.length === 0 ? (
+          {schedulesQ.isError ? (
+            <QueryErrorBanner
+              error={schedulesQ.error}
+              onRetry={() => void schedulesQ.refetch()}
+              isRetrying={schedulesQ.isFetching}
+            />
+          ) : schedules.length === 0 ? (
             <p className='py-4 text-center text-xs text-muted-foreground'>{t('common.empty')}</p>
           ) : (
             <div className='grid gap-3 md:grid-cols-3'>
@@ -626,13 +653,20 @@ export function CapacityGcPanel() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {jobs.length === 0 ? (
+                  {jobsQ.isError ? (
+                    <QueryErrorTableRow
+                      colSpan={5}
+                      error={jobsQ.error}
+                      onRetry={() => void jobsQ.refetch()}
+                      isRetrying={jobsQ.isFetching}
+                    />
+                  ) : jobs.length === 0 ? (
                     <TableRow>
                       <TableCell
                         colSpan={5}
                         className='py-6 text-center text-xs text-muted-foreground'
                       >
-                        {t('common.empty')}
+                        {jobsQ.isLoading ? t('common.loading') : t('common.empty')}
                       </TableCell>
                     </TableRow>
                   ) : (

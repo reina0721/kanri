@@ -295,6 +295,19 @@ paths:
         - name: department
           in: query
           schema: { type: string }
+        - name: teamId
+          in: query
+          schema: { type: string }
+        - name: includeSubteams
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: createdAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: UTF-8 CSV export with X-Export-SHA256 and X-Export-Count headers
@@ -309,6 +322,8 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "422":
           $ref: "#/components/responses/Error"
   /api/v1/auth/register:
     post:

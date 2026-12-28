@@ -250,8 +250,10 @@ func (s *Store) BatchPatchRecords(ctx context.Context, in api.BatchPatchRecordsI
 			if !found {
 				return api.ErrNotFound
 			}
-			if patch.ExpectedVersion != nil && *patch.ExpectedVersion != existing.Version {
-				return api.ErrConflict
+			if patch.ExpectedVersion != nil && *patch.ExpectedVersion > 0 && *patch.ExpectedVersion != existing.Version {
+				if !canAutoMergeCells(existing.Cells, patch.BaseCells, patch.Cells) {
+					return makeRecordConflictError(*patch.ExpectedVersion, existing)
+				}
 			}
 			merged := make(map[string]any, len(existing.Cells)+len(patch.Cells))
 			for k, v := range existing.Cells {
@@ -280,7 +282,11 @@ func (s *Store) BatchPatchRecords(ctx context.Context, in api.BatchPatchRecordsI
 				return uErr
 			}
 			if !matched {
-				return api.ErrConflict
+				exp := existing.Version
+				if patch.ExpectedVersion != nil && *patch.ExpectedVersion > 0 {
+					exp = *patch.ExpectedVersion
+				}
+				return makeRecordConflictError(exp, existing)
 			}
 			updatedDocs = append(updatedDocs, updated)
 		}

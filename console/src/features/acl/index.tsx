@@ -33,6 +33,7 @@ import {
   fetchAdminTeamOptions,
   fetchAdminUserOptions,
 } from '@/lib/entity-pickers'
+import { formatTimestamp } from '@/lib/format-date'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,7 @@ import { AccessModelBanner } from '@/components/access-model-banner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { ExplainGraph } from './explain-graph'
 import { SpaceTreeBrowser } from './space-tree-browser'
@@ -83,7 +85,7 @@ export function AclCenterPage({
   initialAccountId,
   onUrlStateChange,
 }: AclCenterPageProps = {}) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const canWriteAcl = useAuthStore((s) =>
     s.hasPermission('admin.acl.write', 'admin.spaces.write', 'admin.spaces.override-acl'),
@@ -1086,9 +1088,16 @@ export function AclCenterPage({
                   )}
 
                   <div className='space-y-2'>
-                    {rules.length === 0 ? (
+                    {targetAclQ.isError ? (
+                      <QueryErrorBanner
+                        error={targetAclQ.error}
+                        onRetry={() => void targetAclQ.refetch()}
+                        isRetrying={targetAclQ.isFetching}
+                        testId='acl-rules-error'
+                      />
+                    ) : rules.length === 0 ? (
                       <p className='py-4 text-center text-xs text-muted-foreground'>
-                        {t('common.empty')}
+                        {targetAclQ.isLoading ? t('common.loading') : t('common.empty')}
                       </p>
                     ) : (
                       rules.map((r) => (
@@ -1137,8 +1146,8 @@ export function AclCenterPage({
                                 </Badge>
                               )}
                               {r.expiresAt && (
-                                <Badge variant='outline' className='text-[10px]'>
-                                  {t('acl.expiresLabel')}: {new Date(r.expiresAt).toLocaleDateString()}
+                                <Badge variant='outline' className='text-[10px] tabular-nums'>
+                                  {t('acl.expiresLabel')}: {formatTimestamp(r.expiresAt, i18n.language)}
                                 </Badge>
                               )}
                             </div>
@@ -1162,6 +1171,7 @@ export function AclCenterPage({
                                 variant='ghost'
                                 className='h-7 w-7'
                                 onClick={() => openEditRule(r)}
+                                aria-label={t('common.edit')}
                                 title={t('common.edit')}
                               >
                                 <Pencil className='size-3.5' />
@@ -1177,6 +1187,7 @@ export function AclCenterPage({
                                     refreshAudit: false,
                                   })
                                 }
+                                aria-label={t('common.delete')}
                                 title={t('common.delete')}
                                 data-testid={`acl-delete-rule-${r.ruleId}`}
                               >
@@ -1276,6 +1287,7 @@ export function AclCenterPage({
                               variant='ghost'
                               className='h-7 w-7'
                               onClick={() => openEditPreset(p)}
+                              aria-label={t('common.edit')}
                               title={t('common.edit')}
                               data-testid={`acl-edit-preset-${p.key}`}
                             >
@@ -1286,6 +1298,7 @@ export function AclCenterPage({
                               variant='ghost'
                               className='h-7 w-7 text-destructive'
                               onClick={() => setDeletePresetTarget(p)}
+                              aria-label={t('common.delete')}
                               title={t('common.delete')}
                             >
                               <Trash2 className='size-3.5' />
@@ -1410,6 +1423,7 @@ export function AclCenterPage({
                                   refreshAudit: true,
                                 })
                               }
+                              aria-label={t('common.delete')}
                               title={t('common.delete')}
                               data-testid={`acl-audit-delete-rule-${r.ruleId}`}
                             >

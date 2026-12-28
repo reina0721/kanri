@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   AlertCircle,
@@ -24,6 +24,8 @@ import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { isValidCidrOrIp, isValidIpAddress, parseCidrListValue } from '@/lib/cidr'
 import { fetchAdminSpaceOptions } from '@/lib/entity-pickers'
+import { formatTimestamp } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -42,6 +44,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 import { AntivirusTab } from './antivirus-tab'
 import { ContentDlpTab } from './content-dlp-tab'
@@ -215,7 +218,7 @@ export function DlpCenterPage({
   initialTab = 'policy',
   onTabChange,
 }: DlpCenterPageProps = {}) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) =>
     s.hasPermission('admin.dlp.write', 'admin.runtimeconfig.write'),
@@ -267,6 +270,7 @@ export function DlpCenterPage({
         page: nodesPage,
         pageSize: 25,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const effectivePolicy = useMemo(
@@ -756,13 +760,26 @@ export function DlpCenterPage({
                         <TableHead className='text-right'>{t('common.actions')}</TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody
+                      className={cn(
+                        'transition-opacity duration-150',
+                        protectedNodesQ.isFetching && !protectedNodesQ.isLoading && 'opacity-70',
+                      )}
+                    >
                       {protectedNodesQ.isLoading ? (
                         <TableRow>
                           <TableCell colSpan={5} className='py-8 text-center'>
                             <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                           </TableCell>
                         </TableRow>
+                      ) : protectedNodesQ.isError ? (
+                        <QueryErrorTableRow
+                          colSpan={5}
+                          error={protectedNodesQ.error}
+                          onRetry={() => void protectedNodesQ.refetch()}
+                          isRetrying={protectedNodesQ.isFetching}
+                          testId='dlp-protected-nodes-error'
+                        />
                       ) : protectedNodes.length === 0 ? (
                         <TableRow>
                           <TableCell
@@ -832,8 +849,8 @@ export function DlpCenterPage({
                                 <span className='text-xs text-muted-foreground'>—</span>
                               )}
                             </TableCell>
-                            <TableCell className='text-xs text-muted-foreground'>
-                              {node.updatedAt ? new Date(node.updatedAt).toLocaleString() : '—'}
+                            <TableCell className='text-xs text-muted-foreground tabular-nums'>
+                              {formatTimestamp(node.updatedAt, i18n.language)}
                             </TableCell>
                             <TableCell className='text-right'>
                               <Button size='sm' variant='outline' className='h-7 text-xs' asChild>
@@ -854,7 +871,7 @@ export function DlpCenterPage({
                 </div>
 
                 <div className='flex items-center justify-between text-xs'>
-                  <span className='text-muted-foreground'>
+                  <span className='text-muted-foreground tabular-nums'>
                     {t('common.paginationSummary', { page: nodesPage, total: protectedTotal })}
                   </span>
                   <div className='flex gap-1.5'>

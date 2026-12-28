@@ -38,6 +38,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { QueryErrorTableRow } from '@/components/query-error-state'
 
 type InviteStatusFilter = 'all' | 'available' | 'used' | 'disabled'
 
@@ -206,7 +207,15 @@ export function InvitationsPanel() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {items.length === 0 ? (
+                {listQ.isError ? (
+                  <QueryErrorTableRow
+                    colSpan={6}
+                    error={listQ.error}
+                    onRetry={() => void listQ.refetch()}
+                    isRetrying={listQ.isFetching}
+                    testId='invitations-error-row'
+                  />
+                ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className='py-8 text-center text-xs text-muted-foreground'>
                       {listQ.isLoading ? t('common.loading') : t('common.empty')}
@@ -222,7 +231,7 @@ export function InvitationsPanel() {
                             type='button'
                             onClick={() => copyText(inv.code)}
                             className='text-muted-foreground hover:text-foreground'
-                            aria-label='Copy code'
+                            aria-label={t('common.copy')}
                           >
                             <Copy className='size-3' />
                           </button>

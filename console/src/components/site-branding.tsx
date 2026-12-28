@@ -6,6 +6,11 @@ import { usePublicSiteConfig } from '@/lib/site-config'
 export function SiteBranding() {
   const config = usePublicSiteConfig()
   const { i18n, t } = useTranslation()
+
+  useEffect(() => {
+    document.documentElement.lang = normalizeConsoleLocale(i18n.language)
+  }, [i18n.language])
+
   useEffect(() => {
     if (!config) return
     document.title = [config.siteName || t('brand'), t('brandSub')].join(' · ')

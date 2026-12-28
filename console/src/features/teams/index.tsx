@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   AlertTriangle,
@@ -52,6 +52,7 @@ import { AccessModelBanner } from '@/components/access-model-banner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { RemoteEntityCombobox, RemoteMultiSelect } from '@/components/remote-entity-combobox'
 import { TeamRbacTab } from './team-rbac-tab'
 import { TeamTree, type OrderedTeamNode } from './team-tree'
@@ -60,7 +61,7 @@ const MEMBER_ROLES = ['member', 'manager', 'owner'] as const
 
 type TeamTab = 'members' | 'rbac' | 'reporting' | 'acl'
 
-export interface TeamsPageProps {
+interface TeamsPageProps {
   initialTeamId?: string
   initialTab?: TeamTab
   onUrlStateChange?: (patch: { teamId?: string; tab?: TeamTab }) => void
@@ -166,6 +167,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
         pageSize: memberPageSize,
       }),
     enabled: Boolean(selectedTeamId) && (activeTab === 'members' || activeTab === 'reporting'),
+    placeholderData: keepPreviousData,
   })
 
   const aclSummaryQ = useQuery({
@@ -553,7 +555,14 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
               </div>
             </CardHeader>
             <CardContent>
-              {visibleTreeNodes.length === 0 ? (
+              {teamsQ.isError ? (
+                <QueryErrorBanner
+                  error={teamsQ.error}
+                  onRetry={() => void teamsQ.refetch()}
+                  isRetrying={teamsQ.isFetching}
+                  testId='teams-tree-error'
+                />
+              ) : visibleTreeNodes.length === 0 ? (
                 <p className='py-8 text-center text-sm text-muted-foreground'>
                   {teamsQ.isLoading ? t('common.loading') : t('common.empty')}
                 </p>
@@ -756,7 +765,14 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                     )}
 
                     <div className='space-y-2'>
-                      {members.length === 0 ? (
+                      {membersQ.isError ? (
+                        <QueryErrorBanner
+                          error={membersQ.error}
+                          onRetry={() => void membersQ.refetch()}
+                          isRetrying={membersQ.isFetching}
+                          testId='teams-members-error'
+                        />
+                      ) : members.length === 0 ? (
                         <p className='py-6 text-center text-xs text-muted-foreground'>
                           {membersQ.isLoading ? t('common.loading') : t('common.empty')}
                         </p>
@@ -860,7 +876,7 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                     </div>
 
                     {memberPageMeta && memberPageMeta.total > memberPageSize && (
-                      <div className='flex items-center justify-between border-t pt-3 text-xs text-muted-foreground'>
+                      <div className='flex items-center justify-between border-t pt-3 text-xs text-muted-foreground tabular-nums'>
                         <span>
                           {t('common.paginationSummary', {
                             page: memberPageMeta.page,
@@ -876,6 +892,8 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                             size='icon'
                             variant='outline'
                             className='h-7 w-7'
+                            aria-label={t('common.prevPage')}
+                            title={t('common.prevPage')}
                             disabled={memberPage <= 1}
                             onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
                           >
@@ -885,6 +903,8 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                             size='icon'
                             variant='outline'
                             className='h-7 w-7'
+                            aria-label={t('common.nextPage')}
+                            title={t('common.nextPage')}
                             disabled={!memberPageMeta.hasMore}
                             onClick={() => setMemberPage((p) => p + 1)}
                           >
@@ -1032,10 +1052,24 @@ export function TeamsPage({ initialTeamId, initialTab, onUrlStateChange }: Teams
                       </div>
                     )}
 
+                    {teamOwnedSpacesQ.isError && (
+                      <QueryErrorBanner
+                        error={teamOwnedSpacesQ.error}
+                        onRetry={() => void teamOwnedSpacesQ.refetch()}
+                        isRetrying={teamOwnedSpacesQ.isFetching}
+                      />
+                    )}
+
                     {aclSummaryQ.isLoading ? (
                       <p className='py-6 text-center text-xs text-muted-foreground'>
                         {t('common.loading')}
                       </p>
+                    ) : aclSummaryQ.isError ? (
+                      <QueryErrorBanner
+                        error={aclSummaryQ.error}
+                        onRetry={() => void aclSummaryQ.refetch()}
+                        isRetrying={aclSummaryQ.isFetching}
+                      />
                     ) : !aclSummaryQ.data ||
                       (aclSummaryQ.data.directRules.length === 0 &&
                         aclSummaryQ.data.inheritedRules.length === 0) ? (

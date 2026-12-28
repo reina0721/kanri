@@ -312,7 +312,7 @@ export function parseMarkdownToBlocks(
       const rawKind = (embedMatch[1] ?? '').toLowerCase() as RichDocumentEmbedKind
       const attrs = embedMatch[2] ?? ''
       const idMatch = /id\s*=\s*"([^"]+)"/.exec(attrs)
-      const startMatch = /start\s*=\s*(\d+)/.exec(attrs)
+      const startMatch = /start\s*=\s*"?(\d+)"?/.exec(attrs)
       if (VALID_EMBED_KINDS.has(rawKind) && idMatch?.[1]) {
         rawBlocks.push({
           type: 'embed',

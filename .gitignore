@@ -4,6 +4,7 @@
 /.agents/scratch/
 /.pnpm-store/
 .cache/
+.next/
 .nitro/
 .output/
 .tanstack/

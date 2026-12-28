@@ -1,0 +1,25 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "incremental": true,
+    "allowJs": true,
+    "esModuleInterop": true,
+    "types": ["node", "vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@kanri/contracts-sdk": ["../../packages/contracts-sdk/src/index.ts"],
+      "@kanri/contracts-sdk/*": ["../../packages/contracts-sdk/src/*"],
+      "@kanri/host-ports": ["../../packages/host-ports/src/index.ts"],
+      "@kanri/host-ports/*": ["../../packages/host-ports/src/*"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "server/**/*.ts",
+    "vite.config.ts"
+  ],
+  "exclude": ["node_modules", ".next", ".output"]
+}

@@ -402,6 +402,8 @@ export function useDesignSystemRuntime(): DesignSystemRuntimeConfig {
 
 export interface DesignSystemProviderProps {
   readonly direction?: 'ltr' | 'rtl'
+  readonly locale?: string
+  readonly ports?: unknown
   readonly messages?: Partial<DesignSystemMessages>
   readonly renderLink?: DesignSystemLinkRenderer | null
   readonly runtime?: DesignSystemRuntimeConfig

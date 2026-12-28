@@ -40,10 +40,12 @@ const mocks = {
   testSpaceWebhook: vi.fn(),
   listSpaceWebhookDeliveries: vi.fn(),
   redeliverSpaceWebhookDelivery: vi.fn(),
-  // Shares
+  // Shares & Forms
   listAdminShares: vi.fn(),
   revokeAdminShare: vi.fn(),
   bulkRevokeAdminShares: vi.fn(),
+  listAdminForms: vi.fn(),
+  setAdminFormStatus: vi.fn(),
   // DLP
   getRuntimeConfigNamespace: vi.fn(),
   putRuntimeConfigNamespace: vi.fn(),
@@ -101,6 +103,8 @@ vi.mock('@/lib/admin-api', async (importOriginal) => {
     listAdminShares: (...args: unknown[]) => mocks.listAdminShares(...args),
     revokeAdminShare: (...args: unknown[]) => mocks.revokeAdminShare(...args),
     bulkRevokeAdminShares: (...args: unknown[]) => mocks.bulkRevokeAdminShares(...args),
+    listAdminForms: (...args: unknown[]) => mocks.listAdminForms(...args),
+    setAdminFormStatus: (...args: unknown[]) => mocks.setAdminFormStatus(...args),
     getRuntimeConfigNamespace: (...args: unknown[]) => mocks.getRuntimeConfigNamespace(...args),
     putRuntimeConfigNamespace: (...args: unknown[]) => mocks.putRuntimeConfigNamespace(...args),
     testDlpIp: (...args: unknown[]) => mocks.testDlpIp(...args),
@@ -434,6 +438,91 @@ describe('Governance, DLP, Webhooks, Shares & Diagnostics Console', () => {
     await userEvent.click(screen.getByTestId('shares-bulk-revoke-btn'))
     await userEvent.click(screen.getByRole('button', { name: 'Revoke All Selected' }).last())
     expect(mocks.bulkRevokeAdminShares).toHaveBeenCalledWith(['sh-1', 'sh-2'])
+  })
+
+  it('governs standalone forms across spaces with tab sync, ConfirmDialog pause/close, resume, and RBAC gating', async () => {
+    const onSearchChange = vi.fn()
+    mocks.listAdminShares.mockResolvedValue({
+      items: [],
+      page: { page: 1, pageSize: 25, total: 0, hasMore: false },
+    })
+    mocks.listAdminForms.mockResolvedValue({
+      items: [
+        {
+          formId: 'frm-1',
+          spaceId: 'sp-eng',
+          nodeId: 'nd-frm-1',
+          title: 'Vendor Security Intake',
+          mode: 'intake',
+          status: 'collecting',
+          accessScope: 'public_anonymous',
+          submissionCount: 18,
+          guestAttachmentCount: 4,
+          guestAttachmentBytes: 2_097_152,
+          updatedAt: 1766700000000,
+        },
+        {
+          formId: 'frm-2',
+          spaceId: 'sp-sec',
+          nodeId: 'nd-frm-2',
+          title: 'Quarterly Pulse Survey',
+          mode: 'survey',
+          status: 'paused',
+          accessScope: 'org_authenticated',
+          submissionCount: 0,
+          updatedAt: 1766600000000,
+        },
+      ] satisfies AdminAPI.AdminFormSummary[],
+      total: 2,
+    })
+    mocks.setAdminFormStatus.mockResolvedValue({
+      formId: 'frm-1',
+      spaceId: 'sp-eng',
+      nodeId: 'nd-frm-1',
+      shareToken: 'tok-1',
+      status: 'paused',
+      accessScope: 'public_anonymous',
+      hasPassword: false,
+      maxSubmissionsTotal: 0,
+      maxSubmissionsPerUser: 0,
+      allowSubmitterViewOwn: false,
+      allowSubmitterEditOwn: false,
+      recordSubmitterIdentity: false,
+      updatedAt: 1766705000000,
+    })
+
+    const screen = await withQueryClient(
+      <SharesPage initialSearch={{ tab: 'forms' }} onSearchChange={onSearchChange} />,
+    )
+
+    await expect.element(screen.getByTestId('form-row-frm-1')).toHaveTextContent('Vendor Security Intake')
+    await expect.element(screen.getByTestId('form-row-frm-1')).toHaveTextContent('Engineering Wiki')
+    await expect.element(screen.getByTestId('form-row-frm-1')).toHaveTextContent('Public Anonymous')
+    await expect.element(screen.getByTestId('form-row-frm-1')).toHaveTextContent('2.0 MB')
+    await expect.element(screen.getByTestId('form-row-frm-2')).toHaveTextContent('Quarterly Pulse Survey')
+    expect(onSearchChange).toHaveBeenCalledWith(expect.objectContaining({ tab: 'forms' }))
+
+    // Pause collecting form via ConfirmDialog
+    await userEvent.click(screen.getByTestId('form-pause-btn-frm-1'))
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }).last())
+    expect(mocks.setAdminFormStatus).toHaveBeenCalledWith('frm-1', 'paused')
+
+    // Close collecting form via destructive ConfirmDialog
+    await userEvent.click(screen.getByTestId('form-close-btn-frm-1'))
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }).last())
+    expect(mocks.setAdminFormStatus).toHaveBeenCalledWith('frm-1', 'closed')
+
+    // Resume paused form directly
+    await userEvent.click(screen.getByTestId('form-resume-btn-frm-2'))
+    expect(mocks.setAdminFormStatus).toHaveBeenCalledWith('frm-2', 'collecting')
+
+    // Read-only RBAC hides write controls while keeping audit table visible
+    useAuthStore.setState({
+      isSuperAdmin: false,
+      permissions: ['admin.shares.read'],
+    })
+    await expect.element(screen.getByTestId('form-pause-btn-frm-1')).not.toBeInTheDocument()
+    await expect.element(screen.getByTestId('form-close-btn-frm-1')).not.toBeInTheDocument()
   })
 
   it('validates CIDR syntax in real time, saves DLP policy, lists protected nodes, and runs live IP tester', async () => {

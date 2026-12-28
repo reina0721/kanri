@@ -1383,6 +1383,8 @@ export function DiagnosticsPanel({
                         size='icon'
                         variant='outline'
                         className='h-7 w-7'
+                        aria-label={copiedKeyField === 'public' ? t('common.copied') : t('common.copy')}
+                        title={copiedKeyField === 'public' ? t('common.copied') : t('common.copy')}
                         onClick={() => void copyVapidKey('public', generatedVapid.vapidPublicKey)}
                       >
                         {copiedKeyField === 'public' ? (
@@ -1404,6 +1406,8 @@ export function DiagnosticsPanel({
                         size='icon'
                         variant='outline'
                         className='h-7 w-7'
+                        aria-label={copiedKeyField === 'private' ? t('common.copied') : t('common.copy')}
+                        title={copiedKeyField === 'private' ? t('common.copied') : t('common.copy')}
                         onClick={() => void copyVapidKey('private', generatedVapid.vapidPrivateKey)}
                       >
                         {copiedKeyField === 'private' ? (
@@ -1628,6 +1632,8 @@ export function DiagnosticsPanel({
                                   size='icon'
                                   variant='ghost'
                                   className='h-7 w-7'
+                                  aria-label={t('common.edit')}
+                                  title={t('common.edit')}
                                   onClick={() => openEditIm(ch)}
                                   data-testid={`diag-im-edit-${ch.channelId}`}
                                 >
@@ -1638,6 +1644,8 @@ export function DiagnosticsPanel({
                                   size='icon'
                                   variant='ghost'
                                   className='h-7 w-7 text-destructive'
+                                  aria-label={t('common.delete')}
+                                  title={t('common.delete')}
                                   onClick={() => setDeleteImTarget(ch)}
                                   data-testid={`diag-im-delete-${ch.channelId}`}
                                 >

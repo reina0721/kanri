@@ -6,6 +6,7 @@ const config: KnipConfig = {
     'e2e/**',
     'src/components/ui/**',
     'src/components/layout/app-title.tsx',
+    'src/lib/api-generated.d.ts',
     'src/tanstack-table.d.ts',
   ],
 }

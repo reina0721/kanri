@@ -135,6 +135,34 @@ func (s *stubStore) ListRecentActivity(_ context.Context, actor api.Actor, _ int
 	return []api.RecentActivityItem{{SpaceID: "sp-1", SpaceName: "Engineering", RevisionNo: 4, ActorAccountID: "acc-1", Source: api.SourceWebEdit, Summary: "Updated README.md"}}, nil
 }
 
+func (s *stubStore) GetSpace(_ context.Context, spaceID string, actor api.Actor) (api.Space, error) {
+	s.lastActor = actor
+	return api.Space{
+		SpaceID:     spaceID,
+		Slug:        "eng",
+		Name:        "Engineering",
+		FileCount:   7,
+		FolderCount: 3,
+	}, nil
+}
+
+func (s *stubStore) GetSpaceUsage(_ context.Context, spaceID string, actor api.Actor) (api.SpaceUsage, error) {
+	s.lastActor = actor
+	return api.SpaceUsage{
+		SpaceID:             spaceID,
+		Slug:                "eng",
+		Name:                "Engineering",
+		LogicalUsedBytes:    2048,
+		TrashUsedBytes:      512,
+		TotalLogicalBytes:   2560,
+		EffectiveQuotaBytes: 10240,
+		QuotaWarningPercent: 80,
+		UsagePercent:        25,
+		FileCount:           7,
+		FolderCount:         3,
+	}, nil
+}
+
 func TestPortalEnhancementsHandlers(t *testing.T) {
 	st := &stubStore{publicErr: api.ErrPublicSharesDisabled}
 	p := access.Principal{AccountID: "acc-1", UID: 10}
@@ -199,5 +227,46 @@ func TestPortalEnhancementsHandlers(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/me/activity?limit=10", nil))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"spaceName":"Engineering"`) {
 		t.Fatalf("listMyActivity failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// 6. GetSpace and GetSpaceUsage serialize fileCount and folderCount.
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/spaces/sp-1", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("getSpace failed: %d %s", w.Code, w.Body.String())
+	}
+	var spaceResp struct {
+		Data struct {
+			SpaceID     string `json:"spaceId"`
+			FileCount   int64  `json:"fileCount"`
+			FolderCount int64  `json:"folderCount"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &spaceResp); err != nil {
+		t.Fatalf("decode getSpace: %v", err)
+	}
+	if spaceResp.Data.SpaceID != "sp-1" || spaceResp.Data.FileCount != 7 || spaceResp.Data.FolderCount != 3 {
+		t.Fatalf("unexpected getSpace counts: %+v", spaceResp.Data)
+	}
+
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/spaces/sp-1/usage", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("getSpaceUsage failed: %d %s", w.Code, w.Body.String())
+	}
+	var usageResp struct {
+		Data struct {
+			SpaceID           string `json:"spaceId"`
+			LogicalUsedBytes  int64  `json:"logicalUsedBytes"`
+			TotalLogicalBytes int64  `json:"totalLogicalBytes"`
+			FileCount         int64  `json:"fileCount"`
+			FolderCount       int64  `json:"folderCount"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &usageResp); err != nil {
+		t.Fatalf("decode getSpaceUsage: %v", err)
+	}
+	if usageResp.Data.SpaceID != "sp-1" || usageResp.Data.LogicalUsedBytes != 2048 || usageResp.Data.TotalLogicalBytes != 2560 || usageResp.Data.FileCount != 7 || usageResp.Data.FolderCount != 3 {
+		t.Fatalf("unexpected getSpaceUsage payload: %+v", usageResp.Data)
 	}
 }

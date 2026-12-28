@@ -14,6 +14,7 @@
   "spaces.create_forbidden": "자료 공간을 생성할 권한이 없습니다. 관리자에게 문의하세요.",
   "spaces.download_ip_denied": "현재 IP 주소가 허용된 다운로드 네트워크 대역에 속하지 않아 차단되었습니다.",
   "spaces.forbidden": "여기에서 이 작업을 수행할 권한이 없습니다.",
+  "spaces.idempotency_mismatch": "이 멱등성 키는 이미 다른 파일 내용으로 사용되었습니다.",
   "spaces.import_disabled": "관리자 정책에 따라 외부 지식 베이스 가져오기가 비활성화되었습니다.",
   "spaces.ingestion_blocked": "파일 내용이 보안 또는 DLP 정책에 저촉되어 저장이 차단되었습니다.",
   "spaces.invalid_input": "제출한 요청 본문 또는 쿼리 매개변수가 올바르지 않습니다.",
@@ -22,6 +23,7 @@
   "spaces.invalid_zip_token": "아카이브 다운로드 링크가 유효하지 않거나 만료되었습니다. 새로 요청해 주세요.",
   "spaces.legal_hold_active": "이 문서는 활성 법적 보존(Legal Hold)으로 보호되고 있어 수정하거나 삭제할 수 없습니다.",
   "spaces.move_into_self": "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.",
+  "spaces.name_conflict": "대상 디렉터리에 같은 이름의 파일 또는 폴더가 이미 존재합니다.",
   "spaces.node_locked": "이 파일은 다른 사용자가 배타적 체크아웃 잠금을 보유 중이라 수정할 수 없습니다.",
   "spaces.not_a_file": "이 작업은 파일에만 수행할 수 있습니다.",
   "spaces.not_a_folder": "대상은 폴더여야 합니다.",
@@ -44,9 +46,11 @@
   "spaces.storage_policy_size_limit": "오브젝트 스토리지 크기 제한 정책에 따라 저장이 거부되었습니다.",
   "spaces.storage_throttled": "오브젝트 스토리지 요청이 일시적으로 제한되었습니다. 잠시 후 다시 시도해 주세요.",
   "spaces.storage_timeout": "오브젝트 스토리지 응답 시간이 초과되었습니다. 다시 시도해 주세요.",
+  "spaces.sync_conflict": "로컬 변경 사항과 최신 원격 리비전 간에 동기화 충돌이 감지되었습니다.",
   "spaces.target_account_inactive": "대상 계정이 정지·삭제·익명화 상태이므로 공간 소유권을 이전받을 수 없습니다.",
   "spaces.unavailable": "자료 공간 서비스를 일시적으로 사용할 수 없습니다.",
   "spaces.user_quota_exceeded": "관리자 정책에서 허용한 개인 공간 생성 한도에 도달했습니다.",
+  "spaces.version_conflict": "이 파일의 더 최신 버전이 이미 저장되었습니다. 최신 내용을 확인하거나 동기화한 후 다시 저장해 주세요.",
   "spaces.worm_protected": "이 문서는 WORM 보존 정책에 의해 잠겨 있어 보존 기간 만료 전까지 수정하거나 영구 삭제할 수 없습니다.",
   "spaces.zip_limit_exceeded": "선택한 파일 수 또는 총 용량이 ZIP 아카이브 다운로드 한도를 초과했습니다."
 }

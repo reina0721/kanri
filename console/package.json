@@ -1,9 +1,9 @@
 {
   "name": "kanri-console",
   "private": true,
-  "version": "0.1.0-rc.36",
+  "version": "0.1.0-rc.37",
   "type": "module",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "api:generate": "openapi-typescript ../backend/extensions/catalog/serverfull/openapi.generated.json -o src/lib/api-generated.d.ts",
     "api:check": "openapi-typescript ../backend/extensions/catalog/serverfull/openapi.generated.json -o src/lib/api-generated.d.ts --check",

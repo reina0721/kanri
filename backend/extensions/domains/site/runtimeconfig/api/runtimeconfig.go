@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -322,67 +323,100 @@ type SitePortalPolicy struct {
 	SearchDebounceMs           int
 	EditorPasteUploadEnabled   bool
 	EditorDropUploadEnabled    bool
-	EditorMaxConcurrentUploads int
-	EditorMaxFilesPerBatch     int
-	EditorAttachmentSubfolder  string
+	EditorMaxConcurrentUploads             int
+	EditorMaxFilesPerBatch                 int
+	EditorAttachmentSubfolder              string
+	EditorConflictPolicy                   string
+	EditorAutoSaveDebounceMs               int
+	EditorAutoSaveMaxWaitMs                int
+	EditorMaxTransientSaveRetries          int
+	WorkspaceEnabledSuites                 []string
+	WorkspaceDefaultHomeModules            []string
+	WorkspaceZeroModalCreation             bool
+	WorkspaceDefaultDocWidth               string
+	WorkspaceSidePeekEnabled               bool
+	WorkspaceAutoCollapseTreeOnFocusRoutes bool
+	WorkspaceTabStripMode                  string
 }
 
 type sitePortalJSON struct {
-	ConsoleURL                 string   `json:"consoleUrl"`
-	UploadMultipartThresholdMB int      `json:"uploadMultipartThresholdMb"`
-	UploadChunkSizeMB          int      `json:"uploadChunkSizeMb"`
-	UploadConcurrency          int      `json:"uploadConcurrency"`
-	UploadHashConcurrency      int      `json:"uploadHashConcurrency"`
-	UploadMaxTransientRetries  int      `json:"uploadMaxTransientRetries"`
-	AvatarMaxSizeMB            int      `json:"avatarMaxSizeMb"`
-	AvatarAllowedMIMETypes     []string `json:"avatarAllowedMimeTypes"`
-	DirectorySearchEnabled     bool     `json:"directorySearchEnabled"`
-	DirectoryShowEmail         bool     `json:"directoryShowEmail"`
-	AllowPublicShares           bool     `json:"allowPublicShares"`
-	AllowShareAttachments       bool     `json:"allowShareAttachments"`
-	AllowTokenRevealAfterCreate bool     `json:"allowTokenRevealAfterCreate"`
-	ShareViewTTLMinutes         int      `json:"shareViewTtlMinutes"`
-	ShareDefaultExpiryDays     int      `json:"shareDefaultExpiryDays"`
-	RealtimeEnabled            bool     `json:"realtimeEnabled"`
-	RealtimeAutoRefresh        bool     `json:"realtimeAutoRefresh"`
-	RealtimeBaseURL            string   `json:"realtimeBaseUrl"`
-	DefaultPageSize            int      `json:"defaultPageSize"`
-	SearchDebounceMs           int      `json:"searchDebounceMs"`
-	EditorPasteUploadEnabled   bool     `json:"editorPasteUploadEnabled"`
-	EditorDropUploadEnabled    bool     `json:"editorDropUploadEnabled"`
-	EditorMaxConcurrentUploads int      `json:"editorMaxConcurrentUploads"`
-	EditorMaxFilesPerBatch     int      `json:"editorMaxFilesPerBatch"`
-	EditorAttachmentSubfolder  string   `json:"editorAttachmentSubfolder"`
+	ConsoleURL                             string   `json:"consoleUrl"`
+	UploadMultipartThresholdMB             int      `json:"uploadMultipartThresholdMb"`
+	UploadChunkSizeMB                      int      `json:"uploadChunkSizeMb"`
+	UploadConcurrency                      int      `json:"uploadConcurrency"`
+	UploadHashConcurrency                  int      `json:"uploadHashConcurrency"`
+	UploadMaxTransientRetries              int      `json:"uploadMaxTransientRetries"`
+	AvatarMaxSizeMB                        int      `json:"avatarMaxSizeMb"`
+	AvatarAllowedMIMETypes                 []string `json:"avatarAllowedMimeTypes"`
+	DirectorySearchEnabled                 bool     `json:"directorySearchEnabled"`
+	DirectoryShowEmail                     bool     `json:"directoryShowEmail"`
+	AllowPublicShares                      bool     `json:"allowPublicShares"`
+	AllowShareAttachments                  bool     `json:"allowShareAttachments"`
+	AllowTokenRevealAfterCreate            bool     `json:"allowTokenRevealAfterCreate"`
+	ShareViewTTLMinutes                    int      `json:"shareViewTtlMinutes"`
+	ShareDefaultExpiryDays                 int      `json:"shareDefaultExpiryDays"`
+	RealtimeEnabled                        bool     `json:"realtimeEnabled"`
+	RealtimeAutoRefresh                    bool     `json:"realtimeAutoRefresh"`
+	RealtimeBaseURL                        string   `json:"realtimeBaseUrl"`
+	DefaultPageSize                        int      `json:"defaultPageSize"`
+	SearchDebounceMs                       int      `json:"searchDebounceMs"`
+	EditorPasteUploadEnabled               bool     `json:"editorPasteUploadEnabled"`
+	EditorDropUploadEnabled                bool     `json:"editorDropUploadEnabled"`
+	EditorMaxConcurrentUploads             int      `json:"editorMaxConcurrentUploads"`
+	EditorMaxFilesPerBatch                 int      `json:"editorMaxFilesPerBatch"`
+	EditorAttachmentSubfolder              string   `json:"editorAttachmentSubfolder"`
+	EditorConflictPolicy                   string   `json:"editorConflictPolicy"`
+	EditorAutoSaveDebounceMs               int      `json:"editorAutoSaveDebounceMs"`
+	EditorAutoSaveMaxWaitMs                int      `json:"editorAutoSaveMaxWaitMs"`
+	EditorMaxTransientSaveRetries          int      `json:"editorMaxTransientSaveRetries"`
+	WorkspaceEnabledSuites                 []string `json:"workspaceEnabledSuites"`
+	WorkspaceDefaultHomeModules            []string `json:"workspaceDefaultHomeModules"`
+	WorkspaceZeroModalCreation             bool     `json:"workspaceZeroModalCreation"`
+	WorkspaceDefaultDocWidth               string   `json:"workspaceDefaultDocWidth"`
+	WorkspaceSidePeekEnabled               bool     `json:"workspaceSidePeekEnabled"`
+	WorkspaceAutoCollapseTreeOnFocusRoutes bool     `json:"workspaceAutoCollapseTreeOnFocusRoutes"`
+	WorkspaceTabStripMode                  string   `json:"workspaceTabStripMode"`
 }
 
 // DefaultSitePortalPolicy returns clean defaults for namespace "site.portal".
 func DefaultSitePortalPolicy() SitePortalPolicy {
 	return SitePortalPolicy{
-		ConsoleURL:                 "",
-		UploadMultipartThresholdMB: 16,
-		UploadChunkSizeMB:          8,
-		UploadConcurrency:          3,
-		UploadHashConcurrency:      4,
-		UploadMaxTransientRetries:  3,
-		AvatarMaxSizeMB:            5,
-		AvatarAllowedMIMETypes:     []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
-		DirectorySearchEnabled:     true,
-		DirectoryShowEmail:         true,
-		AllowPublicShares:           true,
-		AllowShareAttachments:       true,
-		AllowTokenRevealAfterCreate: true,
-		ShareViewTTLMinutes:         30,
-		ShareDefaultExpiryDays:     7,
-		RealtimeEnabled:            true,
-		RealtimeAutoRefresh:        false,
-		RealtimeBaseURL:            "",
-		DefaultPageSize:            50,
-		SearchDebounceMs:           250,
-		EditorPasteUploadEnabled:   true,
-		EditorDropUploadEnabled:    true,
-		EditorMaxConcurrentUploads: 3,
-		EditorMaxFilesPerBatch:     20,
-		EditorAttachmentSubfolder:  "",
+		ConsoleURL:                             "",
+		UploadMultipartThresholdMB:             16,
+		UploadChunkSizeMB:                      8,
+		UploadConcurrency:                      3,
+		UploadHashConcurrency:                  4,
+		UploadMaxTransientRetries:              3,
+		AvatarMaxSizeMB:                        5,
+		AvatarAllowedMIMETypes:                 []string{"image/jpeg", "image/png", "image/webp", "image/gif"},
+		DirectorySearchEnabled:                 true,
+		DirectoryShowEmail:                     true,
+		AllowPublicShares:                      true,
+		AllowShareAttachments:                  true,
+		AllowTokenRevealAfterCreate:            true,
+		ShareViewTTLMinutes:                    30,
+		ShareDefaultExpiryDays:                 7,
+		RealtimeEnabled:                        true,
+		RealtimeAutoRefresh:                    false,
+		RealtimeBaseURL:                        "",
+		DefaultPageSize:                        50,
+		SearchDebounceMs:                       250,
+		EditorPasteUploadEnabled:               true,
+		EditorDropUploadEnabled:                true,
+		EditorMaxConcurrentUploads:             3,
+		EditorMaxFilesPerBatch:                 20,
+		EditorAttachmentSubfolder:              "",
+		EditorConflictPolicy:                   "auto_merge_clean",
+		EditorAutoSaveDebounceMs:               1500,
+		EditorAutoSaveMaxWaitMs:                10000,
+		EditorMaxTransientSaveRetries:          2,
+		WorkspaceEnabledSuites:                 []string{"doc", "sheet", "bitable", "form", "whiteboard", "mindnote"},
+		WorkspaceDefaultHomeModules:            []string{"quick_launch", "spaces", "bookmarks", "recent", "reviews", "activity"},
+		WorkspaceZeroModalCreation:             true,
+		WorkspaceDefaultDocWidth:               "reading",
+		WorkspaceSidePeekEnabled:               true,
+		WorkspaceAutoCollapseTreeOnFocusRoutes: true,
+		WorkspaceTabStripMode:                  "hidden",
 	}
 }
 
@@ -397,35 +431,61 @@ func sanitizeEditorSubfolder(raw string) string {
 	return s
 }
 
+func filterAllowedUnique(values, allowed, fallback []string) []string {
+	out := make([]string, 0, len(values))
+	for _, raw := range values {
+		v := strings.TrimSpace(raw)
+		if v == "" || !slices.Contains(allowed, v) || slices.Contains(out, v) {
+			continue
+		}
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		return slices.Clone(fallback)
+	}
+	return out
+}
+
 // LoadSitePortal loads namespace "site.portal" overlaid onto defaults.
 func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPolicy, int64, error) {
 	def := DefaultSitePortalPolicy()
 	loaded, ver, err := runtimecfg.Load(ctx, reader, "site.portal", sitePortalJSON{
-		ConsoleURL:                 def.ConsoleURL,
-		UploadMultipartThresholdMB: def.UploadMultipartThresholdMB,
-		UploadChunkSizeMB:          def.UploadChunkSizeMB,
-		UploadConcurrency:          def.UploadConcurrency,
-		UploadHashConcurrency:      def.UploadHashConcurrency,
-		UploadMaxTransientRetries:  def.UploadMaxTransientRetries,
-		AvatarMaxSizeMB:            def.AvatarMaxSizeMB,
-		AvatarAllowedMIMETypes:     append([]string(nil), def.AvatarAllowedMIMETypes...),
-		DirectorySearchEnabled:     def.DirectorySearchEnabled,
-		DirectoryShowEmail:         def.DirectoryShowEmail,
-		AllowPublicShares:           def.AllowPublicShares,
-		AllowShareAttachments:       def.AllowShareAttachments,
-		AllowTokenRevealAfterCreate: def.AllowTokenRevealAfterCreate,
-		ShareViewTTLMinutes:         def.ShareViewTTLMinutes,
-		ShareDefaultExpiryDays:     def.ShareDefaultExpiryDays,
-		RealtimeEnabled:            def.RealtimeEnabled,
-		RealtimeAutoRefresh:        def.RealtimeAutoRefresh,
-		RealtimeBaseURL:            def.RealtimeBaseURL,
-		DefaultPageSize:            def.DefaultPageSize,
-		SearchDebounceMs:           def.SearchDebounceMs,
-		EditorPasteUploadEnabled:   def.EditorPasteUploadEnabled,
-		EditorDropUploadEnabled:    def.EditorDropUploadEnabled,
-		EditorMaxConcurrentUploads: def.EditorMaxConcurrentUploads,
-		EditorMaxFilesPerBatch:     def.EditorMaxFilesPerBatch,
-		EditorAttachmentSubfolder:  def.EditorAttachmentSubfolder,
+		ConsoleURL:                             def.ConsoleURL,
+		UploadMultipartThresholdMB:             def.UploadMultipartThresholdMB,
+		UploadChunkSizeMB:                      def.UploadChunkSizeMB,
+		UploadConcurrency:                      def.UploadConcurrency,
+		UploadHashConcurrency:                  def.UploadHashConcurrency,
+		UploadMaxTransientRetries:              def.UploadMaxTransientRetries,
+		AvatarMaxSizeMB:                        def.AvatarMaxSizeMB,
+		AvatarAllowedMIMETypes:                 append([]string(nil), def.AvatarAllowedMIMETypes...),
+		DirectorySearchEnabled:                 def.DirectorySearchEnabled,
+		DirectoryShowEmail:                     def.DirectoryShowEmail,
+		AllowPublicShares:                      def.AllowPublicShares,
+		AllowShareAttachments:                  def.AllowShareAttachments,
+		AllowTokenRevealAfterCreate:            def.AllowTokenRevealAfterCreate,
+		ShareViewTTLMinutes:                    def.ShareViewTTLMinutes,
+		ShareDefaultExpiryDays:                 def.ShareDefaultExpiryDays,
+		RealtimeEnabled:                        def.RealtimeEnabled,
+		RealtimeAutoRefresh:                    def.RealtimeAutoRefresh,
+		RealtimeBaseURL:                        def.RealtimeBaseURL,
+		DefaultPageSize:                        def.DefaultPageSize,
+		SearchDebounceMs:                       def.SearchDebounceMs,
+		EditorPasteUploadEnabled:               def.EditorPasteUploadEnabled,
+		EditorDropUploadEnabled:                def.EditorDropUploadEnabled,
+		EditorMaxConcurrentUploads:             def.EditorMaxConcurrentUploads,
+		EditorMaxFilesPerBatch:                 def.EditorMaxFilesPerBatch,
+		EditorAttachmentSubfolder:              def.EditorAttachmentSubfolder,
+		EditorConflictPolicy:                   def.EditorConflictPolicy,
+		EditorAutoSaveDebounceMs:               def.EditorAutoSaveDebounceMs,
+		EditorAutoSaveMaxWaitMs:                def.EditorAutoSaveMaxWaitMs,
+		EditorMaxTransientSaveRetries:          def.EditorMaxTransientSaveRetries,
+		WorkspaceEnabledSuites:                 slices.Clone(def.WorkspaceEnabledSuites),
+		WorkspaceDefaultHomeModules:            slices.Clone(def.WorkspaceDefaultHomeModules),
+		WorkspaceZeroModalCreation:             def.WorkspaceZeroModalCreation,
+		WorkspaceDefaultDocWidth:               def.WorkspaceDefaultDocWidth,
+		WorkspaceSidePeekEnabled:               def.WorkspaceSidePeekEnabled,
+		WorkspaceAutoCollapseTreeOnFocusRoutes: def.WorkspaceAutoCollapseTreeOnFocusRoutes,
+		WorkspaceTabStripMode:                  def.WorkspaceTabStripMode,
 	})
 	if err != nil {
 		return def, ver, err
@@ -450,32 +510,69 @@ func LoadSitePortal(ctx context.Context, reader runtimecfg.Reader) (SitePortalPo
 	if maxRetries < 0 || maxRetries > 5 {
 		maxRetries = def.UploadMaxTransientRetries
 	}
+	suites := filterAllowedUnique(loaded.WorkspaceEnabledSuites, def.WorkspaceEnabledSuites, def.WorkspaceEnabledSuites)
+	homeModules := filterAllowedUnique(loaded.WorkspaceDefaultHomeModules, def.WorkspaceDefaultHomeModules, def.WorkspaceDefaultHomeModules)
+	docWidth := strings.TrimSpace(loaded.WorkspaceDefaultDocWidth)
+	if docWidth != "reading" && docWidth != "wide" && docWidth != "full" {
+		docWidth = def.WorkspaceDefaultDocWidth
+	}
+	tabStripMode := strings.TrimSpace(loaded.WorkspaceTabStripMode)
+	if tabStripMode != "hidden" && tabStripMode != "compact" {
+		tabStripMode = def.WorkspaceTabStripMode
+	}
+	conflictPolicy := strings.TrimSpace(loaded.EditorConflictPolicy)
+	if conflictPolicy != "auto_merge_clean" && conflictPolicy != "prompt_always" && conflictPolicy != "auto_branch_copy" {
+		conflictPolicy = def.EditorConflictPolicy
+	}
+	autoSaveDebounceMs := loaded.EditorAutoSaveDebounceMs
+	if autoSaveDebounceMs < 400 || autoSaveDebounceMs > 10000 {
+		autoSaveDebounceMs = def.EditorAutoSaveDebounceMs
+	}
+	autoSaveMaxWaitMs := loaded.EditorAutoSaveMaxWaitMs
+	if autoSaveMaxWaitMs < 2000 || autoSaveMaxWaitMs > 60000 {
+		autoSaveMaxWaitMs = def.EditorAutoSaveMaxWaitMs
+	}
+	maxSaveRetries := loaded.EditorMaxTransientSaveRetries
+	if maxSaveRetries < 0 || maxSaveRetries > 5 {
+		maxSaveRetries = def.EditorMaxTransientSaveRetries
+	}
 	return SitePortalPolicy{
-		ConsoleURL:                 loaded.ConsoleURL,
-		UploadMultipartThresholdMB: loaded.UploadMultipartThresholdMB,
-		UploadChunkSizeMB:          loaded.UploadChunkSizeMB,
-		UploadConcurrency:          loaded.UploadConcurrency,
-		UploadHashConcurrency:      hashConc,
-		UploadMaxTransientRetries:  maxRetries,
-		AvatarMaxSizeMB:            loaded.AvatarMaxSizeMB,
-		AvatarAllowedMIMETypes:     mimes,
-		DirectorySearchEnabled:     loaded.DirectorySearchEnabled,
-		DirectoryShowEmail:         loaded.DirectoryShowEmail,
-		AllowPublicShares:           loaded.AllowPublicShares,
-		AllowShareAttachments:       loaded.AllowShareAttachments,
-		AllowTokenRevealAfterCreate: loaded.AllowTokenRevealAfterCreate,
-		ShareViewTTLMinutes:         loaded.ShareViewTTLMinutes,
-		ShareDefaultExpiryDays:     loaded.ShareDefaultExpiryDays,
-		RealtimeEnabled:            loaded.RealtimeEnabled,
-		RealtimeAutoRefresh:        loaded.RealtimeAutoRefresh,
-		RealtimeBaseURL:            loaded.RealtimeBaseURL,
-		DefaultPageSize:            loaded.DefaultPageSize,
-		SearchDebounceMs:           loaded.SearchDebounceMs,
-		EditorPasteUploadEnabled:   loaded.EditorPasteUploadEnabled,
-		EditorDropUploadEnabled:    loaded.EditorDropUploadEnabled,
-		EditorMaxConcurrentUploads: maxConc,
-		EditorMaxFilesPerBatch:     maxBatch,
-		EditorAttachmentSubfolder:  sanitizeEditorSubfolder(loaded.EditorAttachmentSubfolder),
+		ConsoleURL:                             loaded.ConsoleURL,
+		UploadMultipartThresholdMB:             loaded.UploadMultipartThresholdMB,
+		UploadChunkSizeMB:                      loaded.UploadChunkSizeMB,
+		UploadConcurrency:                      loaded.UploadConcurrency,
+		UploadHashConcurrency:                  hashConc,
+		UploadMaxTransientRetries:              maxRetries,
+		AvatarMaxSizeMB:                        loaded.AvatarMaxSizeMB,
+		AvatarAllowedMIMETypes:                 mimes,
+		DirectorySearchEnabled:                 loaded.DirectorySearchEnabled,
+		DirectoryShowEmail:                     loaded.DirectoryShowEmail,
+		AllowPublicShares:                      loaded.AllowPublicShares,
+		AllowShareAttachments:                  loaded.AllowShareAttachments,
+		AllowTokenRevealAfterCreate:            loaded.AllowTokenRevealAfterCreate,
+		ShareViewTTLMinutes:                    loaded.ShareViewTTLMinutes,
+		ShareDefaultExpiryDays:                 loaded.ShareDefaultExpiryDays,
+		RealtimeEnabled:                        loaded.RealtimeEnabled,
+		RealtimeAutoRefresh:                    loaded.RealtimeAutoRefresh,
+		RealtimeBaseURL:                        loaded.RealtimeBaseURL,
+		DefaultPageSize:                        loaded.DefaultPageSize,
+		SearchDebounceMs:                       loaded.SearchDebounceMs,
+		EditorPasteUploadEnabled:               loaded.EditorPasteUploadEnabled,
+		EditorDropUploadEnabled:                loaded.EditorDropUploadEnabled,
+		EditorMaxConcurrentUploads:             maxConc,
+		EditorMaxFilesPerBatch:                 maxBatch,
+		EditorAttachmentSubfolder:              sanitizeEditorSubfolder(loaded.EditorAttachmentSubfolder),
+		EditorConflictPolicy:                   conflictPolicy,
+		EditorAutoSaveDebounceMs:               autoSaveDebounceMs,
+		EditorAutoSaveMaxWaitMs:                autoSaveMaxWaitMs,
+		EditorMaxTransientSaveRetries:          maxSaveRetries,
+		WorkspaceEnabledSuites:                 suites,
+		WorkspaceDefaultHomeModules:            homeModules,
+		WorkspaceZeroModalCreation:             loaded.WorkspaceZeroModalCreation,
+		WorkspaceDefaultDocWidth:               docWidth,
+		WorkspaceSidePeekEnabled:               loaded.WorkspaceSidePeekEnabled,
+		WorkspaceAutoCollapseTreeOnFocusRoutes: loaded.WorkspaceAutoCollapseTreeOnFocusRoutes,
+		WorkspaceTabStripMode:                  tabStripMode,
 	}, ver, nil
 }
 

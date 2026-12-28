@@ -550,3 +550,226 @@ func TestAccountsClosedModeBulkOpsExportAndCompliance(t *testing.T) {
 		}
 	}
 }
+
+type stubTeamsMembership struct {
+	directByTeam      map[string][]string
+	descendantsByTeam map[string][]string
+}
+
+func (s stubTeamsMembership) ResolveAccountTeams(_ context.Context, accountID string) ([]string, []string, error) {
+	var direct, effective []string
+	for tid, members := range s.directByTeam {
+		if slices.Contains(members, accountID) {
+			direct = append(direct, tid)
+		}
+	}
+	for tid, members := range s.descendantsByTeam {
+		if slices.Contains(members, accountID) {
+			effective = append(effective, tid)
+		}
+	}
+	return direct, effective, nil
+}
+
+func (s stubTeamsMembership) MembershipEpoch(_ context.Context) (int64, error) { return 1, nil }
+
+func (s stubTeamsMembership) ListTeamMemberAccountIDs(_ context.Context, teamID string, includeDescendants bool) ([]string, error) {
+	if includeDescendants {
+		return append([]string(nil), s.descendantsByTeam[teamID]...), nil
+	}
+	return append([]string(nil), s.directByTeam[teamID]...), nil
+}
+
+type stubTeamsFallbackOnly struct {
+	directByAccount    map[string][]string
+	effectiveByAccount map[string][]string
+}
+
+func (s stubTeamsFallbackOnly) ResolveAccountTeams(_ context.Context, accountID string) ([]string, []string, error) {
+	return append([]string(nil), s.directByAccount[accountID]...), append([]string(nil), s.effectiveByAccount[accountID]...), nil
+}
+
+func (s stubTeamsFallbackOnly) MembershipEpoch(_ context.Context) (int64, error) { return 1, nil }
+
+func TestAdminExportUsersFilterParity(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clk := staticClock{now: now}
+	ds := memstore.New("accounts-export-filter-test")
+	router := memstore.NewRouter(ds, nil)
+	storeOut, err := accounts.BindStore(accounts.StoreInputs{Router: router, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, err := accounts.BindPasswords(accounts.PasswordInputs{
+		Settings: accounts.PasswordSettings{MemoryKiB: 8192, Time: 1, Threads: 1, MaxInFlight: 2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	regOut, err := accounts.BindRegistrationSources(accounts.RegistrationInputs{
+		Credentials: storeOut.Credentials,
+		Router:      router,
+		Proofs:      okProofs{},
+		Invitations: okInvites{},
+		Profiles:    okProfiles{},
+		Passwords:   pw,
+		Clock:       clk,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tOld := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	tMid := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	tNew := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+
+	seed := func(id string, uid int64, email string, created time.Time) {
+		t.Helper()
+		u := uid
+		if err := storeOut.Credentials.InsertAccount(t.Context(), api.Credentials{
+			UUID:            id,
+			UID:             &u,
+			Email:           email,
+			EmailLower:      strings.ToLower(email),
+			Password:        "hashed",
+			Token:           "tok-" + id,
+			Roles:           []string{"user"},
+			Factor:          "none",
+			Created:         created.UnixMilli(),
+			Edited:          created.UnixMilli(),
+			PasswordUpdated: created.UnixMilli(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// acc-1: direct member of team-eng, created Dec 1
+	// acc-2: subteam member of team-eng (in team-eng-backend), created Dec 10
+	// acc-3: member of team-design only, created Dec 18
+	seed("acc-1", 1, "direct@example.test", tOld)
+	seed("acc-2", 2, "subteam@example.test", tMid)
+	seed("acc-3", 3, "other@example.test", tNew)
+
+	cards := stubProfileCards{
+		cards: map[string]session.ProfileCard{
+			"acc-1": {AccountID: "acc-1", UID: 1, Username: "direct_user"},
+			"acc-2": {AccountID: "acc-2", UID: 2, Username: "subteam_user"},
+			"acc-3": {AccountID: "acc-3", UID: 3, Username: "other_user"},
+		},
+	}
+	teams := stubTeamsMembership{
+		directByTeam: map[string][]string{
+			"team-eng":    {"acc-1"},
+			"team-design": {"acc-3"},
+		},
+		descendantsByTeam: map[string][]string{
+			"team-eng":    {"acc-1", "acc-2"},
+			"team-design": {"acc-3"},
+		},
+	}
+
+	guard := &bearerCheckingGuard{
+		principal:  &access.Principal{AccountID: "acc-1", UID: 1, AuthMethod: access.AuthBearer},
+		bearerOnly: true,
+	}
+	routes := &routeMap{mux: http.NewServeMux()}
+	if err := accounts.BindHTTPSources(accounts.HTTPInputs{
+		Routes:       routes,
+		Registration: regOut.Registration,
+		Credentials:  storeOut.Credentials,
+		Proofs:       okProofs{},
+		Guard:        guard,
+		Cookies:      noopCookies{},
+		Responder:    testResponder{},
+		Passwords:    pw,
+		Clock:        clk,
+		ProfileCards: cards,
+		Teams:        teams,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	getUIDs := func(t *testing.T, target string) (int, []string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		rec := httptest.NewRecorder()
+		routes.mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			return rec.Code, nil
+		}
+		rows, err := csv.NewReader(bytes.NewReader(rec.Body.Bytes())).ReadAll()
+		if err != nil {
+			t.Fatalf("parse CSV for %s: %v", target, err)
+		}
+		if gotCnt := rec.Header().Get("X-Export-Count"); gotCnt != strconv.Itoa(len(rows)-1) {
+			t.Fatalf("%s: X-Export-Count=%q, want %d", target, gotCnt, len(rows)-1)
+		}
+		uids := make([]string, 0, len(rows)-1)
+		for _, r := range rows[1:] {
+			uids = append(uids, r[0])
+		}
+		return rec.Code, uids
+	}
+
+	// 1. teamId with default includeSubteams=true returns direct + subteam members.
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng"); code != http.StatusOK || !slices.Equal(uids, []string{"1", "2"}) {
+		t.Fatalf("teamId default includeSubteams: code=%d uids=%v, want [1 2]", code, uids)
+	}
+
+	// 2. teamId with includeSubteams=false returns only direct members.
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng&includeSubteams=false"); code != http.StatusOK || !slices.Equal(uids, []string{"1"}) {
+		t.Fatalf("teamId includeSubteams=false: code=%d uids=%v, want [1]", code, uids)
+	}
+
+	// 3. teamId with includeSubteams=0 also returns only direct members.
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng&includeSubteams=0"); code != http.StatusOK || !slices.Equal(uids, []string{"1"}) {
+		t.Fatalf("teamId includeSubteams=0: code=%d uids=%v, want [1]", code, uids)
+	}
+
+	// 4. teamId with no members returns 200 with header-only CSV (0 rows).
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-empty"); code != http.StatusOK || len(uids) != 0 {
+		t.Fatalf("teamId empty: code=%d uids=%v, want []", code, uids)
+	}
+
+	// 5. createdAfter is inclusive (>=) and excludes older accounts.
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?createdAfter=2026-12-10T00:00:00Z"); code != http.StatusOK || !slices.Equal(uids, []string{"2", "3"}) {
+		t.Fatalf("createdAfter=Dec10: code=%d uids=%v, want [2 3]", code, uids)
+	}
+
+	// 6. Combined teamId + includeSubteams=true + createdAfter narrows to subteam member created on Dec 10.
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng&includeSubteams=true&createdAfter=2026-12-10T00:00:00Z"); code != http.StatusOK || !slices.Equal(uids, []string{"2"}) {
+		t.Fatalf("combined teamId+createdAfter: code=%d uids=%v, want [2]", code, uids)
+	}
+
+	// 7. Invalid createdAfter returns 422 Unprocessable Entity.
+	if code, _ := getUIDs(t, "/api/v1/admin/users/export?createdAfter=not-a-timestamp"); code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid createdAfter: got status %d, want 422", code)
+	}
+
+	// 8. Fallback path when Teams only implements ResolveAccountTeams (without ListTeamMemberAccountIDs).
+	fallbackRoutes := &routeMap{mux: http.NewServeMux()}
+	if err := accounts.BindHTTPSources(accounts.HTTPInputs{
+		Routes:       fallbackRoutes,
+		Registration: regOut.Registration,
+		Credentials:  storeOut.Credentials,
+		Proofs:       okProofs{},
+		Guard:        guard,
+		Cookies:      noopCookies{},
+		Responder:    testResponder{},
+		Passwords:    pw,
+		Clock:        clk,
+		ProfileCards: cards,
+		Teams: stubTeamsFallbackOnly{
+			directByAccount:    map[string][]string{"acc-1": {"team-eng"}, "acc-2": {"team-eng-be"}},
+			effectiveByAccount: map[string][]string{"acc-1": {"team-eng"}, "acc-2": {"team-eng-be", "team-eng"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	routes = fallbackRoutes
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng&includeSubteams=true"); code != http.StatusOK || !slices.Equal(uids, []string{"1", "2"}) {
+		t.Fatalf("fallback teamId includeSubteams=true: code=%d uids=%v, want [1 2]", code, uids)
+	}
+	if code, uids := getUIDs(t, "/api/v1/admin/users/export?teamId=team-eng&includeSubteams=false"); code != http.StatusOK || !slices.Equal(uids, []string{"1"}) {
+		t.Fatalf("fallback teamId includeSubteams=false: code=%d uids=%v, want [1]", code, uids)
+	}
+}

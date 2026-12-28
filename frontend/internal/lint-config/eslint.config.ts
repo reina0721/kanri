@@ -6,6 +6,7 @@ export default tseslint.config(
   {
     ignores: [
       '**/node_modules/**',
+      '**/.next/**',
       '**/.output/**',
       '**/.nitro/**',
       '**/.tanstack/**',
@@ -32,23 +33,37 @@ export default tseslint.config(
     },
   },
   {
-    files: ['packages/app-shell/**/*.{ts,tsx}', 'packages/domains/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}'],
+    // Enforce @kanri/design-system encapsulation on shared shell, business domains, and desktop-win.
+    // apps/web/** remains intentionally exempted for shadcn/ui (@radix-ui/*, sonner, lucide-react).
+    files: [
+      'packages/app-shell/**/*.{ts,tsx,js,jsx,mjs,cjs}',
+      'packages/domains/**/*.{ts,tsx,js,jsx,mjs,cjs}',
+      'apps/desktop-win/**/*.{ts,tsx,js,jsx,mjs,cjs}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             {
-              group: ['@base-ui/react', '@base-ui/react/*'],
-              message: 'Consume UI primitives exclusively through @kanri/design-system.',
+              regex: '^@base-ui(?:/|$)',
+              message:
+                'Import UI primitives from @kanri/design-system instead of @base-ui/* directly.',
             },
             {
-              group: ['@radix-ui/*'],
-              message: 'Legacy @radix-ui primitives are forbidden; use @kanri/design-system.',
+              regex: '^@radix-ui(?:/|$)',
+              message:
+                'Import UI primitives from @kanri/design-system instead of @radix-ui/* directly.',
             },
             {
-              group: ['sonner'],
-              message: 'External sonner toasts are forbidden; use @kanri/design-system Toast.',
+              regex: '^sonner(?:/|$)',
+              message:
+                'Import toast primitives from @kanri/design-system instead of sonner directly.',
+            },
+            {
+              regex: '^lucide-react(?:/|$)',
+              message:
+                'Import icons from @kanri/design-system instead of lucide-react directly.',
             },
           ],
         },

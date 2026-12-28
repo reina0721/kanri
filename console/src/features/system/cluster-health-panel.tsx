@@ -134,7 +134,7 @@ export function ClusterHealthPanel() {
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.totalNodes')}</p>
-            <p className='mt-1 text-2xl font-bold'>
+            <p className='mt-1 text-2xl font-bold tabular-nums'>
               {nodesUnavailable ? '—' : nodesOverview.totalCount}
             </p>
           </CardContent>
@@ -142,7 +142,7 @@ export function ClusterHealthPanel() {
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.onlineNodes')}</p>
-            <p className='mt-1 text-2xl font-bold text-emerald-600'>
+            <p className='mt-1 text-2xl font-bold text-emerald-600 tabular-nums'>
               {nodesUnavailable ? '—' : nodesOverview.onlineCount}
             </p>
           </CardContent>
@@ -150,7 +150,7 @@ export function ClusterHealthPanel() {
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.staleNodes')}</p>
-            <p className='mt-1 text-2xl font-bold text-amber-600'>
+            <p className='mt-1 text-2xl font-bold text-amber-600 tabular-nums'>
               {nodesUnavailable ? '—' : nodesOverview.staleCount}
             </p>
           </CardContent>
@@ -158,7 +158,7 @@ export function ClusterHealthPanel() {
         <Card>
           <CardContent className='pt-5'>
             <p className='text-xs text-muted-foreground'>{t('system.cluster.offlineNodes')}</p>
-            <p className='mt-1 text-2xl font-bold text-destructive'>
+            <p className='mt-1 text-2xl font-bold text-destructive tabular-nums'>
               {nodesUnavailable ? '—' : nodesOverview.offlineCount}
             </p>
           </CardContent>
@@ -298,7 +298,7 @@ export function ClusterHealthPanel() {
                           {pr.ok ? 'OK' : 'FAIL'}
                         </Badge>
                       </TableCell>
-                      <TableCell className='font-mono text-xs'>{pr.latencyMs} ms</TableCell>
+                      <TableCell className='font-mono text-xs tabular-nums'>{pr.latencyMs} ms</TableCell>
                       <TableCell
                         className='max-w-md whitespace-pre-wrap break-words text-xs text-destructive'
                         title={pr.error || undefined}

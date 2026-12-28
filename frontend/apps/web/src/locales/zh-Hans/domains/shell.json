@@ -1,0 +1,99 @@
+{
+  "shell": {
+    "rail": {
+      "home": "首页",
+      "inbox": "收件箱",
+      "spaces": "知识空间",
+      "drive": "个人云盘",
+      "bases": "多维表格",
+      "tasks": "协作任务",
+      "calendar": "空间日历",
+      "templates": "模板中心",
+      "ai": "AI 助手",
+      "search": "全局搜索",
+      "feedback": "意见反馈",
+      "notifications": "通知中心",
+      "adminConsole": "管理控制台",
+      "settings": "个人设置",
+      "openMenu": "打开导航菜单",
+      "collapseSidebar": "收起侧栏",
+      "expandSidebar": "展开侧栏"
+    },
+    "createMenu": {
+      "trigger": "新建",
+      "cloudDoc": "云文档",
+      "cloudDocDesc": "协同富文本与 Markdown 知识文档",
+      "form": "独立表单",
+      "formDesc": "收集数据、问卷与公开填报",
+      "bitable": "多维表格",
+      "bitableDesc": "表格、看板、画廊与自动化流程",
+      "sheet": "在线电子表格",
+      "sheetDesc": "公式计算与多工作表协作",
+      "whiteboard": "无限画板",
+      "whiteboardDesc": "架构图、流程草图与自由白板",
+      "mindnote": "思维笔记",
+      "mindnoteDesc": "结构化思维导图与大纲",
+      "folder": "新建文件夹",
+      "uploadFiles": "上传文件",
+      "uploadFolder": "上传文件夹",
+      "importKb": "导入知识库",
+      "fromTemplate": "从模板新建",
+      "creating": "正在创建...",
+      "createSuccess": "已创建 {{name}}",
+      "selectSpaceFirst": "请先选择或创建一个知识空间"
+    },
+    "quickLinks": {
+      "overview": "空间概览",
+      "recent": "最近访问",
+      "shares": "我的分享",
+      "tags": "标签索引",
+      "trash": "空间回收站",
+      "settings": "空间设置",
+      "treeTitle": "目录树",
+      "personalSpace": "个人空间",
+      "teamSpaces": "团队空间",
+      "archivedSpaces": "已归档空间",
+      "showArchived": "显示已归档空间"
+    },
+    "accents": {
+      "blue": "飞书蓝",
+      "sakura": "樱花粉",
+      "violet": "暮光紫",
+      "emerald": "翡翠绿",
+      "amber": "暖琥珀"
+    },
+    "workspace": {
+      "loading": "正在载入工作台...",
+      "redirectingLogin": "正在前往登录页...",
+      "setupRequiredTitle": "系统尚未完成初始化配置",
+      "setupRequiredDesc": "请前往管理控制台完成存储拓扑与管理员账号初始化。",
+      "openAdminSetup": "前往控制台初始化",
+      "backendUnavailableTitle": "无法连接后端服务",
+      "backendUnavailableDesc": "请检查服务端进程状态或网络连接后重试。",
+      "retryConnection": "重新连接",
+      "comingInWave": "已接入工作区容器，功能模块正在就绪",
+      "allSpaces": "全部空间",
+      "createFirstSpace": "创建第一个知识空间",
+      "manageSpaces": "管理全部空间",
+      "noRecentFiles": "暂无最近访问记录",
+      "noShares": "暂无分享链接",
+      "noTags": "暂无标签",
+      "noTasks": "暂无待办任务",
+      "noEvents": "近期暂无日程事件",
+      "noTemplates": "暂无可用模板",
+      "noBases": "暂无多维表格",
+      "noNotifications": "暂无通知消息",
+      "publicShareTitle": "公开分享内容",
+      "publicFormTitle": "公开表单填报",
+      "announcementDismiss": "收起公告"
+    },
+    "theme": {
+      "light": "浅色模式",
+      "dark": "深色模式",
+      "system": "跟随系统"
+    },
+    "sidePeek": {
+      "open": "侧边预览"
+    }
+  }
+}

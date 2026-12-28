@@ -66,4 +66,22 @@ describe('AuthenticatedLayout redirect guard', () => {
 
     expect(navigate).not.toHaveBeenCalled()
   })
+
+  it('renders the workspace layout skeleton while bootstrap has not initialized', async () => {
+    useAuthStore.setState({
+      ...initialState,
+      initialized: false,
+      loading: true,
+      profile: null,
+      auth: {
+        ...initialState.auth,
+        bootstrap: vi.fn().mockResolvedValue(undefined),
+      },
+    })
+
+    const screen = await render(<AuthenticatedLayout />)
+
+    await expect.element(screen.getByTestId('console-bootstrap-skeleton')).toBeVisible()
+    expect(navigate).not.toHaveBeenCalled()
+  })
 })

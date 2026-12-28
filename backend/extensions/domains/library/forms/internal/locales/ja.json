@@ -1,11 +1,13 @@
 {
-    "forms.not_found":  "フォームが見つかりません",
-    "forms.forbidden":  "このフォームへの操作権限がありません",
-    "forms.invalid_input":  "フォームの入力内容が無効です",
-    "forms.closed":  "このフォームは現在回答を受け付けていません",
-    "forms.submission_limit_reached":  "このフォームの回答上限に達しました",
-    "forms.invalid_password":  "フォームのアクセスパスワードが正しくありません",
-    "forms.upload_grant_denied":  "ゲスト添付ファイルのアップロードは無効または拒否されました",
-    "forms.conflict":  "フォームの更新が競合しました",
-    "forms.internal_error":  "フォームサービスの内部エラー"
+    "forms.not_found": "フォームが見つかりません",
+    "forms.forbidden": "このフォームへの操作権限がありません",
+    "forms.invalid_input": "フォームの入力内容が無効です",
+    "forms.closed": "このフォームは現在回答を受け付けていません",
+    "forms.submission_limit_reached": "このフォームの回答上限に達しました",
+    "forms.rate_limited": "送信回数が多すぎます。しばらくしてからもう一度お試しください",
+    "forms.invalid_password": "フォームのアクセスパスワードが正しくありません",
+    "forms.upload_grant_denied": "ゲスト添付ファイルのアップロードは無効または拒否されました",
+    "forms.conflict": "フォームの更新が競合しました",
+    "forms.version_conflict": "このフォームには新しいバージョンがすでに保存されています。最新の内容を読み込んでから保存してください",
+    "forms.internal_error": "フォームサービスの内部エラー"
 }

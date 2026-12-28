@@ -1,0 +1,22 @@
+{
+    "feishuTasks":  {
+                        "title":  "任务中心",
+                        "subtitle":  "统一管理待办事项，并与云文档内的复选框清单双向联动。",
+                        "quickAddPlaceholder":  "快速新建一条任务，按回车提交...",
+                        "priorityLabel":  "优先级",
+                        "tab":  {
+                                    "assigned":  "我负责的",
+                                    "created":  "我创建的",
+                                    "done":  "已完成"
+                                },
+                        "emptyTitle":  "暂无任务",
+                        "emptyDesc":  "在上方快速新建任务，或从云文档同步待办复选框。",
+                        "openSourceDoc":  "查看来源文档",
+                        "createdToast":  "已创建任务",
+                        "completedToast":  "已完成任务",
+                        "reopenedToast":  "已重新打开任务",
+                        "syncCheckboxesAction":  "同步复选框到任务中心",
+                        "noCheckboxesFound":  "当前文档未检测到 Markdown 待办复选框 (- [ ])。",
+                        "syncedCheckboxesToast":  "已同步 {{count}} 条文档待办到任务中心"
+                    }
+}

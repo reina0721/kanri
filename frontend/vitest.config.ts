@@ -9,6 +9,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
+      '@': path.join(root, 'apps/web/src'),
       '@kanri/host-ports': path.join(root, 'packages/host-ports/src/index.ts'),
       '@kanri/i18n': path.join(root, 'packages/i18n/src/index.ts'),
       '@kanri/contracts-sdk': path.join(root, 'packages/contracts-sdk/src/index.ts'),
@@ -31,7 +32,7 @@ export default defineConfig({
     },
   },
   test: {
-    environment: 'node',
+    environment: 'happy-dom',
     globals: true,
     pool: 'threads',
     maxWorkers: 1,

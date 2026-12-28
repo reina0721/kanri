@@ -25,9 +25,10 @@ import { toast } from 'sonner'
 import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { useAuthStore } from '@/stores/auth-store'
+import { ConsoleHeader } from '@/components/console-header'
 import { ElevatedBearerBar } from '@/components/elevated-bearer-bar'
-import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner } from '@/components/query-error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -392,18 +393,20 @@ export function DiagnosticsPage({
 
   return (
     <>
-      <Header>
-        <div className='flex w-full flex-wrap items-center justify-between gap-2'>
+      <ConsoleHeader />
+
+      <Main className='space-y-4'>
+        <div className='flex flex-wrap items-start justify-between gap-3'>
           <div>
-            <h1 className='text-lg font-semibold tracking-tight'>
+            <h1 className='text-2xl font-bold tracking-tight'>
               {t('diagnostics.title')}
             </h1>
-            <p className='text-xs text-muted-foreground'>
+            <p className='text-sm text-muted-foreground'>
               {t('diagnostics.subtitle')}
             </p>
           </div>
           {stats && (
-            <div className='flex flex-wrap items-center gap-2 text-xs'>
+            <div className='flex flex-wrap items-center gap-2 text-xs tabular-nums'>
               <Badge variant='outline' className='gap-1 font-mono'>
                 <Activity className='h-3 w-3' />
                 {t('diagnostics.stats.level')}: {stats.currentLevel}
@@ -426,9 +429,6 @@ export function DiagnosticsPage({
             </div>
           )}
         </div>
-      </Header>
-
-      <Main className='space-y-4'>
         <Tabs value={tab} onValueChange={handleTabChange}>
           <TabsList>
             <TabsTrigger value='logs' className='gap-1.5'>
@@ -636,6 +636,15 @@ export function DiagnosticsPage({
                   </label>
                 </div>
 
+                {logsQuery.isError && !streaming && (
+                  <QueryErrorBanner
+                    error={logsQuery.error}
+                    onRetry={() => void logsQuery.refetch()}
+                    isRetrying={logsQuery.isFetching}
+                    testId='diagnostics-logs-error'
+                  />
+                )}
+
                 <div
                   ref={logViewportRef}
                   data-testid='diagnostics-log-viewport'
@@ -669,7 +678,7 @@ export function DiagnosticsPage({
                                     [entry.seq]: !prev[entry.seq],
                                   }))
                                 }
-                                aria-label='Toggle attributes'
+                                aria-label={t('diagnostics.logs.toggleAttrs')}
                               >
                                 {hasAttrs ? (
                                   expanded ? (
@@ -681,7 +690,7 @@ export function DiagnosticsPage({
                                   <span className='inline-block w-3.5' />
                                 )}
                               </button>
-                              <span className='shrink-0 text-zinc-500'>
+                              <span className='shrink-0 text-zinc-500 tabular-nums'>
                                 {new Date(entry.time).toLocaleTimeString()}
                               </span>
                               <span
@@ -749,6 +758,14 @@ export function DiagnosticsPage({
                 </div>
               </CardHeader>
               <CardContent className='space-y-3'>
+                {commandsQuery.isError && (
+                  <QueryErrorBanner
+                    error={commandsQuery.error}
+                    onRetry={() => void commandsQuery.refetch()}
+                    isRetrying={commandsQuery.isFetching}
+                    testId='diagnostics-commands-error'
+                  />
+                )}
                 <div className='flex flex-wrap gap-1.5'>
                   {availableCommands.map((cmd) => (
                     <Button

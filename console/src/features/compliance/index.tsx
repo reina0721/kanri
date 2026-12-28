@@ -971,6 +971,11 @@ export function CompliancePage({
                                       variant='ghost'
                                       className='h-7 w-7 text-destructive'
                                       disabled={!unlocked || (isCompliance && pol.enabled)}
+                                      aria-label={
+                                        isCompliance && pol.enabled
+                                          ? t('compliance.worm.complianceImmutableTooltip')
+                                          : t('common.delete')
+                                      }
                                       title={
                                         isCompliance && pol.enabled
                                           ? t('compliance.worm.complianceImmutableTooltip')
@@ -1196,6 +1201,8 @@ export function CompliancePage({
                                     size='icon'
                                     variant='ghost'
                                     className='h-7 w-7 text-destructive'
+                                    aria-label={t('common.delete')}
+                                    title={t('common.delete')}
                                     onClick={() => setDeleteLabelTarget(lbl)}
                                     data-testid={`sensitivity-label-delete-${lbl.key}`}
                                   >
@@ -1290,10 +1297,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiMfaCoverage')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'mfaCoveragePercent').toFixed(1)}%
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {summaryNumber(postureSummary, 'mfaEnabledCount')} /{' '}
                         {summaryNumber(postureSummary, 'totalAccounts')}
                       </div>
@@ -1306,10 +1313,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiLegalHolds')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'legalHoldsActive')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiLegalHoldsReleased', {
                           count: summaryNumber(postureSummary, 'legalHoldsReleased'),
                         })}
@@ -1323,10 +1330,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiWormPolicies')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'wormPoliciesActive')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiWormBreakdown', {
                           compliance: summaryNumber(postureSummary, 'complianceModeWormPolicies'),
                           governance: summaryNumber(postureSummary, 'governanceModeWormPolicies'),
@@ -1341,11 +1348,11 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiSensitivityLabels')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'sensitivityLabelsEnabledCount')} /{' '}
                         {summaryNumber(postureSummary, 'sensitivityLabelsTotal')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiLabeledResources', {
                           spaces: summaryNumber(postureSummary, 'labeledSpacesCount'),
                           nodes: summaryNumber(postureSummary, 'labeledNodesCount'),
@@ -1360,10 +1367,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiProtectedDirs')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'protectedDirectoriesCount')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiActiveAclRules', {
                           count: summaryNumber(postureSummary, 'activeAclRulesCount'),
                         })}
@@ -1377,10 +1384,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiActiveShares')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'activeSharesCount')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiSharesBreakdown', {
                           publicCount: summaryNumber(postureSummary, 'activePublicSharesCount'),
                           internalCount: summaryNumber(postureSummary, 'activeInternalSharesCount'),
@@ -1395,10 +1402,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiOverdueReviews')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'overdueReviewsCount')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiExpiringAcl', {
                           count: summaryNumber(postureSummary, 'expiringRules30dCount'),
                         })}
@@ -1412,10 +1419,10 @@ export function CompliancePage({
                       <div className='text-[11px] text-muted-foreground'>
                         {t('compliance.reports.kpiRestrictedAccounts')}
                       </div>
-                      <div className='mt-1 text-xl font-bold'>
+                      <div className='mt-1 text-xl font-bold tabular-nums'>
                         {summaryNumber(postureSummary, 'restrictedAccountsCount')}
                       </div>
-                      <div className='mt-0.5 text-[11px] text-muted-foreground'>
+                      <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
                         {t('compliance.reports.kpiLockedAccounts', {
                           count: summaryNumber(postureSummary, 'currentlyLockedCount'),
                         })}

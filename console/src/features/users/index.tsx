@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   ArrowDown,
@@ -39,6 +39,7 @@ import * as adminAPI from '@/lib/admin-api'
 import { parseAdminError } from '@/lib/api-client'
 import { fetchAdminRoleOptions, fetchAdminTeamOptions } from '@/lib/entity-pickers'
 import { formatRelativeTime, formatTimestamp } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -337,6 +338,7 @@ export function UsersPage({
         page: state.page,
         pageSize: state.pageSize,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const loginCfgQ = useQuery({
@@ -639,9 +641,9 @@ export function UsersPage({
       const res = await adminAPI.exportAdminUsersCsv(tok, {
         status: state.status || undefined,
         q: state.q || undefined,
+        role: state.role || undefined,
         teamId: state.teamId || undefined,
         includeSubteams: state.teamId && state.includeSubteams ? true : undefined,
-        role: state.role || undefined,
         createdAfter: computeCreatedAfter(state.datePreset, Date.now()),
       })
       triggerBlobDownload(res.blob, res.filename)
@@ -1085,9 +1087,9 @@ export function UsersPage({
                   onlineOnly ? 'bg-emerald-300' : 'bg-emerald-500'
                 }`}
               />
-              <span>
+              <span className='tabular-nums'>
                 {t('users.presence.onlineOnly', {
-                  count: presenceQ.data?.totalOnlineUsers ?? 0,
+                  count: presenceQ.isSuccess && presenceQ.data ? presenceQ.data.totalOnlineUsers : '—',
                 })}
               </span>
             </Button>
@@ -1398,7 +1400,12 @@ export function UsersPage({
                 <TableHead className='text-right'>{t('common.actions')}</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody
+              className={cn(
+                'transition-opacity duration-150',
+                usersQ.isFetching && !usersQ.isLoading && 'opacity-70',
+              )}
+            >
               {usersQ.isLoading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <TableRow key={`skeleton-${idx}`}>
@@ -1412,7 +1419,31 @@ export function UsersPage({
               ) : users.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={colCount} className='py-10 text-center text-muted-foreground'>
-                    {isRecycleBin ? t('users.recycleBin.empty') : t('common.empty')}
+                    <div className='flex flex-col items-center gap-2'>
+                      <span>{isRecycleBin ? t('users.recycleBin.empty') : t('common.empty')}</span>
+                      {hasActiveFilters && (
+                        <Button
+                          type='button'
+                          size='sm'
+                          variant='outline'
+                          onClick={() => {
+                            setSearchInput('')
+                            setFilterTeamLabel('')
+                            setOnlineOnly(false)
+                            patchState({
+                              q: '',
+                              teamId: '',
+                              includeSubteams: false,
+                              role: '',
+                              datePreset: '',
+                              page: 1,
+                            })
+                          }}
+                        >
+                          {t('users.filters.clearAll')}
+                        </Button>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : (

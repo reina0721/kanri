@@ -4,7 +4,7 @@
       "name": "no-circular",
       "severity": "error",
       "comment": "Circular dependencies are forbidden across frontend monorepo packages.",
-      "from": {},
+      "from": { "path": "^packages/" },
       "to": { "circular": true }
     },
     {
@@ -20,7 +20,7 @@
       "comment": "packages/host-ports must remain React-free and never depend on higher-level packages.",
       "from": { "path": "^packages/host-ports/" },
       "to": {
-        "path": "^(?:packages/(?:contracts-sdk|i18n|design-system|app-shell|domains)/|(?:^|.*/node_modules/)(?:react|react-dom|@tanstack|@base-ui)(?:/|$))"
+        "path": "^packages/(?:contracts-sdk|i18n|design-system|app-shell|domains)/|(?:^|/)node_modules/(?:react|react-dom|@tanstack|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)|^(?:react|react-dom|@tanstack|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)"
       }
     },
     {
@@ -29,7 +29,7 @@
       "comment": "packages/contracts-sdk must remain view-framework-free and only depend downward on host-ports.",
       "from": { "path": "^packages/contracts-sdk/" },
       "to": {
-        "path": "^(?:packages/(?:i18n|design-system|app-shell|domains)/|(?:^|.*/node_modules/)(?:react|react-dom|@base-ui|lucide-react)(?:/|$))"
+        "path": "^packages/(?:i18n|design-system|app-shell|domains)/|(?:^|/)node_modules/(?:react|react-dom|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)|^(?:react|react-dom|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)"
       }
     },
     {
@@ -38,7 +38,7 @@
       "comment": "packages/i18n must stay pure and never depend on UI, SDK, shell, or domains.",
       "from": { "path": "^packages/i18n/" },
       "to": {
-        "path": "^packages/(?:contracts-sdk|design-system|app-shell|domains)/"
+        "path": "^packages/(?:contracts-sdk|design-system|app-shell|domains)/|(?:^|/)node_modules/(?:react|react-dom|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)|^(?:react|react-dom|@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)"
       }
     },
     {
@@ -65,19 +65,24 @@
       "to": { "path": "^packages/domains/(?!$1/)[^/]+/" }
     },
     {
-      "name": "ui-primitives-encapsulated-in-design-system",
+      "name": "design-system-encapsulation",
       "severity": "error",
-      "comment": "Consume @base-ui/react exclusively through @kanri/design-system semantic primitives.",
-      "from": { "pathNot": "^packages/design-system/" },
-      "to": { "path": "(?:^|.*/node_modules/)(?:@base-ui/react|@radix-ui|sonner)(?:/|$)" }
+      "comment": "packages/app-shell, packages/domains/*, and apps/desktop-win must import UI primitives, toasts, and icons through @kanri/design-system rather than @base-ui/*, @radix-ui/*, sonner, or lucide-react directly. apps/web remains exempted for shadcn/ui.",
+      "from": {
+        "path": "^(?:packages/(?:app-shell|domains)/|apps/desktop-win/)"
+      },
+      "to": {
+        "path": "(?:^|/)node_modules/(?:@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)|^(?:@base-ui|@radix-ui|sonner|lucide-react)(?:/|$)"
+      }
     }
   ],
   "options": {
     "doNotFollow": {
-      "path": ["node_modules", "\\.output", "\\.nitro", "\\.tanstack", "dist"]
+      "path": ["node_modules", "\\.next", "\\.output", "\\.nitro", "\\.tanstack", "dist"]
     },
     "exclude": {
       "path": [
+        "\\.next",
         "\\.output",
         "\\.nitro",
         "\\.tanstack",

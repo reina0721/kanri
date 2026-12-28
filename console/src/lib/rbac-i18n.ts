@@ -4,7 +4,7 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   { groupKey: 'workspace', prefixes: ['spaces.'] },
   { groupKey: 'users', prefixes: ['admin.users.', 'admin.accounts.', 'admin.invitations.', 'admin.identity.'] },
   { groupKey: 'teams', prefixes: ['admin.teams.'] },
-  { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.acl.', 'admin.dlp.', 'admin.ai.'] },
+  { groupKey: 'spaces', prefixes: ['admin.spaces.', 'admin.shares.', 'admin.acl.', 'admin.dlp.', 'admin.ai.'] },
   { groupKey: 'collaboration', prefixes: ['admin.feedback.'] },
   { groupKey: 'sync', prefixes: ['admin.sync.'] },
   { groupKey: 'rbac', prefixes: ['admin.rbac.'] },
@@ -26,7 +26,7 @@ const KNOWN_GROUPS: Array<{ groupKey: string; prefixes: string[] }> = [
   },
 ]
 
-export function permissionGroupKey(code: string): string {
+function permissionGroupKey(code: string): string {
   for (const grp of KNOWN_GROUPS) {
     if (grp.prefixes.some((p) => code.startsWith(p))) {
       return grp.groupKey

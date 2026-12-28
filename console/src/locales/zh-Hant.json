@@ -63,7 +63,10 @@
     "groupContent": "內容與協作",
     "groupSecurity": "安全與合規",
     "groupPlatform": "平台與基礎設施",
-    "diagnostics": "執行日誌與診斷終端"
+    "diagnostics": "執行日誌與診斷終端",
+    "sidebarTitle": "側邊欄",
+    "mobileSidebarDesc": "顯示行動裝置側邊導覽列。",
+    "toggleSidebar": "切換側邊欄"
   },
   "common": {
     "create": "建立",
@@ -98,7 +101,8 @@
     "unknown": "未知",
     "unreachable": "無法連線",
     "download": "下載",
-    "pageSize": "每頁筆數"
+    "pageSize": "每頁筆數",
+    "noData": "尚無資料"
   },
   "auth": {
     "signInTitle": "管理員登入",
@@ -227,7 +231,8 @@
       "revokeInactiveDesc": "強制終止超過指定小時數未活躍的所有工作階段（保留目前工作階段）。",
       "inactiveHoursLabel": "不活躍時長門檻（小時）"
     },
-    "openFeedbackCard": "待處理回饋"
+    "openFeedbackCard": "待處理回饋",
+    "workspacePoliciesQuickAction": "工作區體驗策略"
   },
   "users": {
     "title": "員工與帳號治理",
@@ -1061,9 +1066,16 @@
       "openBtn": "二次驗證 (Step-Up)",
       "title": "敏感操作二次驗證 (Step-Up 2FA)",
       "desc": "驗證 TOTP 或電子郵件驗證碼，為目前工作階段解鎖受保護的 ACL 變更權限。",
+      "description": "驗證 TOTP 或電子郵件驗證碼，為目前工作階段解鎖受保護的 ACL 變更權限。",
+      "method": {
+        "totp": "驗證器 App (TOTP)",
+        "email": "郵件驗證碼"
+      },
       "emailMethod": "郵件驗證碼",
       "sendCodeBtn": "發送郵件驗證碼",
+      "sendEmail": "發送郵件驗證碼",
       "codeLabel": "驗證碼",
+      "codePlaceholder": "請輸入 6 位數驗證碼",
       "verifyBtn": "驗證並解鎖",
       "emailSent": "二次驗證碼已發送至您的信箱",
       "verified": "目前工作階段已完成 Step-Up 2FA 驗證"
@@ -1392,7 +1404,10 @@
       "anchorLabel": "檢查點錨點 (序號 #{{seq}})",
       "anomaliesTitle": "發現異常紀錄 ({{count}})",
       "validToast": "已成功驗證 {{count}} 筆稽核紀錄，雜湊鏈完整",
-      "invalidToast": "雜湊鏈驗證發現 {{count}} 處異常"
+      "invalidToast": "雜湊鏈驗證發現 {{count}} 處異常",
+      "colSeq": "序號",
+      "colFactId": "記錄 ID",
+      "colKindDetail": "類型 / 詳情"
     },
     "siem": {
       "sinksTitle": "SIEM 轉發目標設定",
@@ -2026,7 +2041,13 @@
           "editorMaxFilesPerBatch": "編輯器單次拖曳/貼上最多檔案數",
           "editorAttachmentSubfolder": "編輯器預設附件存放子目錄名",
           "uploadHashConcurrency": "上傳雜湊計算併發數",
-          "uploadMaxTransientRetries": "上傳暫時性錯誤最大重試次數"
+          "uploadMaxTransientRetries": "上傳暫時性錯誤最大重試次數",
+          "workspaceEnabledSuites": "啟用的創作套件",
+          "workspaceDefaultHomeModules": "工作台首頁預設模組與順序",
+          "workspaceZeroModalCreation": "零彈窗即時新建頁面",
+          "workspaceDefaultDocWidth": "雲端文件預設閱讀寬度",
+          "workspaceSidePeekEnabled": "啟用通用側邊速覽（Side Peek）",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "專注路由自動收合空間目錄樹"
         },
         "storage_mobility": {
           "defaultMaxMBps": "資料遷移預設限速（MB/s）",
@@ -2160,7 +2181,13 @@
         },
         "site_portal": {
           "uploadHashConcurrency": "前端分片上傳計算 SHA-256 雜湊的最大併發工作數。",
-          "uploadMaxTransientRetries": "分片上傳遇到網路波動或 5xx 暫時性錯誤時的最大自動重試次數。"
+          "uploadMaxTransientRetries": "分片上傳遇到網路波動或 5xx 暫時性錯誤時的最大自動重試次數。",
+          "workspaceEnabledSuites": "控制新建選單、工作台快捷入口與斜線嵌入中顯示的創作套件及其排列順序。",
+          "workspaceDefaultHomeModules": "在使用者個人化自訂之前，工作台首頁預設顯示的區塊與排列順序。",
+          "workspaceZeroModalCreation": "點擊新建後立即建立無標題頁面並聚焦行內標題，不再彈出檔名輸入視窗。",
+          "workspaceDefaultDocWidth": "當文件 frontmatter 與使用者偏好均未覆寫時，雲端文件預設使用的內文寬度。",
+          "workspaceSidePeekEnabled": "允許在不離開目前脈絡的情況下，透過懸浮側邊速覽抽屜檢視文件、審核、任務與反向連結。",
+          "workspaceAutoCollapseTreeOnFocusRoutes": "在收件匣、任務、行事曆、AI 助理與設定等專注路由下自動收合無關的空間目錄樹。"
         },
         "security_dlp": {
           "stepUpEmailCooldownSeconds": "同一使用者兩次寄送二次驗證郵件之間的最小冷卻間隔（秒）。"
@@ -2378,9 +2405,40 @@
         "defaultPresentationView": {
           "slides": "投影片檢視",
           "pdf": "PDF 分頁檢視"
+        },
+        "workspaceEnabledSuites": {
+          "doc": "雲端文件",
+          "sheet": "試算表",
+          "bitable": "多維表格",
+          "form": "表單",
+          "whiteboard": "白板",
+          "mindnote": "心智筆記"
+        },
+        "workspaceDefaultHomeModules": {
+          "quick_launch": "快捷創作",
+          "spaces": "知識空間",
+          "bookmarks": "收藏夾",
+          "recent": "最近存取",
+          "reviews": "待我審閱",
+          "activity": "動態流"
+        },
+        "workspaceDefaultDocWidth": {
+          "reading": "專注閱讀寬度",
+          "wide": "寬螢幕寬度",
+          "full": "全寬鋪滿"
         }
       },
-      "invalidJsonFieldError": "JSON 語法無效，請修正後再儲存"
+      "invalidJsonFieldError": "JSON 語法無效，請修正後再儲存",
+      "modifiedBadge": "已修改",
+      "unsavedChangesBadge": "{{count}} 項未儲存",
+      "resetFieldToDefault": "重設預設",
+      "discardChanges": "放棄變更",
+      "resetAllToDefaults": "全部重設預設",
+      "multiSelectSummary": "已啟用 {{selected}} / {{total}}",
+      "multiSelectOrderHint": "生效順序（由上至下）",
+      "multiSelectEmpty": "未選擇任何選項",
+      "moveUp": "上移",
+      "moveDown": "下移"
     },
     "flags": {
       "descPlaceholder": "開關用途說明（選填）",
@@ -2450,7 +2508,9 @@
       "colScanned": "掃描數",
       "colRotated": "已輪換",
       "colSkipped": "已略過",
-      "colFailed": "失敗數"
+      "colFailed": "失敗數",
+      "revealValue": "顯示金鑰值",
+      "hideValue": "隱藏金鑰值"
     },
     "infra": {
       "manageTopologyBtn": "管理儲存拓撲",
@@ -2469,7 +2529,12 @@
       "secretPreservedHint": "留空將保留已儲存的金鑰/密碼",
       "pathStyleLabel": "強制路徑風格（MinIO / 自建 S3 開啟）",
       "saveBtn": "驗證並儲存設定",
-      "savedRestartToast": "基礎設施設定已儲存，請重啟後端生效"
+      "savedRestartToast": "基礎設施設定已儲存，請重啟後端生效",
+      "s3EndpointLabel": "服務端點 (Endpoint)",
+      "s3BucketLabel": "儲存貯體 (Bucket)",
+      "s3RegionLabel": "區域 (Region)",
+      "s3AccessKeyLabel": "存取金鑰 ID (Access Key ID)",
+      "s3SecretKeyLabel": "存取密鑰 (Secret Access Key)"
     },
     "update": {
       "elevatedDesc": "自訂更新來源、驗證簽章、預下載安裝包與執行升級回滾需要解鎖高危維運 Bearer 憑證。",
@@ -2642,7 +2707,8 @@
         "verifyFailedToast": "備份完整性驗證失敗，存在缺失或損毀成品",
         "colArtifacts": "成品數",
         "colSize": "總大小"
-      }
+      },
+      "colProgressCounts": "已檢查 / 待處理 / 已變更 / 無效"
     },
     "diagnosticsTab": "執行診斷",
     "diagnostics": {
@@ -3671,7 +3737,11 @@
   },
   "shares": {
     "title": "跨空間分享連結治理",
-    "subtitle": "全域稽核所有知識空間的公開與內部成員分享連結，支援一鍵緊急撤銷",
+    "subtitle": "全域稽核所有知識空間的外部與內部檔案外鏈及獨立收集表單，支援快速暫停、關閉或緊急撤銷",
+    "tabs": {
+      "links": "檔案與目錄外鏈",
+      "forms": "收集表單治理"
+    },
     "filtersTitle": "治理篩選條件",
     "filtersDesc": "依空間、建立者、存取範圍、密碼保護狀態、瀏覽次數或關鍵字快速定位風險連結。",
     "filterSpace": "所屬空間",
@@ -3717,7 +3787,43 @@
     "revokeConfirmDesc": "確定立即撤銷「{{name}}」的分享連結嗎？現有訪客將立即失去存取權限。",
     "bulkRevokeConfirmTitle": "批次緊急撤銷分享連結",
     "bulkRevokeConfirmDesc": "確定立即撤銷已選取的 {{count}} 筆跨空間分享連結嗎？此操作無法復原。",
-    "bulkRevokeConfirmBtn": "確認全部撤銷"
+    "bulkRevokeConfirmBtn": "確認全部撤銷",
+    "forms": {
+      "filtersTitle": "表單治理篩選條件",
+      "filtersDesc": "依空間、收集狀態、存取範圍或關鍵字篩選全站獨立問卷與資訊收集表單。",
+      "statusAll": "全部狀態",
+      "statusCollecting": "收集中",
+      "statusPaused": "已暫停",
+      "statusClosed": "已關閉",
+      "statusDraft": "草稿",
+      "scopePublicAnonymous": "公開匿名",
+      "scopeOrgAuthenticated": "組織內登入成員",
+      "scopeOrgScoped": "指定團隊與角色",
+      "searchPlaceholder": "搜尋表單標題、空間名稱或 ID...",
+      "colForm": "表單 / 所屬空間",
+      "colMode": "表單類型",
+      "colScope": "存取範圍",
+      "colSubmissions": "提交數",
+      "colUpdated": "更新時間",
+      "modeSurvey": "問卷調查",
+      "modeIntake": "資訊收集",
+      "untitledForm": "未命名表單",
+      "empty": "目前尚未建立任何獨立收集表單。",
+      "emptyFiltered": "目前篩選條件下尚無相符的表單。",
+      "noPermissionTitle": "缺少表單治理存取權限",
+      "noPermissionDesc": "需要 admin.shares.read 權限方可跨空間稽核獨立收集表單。",
+      "pauseBtn": "暫停收集",
+      "resumeBtn": "恢復收集",
+      "closeBtn": "關閉表單",
+      "pausedToast": "已暫停表單「{{title}}」的收集",
+      "resumedToast": "已恢復表單「{{title}}」的收集",
+      "closedToast": "已關閉表單「{{title}}」",
+      "pauseConfirmTitle": "暫停表單收集",
+      "pauseConfirmDesc": "確定暫時停止接收表單「{{title}}」的新提交嗎？既有回應將完整保留，可隨時恢復收集。",
+      "closeConfirmTitle": "關閉表單",
+      "closeConfirmDesc": "確定立即關閉表單「{{title}}」嗎？關閉後訪客將無法再提交回應，直到管理員重新開啟。"
+    },
+    "emptyFiltered": "沒有符合目前篩選條件的分享連結"
   },
   "dlp": {
     "title": "DLP 防外洩策略中心",
@@ -3899,7 +4005,8 @@
       "delegateToPlaceholder": "請選擇新審批人...",
       "delegateReasonLabel": "轉派原因",
       "delegateReasonPlaceholder": "例如：原審批人請假，由主管代理審核",
-      "delegateConfirmBtn": "確認轉派"
+      "delegateConfirmBtn": "確認轉派",
+      "emptyFiltered": "沒有符合目前篩選條件的審批單"
     },
     "locks": {
       "title": "跨空間活躍文件簽出鎖",
@@ -3922,7 +4029,8 @@
       "forceUnlockConfirmDesc": "確定強制釋放「{{name}}」的活躍文件鎖嗎？持鎖人尚未儲存的修改可能會產生衝突。",
       "forceUnlockReasonLabel": "強制解鎖原因（選填）",
       "forceUnlockReasonPlaceholder": "例如：編輯工作階段異常中斷導致鎖未釋放",
-      "unlockedToast": "已強制釋放該文件鎖"
+      "unlockedToast": "已強制釋放該文件鎖",
+      "emptyFiltered": "沒有符合目前篩選條件的文件鎖"
     }
   },
   "identity": {
@@ -4070,7 +4178,25 @@
     "saveQuizBtn": "儲存題庫",
     "quizSaved": "准入測驗題庫已儲存",
     "rotateSaTitle": "確認輪替服務帳號金鑰？",
-    "rotateSaDesc": "確認輪替服務帳號「{{name}}」的 OAuth 用戶端金鑰？舊金鑰將立即失效，使用舊金鑰的用戶端將無法驗證。"
+    "rotateSaDesc": "確認輪替服務帳號「{{name}}」的 OAuth 用戶端金鑰？舊金鑰將立即失效，使用舊金鑰的用戶端將無法驗證。",
+    "issuerUrlLabel": "簽發者 URL (Issuer URL)",
+    "clientIdLabel": "用戶端 ID (Client ID)",
+    "clientSecretLabel": "用戶端密鑰 (Client Secret)",
+    "secretUnchangedPlaceholder": "••••••••（維持不變）",
+    "scopesLabel": "授權範圍 (Scopes)",
+    "redirectUrlLabel": "回呼網址（選填）",
+    "redirectUrlPlaceholder": "預設依站點來源網址自動推導",
+    "samlEntityIdLabel": "IdP 實體 ID (Entity ID)",
+    "samlSsoUrlLabel": "IdP 單一登入網址 (SSO URL)",
+    "samlMetadataUrlLabel": "IdP 中繼資料網址 (Metadata URL)",
+    "samlIdpCertPemLabel": "IdP 簽章憑證 (PEM)",
+    "samlIdpCertUnchangedPlaceholder": "（維持不變 — 貼上新 PEM 憑證以替換）",
+    "ldapUrlLabel": "LDAP 伺服器位址",
+    "ldapBindDnLabel": "繫結 DN (Bind DN)",
+    "ldapBindPasswordLabel": "繫結密碼",
+    "ldapBaseDnLabel": "搜尋基準 DN (Base DN)",
+    "ldapUserFilterLabel": "使用者篩選器 (User Filter)",
+    "ldapGroupFilterLabel": "群組篩選器 (Group Filter)"
   },
   "ai": {
     "title": "AI 知識引擎",
@@ -4276,7 +4402,8 @@
       "snapshotMode": "快照模式 · {{count}} 筆日誌",
       "autoScroll": "自動捲動到底部",
       "empty": "記憶體緩衝區中暫無符合條件的執行日誌",
-      "copiedCount": "已複製 {{count}} 筆日誌"
+      "copiedCount": "已複製 {{count}} 筆日誌",
+      "toggleAttrs": "展開或收起屬性"
     },
     "console": {
       "title": "安全診斷命令終端",

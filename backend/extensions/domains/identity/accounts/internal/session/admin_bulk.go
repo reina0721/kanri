@@ -232,14 +232,66 @@ func (s *Accounts) BulkUnlock(ctx context.Context, actor access.Principal, rawUI
 	return res, nil
 }
 
+type filteredAdminUserExportStore interface {
+	ExportAccountsFiltered(ctx context.Context, filter api.AdminUserExportFilter, now int64) ([]api.AdminUserExportRow, error)
+}
+
 // ExportUsers gathers bounded filtered accounts enriched with profile usernames and emits an export audit event.
-func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, status, query string) ([]api.AdminUserExportRow, error) {
+func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, filter api.AdminUserExportFilter) ([]api.AdminUserExportRow, error) {
 	expStore, ok := s.Store.(api.AdminUserExportStore)
 	if !ok {
 		return nil, errors.New("admin user export store unavailable")
 	}
 	now := clock.Now(s.Clock).UnixMilli()
-	rows, err := expStore.ExportAccounts(ctx, status, MaxAdminExportRows, now)
+	if filter.Limit <= 0 || filter.Limit > MaxAdminExportRows {
+		filter.Limit = MaxAdminExportRows
+	}
+
+	teamID := strings.TrimSpace(filter.TeamID)
+	var teamAllowedSet map[string]struct{}
+	useFallbackTeamResolve := false
+	if teamID != "" && s.Teams != nil {
+		if lister, ok := s.Teams.(teamMembersLister); ok {
+			memberIDs, tErr := lister.ListTeamMemberAccountIDs(ctx, teamID, filter.IncludeSubteams)
+			if tErr != nil {
+				_ = audit.Emit(ctx, s.Audit, audit.Event{
+					Action:  auditAdminExport,
+					Actor:   audit.UUID(actor.AccountID),
+					Object:  audit.Ref("accounts", "export"),
+					Outcome: audit.Failed,
+				})
+				return nil, tErr
+			}
+			if len(memberIDs) == 0 {
+				_ = audit.Emit(ctx, s.Audit, audit.Event{
+					Action:  auditAdminExport,
+					Actor:   audit.UUID(actor.AccountID),
+					Object:  audit.Ref("accounts", "export"),
+					Outcome: audit.Succeeded,
+				})
+				return []api.AdminUserExportRow{}, nil
+			}
+			filter.AccountIDs = memberIDs
+			teamAllowedSet = make(map[string]struct{}, len(memberIDs))
+			for _, id := range memberIDs {
+				if id != "" {
+					teamAllowedSet[id] = struct{}{}
+				}
+			}
+		} else {
+			useFallbackTeamResolve = true
+		}
+	}
+
+	var (
+		rows []api.AdminUserExportRow
+		err  error
+	)
+	if filteredStore, ok := s.Store.(filteredAdminUserExportStore); ok {
+		rows, err = filteredStore.ExportAccountsFiltered(ctx, filter, now)
+	} else {
+		rows, err = expStore.ExportAccounts(ctx, filter.Status, filter.Limit, now)
+	}
 	if err != nil {
 		// Best-effort audit emission for failed export attempt.
 		_ = audit.Emit(ctx, s.Audit, audit.Event{
@@ -280,18 +332,70 @@ func (s *Accounts) ExportUsers(ctx context.Context, actor access.Principal, stat
 		}
 	}
 
-	if q := strings.ToLower(strings.TrimSpace(query)); q != "" {
+	q := strings.ToLower(strings.TrimSpace(filter.Query))
+	roleFilter := strings.TrimSpace(filter.Role)
+	deptFilter := strings.ToLower(strings.TrimSpace(filter.Department))
+	if q != "" || roleFilter != "" || deptFilter != "" || filter.CreatedAfter != nil || teamAllowedSet != nil || useFallbackTeamResolve {
 		filtered := make([]api.AdminUserExportRow, 0, len(rows))
 		for _, row := range rows {
-			if strings.Contains(strings.ToLower(row.Email), q) ||
+			if filter.CreatedAfter != nil && row.CreatedAt < *filter.CreatedAfter {
+				continue
+			}
+			if teamAllowedSet != nil {
+				if _, ok := teamAllowedSet[row.AccountID]; !ok {
+					continue
+				}
+			} else if useFallbackTeamResolve {
+				direct, effective, tErr := s.Teams.ResolveAccountTeams(ctx, row.AccountID)
+				if tErr != nil {
+					_ = audit.Emit(ctx, s.Audit, audit.Event{
+						Action:  auditAdminExport,
+						Actor:   audit.UUID(actor.AccountID),
+						Object:  audit.Ref("accounts", "export"),
+						Outcome: audit.Failed,
+					})
+					return nil, tErr
+				}
+				candidates := direct
+				if filter.IncludeSubteams {
+					candidates = effective
+				}
+				matchedTeam := false
+				for _, tid := range candidates {
+					if tid == teamID {
+						matchedTeam = true
+						break
+					}
+				}
+				if !matchedTeam {
+					continue
+				}
+			}
+			if roleFilter != "" {
+				hasRole := false
+				for _, rn := range row.Roles {
+					if rn == roleFilter {
+						hasRole = true
+						break
+					}
+				}
+				if !hasRole {
+					continue
+				}
+			}
+			if deptFilter != "" && !strings.Contains(strings.ToLower(row.Department), deptFilter) {
+				continue
+			}
+			if q != "" && !(strings.Contains(strings.ToLower(row.Email), q) ||
 				strings.Contains(strings.ToLower(row.Username), q) ||
 				strings.Contains(strings.ToLower(row.Nickname), q) ||
 				strings.Contains(strings.ToLower(row.Department), q) ||
 				strings.Contains(strings.ToLower(row.JobTitle), q) ||
 				strings.Contains(strings.ToLower(row.AccountID), q) ||
-				strings.Contains(strconv.FormatInt(row.UID, 10), q) {
-				filtered = append(filtered, row)
+				strings.Contains(strconv.FormatInt(row.UID, 10), q)) {
+				continue
 			}
+			filtered = append(filtered, row)
 		}
 		rows = filtered
 	}

@@ -5,6 +5,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @layer base {
+  :root {
+    --font-latin-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto;
+    --font-cjk:
+      'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC',
+      'Noto Sans CJK SC', sans-serif;
+  }
   * {
     @apply border-border outline-ring/50;
     scrollbar-width: thin;
@@ -12,6 +18,48 @@
   }
   html {
     @apply overflow-x-hidden;
+    font-family: var(--font-latin-sans), var(--font-cjk);
+    text-autospace: normal;
+  }
+  html.font-inter {
+    --font-latin-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto;
+  }
+  html.font-manrope {
+    --font-latin-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto;
+  }
+  html.font-system {
+    --font-latin-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto;
+  }
+  html:lang(zh-Hans),
+  [lang='zh-Hans'] {
+    --font-cjk:
+      'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC',
+      'Noto Sans CJK SC', sans-serif;
+    font-family: var(--font-latin-sans), var(--font-cjk);
+  }
+  html:lang(zh-Hant),
+  [lang='zh-Hant'] {
+    --font-cjk:
+      'PingFang TC', 'Hiragino Sans CNS', 'Microsoft JhengHei UI', 'Microsoft JhengHei',
+      'Noto Sans TC', 'Noto Sans CJK TC', sans-serif;
+    font-family: var(--font-latin-sans), var(--font-cjk);
+  }
+  html:lang(ja),
+  [lang='ja'] {
+    --font-cjk:
+      'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', 'Meiryo',
+      'Noto Sans JP', 'Noto Sans CJK JP', sans-serif;
+    font-family: var(--font-latin-sans), var(--font-cjk);
+  }
+  html:lang(ko),
+  [lang='ko'] {
+    --font-cjk: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
+    font-family: var(--font-latin-sans), var(--font-cjk);
+  }
+  html:lang(en),
+  [lang='en'] {
+    --font-cjk: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-latin-sans), var(--font-cjk);
   }
   body {
     @apply min-h-svh w-full bg-background text-foreground has-[div[data-variant='inset']]:bg-sidebar;

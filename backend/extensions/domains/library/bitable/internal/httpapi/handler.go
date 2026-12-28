@@ -104,6 +104,22 @@ func (h Handlers) actor(ctx context.Context, p access.Principal) api.Actor {
 }
 
 func (h Handlers) writeErr(w http.ResponseWriter, r *http.Request, err error) {
+	var ce api.ConflictError
+	if errors.As(err, &ce) {
+		params := map[string]any{
+			"expectedVersion": ce.ExpectedVersion,
+			"currentVersion":  ce.CurrentVersion,
+			"currentCells":    ce.CurrentCells,
+		}
+		if ce.UpdatedBy != "" {
+			params["updatedBy"] = ce.UpdatedBy
+		}
+		if ce.UpdatedAt > 0 {
+			params["updatedAt"] = fmtTime(ce.UpdatedAt)
+		}
+		transport.WriteError(h.Responder, w, r, locales.Catalog(), http.StatusConflict, "bitable.conflict", params)
+		return
+	}
 	status := http.StatusInternalServerError
 	code := "bitable.internal_error"
 	switch {
@@ -498,6 +514,7 @@ func (h Handlers) createRecord(w http.ResponseWriter, r *http.Request, p access.
 func (h Handlers) patchRecord(w http.ResponseWriter, r *http.Request, p access.Principal) {
 	var body struct {
 		Cells           map[string]any `json:"cells"`
+		BaseCells       map[string]any `json:"baseCells,omitempty"`
 		PageNodeID      *string        `json:"pageNodeId,omitempty"`
 		SortRank        *string        `json:"sortRank,omitempty"`
 		ExpectedVersion *int64         `json:"expectedVersion,omitempty"`
@@ -512,6 +529,7 @@ func (h Handlers) patchRecord(w http.ResponseWriter, r *http.Request, p access.P
 		RecordID:        r.PathValue("recordId"),
 		PageNodeID:      body.PageNodeID,
 		Cells:           body.Cells,
+		BaseCells:       body.BaseCells,
 		SortRank:        body.SortRank,
 		ExpectedVersion: body.ExpectedVersion,
 		Actor:           h.actor(r.Context(), p),

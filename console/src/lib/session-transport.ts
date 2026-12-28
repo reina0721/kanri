@@ -1,11 +1,11 @@
 import { KanriAdminError } from './api-client'
 
-export interface BrowserLocationLike {
+interface BrowserLocationLike {
   protocol: string
   hostname: string
 }
 
-export function isLoopbackHostname(hostname: string): boolean {
+function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.trim().toLowerCase()
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1'
 }

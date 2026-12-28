@@ -13,5 +13,16 @@
   "runtimeconfig.rate_limited": "リクエストが多すぎます。しばらくしてから再試行してください。",
   "runtimeconfig.revision_not_found": "指定された設定リビジョンが見つかりません。",
   "runtimeconfig.service_unavailable": "ランタイム設定サービスは現在利用できません。",
+  "runtimeconfig.site_portal_editor_auto_save_debounce_ms": "エディターで入力停止後に自動保存を実行するまでのデバウンス待機時間（400〜10000ミリ秒）。",
+  "runtimeconfig.site_portal_editor_auto_save_max_wait_ms": "連続入力中に自動保存を強制実行するまでの最大待機間隔（2000〜60000ミリ秒）。",
+  "runtimeconfig.site_portal_editor_conflict_policy": "同時編集で競合が発生した際の既定の解決ポリシー（auto_merge_clean、prompt_always、auto_branch_copy）。",
+  "runtimeconfig.site_portal_editor_max_transient_save_retries": "エディター保存時に一時的なネットワークまたはゲートウェイエラーが発生した場合の最大自動再試行回数（0〜5）。",
+  "runtimeconfig.site_portal_workspace_auto_collapse_tree_on_focus_routes": "受信トレイ、タスク、カレンダー、AI、設定などのフォーカス画面でスペースのファイルツリーを自動的に折りたたみます。",
+  "runtimeconfig.site_portal_workspace_default_doc_width": "クラウドドキュメントの既定の表示幅（reading、wide、full）。ユーザー設定やフロントマターで上書きされない場合に適用されます。",
+  "runtimeconfig.site_portal_workspace_default_home_modules": "ワークベンチホームに既定で表示するモジュールと並び順（quick_launch、spaces、bookmarks、recent、reviews、activity）。",
+  "runtimeconfig.site_portal_workspace_enabled_suites": "作成メニュー、クイック起動、ドキュメント埋め込みで有効にするスイート（doc、sheet、bitable、form、whiteboard、mindnote）。",
+  "runtimeconfig.site_portal_workspace_side_peek_enabled": "現在の画面を離れずにドキュメント、タスク、受信トレイ項目、検索結果をフローティングサイドピークで開けるようにします。",
+  "runtimeconfig.site_portal_workspace_tab_strip_mode": "ワークスペースのタブバー表示モード（hidden：単一バー集中モード、compact：軽量タブバー）。",
+  "runtimeconfig.site_portal_workspace_zero_modal_creation": "名前入力モーダルを表示せず、無題の下書きとして即座に作成しタイトル欄へフォーカスします。",
   "runtimeconfig.too_many_keys": "1回のリクエストで評価できる機能フラグは最大 {max} 件です。"
 }

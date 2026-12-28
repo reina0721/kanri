@@ -796,6 +796,43 @@ components:
               type: integer
             editorAttachmentSubfolder:
               type: string
+            editorConflictPolicy:
+              type: string
+              enum: [auto_merge_clean, prompt_always, auto_branch_copy]
+            editorAutoSaveDebounceMs:
+              type: integer
+              minimum: 400
+              maximum: 10000
+            editorAutoSaveMaxWaitMs:
+              type: integer
+              minimum: 2000
+              maximum: 60000
+            editorMaxTransientSaveRetries:
+              type: integer
+              minimum: 0
+              maximum: 5
+            workspaceEnabledSuites:
+              type: array
+              items:
+                type: string
+                enum: [doc, sheet, bitable, form, whiteboard, mindnote]
+            workspaceDefaultHomeModules:
+              type: array
+              items:
+                type: string
+                enum: [quick_launch, spaces, bookmarks, recent, reviews, activity]
+            workspaceZeroModalCreation:
+              type: boolean
+            workspaceDefaultDocWidth:
+              type: string
+              enum: [reading, wide, full]
+            workspaceSidePeekEnabled:
+              type: boolean
+            workspaceAutoCollapseTreeOnFocusRoutes:
+              type: boolean
+            workspaceTabStripMode:
+              type: string
+              enum: [hidden, compact]
             commentsAllowAttachments:
               type: boolean
             commentsMaxAttachments:

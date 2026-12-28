@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   BellRing,
@@ -21,6 +21,8 @@ import {
   fetchAdminSpaceOptions,
   fetchAdminUserOptions,
 } from '@/lib/entity-pickers'
+import { formatTimestamp } from '@/lib/format-date'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -48,6 +50,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { ConsoleHeader } from '@/components/console-header'
 import { Main } from '@/components/layout/main'
+import { QueryErrorBanner, QueryErrorTableRow } from '@/components/query-error-state'
 import { RemoteEntityCombobox } from '@/components/remote-entity-combobox'
 
 function formatDurationMs(ms?: number): string {
@@ -96,31 +99,49 @@ function diffLineStyle(op: string): { prefix: string; className: string } {
 
 export type GovernanceTab = 'approvals' | 'locks'
 
+export interface GovernanceSearchState {
+  tab?: GovernanceTab
+  spaceId?: string
+  status?: string
+  overdue?: boolean
+  escalated?: boolean
+  lockSpaceId?: string
+  lockKind?: '' | 'exclusive' | 'advisory'
+}
+
 interface GovernancePageProps {
   initialTab?: GovernanceTab
   onTabChange?: (tab: GovernanceTab) => void
+  initialSearch?: GovernanceSearchState
+  onSearchChange?: (next: GovernanceSearchState) => void
 }
 
-export function GovernancePage({ initialTab = 'approvals', onTabChange }: GovernancePageProps = {}) {
-  const { t } = useTranslation()
+export function GovernancePage({
+  initialTab = 'approvals',
+  onTabChange,
+  initialSearch,
+  onSearchChange,
+}: GovernancePageProps = {}) {
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const canWrite = useAuthStore((s) => s.hasPermission('admin.spaces.write'))
   const canReadUsers = useAuthStore((s) =>
     s.hasPermission('admin.users.read', 'admin.users.write'),
   )
-  const [activeTab, setActiveTab] = useState<GovernanceTab>(initialTab)
-  const [prevInitialTab, setPrevInitialTab] = useState<GovernanceTab>(initialTab)
-  if (prevInitialTab !== initialTab) {
-    setPrevInitialTab(initialTab)
-    setActiveTab(initialTab)
+  const resolvedInitialTab = initialSearch?.tab ?? initialTab
+  const [activeTab, setActiveTab] = useState<GovernanceTab>(resolvedInitialTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<GovernanceTab>(resolvedInitialTab)
+  if (prevInitialTab !== resolvedInitialTab) {
+    setPrevInitialTab(resolvedInitialTab)
+    setActiveTab(resolvedInitialTab)
   }
 
   // Approval Supervision filters
-  const [approvalSpaceId, setApprovalSpaceId] = useState('')
+  const [approvalSpaceId, setApprovalSpaceId] = useState(initialSearch?.spaceId ?? '')
   const [approvalSpaceLabel, setApprovalSpaceLabel] = useState('')
-  const [approvalStatus, setApprovalStatus] = useState('pending')
-  const [overdueOnly, setOverdueOnly] = useState(false)
-  const [escalatedOnly, setEscalatedOnly] = useState(false)
+  const [approvalStatus, setApprovalStatus] = useState(initialSearch?.status ?? 'pending')
+  const [overdueOnly, setOverdueOnly] = useState(Boolean(initialSearch?.overdue))
+  const [escalatedOnly, setEscalatedOnly] = useState(Boolean(initialSearch?.escalated))
   const [approvalPage, setApprovalPage] = useState(1)
 
   // Approval actions
@@ -134,14 +155,37 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
   const [cachedUserLabels, setCachedUserLabels] = useState<Record<string, string>>({})
 
   // Document Locks filters & actions
-  const [lockSpaceId, setLockSpaceId] = useState('')
+  const [lockSpaceId, setLockSpaceId] = useState(initialSearch?.lockSpaceId ?? '')
   const [lockSpaceLabel, setLockSpaceLabel] = useState('')
   const [lockHolderId, setLockHolderId] = useState('')
   const [lockHolderLabel, setLockHolderLabel] = useState('')
-  const [lockKind, setLockKind] = useState<'' | 'exclusive' | 'advisory'>('')
+  const [lockKind, setLockKind] = useState<'' | 'exclusive' | 'advisory'>(
+    initialSearch?.lockKind ?? '',
+  )
   const [lockPage, setLockPage] = useState(1)
   const [unlockTarget, setUnlockTarget] = useState<adminAPI.AdminLockItem | null>(null)
   const [unlockReason, setUnlockReason] = useState('')
+
+  useEffect(() => {
+    onSearchChange?.({
+      tab: activeTab === 'approvals' ? undefined : activeTab,
+      spaceId: approvalSpaceId || undefined,
+      status: approvalStatus === 'pending' ? undefined : approvalStatus,
+      overdue: overdueOnly || undefined,
+      escalated: escalatedOnly || undefined,
+      lockSpaceId: lockSpaceId || undefined,
+      lockKind: lockKind || undefined,
+    })
+  }, [
+    activeTab,
+    approvalSpaceId,
+    approvalStatus,
+    overdueOnly,
+    escalatedOnly,
+    lockSpaceId,
+    lockKind,
+    onSearchChange,
+  ])
 
   const usersLookupQ = useQuery({
     queryKey: ['admin-users-picker-cache', 'governance'],
@@ -176,6 +220,7 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
         page: approvalPage,
         pageSize: 25,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const diffQ = useQuery({
@@ -194,6 +239,7 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
         page: lockPage,
         pageSize: 25,
       }),
+    placeholderData: keepPreviousData,
   })
 
   const handleRemind = async (item: adminAPI.AdminApprovalItem) => {
@@ -271,6 +317,45 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
   const locksTotal = locksQ.data?.page?.total ?? locks.length
   const hasMoreLocks = Boolean(locksQ.data?.page?.hasMore)
 
+  const hasApprovalFilters = Boolean(
+    approvalSpaceId || approvalStatus !== 'pending' || overdueOnly || escalatedOnly,
+  )
+  const resetApprovalFilters = () => {
+    setApprovalSpaceId('')
+    setApprovalSpaceLabel('')
+    setApprovalStatus('pending')
+    setOverdueOnly(false)
+    setEscalatedOnly(false)
+    setApprovalPage(1)
+  }
+
+  const hasLockFilters = Boolean(lockSpaceId || lockHolderId || lockKind)
+  const resetLockFilters = () => {
+    setLockSpaceId('')
+    setLockSpaceLabel('')
+    setLockHolderId('')
+    setLockHolderLabel('')
+    setLockKind('')
+    setLockPage(1)
+  }
+
+  const formatApprovalStatus = (statusVal: string) => {
+    switch (statusVal) {
+      case 'pending':
+        return t('governance.approvals.statusPending')
+      case 'approved':
+        return t('governance.approvals.statusApproved')
+      case 'rejected':
+        return t('governance.approvals.statusRejected')
+      case 'withdrawn':
+        return t('governance.approvals.statusWithdrawn')
+      case 'expired':
+        return t('governance.approvals.statusExpired')
+      default:
+        return statusVal
+    }
+  }
+
   const delegateStageReviewers = useMemo(() => {
     if (!delegateTarget) return []
     const st = getCurrentStage(delegateTarget)
@@ -318,8 +403,8 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                   <ClipboardCheck className='size-4 text-primary' />
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold' data-testid='governance-kpi-pending'>
-                    {approvalSummary?.pendingCount ?? '—'}
+                  <div className='text-2xl font-bold tabular-nums' data-testid='governance-kpi-pending'>
+                    {approvalsQ.isError ? '—' : (approvalSummary?.pendingCount ?? '—')}
                   </div>
                 </CardContent>
               </Card>
@@ -332,10 +417,10 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                 </CardHeader>
                 <CardContent>
                   <div
-                    className='text-2xl font-bold text-amber-600 dark:text-amber-400'
+                    className='text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400'
                     data-testid='governance-kpi-overdue'
                   >
-                    {approvalSummary?.overduePendingCount ?? '—'}
+                    {approvalsQ.isError ? '—' : (approvalSummary?.overduePendingCount ?? '—')}
                   </div>
                 </CardContent>
               </Card>
@@ -348,10 +433,10 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                 </CardHeader>
                 <CardContent>
                   <div
-                    className='text-2xl font-bold text-destructive'
+                    className='text-2xl font-bold text-destructive tabular-nums'
                     data-testid='governance-kpi-escalated'
                   >
-                    {approvalSummary?.escalatedPendingCount ?? '—'}
+                    {approvalsQ.isError ? '—' : (approvalSummary?.escalatedPendingCount ?? '—')}
                   </div>
                 </CardContent>
               </Card>
@@ -363,8 +448,8 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                   <Clock className='size-4 text-muted-foreground' />
                 </CardHeader>
                 <CardContent>
-                  <div className='text-2xl font-bold' data-testid='governance-kpi-avg'>
-                    {formatDurationMs(approvalSummary?.avgTurnaroundMs)}
+                  <div className='text-2xl font-bold tabular-nums' data-testid='governance-kpi-avg'>
+                    {approvalsQ.isError ? '—' : formatDurationMs(approvalSummary?.avgTurnaroundMs)}
                   </div>
                 </CardContent>
               </Card>
@@ -451,6 +536,19 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                     />
                     <span>{t('governance.approvals.escalatedOnly')}</span>
                   </label>
+
+                  {hasApprovalFilters && (
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      className='h-9 text-xs'
+                      onClick={resetApprovalFilters}
+                      data-testid='approvals-reset-filters-btn'
+                    >
+                      {t('shares.resetFilters')}
+                    </Button>
+                  )}
                 </div>
 
                 <div className='rounded-md border'>
@@ -465,20 +563,49 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                         <TableHead className='text-right'>{t('common.actions')}</TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody
+                      className={cn(
+                        'transition-opacity duration-150',
+                        approvalsQ.isFetching && !approvalsQ.isLoading && 'opacity-70',
+                      )}
+                    >
                       {approvalsQ.isLoading ? (
                         <TableRow>
                           <TableCell colSpan={6} className='py-8 text-center'>
                             <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                           </TableCell>
                         </TableRow>
+                      ) : approvalsQ.isError ? (
+                        <QueryErrorTableRow
+                          colSpan={6}
+                          error={approvalsQ.error}
+                          onRetry={() => void approvalsQ.refetch()}
+                          isRetrying={approvalsQ.isFetching}
+                          testId='approvals-error-row'
+                        />
                       ) : approvals.length === 0 ? (
                         <TableRow>
                           <TableCell
                             colSpan={6}
                             className='py-8 text-center text-xs text-muted-foreground'
                           >
-                            {t('governance.approvals.empty')}
+                            <div className='flex flex-col items-center gap-2'>
+                              <span>
+                                {hasApprovalFilters
+                                  ? t('governance.approvals.emptyFiltered')
+                                  : t('governance.approvals.empty')}
+                              </span>
+                              {hasApprovalFilters && (
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='outline'
+                                  onClick={resetApprovalFilters}
+                                >
+                                  {t('shares.resetFilters')}
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -546,17 +673,17 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                                   )}
                                   {!overdue && !item.escalationCount && (
                                     <Badge variant='secondary' className='text-[10px]'>
-                                      {item.status}
+                                      {formatApprovalStatus(item.status)}
                                     </Badge>
                                   )}
                                 </div>
                                 {stage?.dueAt && (
-                                  <div className='mt-0.5 text-[11px] text-muted-foreground'>
-                                    {new Date(stage.dueAt).toLocaleString()}
+                                  <div className='mt-0.5 text-[11px] text-muted-foreground tabular-nums'>
+                                    {formatTimestamp(stage.dueAt, i18n.language)}
                                   </div>
                                 )}
                               </TableCell>
-                              <TableCell className='font-mono text-xs'>
+                              <TableCell className='font-mono text-xs tabular-nums'>
                                 {item.remindCount ?? 0}
                               </TableCell>
                               <TableCell className='text-right'>
@@ -614,8 +741,11 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                 </div>
 
                 <div className='flex items-center justify-between text-xs'>
-                  <span className='text-muted-foreground'>
-                    {t('common.paginationSummary', { page: approvalPage, total: approvalTotal })}
+                  <span className='inline-flex items-center gap-2 text-muted-foreground tabular-nums'>
+                    <span>{t('common.paginationSummary', { page: approvalPage, total: approvalTotal })}</span>
+                    {approvalsQ.isFetching && !approvalsQ.isLoading && (
+                      <Loader2 className='size-3.5 animate-spin' />
+                    )}
                   </span>
                   <div className='flex gap-1.5'>
                     <Button
@@ -722,6 +852,19 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                       <option value='advisory'>{t('governance.locks.kindAdvisory')}</option>
                     </select>
                   </div>
+
+                  {hasLockFilters && (
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      className='h-9 text-xs'
+                      onClick={resetLockFilters}
+                      data-testid='locks-reset-filters-btn'
+                    >
+                      {t('shares.resetFilters')}
+                    </Button>
+                  )}
                 </div>
 
                 <div className='rounded-md border'>
@@ -737,20 +880,49 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                         <TableHead className='text-right'>{t('common.actions')}</TableHead>
                       </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody
+                      className={cn(
+                        'transition-opacity duration-150',
+                        locksQ.isFetching && !locksQ.isLoading && 'opacity-70',
+                      )}
+                    >
                       {locksQ.isLoading ? (
                         <TableRow>
                           <TableCell colSpan={7} className='py-8 text-center'>
                             <Loader2 className='mx-auto size-5 animate-spin text-muted-foreground' />
                           </TableCell>
                         </TableRow>
+                      ) : locksQ.isError ? (
+                        <QueryErrorTableRow
+                          colSpan={7}
+                          error={locksQ.error}
+                          onRetry={() => void locksQ.refetch()}
+                          isRetrying={locksQ.isFetching}
+                          testId='locks-error-row'
+                        />
                       ) : locks.length === 0 ? (
                         <TableRow>
                           <TableCell
                             colSpan={7}
                             className='py-8 text-center text-xs text-muted-foreground'
                           >
-                            {t('governance.locks.empty')}
+                            <div className='flex flex-col items-center gap-2'>
+                              <span>
+                                {hasLockFilters
+                                  ? t('governance.locks.emptyFiltered')
+                                  : t('governance.locks.empty')}
+                              </span>
+                              {hasLockFilters && (
+                                <Button
+                                  type='button'
+                                  size='sm'
+                                  variant='outline'
+                                  onClick={resetLockFilters}
+                                >
+                                  {t('shares.resetFilters')}
+                                </Button>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ) : (
@@ -784,15 +956,11 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                                 </Badge>
                               </TableCell>
                               <TableCell className='text-xs'>{holderLabel}</TableCell>
-                              <TableCell className='text-xs text-muted-foreground'>
-                                {lock.acquiredAt
-                                  ? new Date(lock.acquiredAt).toLocaleString()
-                                  : '—'}
+                              <TableCell className='text-xs text-muted-foreground tabular-nums'>
+                                {formatTimestamp(lock.acquiredAt, i18n.language)}
                               </TableCell>
-                              <TableCell className='text-xs text-muted-foreground'>
-                                {lock.expiresAt
-                                  ? new Date(lock.expiresAt).toLocaleString()
-                                  : '—'}
+                              <TableCell className='text-xs text-muted-foreground tabular-nums'>
+                                {formatTimestamp(lock.expiresAt, i18n.language)}
                               </TableCell>
                               <TableCell className='max-w-xs truncate text-xs text-muted-foreground'>
                                 {lock.reason || '—'}
@@ -824,8 +992,11 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
                 </div>
 
                 <div className='flex items-center justify-between text-xs'>
-                  <span className='text-muted-foreground'>
-                    {t('common.paginationSummary', { page: lockPage, total: locksTotal })}
+                  <span className='inline-flex items-center gap-2 text-muted-foreground tabular-nums'>
+                    <span>{t('common.paginationSummary', { page: lockPage, total: locksTotal })}</span>
+                    {locksQ.isFetching && !locksQ.isLoading && (
+                      <Loader2 className='size-3.5 animate-spin' />
+                    )}
                   </span>
                   <div className='flex gap-1.5'>
                     <Button
@@ -877,6 +1048,14 @@ export function GovernancePage({ initialTab = 'approvals', onTabChange }: Govern
               {diffQ.isLoading ? (
                 <div className='flex justify-center py-10'>
                   <Loader2 className='size-5 animate-spin text-muted-foreground' />
+                </div>
+              ) : diffQ.isError ? (
+                <div className='p-4 font-sans'>
+                  <QueryErrorBanner
+                    error={diffQ.error}
+                    onRetry={() => void diffQ.refetch()}
+                    isRetrying={diffQ.isFetching}
+                  />
                 </div>
               ) : (diffQ.data?.lines ?? []).length === 0 ? (
                 <p className='py-8 text-center text-muted-foreground'>

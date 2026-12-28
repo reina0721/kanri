@@ -369,6 +369,9 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 	var ce api.ConflictError
 	if errors.As(err, &ce) {
 		params := map[string]any{"reason": ce.Reason}
+		if ce.ExpectedVersionNo > 0 {
+			params["expectedVersionNo"] = ce.ExpectedVersionNo
+		}
 		if ce.CurrentVersionNo > 0 {
 			params["currentVersionNo"] = ce.CurrentVersionNo
 		}
@@ -378,7 +381,31 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		if ce.CurrentPath != "" {
 			params["currentPath"] = ce.CurrentPath
 		}
-		h.writeErr(w, r, http.StatusConflict, "spaces.conflict", params)
+		if ce.CurrentUpdatedBy != "" {
+			params["currentUpdatedBy"] = ce.CurrentUpdatedBy
+		}
+		if !ce.CurrentUpdatedAt.IsZero() {
+			params["currentUpdatedAt"] = ce.CurrentUpdatedAt.UTC().Format(time.RFC3339)
+		}
+		if ce.CurrentSource != "" {
+			params["currentSource"] = ce.CurrentSource
+		}
+		if ce.Reason == "version_mismatch" {
+			params["sameActor"] = ce.SameActor
+		}
+		if ce.CurrentContent != "" {
+			params["currentContent"] = ce.CurrentContent
+		}
+		code := "spaces.conflict"
+		switch ce.Reason {
+		case "version_mismatch":
+			code = "spaces.version_conflict"
+		case "name_exists":
+			code = "spaces.name_conflict"
+		case "sync_conflicts_detected":
+			code = "spaces.sync_conflict"
+		}
+		h.writeErr(w, r, http.StatusConflict, code, params)
 		return
 	}
 	switch {
@@ -448,6 +475,8 @@ func (h Handlers) mapErr(w http.ResponseWriter, r *http.Request, err error) {
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.ingestion_blocked", nil)
 	case errors.Is(err, api.ErrQuarantined):
 		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.quarantined", nil)
+	case errors.Is(err, api.ErrIdempotencyMismatch):
+		h.writeErr(w, r, http.StatusUnprocessableEntity, "spaces.idempotency_mismatch", nil)
 	case errors.Is(err, objectstore.ErrEntityTooLarge):
 		h.logFailure(r, "storage.policy", err)
 		h.writeErr(w, r, http.StatusRequestEntityTooLarge, "spaces.storage_policy_size_limit", storageErrorParams(err))
@@ -1611,11 +1640,12 @@ func (h Handlers) createFile(w http.ResponseWriter, r *http.Request, p access.Pr
 }
 
 type updateFileContentRequest struct {
-	BaseVersionNo int64   `json:"baseVersionNo,omitempty"`
-	BlobHash      string  `json:"blobHash,omitempty"`
-	Content       *string `json:"content,omitempty"`
-	MIMEType      string  `json:"mimeType,omitempty"`
-	ChangeNote    string  `json:"changeNote,omitempty"`
+	BaseVersionNo  int64   `json:"baseVersionNo,omitempty"`
+	BlobHash       string  `json:"blobHash,omitempty"`
+	Content        *string `json:"content,omitempty"`
+	MIMEType       string  `json:"mimeType,omitempty"`
+	ChangeNote     string  `json:"changeNote,omitempty"`
+	IdempotencyKey string  `json:"idempotencyKey,omitempty"`
 }
 
 func (h Handlers) updateFileContent(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -1628,16 +1658,21 @@ func (h Handlers) updateFileContent(w http.ResponseWriter, r *http.Request, p ac
 	if !h.Responder.Decode(w, r, &req) {
 		return
 	}
+	idempKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if idempKey == "" {
+		idempKey = strings.TrimSpace(req.IdempotencyKey)
+	}
 	n, err := h.Store.UpdateFileContent(r.Context(), api.UpdateFileContentInput{
-		SpaceID:       strings.TrimSpace(r.PathValue("spaceId")),
-		NodeID:        strings.TrimSpace(r.PathValue("nodeId")),
-		BaseVersionNo: req.BaseVersionNo,
-		BlobHash:      req.BlobHash,
-		InlineText:    req.Content,
-		MIMEType:      req.MIMEType,
-		ChangeNote:    req.ChangeNote,
-		Actor:         h.actorFor(r.Context(), p),
-		Now:           clock.Now(h.Clock).UnixMilli(),
+		SpaceID:        strings.TrimSpace(r.PathValue("spaceId")),
+		NodeID:         strings.TrimSpace(r.PathValue("nodeId")),
+		BaseVersionNo:  req.BaseVersionNo,
+		BlobHash:       req.BlobHash,
+		InlineText:     req.Content,
+		MIMEType:       req.MIMEType,
+		ChangeNote:     req.ChangeNote,
+		IdempotencyKey: idempKey,
+		Actor:          h.actorFor(r.Context(), p),
+		Now:            clock.Now(h.Clock).UnixMilli(),
 	})
 	if err != nil {
 		h.mapErr(w, r, err)
@@ -2436,6 +2471,8 @@ func (h Handlers) getSpaceUsage(w http.ResponseWriter, r *http.Request, p access
 		"usagePercent":        usage.UsagePercent,
 		"warningTriggered":    usage.WarningTriggered,
 		"usageReconciledAt":   fmtTime(usage.UsageReconciledAt),
+		"fileCount":           usage.FileCount,
+		"folderCount":         usage.FolderCount,
 	})
 }
 

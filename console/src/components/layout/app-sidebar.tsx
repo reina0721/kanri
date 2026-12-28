@@ -3,6 +3,7 @@ import { BookOpenCheck, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SiteFooter } from '@/components/site-branding'
 import { usePublicSiteConfig } from '@/lib/site-config'
+import { resolveWebWorkspaceUrl } from '@/lib/web-url'
 import { useLayout } from '@/context/layout-provider'
 import {
   Sidebar,
@@ -18,22 +19,12 @@ import { useKanriNavGroups } from './data/sidebar-data'
 import { NavGroup } from './nav-group'
 import { NavUser } from './nav-user'
 
-const deploymentWebUrl =
-  document.querySelector<HTMLMetaElement>('meta[name="kanri-web-url"]')?.content
-
-const fallbackWebUrl =
-  typeof window !== 'undefined'
-    ? `${window.location.protocol}//${window.location.hostname}:5173`
-    : 'http://localhost:5173'
-
-const WEB_APP_URL =
-  (import.meta.env.VITE_WEB_URL as string | undefined) || fallbackWebUrl
-
 export function AppSidebar() {
   const { t } = useTranslation()
   const { collapsible, variant } = useLayout()
   const site = usePublicSiteConfig()
   const navGroups = useKanriNavGroups()
+  const webUrl = resolveWebWorkspaceUrl(site?.publicBaseUrl)
 
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
@@ -67,7 +58,12 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild tooltip={t('nav.openWeb')}>
-              <a href={deploymentWebUrl || site?.publicBaseUrl || WEB_APP_URL} target='_blank' rel='noopener noreferrer'>
+              <a
+                href={webUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                data-testid='sidebar-open-web-link'
+              >
                 <ExternalLink className='size-4' />
                 <span>{t('nav.openWeb')}</span>
               </a>

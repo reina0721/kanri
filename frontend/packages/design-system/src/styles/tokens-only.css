@@ -1,0 +1,294 @@
+/* Kanri Optical Acrylic Stationery — Pure CSS Custom Properties & Typography Tokens
+   Zero component rules, zero @base-ui/react coupling, safe for Tailwind v4 @layer cascade. */
+
+/* Metric-calibrated Latin fallback font matching Inter x-height & ascent/descent ratios
+   to dampen typography micro-jitter before web or regional CJK faces finish settling. */
+@font-face {
+  font-family: 'Dkf Sans Fallback';
+  src:
+    local('BlinkMacSystemFont'),
+    local('Segoe UI'),
+    local('Roboto'),
+    local('Helvetica Neue'),
+    local('Arial');
+  size-adjust: 106.8%;
+  ascent-override: 90.5%;
+  descent-override: 22.5%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', 'Noto Sans CJK SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --dkf-font-mono: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Light Mode — Pristine #ffffff Canvas + Borderless Optical Surfaces */
+  --dkf-bg: #ffffff;
+  --dkf-surface-elevated: #ffffff;
+  --dkf-surface-subtle: #f8f9fa;
+  --dkf-inset-bg: rgb(0 0 0 / 0.034);
+  --dkf-hover-overlay: rgb(0 0 0 / 0.045);
+  --dkf-divider: rgb(0 0 0 / 0.06);
+  --dkf-shimmer-base: #f3f4f6;
+  --dkf-shimmer-peak: #e8eaee;
+
+  --dkf-text-1: #1f2328;
+  --dkf-text-2: #596069;
+  --dkf-text-3: #8a919a;
+  --dkf-icon-color: #6d6569;
+
+  --dkf-accent: #f06e8e;
+  --dkf-on-accent: #ffffff;
+  --dkf-accent-hover: #f488a3;
+  --dkf-accent-pressed: #e66685;
+  --dkf-accent-disabled: #f9c5d2;
+  --dkf-accent-text: #f06e8e;
+  --dkf-accent-soft: rgb(240 110 142 / 0.10);
+  --dkf-accent-soft-hover: rgb(240 110 142 / 0.16);
+  --dkf-accent-ring: rgb(240 110 142 / 0.32);
+
+  --dkf-success: #10b981;
+  --dkf-on-success: #ffffff;
+  --dkf-success-hover: #34c393;
+  --dkf-success-pressed: #0ea371;
+  --dkf-success-disabled: #9de2cb;
+  --dkf-success-text: #0d9468;
+  --dkf-success-soft: rgb(16 185 129 / 0.11);
+  --dkf-success-soft-hover: rgb(16 185 129 / 0.17);
+  --dkf-shadow-success: 0 4px 12px -2px rgb(16 185 129 / 0.34);
+  --dkf-shadow-success-hover: 0 8px 20px -3px rgb(16 185 129 / 0.44);
+
+  --dkf-warning: #f59e0b;
+  --dkf-on-warning: #18181b;
+  --dkf-warning-hover: #f7ad38;
+  --dkf-warning-pressed: #e39209;
+  --dkf-warning-disabled: #fbd89d;
+  --dkf-warning-text: #b87407;
+  --dkf-warning-soft: rgb(245 158 11 / 0.12);
+  --dkf-warning-soft-hover: rgb(245 158 11 / 0.18);
+  --dkf-shadow-warning: 0 4px 12px -2px rgb(245 158 11 / 0.34);
+  --dkf-shadow-warning-hover: 0 8px 20px -3px rgb(245 158 11 / 0.44);
+
+  --dkf-danger: #ef4444;
+  --dkf-on-danger: #ffffff;
+  --dkf-danger-hover: #f26464;
+  --dkf-danger-pressed: #e03e3e;
+  --dkf-danger-disabled: #f9b4b4;
+  --dkf-danger-text: #dc3535;
+  --dkf-danger-soft: rgb(239 68 68 / 0.11);
+  --dkf-danger-soft-hover: rgb(239 68 68 / 0.17);
+  --dkf-shadow-danger: 0 4px 12px -2px rgb(239 68 68 / 0.34);
+  --dkf-shadow-danger-hover: 0 8px 20px -3px rgb(239 68 68 / 0.44);
+
+  --dkf-ripple-neutral: color-mix(in oklab, var(--dkf-text-1), transparent 88%);
+  --dkf-ripple-tinted: color-mix(in oklab, var(--dkf-accent-pressed), transparent 78%);
+  --dkf-ripple-success: color-mix(in oklab, var(--dkf-success-pressed), transparent 78%);
+  --dkf-ripple-warning: color-mix(in oklab, var(--dkf-warning-pressed), transparent 76%);
+  --dkf-ripple-danger: color-mix(in oklab, var(--dkf-danger-pressed), transparent 78%);
+  --dkf-ripple-on-accent: rgb(255 255 255 / 0.30);
+
+  --dkf-glow-accent: 0 6px 22px -4px rgb(240 110 142 / 0.36), 0 2px 8px rgb(240 110 142 / 0.14);
+  --dkf-glow-success: 0 6px 22px -4px rgb(16 185 129 / 0.36), 0 2px 8px rgb(16 185 129 / 0.14);
+  --dkf-glow-warning: 0 6px 22px -4px rgb(245 158 11 / 0.36), 0 2px 8px rgb(245 158 11 / 0.14);
+  --dkf-glow-danger: 0 6px 22px -4px rgb(239 68 68 / 0.36), 0 2px 8px rgb(239 68 68 / 0.14);
+
+  /* Borderless Specular Acrylic & Two-Tone Stationery Tray */
+  --dkf-acrylic-bg-1: rgb(255 255 255 / 0.85);
+  --dkf-acrylic-bg-2: rgb(255 255 255 / 0.70);
+  --dkf-progress-track: rgb(0 0 0 / 0.08);
+  --dkf-tray-sheet-bg: rgb(255 255 255 / 0.95);
+  --dkf-tray-sheet-shadow: 0 8px 20px -10px rgb(193 168 174 / 0.34), 0 1px 3px rgb(15 23 42 / 0.045);
+  --dkf-shadow-track-inset: inset 0 1px 2.5px rgb(15 23 42 / 0.13), inset 0 0 0 0.5px rgb(15 23 42 / 0.04);
+  --dkf-acrylic-fallback-1: #ffffff;
+  --dkf-acrylic-fallback-2: #ffffff;
+  --dkf-acrylic-filter-1: blur(20px) saturate(180%);
+  --dkf-acrylic-filter-2: blur(28px) saturate(180%);
+  --dkf-acrylic-specular-1:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.92),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.68);
+  --dkf-acrylic-specular-2:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.96),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.76);
+
+  /* Silver-Dominant (80% #b3b3b3 + 20% accent) Air Halos */
+  --dkf-shadow-air: 0 6px 20px -4px rgb(193 168 174 / 0.26), 0 2px 6px rgb(0 0 0 / 0.03);
+  --dkf-shadow-card-hover: 0 12px 28px -6px rgb(193 168 174 / 0.34), 0 3px 10px -2px rgb(193 168 174 / 0.14);
+  --dkf-shadow-float: 0 10px 30px -6px rgb(193 168 174 / 0.30), 0 2px 8px rgb(0 0 0 / 0.04);
+  --dkf-shadow-modal: 0 24px 56px -12px rgb(193 168 174 / 0.40), 0 6px 18px -4px rgb(0 0 0 / 0.05);
+  --dkf-shadow-accent: 0 4px 12px -2px rgb(240 110 142 / 0.34);
+  --dkf-shadow-accent-hover: 0 8px 20px -3px rgb(240 110 142 / 0.42);
+  --dkf-shadow-colored-dock: 0 8px 24px -4px rgb(240 110 142 / 0.45);
+  --dkf-shadow-ball-off: 0 2px 5px rgb(193 168 174 / 0.42), 0 0 2px rgb(0 0 0 / 0.08);
+  --dkf-shadow-ball-on: 0 2px 7px rgb(240 110 142 / 0.48), 0 0 2px rgb(240 110 142 / 0.32);
+
+  /* Geometry & Tactile Press-Scale System */
+  --dkf-radius-sm: 8px;
+  --dkf-radius-md: 10px;
+  --dkf-radius-card: 12px;
+  --dkf-radius-lg: 18px;
+  --dkf-radius-xl: 22px;
+  --dkf-radius-pill: 999px;
+
+  --dkf-control-h-xs: 26px;
+  --dkf-control-h-sm: 32px;
+  --dkf-control-h-md: 38px;
+  --dkf-control-h-lg: 44px;
+  --dkf-shell-bottom-inset: 0px;
+  --dkf-vkb-inset: 0px;
+
+  --dkf-press-card: 0.984;
+  --dkf-press-control: 0.972;
+  --dkf-press-icon: 0.90;
+
+  /* Named Semantic Motion Curves & Springs */
+  --dkf-ease-out-max: cubic-bezier(0, 0, 0, 1);
+  --dkf-ease-expo-out: cubic-bezier(0.19, 1, 0.22, 1);
+  --dkf-ease-out-smooth: cubic-bezier(0.1, 0.9, 0.2, 1);
+  --dkf-ease-out-damped: cubic-bezier(0.16, 1, 0.3, 1);
+  --dkf-ease-back-out: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --dkf-ease-swing: cubic-bezier(0.39, 0.575, 0.565, 1);
+  --dkf-ease-in-out-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --dkf-ease-in-fast: cubic-bezier(0.6, 0, 1, 0.8);
+  --dkf-ease-icon-spring: linear(
+    0,
+    0.009,
+    0.035 2.1%,
+    0.141,
+    0.281 6.7%,
+    0.723 12.9%,
+    0.938 16.7%,
+    1.017,
+    1.077,
+    1.121,
+    1.149 24.3%,
+    1.159,
+    1.163,
+    1.161,
+    1.154 29.9%,
+    1.129 32.8%,
+    1.051 39.6%,
+    1.017 43.1%,
+    0.991,
+    0.977 51%,
+    0.974 53.8%,
+    0.975 57.1%,
+    0.997 69.8%,
+    1.003 76.9%,
+    1.004 83.8%,
+    1
+  );
+
+  --dkf-z-content: 10;
+  --dkf-z-dock: 40;
+  --dkf-z-topbar: 45;
+  --dkf-z-modal-backdrop: 90;
+  --dkf-z-modal: 95;
+  --dkf-z-popover: 112;
+  --dkf-z-alert-backdrop: 116;
+  --dkf-z-alert: 118;
+  --dkf-z-toast: 125;
+  --dkf-z-tooltip: 130;
+}
+
+:root[data-theme='dark'],
+:root.dark {
+  color-scheme: dark;
+  --dkf-bg: #141416;
+  --dkf-surface-elevated: #1e1f23;
+  --dkf-surface-subtle: #191a1e;
+  --dkf-inset-bg: rgb(255 255 255 / 0.06);
+  --dkf-hover-overlay: rgb(255 255 255 / 0.065);
+  --dkf-divider: rgb(255 255 255 / 0.075);
+  --dkf-shimmer-base: #1e1f24;
+  --dkf-shimmer-peak: #282a31;
+
+  --dkf-success-text: #34d399;
+  --dkf-success-soft: rgb(16 185 129 / 0.16);
+  --dkf-success-soft-hover: rgb(16 185 129 / 0.24);
+  --dkf-shadow-success-hover: 0 8px 20px -3px rgb(16 185 129 / 0.48);
+  --dkf-warning-text: #fbbf24;
+  --dkf-warning-soft: rgb(245 158 11 / 0.16);
+  --dkf-warning-soft-hover: rgb(245 158 11 / 0.24);
+  --dkf-shadow-warning-hover: 0 8px 20px -3px rgb(245 158 11 / 0.48);
+  --dkf-danger-text: #f87171;
+  --dkf-danger-soft: rgb(239 68 68 / 0.16);
+  --dkf-danger-soft-hover: rgb(239 68 68 / 0.24);
+  --dkf-shadow-danger-hover: 0 8px 20px -3px rgb(239 68 68 / 0.48);
+
+  --dkf-text-1: #f4f5f7;
+  --dkf-text-2: #b8bec6;
+  --dkf-text-3: #7d848d;
+  --dkf-icon-color: #dad5d8;
+
+  --dkf-accent: #f06e8e;
+  --dkf-on-accent: #ffffff;
+  --dkf-accent-hover: #f3829e;
+  --dkf-accent-pressed: #d9617f;
+  --dkf-accent-disabled: #773f4f;
+  --dkf-accent-text: #f06e8e;
+  --dkf-accent-soft: rgb(240 110 142 / 0.16);
+  --dkf-accent-soft-hover: rgb(240 110 142 / 0.24);
+  --dkf-accent-ring: rgb(240 110 142 / 0.38);
+
+  --dkf-success-disabled: #175c48;
+  --dkf-warning-disabled: #755318;
+  --dkf-danger-disabled: #752e30;
+
+  --dkf-ripple-neutral: color-mix(in oklab, var(--dkf-text-1), transparent 86%);
+  --dkf-ripple-tinted: color-mix(in oklab, var(--dkf-accent), transparent 74%);
+  --dkf-ripple-success: color-mix(in oklab, var(--dkf-success), transparent 72%);
+  --dkf-ripple-warning: color-mix(in oklab, var(--dkf-warning), transparent 72%);
+  --dkf-ripple-danger: color-mix(in oklab, var(--dkf-danger), transparent 72%);
+  --dkf-ripple-on-accent: rgb(255 255 255 / 0.28);
+
+  --dkf-glow-accent: 0 8px 24px -4px rgb(240 110 142 / 0.44), 0 2px 8px rgb(240 110 142 / 0.18);
+  --dkf-glow-success: 0 8px 24px -4px rgb(16 185 129 / 0.44), 0 2px 8px rgb(16 185 129 / 0.18);
+  --dkf-glow-warning: 0 8px 24px -4px rgb(245 158 11 / 0.44), 0 2px 8px rgb(245 158 11 / 0.18);
+  --dkf-glow-danger: 0 8px 24px -4px rgb(239 68 68 / 0.44), 0 2px 8px rgb(239 68 68 / 0.18);
+
+  --dkf-acrylic-bg-1: rgb(26 27 31 / 0.84);
+  --dkf-acrylic-bg-2: rgb(24 25 30 / 0.72);
+  --dkf-progress-track: rgb(255 255 255 / 0.13);
+  --dkf-tray-sheet-bg: rgb(38 40 48 / 0.93);
+  --dkf-tray-sheet-shadow: 0 10px 22px -10px rgb(0 0 0 / 0.52), 0 1px 0 rgb(255 255 255 / 0.055);
+  --dkf-shadow-track-inset: inset 0 1px 3px rgb(0 0 0 / 0.42), inset 0 0 0 0.5px rgb(255 255 255 / 0.04);
+  --dkf-acrylic-fallback-1: #1c1d21;
+  --dkf-acrylic-fallback-2: #212227;
+  --dkf-acrylic-specular-1:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.12),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.06);
+  --dkf-acrylic-specular-2:
+    inset 0 1px 0.5px rgb(255 255 255 / 0.15),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+
+  --dkf-shadow-air: 0 8px 22px -4px rgb(0 0 0 / 0.45);
+  --dkf-shadow-card-hover: 0 14px 32px -6px rgb(0 0 0 / 0.58), 0 0 20px -6px rgb(240 110 142 / 0.18);
+  --dkf-shadow-float: 0 14px 36px -6px rgb(0 0 0 / 0.56);
+  --dkf-shadow-modal: 0 28px 64px -12px rgb(0 0 0 / 0.72);
+  --dkf-shadow-accent: 0 4px 14px -2px rgb(240 110 142 / 0.36);
+  --dkf-shadow-accent-hover: 0 8px 22px -3px rgb(240 110 142 / 0.46);
+  --dkf-shadow-colored-dock: 0 10px 28px -4px rgb(240 110 142 / 0.42);
+  --dkf-shadow-ball-off: 0 2px 5px rgb(0 0 0 / 0.45);
+  --dkf-shadow-ball-on: 0 2px 8px rgb(240 110 142 / 0.52);
+}
+
+/* Five-locale CJK & Latin regional font routing with metric-calibrated fallback */
+:where(:lang(zh-Hans)) {
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', 'Noto Sans CJK SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+}
+
+:where(:lang(zh-Hant)) {
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', 'Noto Sans CJK TC', 'Source Han Sans TC', 'PingFang TC', 'Microsoft JhengHei UI', 'Noto Sans CJK HK', sans-serif;
+}
+
+:where(:lang(ja)) {
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', 'Noto Sans CJK JP', 'Source Han Sans JP', 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
+}
+
+:where(:lang(ko)) {
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', 'Noto Sans CJK KR', 'Source Han Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+}
+
+:where(:lang(en)) {
+  --dkf-font-sans: 'Inter', 'Dkf Sans Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans CJK SC', sans-serif;
+}

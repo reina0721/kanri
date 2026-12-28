@@ -9839,7 +9839,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Inspect logical, trash, history, deduplicated physical storage usage and quota status for a space */
+        /** Inspect logical, trash, history, deduplicated physical storage usage, node counts, and quota status for a space */
         get: operations["getSpaceStorageUsage"];
         put?: never;
         post?: never;
@@ -10968,6 +10968,29 @@ export interface components {
             priority?: "low" | "medium" | "high" | "urgent";
             assigneeAccountId?: string;
         };
+        AdminFormSummary: {
+            formId: string;
+            spaceId: string;
+            nodeId: string;
+            title: string;
+            /** @enum {string} */
+            mode: "survey" | "intake";
+            /** @enum {string} */
+            status: "draft" | "collecting" | "paused" | "closed";
+            /** @enum {string} */
+            accessScope: "org_authenticated" | "org_scoped_teams_roles" | "public_anonymous";
+            /** Format: int64 */
+            submissionCount: number;
+            /** Format: int64 */
+            updatedAt: number;
+        };
+        AdminListFormsResponse: {
+            items: components["schemas"]["AdminFormSummary"][];
+            /** Format: int64 */
+            total: number;
+            page: number;
+            pageSize: number;
+        };
         AdminUpdateFeedbackRequest: {
             /** @enum {string} */
             status?: "open" | "triaging" | "in_progress" | "resolved" | "closed" | "wont_fix";
@@ -11950,6 +11973,13 @@ export interface components {
                 editorMaxConcurrentUploads?: number;
                 editorMaxFilesPerBatch?: number;
                 editorAttachmentSubfolder?: string;
+                workspaceEnabledSuites?: ("doc" | "sheet" | "bitable" | "form" | "whiteboard" | "mindnote")[];
+                workspaceDefaultHomeModules?: ("quick_launch" | "spaces" | "bookmarks" | "recent" | "reviews" | "activity")[];
+                workspaceZeroModalCreation?: boolean;
+                /** @enum {string} */
+                workspaceDefaultDocWidth?: "reading" | "wide" | "full";
+                workspaceSidePeekEnabled?: boolean;
+                workspaceAutoCollapseTreeOnFocusRoutes?: boolean;
                 commentsAllowAttachments?: boolean;
                 commentsMaxAttachments?: number;
                 commentsMaxAttachmentSizeMb?: number;
@@ -12098,6 +12128,36 @@ export interface components {
                 webPushConfigured?: boolean;
                 mobileOfflineCacheEnabled?: boolean;
             };
+        };
+        SpaceStorageUsage: {
+            spaceId: string;
+            slug: string;
+            name: string;
+            ownerTeamId?: string;
+            /** Format: int64 */
+            quotaBytes: number;
+            /** Format: int64 */
+            effectiveQuotaBytes: number;
+            quotaWarningPercent: number;
+            /** Format: int64 */
+            logicalUsedBytes: number;
+            /** Format: int64 */
+            trashUsedBytes: number;
+            /** Format: int64 */
+            historyUsedBytes: number;
+            /** Format: int64 */
+            uniquePhysicalBytes: number;
+            /** Format: int64 */
+            totalLogicalBytes: number;
+            /** Format: double */
+            usagePercent: number;
+            warningTriggered: boolean;
+            /** Format: date-time */
+            usageReconciledAt?: string;
+            /** Format: int64 */
+            fileCount: number;
+            /** Format: int64 */
+            folderCount: number;
         };
         StoreSpec: {
             /** @enum {string} */
@@ -14207,19 +14267,34 @@ export interface operations {
     };
     adminListForms: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Filter forms by exact space ID */
+                spaceId?: string;
+                /** @description Case-insensitive substring match on form title, description, or share slug */
+                q?: string;
+                /** @description Filter forms by collection status */
+                status?: "draft" | "collecting" | "paused" | "closed";
+                /** @description Filter forms by access scope */
+                accessScope?: "org_authenticated" | "org_scoped_teams_roles" | "public_anonymous";
+                /** @description 1-based page number */
+                page?: number;
+                /** @description Maximum items per page */
+                pageSize?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Admin forms list */
+            /** @description Paginated admin forms list */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AdminListFormsResponse"];
+                };
             };
         };
     };
@@ -19296,6 +19371,9 @@ export interface operations {
                 q?: string;
                 role?: string;
                 department?: string;
+                teamId?: string;
+                includeSubteams?: boolean;
+                createdAfter?: string;
             };
             header?: never;
             path?: never;
@@ -19316,6 +19394,7 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     adminPurgeExpiredRecycleBin: {
@@ -26622,8 +26701,14 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SpaceStorageUsage"];
+                    };
+                };
             };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     listSpaceWebhooks: {

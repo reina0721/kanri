@@ -5,6 +5,8 @@ import { http } from '@/lib/api-client'
 import * as adminAPI from '@/lib/admin-api'
 import i18n from '@/lib/i18n'
 import { hasRouteAccess } from '@/components/layout/data/sidebar-data'
+import { GovernancePage } from '@/features/governance'
+import { SharesPage } from '@/features/shares'
 import { RuntimeConfigPanel } from '@/features/system/runtime-config-panel'
 import { SyncClientsPage } from '@/features/sync-clients'
 import { useAuthStore } from '@/stores/auth-store'
@@ -220,5 +222,28 @@ describe('Console audit hardening regressions', () => {
     await expect.element(row).toHaveTextContent('-4')
     expect(row.element().textContent).not.toContain('windows Windows 11')
     await expect.element(screen.getByText('On-Demand Hydration')).toBeVisible()
+  })
+
+  it('renders inline retry error states instead of silent empty tables on Governance and Shares API errors', async () => {
+    vi.spyOn(http, 'request').mockRejectedValue(new Error('governance backend timeout'))
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const gov = await render(
+      <QueryClientProvider client={qc}>
+        <GovernancePage />
+      </QueryClientProvider>,
+    )
+    await expect.element(gov.getByTestId('approvals-error-row')).toBeVisible()
+    await expect.element(gov.getByTestId('approvals-error-row')).toHaveTextContent('governance backend timeout')
+    await gov.unmount()
+
+    const shares = await render(
+      <QueryClientProvider client={qc}>
+        <SharesPage />
+      </QueryClientProvider>,
+    )
+    await expect.element(shares.getByTestId('shares-error-row')).toBeVisible()
+    await expect.element(shares.getByTestId('shares-error-row')).toHaveTextContent('governance backend timeout')
+    await shares.unmount()
   })
 })

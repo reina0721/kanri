@@ -1,0 +1,99 @@
+{
+  "shell": {
+    "rail": {
+      "home": "ホーム",
+      "inbox": "受信トレイ",
+      "spaces": "スペース",
+      "drive": "マイドライブ",
+      "bases": "多次元テーブル",
+      "tasks": "タスク",
+      "calendar": "カレンダー",
+      "templates": "テンプレート",
+      "ai": "AI アシスタント",
+      "search": "クイック検索",
+      "feedback": "フィードバック",
+      "notifications": "通知",
+      "adminConsole": "管理コンソール",
+      "settings": "個人設定",
+      "openMenu": "ナビゲーションを開く",
+      "collapseSidebar": "サイドバーを折りたたむ",
+      "expandSidebar": "サイドバーを展開"
+    },
+    "createMenu": {
+      "trigger": "新規作成",
+      "cloudDoc": "クラウドドキュメント",
+      "cloudDocDesc": "共同編集リッチテキスト・Markdown ドキュメント",
+      "form": "フォーム",
+      "formDesc": "アンケート収集と公開フォーム回答",
+      "bitable": "多次元テーブル",
+      "bitableDesc": "グリッド・カンバン・ギャラリーと自動化",
+      "sheet": "スプレッドシート",
+      "sheetDesc": "数式と複数シートの共同編集",
+      "whiteboard": "ホワイトボード",
+      "whiteboardDesc": "構成図・フロー図と無限キャンバス",
+      "mindnote": "マインドノート",
+      "mindnoteDesc": "構造化マインドマップとアウトライン",
+      "folder": "新規フォルダ",
+      "uploadFiles": "ファイルをアップロード",
+      "uploadFolder": "フォルダをアップロード",
+      "importKb": "ナレッジベースをインポート",
+      "fromTemplate": "テンプレートから作成",
+      "creating": "作成中...",
+      "createSuccess": "{{name}} を作成しました",
+      "selectSpaceFirst": "先にスペースを選択または作成してください"
+    },
+    "quickLinks": {
+      "overview": "スペース概要",
+      "recent": "最近の項目",
+      "shares": "マイ共有",
+      "tags": "タグ",
+      "trash": "ゴミ箱",
+      "settings": "スペース設定",
+      "treeTitle": "ディレクトリ",
+      "personalSpace": "個人スペース",
+      "teamSpaces": "チームスペース",
+      "archivedSpaces": "アーカイブ済み",
+      "showArchived": "アーカイブ済みスペースを表示"
+    },
+    "accents": {
+      "blue": "ブルー",
+      "sakura": "サクラピンク",
+      "violet": "バイオレット",
+      "emerald": "エメラルド",
+      "amber": "アンバー"
+    },
+    "workspace": {
+      "loading": "ワークスペースを読み込み中...",
+      "redirectingLogin": "サインイン画面へ移動しています...",
+      "setupRequiredTitle": "初期セットアップが未完了です",
+      "setupRequiredDesc": "管理コンソールでストレージ構成と管理者アカウントの初期設定を完了してください。",
+      "openAdminSetup": "管理コンソールを開く",
+      "backendUnavailableTitle": "バックエンドに接続できません",
+      "backendUnavailableDesc": "サーバーの稼働状況とネットワークを確認して再試行してください。",
+      "retryConnection": "再接続",
+      "comingInWave": "ワークスペースコンテナは接続済みです",
+      "allSpaces": "すべてのスペース",
+      "createFirstSpace": "最初のスペースを作成",
+      "manageSpaces": "スペース一覧を見る",
+      "noRecentFiles": "最近アクセスした項目はありません",
+      "noShares": "共有リンクはありません",
+      "noTags": "タグはまだありません",
+      "noTasks": "未完了のタスクはありません",
+      "noEvents": "予定されているイベントはありません",
+      "noTemplates": "利用可能なテンプレートはありません",
+      "noBases": "多次元テーブルはまだありません",
+      "noNotifications": "未読の通知はありません",
+      "publicShareTitle": "共有コンテンツ",
+      "publicFormTitle": "公開フォーム",
+      "announcementDismiss": "お知らせを閉じる"
+    },
+    "theme": {
+      "light": "ライト",
+      "dark": "ダーク",
+      "system": "システム設定"
+    },
+    "sidePeek": {
+      "open": "サイドピークで開く"
+    }
+  }
+}
